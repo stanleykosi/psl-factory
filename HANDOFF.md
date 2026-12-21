@@ -1,3 +1,7 @@
+## 21 December 2026 · PMO and Workflows audit H01-H10
+
+For H01-H10, see BUILD-TESTS.md for local PostgreSQL evidence. Run the full release suite before sign-off. Use apps.baas.support.stranded_intakes(actor, case) with source triage access to identify historical unlinked messages on merged cases. Resolve those under human review without rewriting intake history. No schema migration or policy appointment was added.
+
 ## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
 
 After merge, as the Finance Lead with no other Finance person: confirm a month's ledger check, then review it yourself; the station shows "You confirmed this. As Finance Lead you can also approve it." and the side panel says "You, or another Finance person". Check a fixed asset or income schedule, a payment (check and apply) and the monthly hub the same way. Where a line names its reviewers (Setup), PSL must name the Finance Lead there for her to review. PSL to confirm the decision.

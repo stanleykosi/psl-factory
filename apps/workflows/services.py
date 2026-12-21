@@ -26,11 +26,15 @@ def claim(case_id=None, *, seen_jobs=None):
     return job.pk, job.fence
 
 
+def check_fence(job, fence):
+    if job.fence != fence or job.status != 'leased' or not job.lease_until or job.lease_until <= timezone.now():
+        raise ValidationError('Expired worker fence')
+
+
 @transaction.atomic
 def finish(job_id, fence, status, receipt='', error=''):
     job = Outbox.objects.select_for_update().get(pk=job_id)
-    if job.fence != fence or job.status != 'leased' or job.lease_until <= timezone.now():
-        raise ValidationError('Expired worker fence')
+    check_fence(job, fence)
     job.status, job.receipt, job.error = status, receipt, error
     job.save(update_fields=['status', 'receipt', 'error'])
     event(job.actor, job.case, 'handoff.' + status, operation_key=job.operation_key, fence=fence, receipt=receipt)
@@ -79,6 +83,14 @@ def run_once(adapter=None,case_id=None,*,seen_jobs=None):
         _safe_finish(job_id, fence, 'held', error='Retry budget exhausted; reconcile with operator')
         return True
     try:
+        if type(adapter) is InternalFinanceAdapter:
+            # The local inbox and outbox commit together. Fault adapters model a lost reply.
+            with transaction.atomic():
+                receipt = adapter.deliver(job, fence=fence)
+                finish(job_id, fence, 'confirmed', receipt)
+            return True
+        if job.fence != fence:
+            return True
         receipt = adapter.deliver(job)
     except (TimeoutError, ConnectionError):
         _safe_finish(job_id, fence, 'unknown', error='Outcome unknown; lookup required before any retry')

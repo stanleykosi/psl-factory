@@ -390,9 +390,13 @@ def eligible(work,value,observed,latest,missing,stale,tasks,jobs):
     return ['ACT11'],'Queue approved issuance or delivery'
 
 @transaction.atomic
-def claim(work_id):
+def claim(work_id, *, progress=None):
     work=Work.objects.select_for_update(of=('self',),skip_locked=True).select_related('case','actor','invoice').filter(pk=work_id).first()
     if not work or work.status in TERMINAL or work.lease_until and work.lease_until>timezone.now():return None
+    if progress is not None:
+        from .factory_progress import owns_request
+        if work.cancel_requested or not owns_request(progress, work.pk):
+            return None
     access(work.execution_actor,work.case,'factory.execute',work.definition);config,value=profile(work)
     if work.policy_id is None:
         work.policy=config;work.budget_limit=value['max_tokens']
@@ -668,19 +672,21 @@ def cancellation_status(work):
     if work.definition=='pmo-finance/v1' and InvoiceIssue.objects.filter(obligation_key=work.business_key).exists():return 'followup_needed'
     return 'cancelled'
 
-def run_once(work_id,provider=None,adapter=None):
+def run_once(work_id,provider=None,adapter=None,*,progress=None):
     """One model decision, independently checked command and observed native result."""
     if provider is not None and not Work.objects.select_related('case').get(pk=work_id).case.synthetic:
         raise PermissionDenied('Test provider injection cannot execute operational work')
     from apps.agents import factory_coordinator as coordinator
     current=Work.objects.select_related('case','actor').get(pk=work_id)
-    if resume_after_permission(current):current=Work.objects.select_related('case','actor').get(pk=work_id)
+    if progress is None and resume_after_permission(current):current=Work.objects.select_related('case','actor').get(pk=work_id)
     original=coordinator.pending(current)
     if original and not coordinator.has_receipt(original):
+        if progress is not None:
+            return False
         try:coordinator.reconcile(current.execution_actor,work_id,current.revision)
         except (ValidationError,PermissionDenied):return False
         return Work.objects.get(pk=work_id).status=='ready'
-    try:token=claim(work_id)
+    try:token=claim(work_id, progress=progress)
     except (ValidationError,PermissionDenied) as exc:
         with transaction.atomic():
             work=Work.objects.select_for_update().get(pk=work_id)
@@ -949,7 +955,9 @@ def decide(actor,task_id,expected,verdict,evidence_id,reason):
 
 @transaction.atomic
 def manage(actor,work_id,expected,operation,*,draft_stop=None):
-    work=Work.objects.select_for_update().select_related('case').get(pk=work_id);access(actor,work.case,'factory.manage',work.definition)
+    work = Work.objects.select_for_update().get(pk=work_id)
+    work.case = lock_case(actor, work.case_id, 'factory.manage')
+    access(actor, work.case, 'factory.manage', work.definition)
     if work.revision!=expected:raise ValidationError('STALE_VERSION: work changed')
     if work.status in ['verified','cancelled','followup_needed']:raise ValidationError('Completed or stopped work requires its native follow-up or correction workflow')
     audit_data={}
@@ -960,8 +968,9 @@ def manage(actor,work_id,expected,operation,*,draft_stop=None):
             case,audit_data=validate(actor,work,draft_stop)
             work.status='cancelled';work.finding='';work.lease_until=None
             bump(case)
-        # Held work cannot be claimed by a worker to acknowledge a stop.
-        elif work.status in TERMINAL and not (work.lease_until and work.lease_until>timezone.now()):work.status=cancellation_status(work)
+        elif not work.lease_until or work.lease_until <= timezone.now():
+            work.status = cancellation_status(work)
+            work.lease_until = None
         work.cancel_requested=True
         for task in HumanTask.objects.select_for_update().filter(case=work.case,status='open',factory_key__startswith=f'factory:{work.pk}:'):
             TaskEvent.objects.create(task=task,actor=actor,action='factory.wait_cancelled',data={'work':work.pk})
@@ -979,6 +988,9 @@ def manage(actor,work_id,expected,operation,*,draft_stop=None):
         profile(work);work.status='ready';work.finding=''
     else:raise ValidationError('Unknown operator action')
     work.revision+=1;work.save();event(actor,work.case,'factory.'+operation,work=work.pk,**audit_data)
+    if operation == 'cancel':
+        from .factory_progress import schedule_stop
+        schedule_stop(work, actor)
     if operation=='resume':
         from .factory_progress import wake_waiting
         wake_waiting(work.pk)
@@ -1047,6 +1059,60 @@ def adapter_for(work,adapter=None):
     selected=adapter or getattr(settings,'FACTORY_ADAPTERS',{}).get(str(work.case_id))
     if selected is not None and not work.case.synthetic:raise PermissionDenied('Mock factory bindings cannot serve operational data')
     return selected
+
+@transaction.atomic
+def finish_reconciliation(actor, original, job):
+    from adapters.approvals import InternalApprovalRoutingAdapter
+    from adapters.publications import InternalPublicationAdapter
+    from apps.documents.models import PublicationJob
+    from apps.identity.models import Grant
+    from apps.pmo.models import ApprovalRouteJob
+    from .factory_execution import require_control
+
+    work = Work.objects.select_for_update().get(pk=original.pk)
+    pins = ('revision', 'fence', 'source_head_id', 'execution_binding_id', 'status', 'cancel_requested')
+    if (any(getattr(work, key) != getattr(original, key) for key in pins)
+            or work.status in {'verified', 'cancelled', 'followup_needed'}
+            or work.lease_until and work.lease_until > timezone.now()):
+        raise ValidationError('STALE_VERSION: work changed while checking the original receipt')
+    work.case = lock_case(actor, work.case_id, 'factory.execute')
+    list(Grant.objects.select_for_update().filter(case=work.case).order_by('pk'))
+    require_control(actor, work)
+    if work.definition in {'delivery-go-live/v1', 'pmo-weekly-report/v1'} and actor.pk != work.actor_id:
+        require(actor, work.case, 'factory.manage')
+    profile(work, recovery=True)
+
+    if work.definition == 'planning/v1':
+        jobs = ApprovalRouteJob.objects.filter(request__case=work.case, intent__factory_execution__work=work.pk)
+    elif work.definition == 'rfp-response/v1':
+        from .factory_rfp import native_publications
+        jobs = PublicationJob.objects.filter(publication__in=native_publications(work))
+    else:
+        jobs = PublicationJob.objects.filter(publication__factory_work=work)
+    current = jobs.select_for_update(of=('self',)).filter(pk=job.pk).first()
+    if not current or current.status not in {'unknown', 'held', 'confirmed', 'pending'}:
+        raise ValidationError('CONFLICT: original operation changed or is still owned by a worker')
+    if current.status == 'confirmed':
+        receipt = (InternalApprovalRoutingAdapter().lookup(current) if isinstance(current, ApprovalRouteJob)
+                   else InternalPublicationAdapter().lookup(current.publication))
+        if not receipt:
+            raise ValidationError('The original confirmed operation requires its exact receipt.')
+    if current.status == 'pending' and not (isinstance(current, ApprovalRouteJob) and
+            Audit.objects.filter(case=work.case, action='approval.route_absence_reconciled',
+                                 data__job=current.pk, data__fence=current.fence - 1, data__status='pending').exists()):
+        raise ValidationError('CONFLICT: original operation was requeued during reconciliation')
+    work.status = cancellation_status(work) if work.cancel_requested else {
+        'unknown': 'waiting_effect', 'held': 'blocked', 'confirmed': 'ready', 'pending': 'ready',
+    }[current.status]
+    work.finding = current.error[:300] if current.status in {'unknown', 'held'} else ''
+    work.observation_hash = ''
+    work.revision += 1
+    work.save()
+    if work.status == 'ready':
+        from .factory_progress import wake_waiting
+        wake_waiting(work.pk)
+    return work
+
 
 def reconcile(actor,work_id,expected):
     if Work.objects.filter(pk=work_id,definition='pmo-minutes/v1').exists():

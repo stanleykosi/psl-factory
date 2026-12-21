@@ -347,26 +347,22 @@ def reassess(actor,work_id,expected,reason):
     return work
 
 def reconcile(actor,work_id,expected):
-    from .factory import access,cancellation_status
+    from .factory import access
     from apps.documents.delivery import run_publication_once
     with transaction.atomic():
-        work=Work.objects.select_for_update().select_related('case').get(pk=work_id,definition=DEFINITION)
+        work=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id,definition=DEFINITION)
         access(actor,work.case,'factory.execute',DEFINITION)
         from .factory_execution import require_control
         require_control(actor,work)
         if work.revision!=expected or work.lease_until and work.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh after the current worker stops')
-        job=PublicationJob.objects.filter(publication__factory_work=work,status='unknown').order_by('pk').first()
+        job=PublicationJob.objects.filter(publication__factory_work=work).filter(Q(status='unknown') | Q(status='leased', lease_until__lte=timezone.now())).order_by('pk').first()
         if not job:raise ValidationError('No exact uncertain factory publication to reconcile')
         event(actor,work.case,'factory.reconciliation_requested',work=work.pk,publication_job=job.pk)
     # Lookup is first. A missing local receipt still reaches the original native scope
     # guard before any send; this command grants no replacement authority.
     run_publication_once(case_id=work.case_id,job_id=job.pk)
-    with transaction.atomic():
-        work=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        work.status=cancellation_status(work) if work.cancel_requested else 'waiting_effect' if job.status=='unknown' else 'blocked' if job.status=='held' else 'ready'
-        work.finding='Original client delivery remains uncertain' if job.status=='unknown' else job.error if job.status=='held' else ''
-        work.observation_hash='';work.revision+=1;work.save()
-    return work
+    from .factory import finish_reconciliation
+    return finish_reconciliation(actor, work, job)
 
 @transaction.atomic
 def decide(actor,work_id,expected,kind,target,verdict,evidence_id,note):

@@ -9,6 +9,9 @@ Branch `fix/schedules-line-page`. Production work 18: "Prepare the schedules" op
 - **Cause of "rule review missing: account maps":** Setup saves each version of the account maps, including one carried to a new month, without a review of that exact version, and the mapping's source confirmation on the hub reviews the source only. The check wants a review of the maps version in force. Confirming the mapping on the hub now also reviews the account maps (same authority checks; a person who may not review them is not asked, and nothing is recorded). A mapping confirmed before this change asks to be confirmed again, once.
 - **Report checks:** Setup › Finance rules › Management accounts now holds the source-total check (required or not, allowed difference, allowed business unit difference) as a new version of the month's convention. Nothing is set or defaulted; they read "Not set · PSL to confirm" until Finance enters them, and the schedules name them.
 - **P38:** the hub's "Confirm the account mapping" panel lists the drafted mapping read only (unmapped accounts first) under "See the N accounts Chidi mapped".
+## 21 December 2026 · PMO and Workflows audit H01-H10
+
+On fix/audit-pmo-p0, fenced internal Finance delivery, pinned planning routing to the effective binding, added audited inbox absence checks, ordered client feedback locks and protected background claims. Corrected archives can reserve successor copies. Five reconciliation paths recheck current work and receipts. Recovery no longer locks all cases. Idle stops settle immediately and outstanding stops use background observation. Merged Support sources retain history and reject new message identities.
 
 ## 21 December 2026 · Ledger and hub polish (API 1.152.0)
 

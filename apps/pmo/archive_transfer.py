@@ -113,13 +113,16 @@ def reserve(actor, work_id, expected, case_expected, selected_ids):
     if not isinstance(selected_ids, list) or not required.issubset(selected_ids):
         raise ValidationError('Include every document in the current reviewed archive inventory.')
     files = file_manifest(work, selected_ids, value)
-    manifest = {'protocol': 'project-file-archive/v1', 'archive_id': archive.pk,
+    manifest = {'protocol': 'project-file-archive/v1', 'archive_id': archive.pk, 'source_head': work.source_head_id,
                 'configuration_id': configuration.pk, 'operator_id': operator.pk,
                 'destination': project_archive.destination(value), 'files': files}
     sha = digest(manifest)
     old = work.file_archives.order_by('-pk').first()
-    if old and old.sha256 == sha:
-        return old
+    if old and matches_inventory(old, work, archive.pk):
+        # Replaying a pre-upgrade reservation must not duplicate its files.
+        if old.sha256 == sha or ('source_head' not in old.manifest and
+                                 old.sha256 == digest({k: v for k, v in manifest.items() if k != 'source_head'})):
+            return old
     if ArchiveCopyJob.objects.filter(file__plan__work=work, status__in=['pending', 'unknown', 'leased']).exists():
         raise ValidationError('Check and settle the original file attempts before starting another archive plan.')
     plan = ArchiveCopyPlan.objects.create(work=work, archive=archive, configuration=configuration,
@@ -179,7 +182,7 @@ def authorize_file(file, actor, *, lookup):
         configuration, current, operator = rules(case)
         if configuration.pk != file.plan.configuration_id or current != value or operator.pk != actor.pk:
             raise ValidationError('Review the current archive operator and store rule before copying files.')
-        if native_archive(work, actor).pk != file.plan.archive_id:
+        if not matches_inventory(file.plan, work, native_archive(work, actor).pk):
             raise ValidationError('The reviewed archive inventory changed before file copying.')
     return value
 
@@ -296,6 +299,14 @@ def retry_missing(actor, job_id, expected):
     return job
 
 
+def matches_inventory(plan, work, archive_id):
+    # Legacy manifests bind the index only. A later correction must not revive them.
+    head = plan.manifest.get('source_head')
+    if head is None:
+        return plan.archive_id == archive_id and work.source_head.created_at <= plan.created_at
+    return plan.archive_id == archive_id and head == work.source_head_id
+
+
 @read_observation
 def projection(actor, work):
     require(actor, work.case, 'delivery.read')
@@ -351,7 +362,7 @@ def projection(actor, work):
         retry_actor_id = operator.pk
         if configuration.pk != plan.configuration_id:
             raise ValidationError('The archive store rule changed.')
-        if native_archive(work, actor).pk != plan.archive_id:
+        if not matches_inventory(plan, work, native_archive(work, actor).pk):
             raise ValidationError('The source inventory changed.')
         if len(visible) != len({file.evidence_id for file in files}):
             raise ValidationError('The file source permissions changed.')

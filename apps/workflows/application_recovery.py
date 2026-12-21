@@ -24,9 +24,12 @@ PLAN = obj({k: REF for k in ['source_ref', 'target_ref', 'key_ref']})
 
 def access(actor, case, action='read', locked=False):
     if locked:
-        list(Case.objects.select_for_update().order_by('pk'))
+        # Serialize plan changes on the recovery workspace only. The exported
+        # snapshot checks the approved case list again before pg_dump.
+        Case.objects.select_for_update().get(pk=case.pk)
         list(get_user_model().objects.select_for_update().filter(pk=actor.pk))
-        list(Grant.objects.select_for_update().filter(user=actor).order_by('pk'))
+        list(Grant.objects.select_for_update().filter(user=actor).filter(
+            Q(case=case) | Q(action='recovery.database')).order_by('pk'))
         actor.refresh_from_db()
     require(actor, case, 'case.read')
     require(actor, case, 'recovery.' + action)
@@ -195,43 +198,77 @@ def retry(actor, case_id, job_id):
 
 
 def run_once():
-    with transaction.atomic():
-        j = Job.objects.select_for_update(skip_locked=True).filter(Q(status__in=['pending', 'unknown']) | Q(status='leased', lease_until__lt=timezone.now())).order_by('pk').first()
-        if not j:
+    # A dedicated session serializes native effects, including after lease expiry.
+    # Closing it releases the advisory lock even on process interruption.
+    with native.connect() as guard:
+        guard.autocommit = True
+        if not guard.execute("SELECT pg_try_advisory_lock(hashtext('psl.application_recovery'), 1)").fetchone()[0]:
             return False
-        j.status = 'leased'
-        j.fence += 1
-        j.attempts += 1
-        j.lease_until = timezone.now() + timedelta(seconds=j.intent['rules']['lease_seconds'])
-        j.save(update_fields=['status', 'fence', 'attempts', 'lease_until'])
-        job_id, fence = j.pk, j.fence
+        return _run_serialized()
+
+
+def _owned(job_id, fence):
+    job = Job.objects.select_for_update(of=('self',)).select_related('plan__case', 'actor').get(pk=job_id)
+    if job.status == 'leased' and job.fence == fence and job.lease_until > timezone.now():
+        return job
+
+
+def _authorize_effect(job):
+    ids = access(job.actor, job.plan.case, 'operate', locked=True)
+    _, rules_now = rules(job.plan)
+    principal(job.actor, job.plan, 'operate', rules_now)
+    if authorization(job.plan) != job.intent['pin'] or rules_now != job.intent['rules']:
+        raise ValidationError('Current policy/review differs; explicit successor required')
+    if ids != job.intent['case_ids']:
+        raise ValidationError('Source case inventory changed')
+
+
+def _run_serialized():
     with transaction.atomic():
-        j = Job.objects.select_for_update().select_related('plan__case', 'actor').get(pk=job_id)
-        if j.fence != fence or j.status != 'leased':
-            return True
-        try:
-            receipt = lookup(j)  # Reconcile committed exact effects before authority/budget.
-            if receipt is None:
-                access(j.actor, j.plan.case, 'operate', locked=True)
-                _, v = rules(j.plan)
-                principal(j.actor, j.plan, 'operate', v)
-                if authorization(j.plan) != j.intent['pin'] or v != j.intent['rules']:
-                    raise ValidationError('Current policy/review differs; explicit successor required')
-                if j.attempts > v['max_attempts']:
+        job = Job.objects.select_for_update(skip_locked=True).filter(
+            Q(status__in=['pending', 'unknown']) | Q(status='leased', lease_until__lt=timezone.now())
+        ).order_by('pk').first()
+        if not job:
+            return False
+        job.status = 'leased'
+        job.fence += 1
+        job.attempts += 1
+        job.lease_until = timezone.now() + timedelta(seconds=job.intent['rules']['lease_seconds'])
+        job.save(update_fields=['status', 'fence', 'attempts', 'lease_until'])
+        job_id, fence = job.pk, job.fence
+    try:
+        # A previously committed physical result remains a fact after revocation.
+        receipt = lookup(job)
+        creating = receipt is None
+        if creating:
+            with transaction.atomic():
+                job = _owned(job_id, fence)
+                if not job:
+                    return True
+                _authorize_effect(job)
+                if job.attempts > job.intent['rules']['max_attempts']:
                     raise ValidationError('Original attempt budget exhausted')
-                if access(j.actor, j.plan.case, 'operate') != j.intent['case_ids']:
-                    raise ValidationError('Source case inventory changed')
-                if j.kind == 'archive':
-                    receipt = native.archive(j.intent)
-                else:
-                    original = Job.objects.get(pk=j.intent['archive_job'], plan=j.plan, kind='archive', status='confirmed')
-                    receipt = native.restore(j.intent, original.intent)
-            finish(j, receipt)
-        except (ValidationError, PermissionDenied, OSError, psycopg.Error) as exc:
-            j.status = 'held'
-            # NativeArchiveHold contains code-owned constant messages only, never stderr.
-            j.error = ('native: ' + exc.messages[0])[:120] if isinstance(exc, native.NativeArchiveHold) else 'native_recovery_held'
-            j.save(update_fields=['status', 'error'])
+            if job.kind == 'archive':
+                receipt = native.archive(job.intent)
+            else:
+                original = Job.objects.get(pk=job.intent['archive_job'], plan=job.plan, kind='archive', status='confirmed')
+                receipt = native.restore(job.intent, original.intent)
+            if not receipt or lookup(job) != receipt:
+                raise ValidationError('The physical recovery receipt could not be verified')
+        with transaction.atomic():
+            job = _owned(job_id, fence)
+            if job:
+                if creating:
+                    _authorize_effect(job)
+                finish(job, receipt)
+    except (ValidationError, PermissionDenied, OSError, psycopg.Error) as exc:
+        with transaction.atomic():
+            job = _owned(job_id, fence)
+            if job:
+                job.status = 'held'
+                # Only code-owned messages may be published, never native stderr.
+                job.error = ('native: ' + exc.messages[0])[:120] if isinstance(exc, native.NativeArchiveHold) else 'native_recovery_held'
+                job.save(update_fields=['status', 'error'])
     return True
 
 

@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 21 December 2026 · PMO and Workflows audit H01-H10
+
+On Windows, Django 5.2.18 and isolated PostgreSQL 16.15 with 527 migrations, 38 distinct tests passed across runs. These included 14 new H01-H10 regressions, both previous wake-race tests, seven previous application recovery tests and 15 related planning, archive, RFP, go-live, reporting, commercial, API and cancellation tests. The first warm-up process loaded pre-edit modules and failed two imports. Fresh processes passed both. Two native restore tests failed under concurrent load and passed separately with unchanged timeouts. The temporary cluster used fsync and synchronous_commit off for the final runs, so these tests do not establish power-loss durability. The planning API handoff failed on Windows strftime and passed after a portable date change. Django check and in-memory compilation of all 28 changed Python files passed. Synthetic fixtures, real native pg_dump and isolated restores. No live-provider evaluation or full suite.
+
 ## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
 
 Local: vitest `tests/ledger-stations.test.tsx`, `tests/ledger-later-stations.test.tsx`, `tests/finance-month-hub.test.tsx`, `tests/ledger-source-live.test.tsx`, `tests/ledger-source.test.tsx` (5 files, 145 passed); `npx tsc --noEmit` and eslint on the changed frontend files passed. Backend test modules changed (`tests.test_finance_lead_guards`, `tests.test_finance_month_books`, `tests.test_finance_month_hub`, `tests.test_bank_receipt_capture`) compile and import under Django; they were not run locally because free disk fell below 2 GB. GitHub CI runs the full suite on PostgreSQL.

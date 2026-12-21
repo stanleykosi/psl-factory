@@ -74,6 +74,35 @@ class SupportFlowTests(TestCase):
   f=self.f;old=SupportCase.objects.create(case=f['case'],channel='legacy',external_ref='legacy-1',first_response_at=f['t']);i=capture(f);d.link(f['actor'],f['case'].pk,i.pk,f['e']['support_triage'].pk);d.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk)
   with self.assertRaises(ValidationError):d.start(f['actor'],f['case'].pk,f['actor'].pk,f['e']['support_start'].pk,timezone.now().isoformat())
   flow=copy.deepcopy(f['v']['flow']);flow['migration_mode']='reviewed_legacy_adoption';policy(f,FLOW,flow);d.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk);w=d.start(f['actor'],f['case'].pk,f['actor'].pk,f['e']['support_migration'].pk,timezone.now().isoformat());self.assertEqual(w.payload['legacy_first_response_at'],f['t'].isoformat());self.assertEqual(d.metrics(f['case'])['finding'],'legacy_event_coverage_incomplete')
+ def test_merged_source_cannot_claim_another_message_identity(self):
+  f=self.f;g=fixture('canonical',people=[f['actor'],f['reviewer'],f['specialist']])
+  ready(f);ready(g)
+  d.merge(f['actor'],f['case'].pk,g['case'].pk,f['e']['support_merge'].pk,timezone.now().isoformat())
+  message={'message_ref':'post-merge-message'}
+  with self.assertRaisesMessage(ValidationError,'canonical case'):capture(f,message)
+  self.assertFalse(SupportIntake.objects.filter(message_ref=message['message_ref']).exists())
+  intake=capture(g,message)
+  link=d.link(g['actor'],g['case'].pk,intake.pk,g['e']['support_triage'].pk)
+  self.assertEqual(link.case_id,g['case'].pk)
+  self.assertEqual(d.stranded_intakes(f['actor'],f['case']),[])
+  # Reproduce a historical row from before the merged-source capture guard.
+  payload=dict(f['v']['message'],message_ref='historical-orphan')
+  orphan=SupportIntake.objects.create(case=f['case'],actor=f['actor'],tenant=f['case'].tenant,
+   evidence=evidence(f,'support_intake',payload),channel=payload['channel'],message_ref=payload['message_ref'],
+   payload=payload,sha256=d.digest(payload))
+  self.assertEqual(d.stranded_intakes(f['actor'],f['case']),[orphan.pk])
+  Grant.objects.filter(user=f['actor'],case=f['case'],action='support.triage').update(active=False)
+  with self.assertRaises(PermissionDenied):d.stranded_intakes(f['actor'],f['case'])
+
+ def test_merge_does_not_orphan_a_message_captured_before_the_merge_lock(self):
+  f=self.f;g=fixture('waiting-target',people=[f['actor'],f['reviewer'],f['specialist']])
+  ready(f);ready(g)
+  intake=capture(f,{'message_ref':'awaiting-triage'})
+  with self.assertRaisesMessage(ValidationError,'unlinked messages'):
+   d.merge(f['actor'],f['case'].pk,g['case'].pk,f['e']['support_merge'].pk,timezone.now().isoformat())
+  self.assertFalse(SupportMerge.objects.filter(source=f['case']).exists())
+  self.assertEqual(d.link(f['actor'],f['case'].pk,intake.pk,f['e']['support_triage'].pk).intake_id,intake.pk)
+
  def test_same_identity_merge_preserves_both_case_histories_and_rights(self):
   f=self.f;g=fixture('merge',people=[f['actor'],f['reviewer'],f['specialist']]);ready(f);ready(g);m=d.merge(f['actor'],f['case'].pk,g['case'].pk,f['e']['support_merge'].pk,timezone.now().isoformat());self.assertEqual(m.target_id,g['case'].pk);self.assertEqual(d.head(f['case']).state,'merged');self.assertEqual(d.head(g['case']).state,'received');self.assertEqual(SupportEvent.objects.count(),3)
   with self.assertRaises(ValidationError):act(f,'investigate')

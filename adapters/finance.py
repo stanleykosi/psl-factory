@@ -17,15 +17,20 @@ class InternalFinanceAdapter:
         return str(record.pk) if record else None
 
     @transaction.atomic
-    def deliver(self, job):
+    def deliver(self, job, *, fence=None):
+        from apps.workflows.models import Outbox
+        from apps.workflows.services import check_fence
         from apps.core.models import Case
         from apps.identity.models import Grant
         from apps.workflows.readiness import gate
         case=Case.objects.select_for_update().get(pk=job.case_id)
         list(Grant.objects.select_for_update().filter(case=case).order_by('pk'))
         from apps.workflows.factory_go_live_milestone import authorize_dispatch
+        expected = job.fence if fence is None else fence
+        job = Outbox.objects.select_for_update().get(pk=job.pk, case=case)
         authorize_dispatch(job, case, locked=True)
         gate(case,'handoff')
+        check_fence(job, expected)
         record, _ = Handoff.objects.get_or_create(milestone=job.milestone,
             defaults={'case': job.case, 'operation_key': job.operation_key, 'payload': job.payload})
         if record.operation_key != job.operation_key or record.payload != job.payload:
