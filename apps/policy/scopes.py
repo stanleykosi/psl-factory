@@ -56,24 +56,31 @@ def values(config, *, budget=None):
     return reference_values(config, budget=budget)
 
 
-def source_health(source, at=None, *, budget=None):
+def source_health(source, at=None, *, budget=None, prefetched=None):
     from .services import validate_envelope
     mutex(source)
     at = at or timezone.now()
-    current = state(source)
+    current = prefetched['state'] if prefetched is not None else state(source)
     if current == 'revoked':
         return 'REVOKED'
     if current != 'active':
         return 'INVALID'
-    head = family(source).filter(states__state__in=['active', 'revoked']).only('id').order_by('-revision').first()
-    if head.pk != source.pk:
-        return 'INVALID'
+    if prefetched is not None and 'head_pk' in prefetched:
+        if prefetched['head_pk'] != source.pk:
+            return 'INVALID'
+    else:
+        head = family(source).filter(states__state__in=['active', 'revoked']).only('id').order_by('-revision').first()
+        if head.pk != source.pk:
+            return 'INVALID'
     try:
-        activated = source.states.filter(state='active').select_related('actor').latest('pk')
+        activated = (prefetched['activated'] if prefetched is not None and prefetched.get('activated') is not None
+                     else source.states.filter(state='active').select_related('actor').latest('pk'))
         authorized(activated.actor, source.configuration.case, 'policy.activate')
         descriptor(source.configuration, source.kind, source.ref)
         validate_envelope(source.configuration.case, source.configuration.envelope, runtime=True, budget=budget)
-        if source.configuration.states.order_by('-pk').first().state != 'validated':
+        config_state = (prefetched['config_state'] if prefetched is not None and 'config_state' in prefetched
+                        else source.configuration.states.order_by('-pk').first().state)
+        if config_state != 'validated':
             return 'INVALID'
         start = datetime.fromisoformat(source.configuration.envelope['effective_from'])
         end_raw = source.configuration.envelope.get('effective_until')

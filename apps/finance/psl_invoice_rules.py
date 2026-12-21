@@ -251,7 +251,7 @@ def _share(applier, home, component, wanted, decision):
 def _source(tenant, synthetic, component):
     from apps.policy.organisation_rules import active_sources
 
-    return next((s for s in active_sources(tenant, synthetic) if s.configuration.component == component), None)
+    return next((s for s in active_sources(tenant, synthetic, components=[component]) if s.configuration.component == component), None)
 
 
 def _source_matches(source, component, wanted):
