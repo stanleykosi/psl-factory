@@ -236,7 +236,9 @@ def confirm_maps(actor,work_id):
     data,_,parent,_=source(w,actor,False)
     if data['kind']!='income' or not parent:raise ValidationError('This schedule has no account mapping to confirm.')
     if not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):raise ValidationError('The account maps are already confirmed.')
-    try:made=month_books.confirm(actor,w.case,parent.result['period'])
+    try:made=month_books.confirm(actor,w.case,parent.result['period'],month_books.mapping_review(parent))
+    except month_books.MappingChanged:
+        raise ValidationError('The account mapping changed. Refresh the schedule and confirm again.') from None
     except PermissionDenied as exc:
         raise ValidationError('The review of the account maps must come from someone other than who set them.' if 'different reviewer' in str(exc) else
                                'You may not record the review of the account maps. Ask the Finance Lead.') from None
