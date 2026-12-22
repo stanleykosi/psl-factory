@@ -225,3 +225,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 21 Dec 19:36 Merged #445 on green (22/22).
 - 21 Dec 19:53 Production on 1.153.0 (#445). Decided: left the report checks unset (PSL business values). Decided: one builder for P40–P43 (P42 blocks clearing the maps review). Merge on green.
 - 22 Dec 15:28 The laptop slept overnight (woke 15:20). The P40–P43 builder's test run froze with 12 files changed and none committed. Told it to restart its tests and open the PR.
+- 22 Dec 15:50 Builder opened #449 (P40–P43; API 1.154.0): a confirm-the-maps button on the work 51 hold, a list of held accounts, a banner count, plain rows. Decided: accept its re-point through the intake head (needs factory.start, which the Finance Lead has) rather than correct (needs factory.manage); check it live. Merge on green.
