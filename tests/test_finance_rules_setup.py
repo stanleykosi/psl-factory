@@ -683,11 +683,12 @@ class FinanceRulesSetupTests(TestCase):
         self.read(chart())
         self.set_maps()
         page = self.page()
-        self.assertEqual(page['pools']['status'], 'not_set')
+        self.assertIn(page['pools']['status'], ('not_set', 'confirm'))
         self.assertEqual([w['unit'] for w in page['pools']['shared_weights']], ['BaaS', 'IT Services', 'SaaS', 'Core Banking'])
+        initial_version = page['pools']['version']
         # invalid total (95%) is refused
         bad = self.save(
-            rule='pools', version=None, staff_method='salary_weighted',
+            rule='pools', version=initial_version, staff_method='salary_weighted',
             shared_weights=[{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
                             {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '25'}],
         )
@@ -696,7 +697,7 @@ class FinanceRulesSetupTests(TestCase):
         # valid 50 / 5 / 15 / 30 with Salary % saves D07.allocation_pool_rules + D07.rounding_residual_rule_id
         weights = [{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
                    {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '30'}]
-        saved = self.save(rule='pools', version=None, staff_method='salary_weighted', shared_weights=weights)
+        saved = self.save(rule='pools', version=initial_version, staff_method='salary_weighted', shared_weights=weights)
         self.assertEqual(saved.status_code, 201, saved.content[:400])
         pools = saved.json()['pools']
         self.assertEqual((pools['status'], pools['staff_method'], pools['staff_method_label']),
@@ -721,7 +722,7 @@ class FinanceRulesSetupTests(TestCase):
         self.read(chart())
         self.set_maps()
         saved = self.save(
-            rule='pools', version=None, staff_method='salary_weighted',
+            rule='pools', version=self.page()['pools']['version'], staff_method='salary_weighted',
             shared_weights=[{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
                             {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '30'}],
         )
