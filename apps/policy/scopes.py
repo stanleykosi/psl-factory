@@ -58,10 +58,14 @@ def descriptor(config, kind, ref):
     raise ValidationError('Scope must identify this tenant, project, service or recorded SOW')
 
 
-def values(config, *, budget=None):
+def inline_value(config):
     from .registry import PROJECT_USE_COMPONENTS
+    return config.component == 'D04.iana_timezone' or config.component in PROJECT_USE_COMPONENTS
+
+
+def values(config, *, budget=None):
     from .services import reference_values
-    if config.component == 'D04.iana_timezone' or config.component in PROJECT_USE_COMPONENTS:
+    if inline_value(config):
         return [config.envelope['value']]
     return reference_values(config, budget=budget)
 
@@ -130,7 +134,7 @@ def create(actor, configuration_id, kind, ref, binding_paths):
 
 @transaction.atomic
 def transition(actor, source_id, target):
-    from .services import validate_envelope
+    from .services import require_effective_replacement, validate_envelope
     source = ScopeVersion.objects.select_related('configuration__case').get(pk=source_id)
     case = Case.objects.select_for_update().get(pk=source.configuration.case_id)
     authorized(actor, case, 'policy.activate' if target in ['active', 'revoked'] else 'policy.configure')
@@ -152,6 +156,8 @@ def transition(actor, source_id, target):
         active = [other for other in family(source).exclude(pk=source.pk) if state(other) == 'active']
         if source.kind == 'organization' and len(active) > 1:
             raise ValidationError('Conflicting active organisation sources require review.')
+        if active:
+            require_effective_replacement(source.configuration)
         for other in active:
             ScopeState.objects.create(source=other, state='superseded', actor=actor)
     ScopeState.objects.create(source=source, state=target, actor=actor)
@@ -182,7 +188,7 @@ def apply(actor, source_id, case_id, decision_id, bindings):
         cross_case=case.pk != source.configuration.case_id)
     envelope = dict(source.configuration.envelope, subject_scope={'kind':'project' if case.kind == 'project' else 'service', 'ref':str(case.pk)},
         evidence_refs=[f'evidence:{decision.pk}'], human_decision_ref=f'evidence:{decision.pk}')
-    if source.configuration.component == 'D04.iana_timezone':
+    if inline_value(source.configuration):
         envelope['value'] = bound[0]
     else:
         from .models import RegisteredReference

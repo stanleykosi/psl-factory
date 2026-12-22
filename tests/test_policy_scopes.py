@@ -40,6 +40,53 @@ def source_version(actor,case,evidence,kind='organization',ref=None,paths=None,e
 
 
 class PolicyScopeTests(TestCase):
+    def test_scheduled_first_version_is_allowed_but_cannot_displace_an_active_version_early(self):
+        future = (timezone.now() + timedelta(days=1)).isoformat()
+        for case, evidence in ((self.s, self.se), (self.t, self.te)):
+            if case == self.t:
+                current = activate(self.a, case, COMPONENT, 'UTC', evidence)
+            env = envelope(case, COMPONENT, 'Africa/Lagos', evidence)
+            env['effective_from'] = future
+            config = save_draft(self.a, case.pk, env)
+            transition(self.a, config.pk, 'validated')
+            if case == self.s:
+                transition(self.a, config.pk, 'active')
+                self.assertEqual(resolve(COMPONENT, case).status, 'MISSING')
+                self.assertEqual(resolve(COMPONENT, case, at=timezone.now() + timedelta(days=2)).configuration, config)
+            else:
+                with self.assertRaisesMessage(ValidationError, 'Wait until'):
+                    transition(self.a, config.pk, 'active')
+                self.assertEqual(resolve(COMPONENT, case).configuration, current)
+                self.assertEqual(config.states.order_by('-pk').first().state, 'validated')
+
+    def test_future_scope_cannot_supersede_a_live_source(self):
+        source, current = self.applied()
+        env = envelope(self.s, COMPONENT, 'UTC', self.se)
+        env['effective_from'] = (timezone.now() + timedelta(days=1)).isoformat()
+        with self.assertRaisesMessage(ValidationError, 'Wait until'):
+            source_version(self.a, self.s, self.se, env=env)
+        self.assertEqual(scopes.state(source), 'active')
+        self.assertEqual(resolve(COMPONENT, self.t).configuration, current)
+
+    def test_apply_inline_project_permission_without_artifact_lookup(self):
+        component = 'OPS.payroll_chat_totals'
+        value = {'fields': ['eligible_total'], 'audience': 'current_acknowledged_recipient', 'delivery': 'local_reply_only'}
+        src = source_version(self.a, self.s, self.se, env=envelope(self.s, component, value, self.se))
+        _, config = self.applied(src)
+        self.assertEqual(config.envelope['value'], value)
+        self.assertEqual(resolve(component, self.t).configuration, config)
+
+    def test_api_reference_lengths_follow_storage_limits(self):
+        self.client.force_login(self.a)
+        path = f'/api/v1/setup/{self.s.pk}/policy-configurations/references'
+        body = {'case_revision': rev(self.s), 'ref': 'r' * 150, 'schema_ref': 'schema:' + 's' * 193,
+                'content': {}, 'evidence_id': self.se.pk}
+        for field in ('ref', 'schema_ref'):
+            response = self.client.post(path, body | {field: body[field] + 'x'}, content_type='application/json')
+            self.assertEqual(response.status_code, 422, response.content)
+        response = self.client.post(path, body, content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+
     def test_resolution_metadata_is_bounded_and_commands_recheck_state(self):
         from apps.core.read_observation import observation_scope
         from apps.policy.services import _resolution_candidate, _latest_state

@@ -19,6 +19,11 @@ from .models import Template, TemplateFile
 from .template_access import visible_templates
 
 
+MAX_MEMBERS = 750
+MAX_MEMBER_BYTES = 12_000_000
+MAX_EXPANDED_BYTES = 65_000_000
+
+
 def fingerprint(file):
     if not 0 < file.size <= LIMIT or len(file.name) > 160:
         raise ValidationError('Choose a file up to 5 MiB with a filename up to 160 characters.')
@@ -29,7 +34,14 @@ def fingerprint(file):
         elif suffix in {'.docx', '.xlsx'}:
             member = 'word/document.xml' if suffix == '.docx' else 'xl/workbook.xml'
             with ZipFile(file) as archive:
-                if '[Content_Types].xml' not in archive.namelist() or member not in archive.namelist():
+                files = archive.infolist()
+                names = set(archive.namelist())
+                if (len(files) > MAX_MEMBERS or len(names) != len(files)
+                        or sum(part.compress_size for part in files) > LIMIT
+                        or sum(part.file_size for part in files) > MAX_EXPANDED_BYTES
+                        or any(part.file_size > MAX_MEMBER_BYTES or part.flag_bits & 1 for part in files)):
+                    raise ValidationError('The template contains duplicate, encrypted or oversized contents.')
+                if '[Content_Types].xml' not in names or member not in names:
                     raise ValidationError('The file does not match its Word or Excel format.')
         else:
             raise ValidationError('Choose a Word, Excel or PDF file.')

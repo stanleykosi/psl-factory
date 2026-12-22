@@ -87,7 +87,12 @@ class ConsentTests(GrantFixture, TestCase):
         self.connect()
         status = self.client.get(BASE).json()
         self.assertEqual((status['company_name'], status['connected_by']), ('Sample', self.admin.get_full_name() or self.admin.username))
-        self.assertTrue(status['access_until'])
+        connection = IntuitConnection.objects.get()
+        self.assertEqual(oauth.describe(self.admin)['access_until'], connection.access_until)
+        self.assertEqual(connection.refresh_until - connection.access_until, timedelta(seconds=8640000 - 3600))
+        self.assertNotIn('refresh_until', status)
+        self.assertEqual(timezone.datetime.fromisoformat(status['access_until']).replace(microsecond=0),
+                         connection.access_until.replace(microsecond=0))
         self.assertTrue(status['connected_at'])
         self.assertFalse(status['waiting_at_intuit'])
         self.assertEqual(status['reads'], {'invoices': None, 'company': None, 'receivables': None})

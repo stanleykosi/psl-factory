@@ -99,6 +99,23 @@ def build_sample_tracker_xlsx(*, include_issue_id=False, include_project=False, 
 
 
 class IssueWorkbookUnitTests(SimpleTestCase):
+    def test_xml_rejects_dtd_and_entities_and_counts_all_expanded_parts(self):
+        original = template.build_blank_template()
+        with zipfile.ZipFile(BytesIO(original)) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        for dtd in (b'<!DOCTYPE workbook>', b'<!DOCTYPE workbook [<!ENTITY x "hidden">]>'):
+            stream = BytesIO()
+            with zipfile.ZipFile(stream, 'w') as archive:
+                for name, payload in parts.items():
+                    if name == 'xl/workbook.xml':
+                        payload = payload.replace(b'<workbook ', dtd + b'<workbook ', 1)
+                    archive.writestr(name, payload)
+            with self.assertRaisesMessage(ValidationError, 'workbook XML'):
+                template.parse_xlsx(stream.getvalue())
+        with patch.object(template, 'MAX_EXPANDED_BYTES', sum(map(len, parts.values())) - 1):
+            with self.assertRaisesMessage(ValidationError, 'safe size limit'):
+                template.parse_xlsx(original)
+
     def test_blank_template_is_clean_with_fixed_dropdowns_and_zero_rows(self):
         raw = template.build_blank_template()
         parsed = template.parse_xlsx(raw)

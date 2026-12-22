@@ -3,10 +3,11 @@ from datetime import date, timedelta
 from io import BytesIO
 import posixpath
 import re
-from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 import zipfile
 
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 from django.core.exceptions import ValidationError
 
 
@@ -27,6 +28,7 @@ TEMPLATE_COLUMNS = (
 )
 
 MAX_XLSX_BYTES = 25 * 1024 * 1024
+MAX_EXPANDED_BYTES = 65_000_000
 MAX_XML_ENTRY_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 1000
@@ -342,7 +344,23 @@ def _build_row(sheet_name, row_number, raw_row, columns, *, expected_project=Non
     return row
 
 
+def _xml(data):
+    return ET.fromstring(data, forbid_dtd=True, forbid_entities=True)
+
+
+class _WorkbookArchive(zipfile.ZipFile):
+    def __enter__(self):
+        files = self.infolist()
+        if sum(item.file_size for item in files) > MAX_EXPANDED_BYTES:
+            self.close()
+            raise ValidationError('The workbook exceeds the safe size limit.')
+        self.remaining = MAX_EXPANDED_BYTES
+        return super().__enter__()
+
+
 def _read_zip_member(archive, path, limit=MAX_XML_ENTRY_BYTES):
+    # Multiple sheets can point at the same part. Charge every expansion.
+    limit = min(limit, archive.remaining)
     info = archive.getinfo(path)
     if info.file_size > limit:
         raise ValidationError('The workbook exceeds the safe size limit.')
@@ -350,6 +368,7 @@ def _read_zip_member(archive, path, limit=MAX_XML_ENTRY_BYTES):
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValidationError('The workbook exceeds the safe size limit.')
+    archive.remaining -= len(data)
     return data
 
 
@@ -377,7 +396,7 @@ def _load_rich_cell_images(archive, names):
     }
     if not needed.issubset(names):
         return {}
-    meta_root = ET.fromstring(_read_zip_member(archive, 'xl/metadata.xml'))
+    meta_root = _xml(_read_zip_member(archive, 'xl/metadata.xml'))
     # Map futureMetadata XLRICHVALUE block index -> rvb i index
     rvb_indices = []
     for fm in meta_root.findall(f'.//{{{SHEET_NS}}}futureMetadata'):
@@ -404,7 +423,7 @@ def _load_rich_cell_images(archive, names):
     # Determine which <v> slot holds _rvRel:LocalImageIdentifier (default 0)
     image_key_slot = 0
     if 'xl/richData/rdrichvaluestructure.xml' in names:
-        struct_root = ET.fromstring(_read_zip_member(archive, 'xl/richData/rdrichvaluestructure.xml'))
+        struct_root = _xml(_read_zip_member(archive, 'xl/richData/rdrichvaluestructure.xml'))
         first_struct = struct_root.find(f'{{{RICH_NS}}}s')
         if first_struct is not None:
             for slot, k in enumerate(first_struct.findall(f'{{{RICH_NS}}}k')):
@@ -412,7 +431,7 @@ def _load_rich_cell_images(archive, names):
                     image_key_slot = slot
                     break
 
-    rv_root = ET.fromstring(_read_zip_member(archive, 'xl/richData/rdrichvalue.xml'))
+    rv_root = _xml(_read_zip_member(archive, 'xl/richData/rdrichvalue.xml'))
     rv_to_rel_idx = []
     for rv in rv_root.findall(f'{{{RICH_NS}}}rv'):
         vals = rv.findall(f'{{{RICH_NS}}}v')
@@ -424,12 +443,12 @@ def _load_rich_cell_images(archive, names):
         else:
             rv_to_rel_idx.append(None)
 
-    rel_list_root = ET.fromstring(_read_zip_member(archive, 'xl/richData/richValueRel.xml'))
+    rel_list_root = _xml(_read_zip_member(archive, 'xl/richData/richValueRel.xml'))
     rel_ids = [
         rel.attrib.get(f'{{{REL_NS}}}id')
         for rel in rel_list_root.findall(f'{{{RICH_REL_NS}}}rel')
     ]
-    rels_root = ET.fromstring(_read_zip_member(archive, 'xl/richData/_rels/richValueRel.xml.rels'))
+    rels_root = _xml(_read_zip_member(archive, 'xl/richData/_rels/richValueRel.xml.rels'))
     rid_to_path = {
         rel.attrib['Id']: _resolve_rel_target('xl/richData', rel.attrib['Target'])
         for rel in rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
@@ -453,7 +472,7 @@ def _load_drawing_images(archive, names, sheet_path):
     rels_path = posixpath.join(sheet_dir, '_rels', f'{sheet_file}.rels')
     if rels_path not in names:
         return {}
-    rels_root = ET.fromstring(_read_zip_member(archive, rels_path))
+    rels_root = _xml(_read_zip_member(archive, rels_path))
     drawing_targets = [
         _resolve_rel_target(sheet_dir, rel.attrib['Target'])
         for rel in rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
@@ -467,13 +486,13 @@ def _load_drawing_images(archive, names, sheet_path):
         draw_rels_path = posixpath.join(draw_dir, '_rels', f'{draw_file}.rels')
         if draw_rels_path not in names:
             continue
-        draw_rels_root = ET.fromstring(_read_zip_member(archive, draw_rels_path))
+        draw_rels_root = _xml(_read_zip_member(archive, draw_rels_path))
         rid_to_media = {
             rel.attrib['Id']: _resolve_rel_target(draw_dir, rel.attrib['Target'])
             for rel in draw_rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
             if 'Id' in rel.attrib and 'Target' in rel.attrib
         }
-        draw_root = ET.fromstring(_read_zip_member(archive, drawing_path))
+        draw_root = _xml(_read_zip_member(archive, drawing_path))
         for tag in ('twoCellAnchor', 'oneCellAnchor'):
             for anchor in draw_root.findall(f'{{{DRAW_NS}}}{tag}'):
                 frm = anchor.find(f'{{{DRAW_NS}}}from')
@@ -498,26 +517,26 @@ def parse_xlsx(data, *, project_reference=None):
         raise ValidationError('Upload a valid .xlsx workbook up to 25 MiB.')
     try:
         archive_stream = BytesIO(data)
-        with zipfile.ZipFile(archive_stream, 'r') as archive:
+        with _WorkbookArchive(archive_stream, 'r') as archive:
             names = set(archive.namelist())
             if 'xl/workbook.xml' not in names or 'xl/_rels/workbook.xml.rels' not in names:
                 raise ValidationError('Upload a valid Excel (.xlsx) issue tracker workbook.')
 
             shared_strings = []
             if 'xl/sharedStrings.xml' in names:
-                ss_root = ET.fromstring(_read_zip_member(archive, 'xl/sharedStrings.xml'))
+                ss_root = _xml(_read_zip_member(archive, 'xl/sharedStrings.xml'))
                 for si in ss_root.findall(f'{{{SHEET_NS}}}si'):
                     shared_strings.append(''.join(t.text or '' for t in si.findall(f'.//{{{SHEET_NS}}}t')))
 
             vm_to_media = _load_rich_cell_images(archive, names)
 
-            wb_rels_root = ET.fromstring(_read_zip_member(archive, 'xl/_rels/workbook.xml.rels'))
+            wb_rels_root = _xml(_read_zip_member(archive, 'xl/_rels/workbook.xml.rels'))
             rid_to_sheet = {
                 rel.attrib['Id']: _resolve_rel_target('xl', rel.attrib['Target'])
                 for rel in wb_rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
                 if 'Id' in rel.attrib and 'Target' in rel.attrib
             }
-            wb_root = ET.fromstring(_read_zip_member(archive, 'xl/workbook.xml'))
+            wb_root = _xml(_read_zip_member(archive, 'xl/workbook.xml'))
             sheets = wb_root.findall(f'.//{{{SHEET_NS}}}sheet')
             if not sheets:
                 raise ValidationError('The workbook has no worksheets.')
@@ -551,7 +570,7 @@ def parse_xlsx(data, *, project_reference=None):
                 if not sheet_path or sheet_path not in names:
                     continue
                 drawing_images = _load_drawing_images(archive, names, sheet_path)
-                ws_root = ET.fromstring(_read_zip_member(archive, sheet_path))
+                ws_root = _xml(_read_zip_member(archive, sheet_path))
                 xml_rows = ws_root.findall(f'.//{{{SHEET_NS}}}sheetData/{{{SHEET_NS}}}row')
                 if not xml_rows:
                     continue
@@ -643,7 +662,7 @@ def parse_xlsx(data, *, project_reference=None):
             return {'sheets': sheet_summaries, 'rows': parsed_rows}
     except zipfile.BadZipFile as exc:
         raise ValidationError('Upload a valid Excel (.xlsx) workbook.') from exc
-    except ET.ParseError as exc:
+    except (ET.ParseError, DefusedXmlException) as exc:
         raise ValidationError('The uploaded workbook XML could not be read.') from exc
 
 

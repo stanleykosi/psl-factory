@@ -39,6 +39,28 @@ class TrackerReaderTests(SimpleTestCase):
             with self.assertRaises(ValidationError):
                 pmo_trackers.jira(config, lambda url,auth: page)
 
+    def test_jira_limits_unique_pages_hidden_rows_and_late_success(self):
+        config = {'site': 'psl-example', 'project_id': '101', 'auth_env': 'PSL_PMO_FEED_AUTH_EXAMPLE'}
+        pages = iter([{'issues': [], 'nextPageToken': str(i)} for i in range(2)])
+        with patch.object(pmo_trackers, 'MAX_JIRA_PAGES', 2), self.assertRaises(ValidationError):
+            pmo_trackers.jira(config, lambda url, auth: next(pages))
+        hidden = issue('ENG-2')
+        hidden['fields']['security'] = {'id': 'private'}
+        pages = iter([{'issues': [hidden], 'nextPageToken': 'next'}, {'issues': [issue('ENG-1')], 'isLast': True}])
+        with patch.object(pmo_trackers, 'MAX_JIRA_ROWS', 1), self.assertRaisesMessage(ValidationError, 'issue limit'):
+            pmo_trackers.jira(config, lambda url, auth: next(pages))
+        with patch.object(pmo_trackers, 'monotonic', side_effect=[0, 0, pmo_trackers.JIRA_TIMEOUT_SECONDS]), \
+                self.assertRaisesMessage(ValidationError, 'time limit'):
+            pmo_trackers.jira(config, lambda url, auth: {'issues': [], 'isLast': True})
+
+    def test_jira_caps_transport_timeout_at_remaining_budget(self):
+        config = {'site': 'psl-example', 'project_id': '101', 'auth_env': 'PSL_PMO_FEED_AUTH_EXAMPLE'}
+        with patch.object(pmo_trackers, 'JIRA_TIMEOUT_SECONDS', 5), \
+                patch.object(pmo_trackers, 'monotonic', side_effect=[0, 3, 4, 4]), \
+                patch.object(pmo_trackers, 'read_json', return_value={'issues': [], 'isLast': True}) as read:
+            self.assertEqual(pmo_trackers.jira(config), [])
+            self.assertEqual(read.call_args.kwargs, {'timeout': 2})
+
     def test_workbook_scopes_rows_and_checks_headers(self):
         config = {'drive':'drive','item':'book','table':'issues','project_reference':'A','auth_env':'PSL_PMO_FEED_AUTH_EXAMPLE',
                   'columns':dict(project='Project', reference='ID', description='Issue', status='Status')}

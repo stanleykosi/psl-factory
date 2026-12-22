@@ -61,8 +61,8 @@ class Calculation:
         return v*scale if isinstance(v, Decimal) else None
 
     def check(self, label, a, b, action):
-        delta = money(a-b) if a is not None and b is not None else None
-        self.checks.append(dict(label=label, difference=delta, passed=delta is not None and Decimal(delta)==0,
+        delta = a - b if a is not None and b is not None else None
+        self.checks.append(dict(label=label, difference=money(delta), passed=delta == 0,
                                 action=action))
 
     def line(self, key, name, sheet, cell, scale=1, *, components=(), gap='', section='', expected=None):

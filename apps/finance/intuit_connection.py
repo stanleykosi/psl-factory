@@ -150,7 +150,7 @@ def describe(actor):
             'sample': cfg['synthetic'],
             'company_name': (row.company_name or None) if row and status != 'disconnected' else None,
             'connected_by': person(connected), 'connected_at': connected.created_at if connected else None,
-            'access_until': row.refresh_until if row and status == 'connected' else None,
+            'access_until': row.access_until if row and status == 'connected' else None,
             'waiting_at_intuit': bool(manage and row and row.pending_until and row.pending_until > timezone.now() and
                                       row.pending_actor_id == actor.pk and status in ('disconnected', 'reconnect_required')),
             'disconnected_by': person(disconnected), 'disconnected_at': disconnected.created_at if disconnected else None,
