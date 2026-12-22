@@ -227,13 +227,13 @@ class RoleScopedWorkTests(TestCase):
         # Same tenant, different classification: allowed.
         _, live_tok = staff.invite_person(live_admin, live_case.pk, 'live-pmo-head-split', 'Live PMO Head',
             'live-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
-        staff.accept(live_tok, PASSWORD)
+        live_head = staff.accept(live_tok, PASSWORD)
         # Same tenant and classification: blocked by both application check and PostgreSQL trigger.
         with self.assertRaises(ValidationError):
             staff.invite_person(live_admin, live_case.pk, 'extra-pmo-head-split', 'Extra PMO Head',
                 'extra-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
         extra_user = users.create_user('extra-pmo-head-direct')
-        extra_inv, _ = staff.invite_person(live_admin, live_case.pk, 'extra-pmo-member-tmp', 'Extra Member',
+        extra_inv, _ = staff.invite_person(live_head, live_case.pk, 'extra-pmo-member-tmp', 'Extra Member',
             'extra-tmp@example.test', rev(live_case), role='pmo-lead', mode='member', team_id=live_team.pk)
         with self.assertRaises(DatabaseError), transaction.atomic():
             StaffMembership.objects.create(case=live_case, user=extra_user, role='pmo-lead', mode='lead',
