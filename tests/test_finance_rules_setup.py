@@ -734,6 +734,9 @@ class FinanceRulesSetupTests(TestCase):
         cat_cfg = draft_finance_policy(self.f['actor'], self.case.pk, CATALOG, cat_rows, decision.pk, timezone.now() - timedelta(seconds=1))
         transition(self.f['actor'], cat_cfg.pk, 'validated')
         transition(self.f['actor'], cat_cfg.pk, 'active')
+        rnd_cfg = draft_finance_policy(self.f['actor'], self.case.pk, ROUNDING, books_rules.DEFAULT_ROUNDING, decision.pk, timezone.now() - timedelta(seconds=1))
+        transition(self.f['actor'], rnd_cfg.pk, 'validated')
+        transition(self.f['actor'], rnd_cfg.pk, 'active')
         configs = {
             CATALOG: resolve(CATALOG, self.case).configuration,
             POOLS: resolve(POOLS, self.case).configuration,
