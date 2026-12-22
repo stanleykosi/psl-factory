@@ -253,7 +253,18 @@ RELATIONSHIP = {'disaggregation': 'A breakdown row.', 'reclassification': 'Moved
 def income_row_words(row, body, names):
     """One income row in words: its account, its amount and what it is treated as."""
     accounts = ', '.join(names.get(a) or a for a in row.get('source_accounts') or []) or row['key']
-    return f"{accounts} · {row['amount']} {body.get('currency', '')}".rstrip() + ' · ' + RELATIONSHIP.get(row['relationship'], 'Treated as ' + row['relationship'].replace('_', ' ') + '.')
+    return f"{accounts} · {income_amount(row.get('amount'), body.get('currency'))} · " + RELATIONSHIP.get(row['relationship'], 'Treated as ' + row['relationship'].replace('_', ' ') + '.')
+
+
+def income_amount(amount, currency):
+    """An income row's amount as the rest of Finance writes money ("₦945,157", "−₦1,200.50", "USD 1,200"); an unreadable amount says so, never 0."""
+    from apps.pmo.sow_document import money
+
+    try:
+        value = Decimal(str(amount).replace(',', '').strip())
+    except (ArithmeticError, ValueError):
+        return 'Amount not available'
+    return ('−' if value < 0 and money(currency, abs(value)) != money(currency, Decimal(0)) else '') + money(currency, abs(value))
 
 
 def maps_to_confirm(actor, case, parent, body):

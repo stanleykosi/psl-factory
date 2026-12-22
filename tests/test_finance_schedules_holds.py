@@ -206,6 +206,8 @@ class SchedulesLineTests(TestCase):
             self.assertNotIn('Treated as', row['purpose'])
             self.assertIn('A breakdown row.', row['purpose'])
             self.assertRegex(row['purpose'], r'\d')
+            self.assertNotRegex(row['purpose'], r'\d\.\d\d\d* [A-Z]{3}\b')
+            self.assertRegex(row['purpose'], r'· [−₦$£€]|· [A-Z]{3} \d')
 
     def test_several_holds_are_counted_in_the_banner_never_joined_by_semicolons(self):
         work, api = self.started_unreviewed()
@@ -248,3 +250,15 @@ class SchedulesLineTests(TestCase):
         self.assertIn(refused.status_code, (403, 404))
         self.assertIsNone(self.page()['maps']['controls']['require_source_total'])
 
+
+
+class IncomeAmountWords(SimpleTestCase):
+    def test_amounts_read_like_the_rest_of_finance(self):
+        from apps.core.factory_api.finance_stations import income_amount
+
+        self.assertEqual(income_amount('-945157.00', 'NGN'), '−₦945,157')
+        self.assertEqual(income_amount('1200.50', 'NGN'), '₦1,200.50')
+        self.assertEqual(income_amount('1200.00', 'USD'), '$1,200')
+        self.assertEqual(income_amount('1200', 'CHF'), 'CHF 1,200')
+        self.assertEqual(income_amount(None, 'NGN'), 'Amount not available')
+        self.assertEqual(income_amount('abc', 'NGN'), 'Amount not available')
