@@ -40499,7 +40499,6 @@ export interface operations {
                 case_id: string;
                 kind: "input" | "run";
                 record_id: number;
-                        request_id: number;
             };
             cookie?: never;
         };
@@ -40513,6 +40512,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         record_id: number;
+                        request_id: number;
                         currency: string;
                         period: string;
                         /** @enum {string} */

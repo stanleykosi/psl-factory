@@ -56,9 +56,9 @@ export function useLoad<T>(read: () => Promise<T>, onDenied?: (error: ApiError) 
   }, [read, fail]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    const counter = generation;
     void reload(false);
-    return () => { generation.current++; };
+    return () => { counter.current++; };
   }, [reload]);
 
   return { state, reload: useCallback(() => reload(), [reload]), pending, fail,
