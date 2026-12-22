@@ -229,3 +229,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 22 Dec 16:00 Merged #449 on green (22/22).
 - 22 Dec 16:17 Production on 1.154.0 (#449). Not decided (needs the design engineer): P46 admin reviewer rule for the account maps (needs an admin sign-in) and P45 (no-postings accounts: no activity or unknown). Decided: small builder for P44 (naira formatting on schedule rows).
 - 22 Dec 16:18 Decided (P44): format the schedule row amounts on the server, in the sentence it already builds. No API schema change, unlike adding amount fields.
+- 22 Dec 16:43 As Design Engineer · Admin (the design engineer signed in): switched on reviewer list v8 (484), adding the account maps review for the Finance role, on owner decision 189. Next: Finance Lead confirms the maps on work 51.
