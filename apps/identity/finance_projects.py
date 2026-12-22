@@ -34,26 +34,10 @@ def within(actions):
     return bool(actions) and all(action in FINANCE_PROJECT_ACTIONS for action in actions)
 
 
-def finance_cases(actor):
-    """The projects whose current role assignment names this Finance Lead as Finance (primary keys).
-
-    Kept on the actor object, which a request loads afresh, and for the length of one read, as for the PM's projects.
-    """
-    named = getattr(actor, '_finance_projects', None)
-    if named is None:
-        from apps.core.read_observation import observed_value
-
-        named = [] if not getattr(actor, 'pk', None) else observed_value(('finance_projects', actor.pk), lambda: _named(actor))
-        actor._finance_projects = named
-    return named
-
-
-def _named(actor):
+def finance_cases(actor, case_id=None):
     from .pm_projects import role_named
 
-    memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role='finance-lead',
-                                                 mode='lead', case__kind='project')
-    return role_named(actor, memberships, FINANCE_ROLE)
+    return role_named(actor, 'finance-lead', 'lead', FINANCE_ROLE, case_id)
 
 
 def store_missing_grants(case, actor):
@@ -64,7 +48,7 @@ def store_missing_grants(case, actor):
     """
     from .models import Grant
 
-    if case.pk not in finance_cases(actor):
+    if case.pk not in finance_cases(actor, case.pk):
         return []
     if StaffMembership.objects.filter(case=case, user=actor).exists():
         return []
@@ -79,7 +63,6 @@ def store_missing_grants(case, actor):
         from apps.core.services import event
         event(actor, case, 'identity.finance_access_completed', actions=[*missing, *revive],
               reason='The project’s current role assignment names this Finance Lead as Finance.')
-        actor.__dict__.pop('_finance_projects', None)
     return [*missing, *revive]
 
 

@@ -14,7 +14,6 @@ from apps.core.views import accessible_case
 from apps.identity.factory_access import readable_cases
 from apps.identity import primary_roles, staff, staff_accounts, staff_profiles, staff_reactivation, teams
 from apps.identity.intake_models import TenantAuthority
-from apps.identity.models import Grant
 from apps.identity.staff_account_views import DepartureForm, roster_projection
 from apps.identity.staff_models import StaffAccountChange, StaffInvitation
 from apps.identity.staff_profile_views import person_projection
@@ -207,22 +206,14 @@ def admin_case(actor, case_id):
     return get_object_or_404(readable_cases(actor), pk=case_id)
 
 
-def scoped_person(actor, case, person_id):
-    config, _ = staff.authority(actor, case, 'allow_deactivation')
-    return get_object_or_404(Grant.objects.filter(case=case, user_id=person_id, active=True,
-        action__in=config.value['allowed_actions']).select_related('user').order_by('pk')[:1]).user
-
-
 @endpoint(response=obj({'revision': REVISION, 'person': PERSON, 'workspace': DEPARTURE_SCOPE}),
           summary='Review removal from this one workspace, including every open action handover')
 def workspace_departure(request, case_id, person_id):
     actor = request.user
     case = admin_case(actor, case_id)
-    user = scoped_person(actor, case, person_id)
-    items = list(staff.open_actions(case, person_id)[:101])
-    if len(items) > 100:
-        raise Problem(422, 'handover_required', 'Review the complete action inventory before removing access.')
-    form = WorkspaceDepartureForm(case, items, actor=actor)
+    scope = staff.prepare_departure(actor, case, person_id)
+    user, items = scope['person'], scope['items']
+    form = WorkspaceDepartureForm(scope, actor=actor)
     return {'revision': case.revision, 'person': person_payload(user), 'workspace': {'case_id': case.pk, 'name': case.title,
             'handover_pending': bool(staff.work_handover_findings(case, user)),
             'proofs': [{'id': value, 'name': label} for value, label in form.fields['evidence'].choices] if items else [],
@@ -237,7 +228,6 @@ def workspace_departure(request, case_id, person_id):
 def remove_workspace_access(request, case_id, person_id, *, body):
     actor = request.user
     case = admin_case(actor, case_id)
-    scoped_person(actor, case, person_id)
     replacements = {row['action_id']: row['successor_id'] for row in body['actions']}
     if len(replacements) != len(body['actions']):
         raise Problem(422, 'invalid_input', 'Choose one new owner for each open action.')

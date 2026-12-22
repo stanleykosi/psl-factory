@@ -34,6 +34,12 @@ def envelope_schema():
     for c in extra:
         schema['properties']['component_id']['enum'].append(c['id'])
         schema['allOf'].append({'if':{'properties':{'component_id':{'const':c['id']}}},'then':{'properties':{'slot_id':{'const':c['parent_decision_id']},'component_schema_ref':{'const':c['schema_ref']},'value':c['value_schema']}}})
+    # A D05 row can also pin the exact structured artifact. Retain the
+    # original list contract and version-one shorthand for existing policies.
+    rules = {rule['if']['properties']['component_id']['const']: rule['then']['properties']['value']
+             for rule in schema['allOf'] if 'component_id' in rule.get('if', {}).get('properties', {})}
+    appointments = rules['D05.role_principal_assignments']
+    appointments['items'] = {'oneOf': [appointments['items'], rules['D05.decision_action_matrix']]}
     return schema
 
 

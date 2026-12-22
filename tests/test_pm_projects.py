@@ -57,7 +57,7 @@ class ManagedProjectTests(TestCase):
         name_roles(cls.admin, cls.other, [{'role': 'PMO Lead', 'user_id': cls.pm.pk}])
 
     def fresh(self, user):
-        # A request loads the person afresh; the managed projects are kept on the loaded object.
+        # Simulate the fresh principal loaded for a new request.
         return get_user_model().objects.get(pk=user.pk)
 
     def allowed(self, user, case, action):

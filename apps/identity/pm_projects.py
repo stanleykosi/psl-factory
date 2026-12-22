@@ -61,73 +61,34 @@ def within(actions):
     return all(action in PM_PROJECT_ACTIONS or action.startswith(PM_PROJECT_PREFIXES) for action in actions)
 
 
-def managed_cases(actor):
-    """The projects whose current role assignment names this PMO member as PM (primary keys).
-
-    Kept on the actor object, which a request loads afresh, and for the length of one read, as for the payroll readers.
-    """
-    named = getattr(actor, '_pm_projects', None)
-    if named is None:
-        from apps.core.read_observation import observed_value
-
-        named = [] if not getattr(actor, 'pk', None) else observed_value(('pm_projects', actor.pk), lambda: _named(actor))
-        actor._pm_projects = named
-    return named
+def managed_cases(actor, case_id=None):
+    """Only one read-only observation may reuse a project access decision."""
+    return role_named(actor, 'pmo-lead', 'member', PM_ROLE, case_id)
 
 
-def _named(actor):
-    memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role='pmo-lead',
-                                                 mode='member', case__kind='project')
-    return role_named(actor, memberships, PM_ROLE)
-
-
-def role_named(actor, memberships, role):
-    """Three reads: the person's staff role (`memberships`), the role assignments naming them in `role`, and those
-    projects' current versions. Shared with the Finance Lead's projects (finance_projects).
-
-    The current version is the latest activated one (as policy resolution picks it); whether it is still valid for a
-    decision is checked by the decision itself.
-    """
-    from datetime import datetime
-
-    from django.db.models import OuterRef, Subquery
-    from django.utils import timezone
-
-    from apps.policy.models import Configuration, PolicyState, RegisteredReference
-    from apps.policy.role_assignments import COMPONENT, V1, V2
-
+def role_named(actor, staff_role, mode, role, case_id):
+    from apps.core.read_observation import is_observing, observed_value
+    from apps.policy.role_assignments import assigned_projects
     from .factory_access import organisation_scope
 
-    if not memberships.exists():
+    if not getattr(actor, 'pk', None):
         return []
-    projects = Case.objects.filter(organisation_scope(memberships), kind='project')
-    naming = {}
-    for case_id, ref in RegisteredReference.objects.filter(
-            case__in=projects, schema_ref__in=(V1, V2), content__role=role, content__user_id=actor.pk,
-    ).values_list('case_id', 'ref'):
-        naming.setdefault(case_id, set()).add(ref)
-    latest = PolicyState.objects.filter(configuration=OuterRef('pk')).order_by('-pk').values('state')[:1]
-    versions = (Configuration.objects.filter(case_id__in=naming, component=COMPONENT)
-                .annotate(state=Subquery(latest)).filter(state__in=('active', 'revoked', 'superseded'))
-                .order_by('case_id', '-revision').values_list('case_id', 'state', 'envelope'))
-    now, named, seen = timezone.now(), [], set()
 
-    def current(envelope):
-        try:
-            start, end = envelope['effective_from'], envelope.get('effective_until')
-            return datetime.fromisoformat(start) <= now and (end is None or now < datetime.fromisoformat(end))
-        except (KeyError, TypeError, ValueError):
-            return False
+    # List and detail checks share the batch for this observation only.
+    if is_observing():
+        case_id = None
 
-    for case_id, state, envelope in versions:
-        if case_id in seen:
-            continue
-        seen.add(case_id)
-        value = envelope.get('value')
-        refs = {value} if isinstance(value, str) else set(value) if isinstance(value, list) else set()
-        if state == 'active' and refs & naming[case_id] and current(envelope):
-            named.append(case_id)
-    return named
+    def read():
+        memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True,
+                                                     role=staff_role, mode=mode, case__kind='project')
+        if not memberships.exists():
+            return []
+        projects = Case.objects.filter(organisation_scope(memberships), kind='project')
+        if case_id is not None:
+            projects = projects.filter(pk=case_id)
+        return assigned_projects(actor, projects, role)
+
+    return observed_value(('assigned-projects', actor.pk, role, case_id), read)
 
 
 def store_missing_grants(case, actor):
@@ -139,7 +100,7 @@ def store_missing_grants(case, actor):
     """
     from .models import Grant
 
-    if case.pk not in managed_cases(actor):
+    if case.pk not in managed_cases(actor, case.pk):
         return []
     # The organisation's staff workspace can itself carry a PM designation.
     # Its exact assignments (including revoked membership history) must never
@@ -157,5 +118,4 @@ def store_missing_grants(case, actor):
         from apps.core.services import event
         event(actor, case, 'identity.pm_access_completed', actions=[*missing, *revive],
               reason='The project’s current role assignment names this person as project manager.')
-        actor.__dict__.pop('_pm_projects', None)
     return [*missing, *revive]

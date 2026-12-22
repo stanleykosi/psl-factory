@@ -71,6 +71,43 @@ class StaffAccessAPITests(TestCase):
         self.assertIn('No current access', {row['access'] for row in rows})
         self.assertFalse(any(row['can_assign_primary_role'] for row in rows))
 
+    def assert_departure_denied(self):
+        d = self.data
+        scope = d['scopes'][0]
+        case = scope['case']
+        case.refresh_from_db()
+        self.client.force_login(d['actor'])
+        path = f"/api/v1/setup/{case.pk}/people/{d['target'].pk}/departure"
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertNotContains(response, scope['item'].current.description, status_code=403)
+        self.post(path, {'revision': case.revision, 'reason': 'Review synthetic handover.',
+                         'evidence_id': scope['proof'].pk, 'actions': [
+                             {'action_id': scope['item'].pk, 'successor_id': d['successor'].pk}]}, 403)
+        self.assertTrue(Grant.objects.filter(case=case, user=d['target'], active=True).exists())
+
+    def test_workspace_departure_requires_the_whole_grant_inventory(self):
+        from copy import deepcopy
+        from apps.identity import intake
+
+        d = self.data
+        value = deepcopy(d['value'])
+        value['staff_lifecycle']['profiles'] = []
+        for field in ('initial_actions', 'allowed_actions'):
+            value[field].remove('action.own')
+        intake.provision(d['root'], d['actor'], 'staff-accounts', value, d['authority'].expires_at,
+                         True, 'Only partial delegation remains')
+        self.assert_departure_denied()
+
+    def test_workspace_departure_rechecks_action_management_after_preview(self):
+        d = self.data
+        case = d['scopes'][0]['case']
+        self.client.force_login(d['actor'])
+        path = f"/api/v1/setup/{case.pk}/people/{d['target'].pk}/departure"
+        self.assertEqual(self.client.get(path).status_code, 200)
+        Grant.objects.filter(case=case, user=d['actor'], action='action.manage').update(active=False)
+        self.assert_departure_denied()
+
     def test_workspace_departure_preserves_separate_scope_and_action_deadline(self):
         d = self.data
         scope, other = d['scopes']

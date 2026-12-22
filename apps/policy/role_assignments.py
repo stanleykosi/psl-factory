@@ -1,5 +1,8 @@
 """D05 nomination/eligibility interfaces; explicit owner values, never action grants."""
 import json
+from collections import defaultdict
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 from django.contrib.auth import get_user_model
@@ -44,15 +47,17 @@ def validate_assignment_shape(target):
         if value['role'] not in roles or start>=end:raise ValidationError('Eligibility must include this role and have a positive explicit window')
 
 
-def validate_collection(values, *, runtime=False):
+def validate_collection(values, *, runtime=False, known_users=None):
     # A person may hold several roles. Resolve everyone in one fresh snapshot.
     # At runtime inactive nominees remain part of history, and the actual
     # decision maker's active status is checked separately by assert_assigned.
     ids = {int(v['user_id']) for v in values}
-    people = get_user_model().objects.filter(pk__in=ids)
-    if not runtime:
-        people = people.filter(is_active=True)
-    if people.count() != len(ids):
+    if known_users is None:
+        people = get_user_model().objects.filter(pk__in=ids)
+        if not runtime:
+            people = people.filter(is_active=True)
+        known_users = set(people.values_list('pk', flat=True))
+    if not ids.issubset(known_users):
         raise ValidationError('Unknown or inactive nominated human')
     for user_id in ids:
         group=[v for v in values if v['user_id']==user_id]
@@ -78,6 +83,100 @@ def eligibility(case,values,user_id,at=None,*,active=None):
         'action_authority_granted':False,'independence_controls_waived':False}
 
 
+@dataclass(frozen=True)
+class _AssignmentBatch:
+    references: dict
+    evidence: dict
+    users: set
+
+
+def _load_batch(configs):
+    from apps.core.models import Evidence
+    from .models import RegisteredReference
+    from .services import evidence_key, reference_key
+
+    wanted, proofs = set(), set()
+    for config in configs:
+        envelope = config.envelope
+        try:
+            for item in envelope['value']:
+                ref, version = reference_key(item)
+                if isinstance(ref, str) and type(version) is int and 0 < version <= 2**31 - 1:
+                    wanted.add((config.case_id, ref, version))
+            for key in [*envelope['evidence_refs'], envelope['human_decision_ref']]:
+                proofs.add(evidence_key(key))
+        except (KeyError, TypeError, ValidationError):
+            # validate_envelope rejects the malformed project independently.
+            continue
+    references, evidence = defaultdict(dict), defaultdict(dict)
+    ids = set()
+    records = RegisteredReference.objects.filter(
+        case_id__in={c for c, _, _ in wanted}, ref__in={r for _, r, _ in wanted},
+        version__in={v for _, _, v in wanted})
+    for row in records:
+        if (row.case_id, row.ref, row.version) in wanted:
+            references[row.case_id][row.ref, row.version] = row
+            if isinstance(row.content, dict) and type(row.content.get('user_id')) is int:
+                ids.add(row.content['user_id'])
+    for case_id, pk, kind in Evidence.objects.filter(pk__in=proofs).values_list('case_id', 'pk', 'kind'):
+        evidence[case_id][pk] = kind
+    users = set(get_user_model().objects.filter(pk__in=ids).values_list('pk', flat=True))
+    return _AssignmentBatch(references, evidence, users)
+
+
+_resolving = ContextVar('resolving_assignments', default=frozenset())
+
+
+def assigned_projects(actor, projects, role):
+    """Resolve active D05 bundles in bulk, checking linked sources through the native authority path."""
+    from django.db.models import Case, OuterRef, Q, Subquery, When
+    from .models import Configuration, PolicyState, RegisteredReference
+    from .scopes import _application_health
+    from .services import validate_envelope
+
+    # Origin checks may need project read access. A nomination cannot establish
+    # its own source authority, directly or through another scoped application.
+    key = (actor.pk, role)
+    if key in _resolving.get():
+        return []
+    possible = RegisteredReference.objects.filter(
+        case__in=projects, schema_ref__in=SCHEMAS, content__role=role, content__user_id=actor.pk).values('case_id')
+    latest = PolicyState.objects.filter(configuration_id=OuterRef('pk')).order_by('-pk').values('state')[:1]
+    heads = (Configuration.objects.filter(case_id__in=possible, component=COMPONENT)
+             .annotate(current=Subquery(latest))
+             .filter(Q(current__isnull=True) | Q(current__in=('active', 'revoked', 'superseded')))
+             .order_by('case_id', Case(When(current__isnull=True, then=0), default=1), '-revision').distinct('case_id'))
+    heads = heads.select_related('case', 'scope_application__actor', 'scope_application__source__configuration__case')
+    configs = [c for c in heads if c.current == 'active']
+    if not configs:
+        return []
+    batch = _load_batch(configs)
+    at = timezone.now()
+    named = []
+    token = _resolving.set(_resolving.get() | {key})
+    try:
+        for config in configs:
+            try:
+                values = validate_envelope(config.case, config.envelope, runtime=True, batch=batch)
+                end = config.envelope.get('effective_until')
+                if instant(config.envelope['effective_from']) > at or (end and at >= instant(end)):
+                    continue
+                result = eligibility(config.case, values, actor.pk, at, active=actor.is_active)
+                if role not in result['roles'] or not result['eligible_role_bundle']:
+                    continue
+                application = getattr(config, 'scope_application', None)
+                if application and _application_health(config, application, at) != 'ACTIVE':
+                    continue
+                named.append(config.pk)
+            except (ValidationError, PermissionDenied, ValueError, KeyError, TypeError):
+                continue
+    finally:
+        _resolving.reset(token)
+    # A command may have waited for a source lock since choosing these versions.
+    return list(Configuration.objects.filter(pk__in=named).annotate(current=Subquery(latest))
+                .filter(current='active').values_list('case_id', flat=True))
+
+
 def assert_assigned(actor,case,values,role):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active nominated human required')
     if not any(v['role']==role and v['user_id']==actor.pk for v in values):raise PermissionDenied('Human role is not assigned by current policy')
@@ -90,13 +189,11 @@ def assert_assigned(actor,case,values,role):
 def _draft(actor,case_id,assignments,evidence_id,effective_from,component,v1,v2,key,prefix,v3=None):
     from .services import register_reference,save_draft
     from .registry import components
-    from apps.core.models import Evidence
     case=lock_case(actor,case_id,'policy.configure')
     if not isinstance(assignments,list) or not 1<=len(assignments)<=100 or any(not isinstance(v,dict) for v in assignments):
         raise ValidationError('Supply one to100 assignment objects within this technical draft budget')
     if len(json.dumps(assignments,allow_nan=False))>32000:raise ValidationError('Role assignment draft budget exceeded')
     if timezone.is_naive(effective_from):raise ValidationError('Timezone-aware configuration effective time required')
-    if not Evidence.objects.filter(case=case,pk=evidence_id,kind='policy_decision').exists():raise ValidationError('Exact case owner-decision evidence required')
     refs=[register_reference(actor,case_id,prefix+':'+str(uuid4()),v3 if v3 and 'decision_scope' in v else v2 if key in v else v1,v,evidence_id).ref for v in assignments]
     return save_draft(actor,case_id,{'slot_id':'D05','component_id':component,'component_schema_ref':components()[component]['schema_ref'],
         'schema_version':'1','policy_revision':1,'lifecycle':'draft','subject_scope':{'kind':'project' if case.kind=='project' else 'service','ref':str(case.pk)},

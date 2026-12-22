@@ -47,6 +47,10 @@ def current_set(tenant, synthetic):
 @transaction.atomic
 def register(actor, home, applier):
     """Name the home workspace and the account that applies organisation rules (organisation start only)."""
+    previous = current_set(home.tenant, home.synthetic)
+    if previous:
+        # Serialize a home change with rollouts using the previous registration.
+        Case.objects.select_for_update().get(pk=previous.home_id)
     if home.kind != 'project':
         raise ValidationError('The organisation home must be a project workspace.')
     row = OrganisationRuleSet.objects.create(tenant=home.tenant, synthetic=home.synthetic, home=home, applier=applier,
@@ -60,10 +64,15 @@ def active_sources(tenant, synthetic, *, components=None):
     from apps.core.read_observation import is_observing, observed_value
     from .models import RegisteredReference
 
+    rule_set = current_set(tenant, synthetic)
+    if rule_set is None:
+        return []
     heads = {}
+    active = set()
     latest = ScopeState.objects.filter(source_id=OuterRef('pk')).order_by('-pk').values('state')[:1]
     cfg_latest = PolicyState.objects.filter(configuration_id=OuterRef('configuration_id')).order_by('-pk').values('state')[:1]
-    rows = ScopeVersion.objects.filter(kind='organization', ref=tenant, configuration__case__tenant=tenant,
+    rows = ScopeVersion.objects.filter(kind='organization', ref=tenant, configuration__case_id=rule_set.home_id,
+                                       configuration__case__tenant=tenant,
                                        configuration__case__synthetic=synthetic)
     if components is not None:
         rows = rows.filter(configuration__component__in=components)
@@ -71,8 +80,12 @@ def active_sources(tenant, synthetic, *, components=None):
         latest_state=Subquery(latest), config_state=Subquery(cfg_latest),
     ).order_by('configuration__component', '-revision')
     for source in rows:
-        key = (source.configuration.case_id, source.configuration.component)
-        if key not in heads and source.latest_state in ('active', 'revoked'):
+        key = source.configuration.component
+        if source.latest_state == 'active':
+            if key in active:
+                raise ValidationError('Conflicting active organisation sources require review.')
+            active.add(key)
+        if key not in heads and source.latest_state in ('active', 'revoked', 'superseded'):
             heads[key] = source
     candidates = [s for s in heads.values() if s.latest_state == 'active']
     if not candidates:
@@ -262,13 +275,28 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
     projects = Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').exclude(
         pk=rule_set.home_id).order_by('created_at', 'pk')
     for case in projects:
-        missing = [s for s in sources if not has_own(case, s.configuration.component, refresh)
-                   and not _holds(case, s)]
-        if not missing:
-            continue
         try:
             with transaction.atomic():
-                applied, needing = _apply(rule_set, case, missing, _reason(case, missing))
+                # Match scopes.apply's lock order. Project decisions and priced
+                # work must be read *after* any concurrent writer commits.
+                expected = case.revision
+                locked = {row.pk: row for row in Case.objects.select_for_update().filter(
+                    pk__in=[case.pk, rule_set.home_id], tenant=tenant, synthetic=synthetic,
+                    kind='project').order_by('pk')}
+                if len(locked) != 2 or locked[case.pk].revision != expected:
+                    raise ValidationError('Project changed during rollout. Review before retrying.')
+                case = locked[case.pk]
+                current = current_set(tenant, synthetic)
+                if current is None or current.pk != rule_set.pk:
+                    raise ValidationError('Organisation home changed during rollout.')
+                missing = [s for s in sources if not has_own(case, s.configuration.component, refresh)
+                           and not _holds(case, s)]
+                if not missing:
+                    continue
+                if any(s.configuration.case_id != current.home_id or scopes.source_health(s) != 'ACTIVE'
+                       for s in missing):
+                    raise ValidationError('Organisation rule changed during rollout. Review before retrying.')
+                applied, needing = _apply(current, case, missing, _reason(case, missing))
                 if requested_by is not None:
                     event(requested_by, case, 'policy.organisation_rules_requested', applied=[c.pk for c in applied])
         except (ValidationError, PermissionDenied) as exc:

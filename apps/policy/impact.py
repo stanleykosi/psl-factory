@@ -4,14 +4,14 @@ from django.contrib.auth import get_user_model
 from django.core import signing
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import transaction,DatabaseError
-from apps.core.models import Case,Evidence
+from apps.core.models import Case
 from apps.core.services import event
 from apps.identity.models import Grant
 from apps.identity.services import require
 from adapters import policy_impact as adapter
 from .models import Configuration,ScopeApplication,ScopeVersion,ImpactAssessment,ImpactReview
 from .scopes import authorized,application_health
-from .services import resolve
+from .services import policy_decisions, resolve
 
 FORMAT='psl.policy-impact/v1'
 SNAPSHOT_LIMIT=100
@@ -117,7 +117,7 @@ def explanation(value):
 
 
 def proof(case,pk):
-    evidence=Evidence.objects.filter(case=case,pk=pk,kind='policy_decision').first()
+    evidence = policy_decisions(case).filter(pk=pk).first()
     if not evidence:raise ValidationError('Use policy-decision evidence from this exact case')
     return evidence
 
