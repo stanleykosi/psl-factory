@@ -74,14 +74,16 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
   const accept = useCallback((fresh: Me) => {
     // Even two people with the same name and role must never share a mounted
     // draft, transcript, alert feed or conversation. Older servers fail closed.
-    if (scope.current !== null && (!fresh.viewer_scope || scope.current !== fresh.viewer_scope)) {
+    const nextScope = JSON.stringify([fresh.viewer_scope, fresh.authorization_revision]);
+    if (scope.current !== null && (!fresh.viewer_scope || scope.current !== nextScope)) {
       setGeneration((n) => n + 1);
     }
-    scope.current = fresh.viewer_scope ?? '';
+    scope.current = nextScope;
     setCsrfToken(fresh.csrf_token);
     setState({ status: 'ready', me: fresh });
   }, []);
   const denied = useCallback((error: ApiError) => {
+    scope.current = null;
     setCsrfToken(null);
     setGeneration((n) => n + 1);
     setState({ status: 'error', error });

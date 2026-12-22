@@ -172,7 +172,7 @@ describe('the review and Download PDF', () => {
     expect(print).toHaveBeenCalledTimes(1);
     const css = readFileSync('src/features/escalation/escalation.css', 'utf8');
     expect(css).toMatch(/\.esc-doc \{ display: none; \}/);
-    expect(css).toMatch(/@media print[^]*body:has\(\.esc-doc\) \* \{ visibility: hidden/);
+    expect(css).toMatch(/@media print[^]*body:not\(\.shell-check-session\):has\(\.esc-doc\) \* \{ visibility: hidden/);
   });
 
   it('is on the Review station only, and not before there is a note to download', async () => {

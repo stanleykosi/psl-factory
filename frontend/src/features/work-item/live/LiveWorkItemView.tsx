@@ -300,37 +300,37 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   const [attempt, setAttempt] = useState(0);
   const { workId, caseId, revision, caseRevision, state: itemState } = ctx;
   const commands = useMemo(() => (adapter && ready ? (adapter.commands?.(ready.readback, ctx) ?? []) : []), [adapter, ready, ctx]);
-  // Each read gets a number. An answer is kept unless a newer read has already been kept, so a slow answer is never thrown away
-  // by the next read starting (a poll, the press's own re-read); the newest answer asked for wins.
-  const asked = useRef(0);
-  const kept = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  // Panel adapters may not support cancellation. Discard superseded answers even
+  // when the most recent read was a refusal or the panel has been unmounted.
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
   const readPanel = useCallback(async () => {
     if (!adapter) return;
-    const n = ++asked.current;
+    const ticket = ++generation.current;
     const here = { workId, caseId, revision, caseRevision, state: itemState };
     try {
       const readback = await adapter.read(panel, here);
-      if (!mounted.current || n < kept.current) return;
-      kept.current = n;
-      setReady({ sections: adapter.sections(readback, here), readback });
+      if (ticket !== generation.current) return;
+      const sections = adapter.sections(readback, here);
+      generation.current++;
+      setReady({ sections, readback });
       onRead?.(panel.key, readback);
       setFailed(false);
       setNotYours(false);
     } catch (error: unknown) {
-      if (!mounted.current || n < kept.current) return;
+      if (ticket !== generation.current) return;
+      generation.current++;
       const kind = (error as Partial<ApiError> | null)?.kind;
-      if (kind === 'not_found' || kind === 'forbidden') setNotYours(true);
-      else setFailed(true);
+      if (kind === 'not_found' || kind === 'forbidden' || kind === 'unauthenticated') {
+        setReady(null);
+        setFailed(false);
+        setNotYours(true);
+        onRead?.(panel.key, undefined);
+        if (kind === 'unauthenticated') onAccessLost(error as ApiError);
+      } else setFailed(true);
       onFail?.(panel.key);
     }
-  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, onRead, onFail]);
+  }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, onRead, onFail, onAccessLost]);
   // after a press the item and this panel are read again together, and the press is told done only once both have landed
   const reloadPanel = useCallback(async () => {
     const [fresh] = await Promise.all([reloadItem(), readPanel()]);
@@ -792,13 +792,16 @@ function History({ id }: { id: number }) {
 
 /** The frame and the tab's content for a live work id (one item read for both tabs). */
 export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'history' }) {
-  const workId = Number.parseInt(id, 10);
+  return <WorkItem key={id} workId={Number.parseInt(id, 10)} tab={tab} />;
+}
+
+function WorkItem({ workId, tab }: { workId: number; tab: 'overview' | 'history' }) {
   const { state, retry, reload: readItemAgain, lose } = useLiveWorkItem(workId);
   const [pass, setPass] = useState(0);
   // a press re-reads the item and then every panel, so no panel keeps what it read before the write
   const reload = useCallback(async () => {
     const fresh = await readItemAgain();
-    setPass((n) => n + 1);
+    if (fresh) setPass((n) => n + 1);
     return fresh;
   }, [readItemAgain]);
   // a new object per read, made here (the frame outlives the tab) so a line's unread lock still matches after History and back
@@ -809,6 +812,7 @@ export function LiveWorkItemView({ id, tab }: { id: string; tab: 'overview' | 'h
   );
   const tracking = useLiveTracking(workId, readItem !== null && readItem.tracking_url !== null, state.status === 'ready' ? state.loadedAt : null, lose);
   const [reads, setReads] = useState<Record<string, unknown>>({});
+  if (state.status === 'error' && Object.keys(reads).length) setReads({});
   const onRead = useCallback((key: string, readback: unknown) => setReads((all) => (all[key] === readback ? all : { ...all, [key]: readback })), []);
   const pslPage = pslPageOf(reads.sow) ?? (readItem && (stationLine(readItem.line)) ? linePageOf(tracking.tracking) : null);
   const turn = pslPage?.next.for_you ?? null;

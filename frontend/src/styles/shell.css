@@ -162,3 +162,11 @@ button.psl-nav__who::after { content: " ▾"; }
 .shell-accountpop .psl-pop { color: var(--ink); }
 .shell-accountpop .cmp-menuhead small { display: block; font-size: var(--text-small-size); color: var(--ink-muted); }
 .shell-menuaction { width: 100%; align-items: flex-start; background: none; border: none; font: inherit; text-align: left; }
+
+/* A descendant can override visibility in print. Remove the entire private tree,
+   including portals, from the print layout until verification completes. */
+@media print {
+  body.shell-check-session > :not(.shell-session-check) {
+    display: none !important;
+  }
+}

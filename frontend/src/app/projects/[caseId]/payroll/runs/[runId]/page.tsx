@@ -9,5 +9,5 @@ export const metadata: Metadata = { title: 'Payroll · PSL Factory' };
 export default async function PayrollRunRoute({ params, searchParams }: { params: Promise<{ caseId: string; runId: string }>; searchParams: Promise<{ work?: string | string[] }> }) {
   const { caseId, runId } = await params;
   const { work } = await searchParams;
-  return <RowsPage caseId={routeCaseId(caseId)} kind="run" idSegment={runId} workSegment={typeof work === 'string' ? work : null} />;
+  return <RowsPage caseId={routeCaseId(caseId)} kind="run" idSegment={runId} workSegment={Array.isArray(work) ? '' : work ?? null} />;
 }

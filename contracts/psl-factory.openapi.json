@@ -1124,6 +1124,21 @@
                                           {
                                             "type": "object",
                                             "properties": {
+                                              "mapping_id": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9223372036854775807
+                                              },
+                                              "source_version": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9223372036854775807
+                                              },
+                                              "review_fingerprint": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "pattern": "^[0-9a-f]{64}$"
+                                              },
                                               "rows": {
                                                 "type": "array",
                                                 "items": {
@@ -1175,6 +1190,9 @@
                                               }
                                             },
                                             "required": [
+                                              "mapping_id",
+                                              "source_version",
+                                              "review_fingerprint",
                                               "rows",
                                               "total",
                                               "unmapped"
@@ -1887,6 +1905,21 @@
                                           {
                                             "type": "object",
                                             "properties": {
+                                              "mapping_id": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9223372036854775807
+                                              },
+                                              "source_version": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 9223372036854775807
+                                              },
+                                              "review_fingerprint": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "pattern": "^[0-9a-f]{64}$"
+                                              },
                                               "rows": {
                                                 "type": "array",
                                                 "items": {
@@ -1938,6 +1971,9 @@
                                               }
                                             },
                                             "required": [
+                                              "mapping_id",
+                                              "source_version",
+                                              "review_fingerprint",
                                               "rows",
                                               "total",
                                               "unmapped"
@@ -3596,8 +3632,28 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
-                "required": [],
+                "properties": {
+                  "mapping_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "source_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9223372036854775807
+                  },
+                  "review_fingerprint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "mapping_id",
+                  "source_version",
+                  "review_fingerprint"
+                ],
                 "additionalProperties": false
               }
             }
@@ -8592,6 +8648,10 @@
                       "maxItems": 50
                     },
                     "viewer_scope": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "authorization_revision": {
                       "type": "string",
                       "minLength": 1
                     }
@@ -54987,6 +55047,16 @@
             "name": "work_id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -125059,6 +125129,11 @@
                       "minimum": 1,
                       "maximum": 9223372036854775807
                     },
+                    "request_id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9223372036854775807
+                    },
                     "currency": {
                       "type": "string",
                       "minLength": 1
@@ -125272,6 +125347,7 @@
                   },
                   "required": [
                     "record_id",
+                    "request_id",
                     "currency",
                     "period",
                     "status",

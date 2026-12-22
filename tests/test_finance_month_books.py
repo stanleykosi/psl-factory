@@ -491,14 +491,16 @@ class MonthBooksTests(TestCase):
         self.assertEqual((member_shown['action']['kind'], member_shown['action']['label'], member_shown['action']['enabled']),
                          ('confirm', 'Confirm the account mapping', False))
         self.assertEqual(member_shown['action']['why'], 'Only the Finance Lead or a Finance reviewer named in the Finance rules confirms the mapping.')
-        self.assertEqual(self.post('schedules/confirm', user=self.member).status_code, 403)
+        member_confirm = {k: member_shown['needs']['mapping'][k] for k in ('mapping_id', 'source_version', 'review_fingerprint')}
+        self.assertEqual(self.post('schedules/confirm', user=self.member, **member_confirm).status_code, 403)
         self.assertTrue(month_books.unconfirmed(self.case, run))
         # the Finance Lead confirms the drafted account mapping directly on the monthly reports page
         shown = item(self.hub(), 'schedules')
         self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['action']['enabled']), ('confirm', 'Confirm the account mapping', True))
         self.assertIn({'state': 'finance', 'title': 'travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
         self.assertEqual(self.post('schedules/start').status_code, 422)
-        confirmed = self.post('schedules/confirm')
+        confirm_body = {k: shown['needs']['mapping'][k] for k in ('mapping_id', 'source_version', 'review_fingerprint')}
+        confirmed = self.post('schedules/confirm', **confirm_body)
         self.assertEqual(confirmed.status_code, 200, confirmed.content[:400])
         redrawn = FinanceRun.objects.filter(kind='mapping', source=run.source).order_by('-pk').first()
         self.assertEqual(redrawn.source_id, run.source_id)
@@ -615,7 +617,8 @@ class MonthBooksTests(TestCase):
         self.client.force_login(pmo)
         self.assertEqual(self.client.get(self.url()).status_code, 404)
         for tail in ('ledger/start', 'schedules/prepare', 'schedules/confirm'):
-            self.assertEqual(self.post(tail, pmo).status_code, 404, tail)
+            body = {'mapping_id': 1, 'source_version': 1, 'review_fingerprint': '0' * 64} if tail == 'schedules/confirm' else {}
+            self.assertEqual(self.post(tail, pmo, **body).status_code, 404, tail)
         self.assertEqual(self.client.post(f'{self.url(LATER)}/hub/ppe/source', {'file': SimpleUploadedFile('r.csv', b'Item\n')}).status_code, 404)
         self.assertIsNone(month_books.offer(pmo, self.case, PERIOD, 'ledger'))
         self.assertEqual(Evidence.objects.count(), before)

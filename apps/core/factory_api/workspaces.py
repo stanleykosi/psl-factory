@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -50,11 +51,50 @@ def project_for(actor, case_id):
     return get_object_or_404(project_cases(actor), pk=case_id, kind='project')
 
 
+def authorization_revision(actor):
+    """Opaque UI lifetime only. Native services still authorise each read and write."""
+    from django.db.models import Q
+    from apps.identity.factory_access import readable_cases
+    from apps.identity.models import Grant, StaffAssignment, StaffMembership, TenantAuthority
+    from apps.policy.models import PolicyState, RegisteredReference
+    from apps.workflows.models import FactoryWork
+
+    now = timezone.now()
+    memberships = StaffMembership.objects.filter(user=actor, active=True)
+    teams = memberships.filter(mode='lead', team_id__isnull=False).values('team_id')
+    supervised = StaffMembership.objects.filter(Q(user=actor) | Q(team_id__in=teams), active=True)
+    cases = readable_cases(actor).order_by().values('pk')
+    # Include effective-time boundaries: authority can expire without a write.
+    def current(value):
+        return bool(value and parse_datetime(value) <= now)
+
+    policies = PolicyState.objects.filter(configuration__case_id__in=cases).order_by(
+        'configuration_id', '-pk').distinct('configuration_id').values_list(
+            'configuration_id', 'pk', 'configuration__envelope__effective_from', 'configuration__envelope__effective_until')
+    windows = RegisteredReference.objects.filter(case_id__in=cases).filter(
+        Q(content__delegate_id=actor.pk) | Q(content__user_id=actor.pk, content__has_key='eligibility')
+    ).order_by('pk').values_list('pk', 'content')
+    snapshot = {
+        'grants': list(Grant.objects.filter(user=actor, active=True).order_by('pk').values_list('case_id', 'action')),
+        'members': list(supervised.order_by('pk').values_list('pk', 'case_id', 'user_id', 'role', 'mode', 'team_id')),
+        'assignments': list(StaffAssignment.objects.filter(membership__in=supervised).order_by('pk').values_list(
+            'pk', 'membership_id', 'revision')),
+        'preparation': list(FactoryWork.objects.filter(preparer=actor).order_by('pk').values_list('pk', flat=True)),
+        'authority': list(TenantAuthority.objects.filter(user=actor, enabled=True, expires_at__gt=now).order_by(
+            'pk').values_list('pk', flat=True)),
+        'cases': list(cases.order_by('pk').values_list('pk', flat=True)),
+        'policy': [(config, state, current(start), current(end)) for config, state, start, end in policies],
+        'windows': [(pk, current(window.get('valid_from')), current(window.get('valid_until')))
+                    for pk, value in windows for window in [value.get('eligibility') or value]],
+    }
+    return salted_hmac('psl.authorization.v1', json.dumps(snapshot, default=str), algorithm='sha256').hexdigest()
+
+
 @endpoint(response=obj({
     'name': TEXT, 'work_desk_url': TEXT, 'destinations': array(DESTINATION), 'startable_lines': array(TEXT),
     'csrf_token': TEXT, 'assistant_agents': array(choice(*PERSONAS)), 'positions': array(POSITION, limit=50),
-    'viewer_scope': TEXT,
-}, optional=('viewer_scope',)), summary='Bootstrap the same-origin Django session')
+    'viewer_scope': TEXT, 'authorization_revision': TEXT,
+}, optional=('viewer_scope', 'authorization_revision')), summary='Bootstrap the same-origin Django session')
 @read_observation
 def me(request):
     from apps.core import client_directory
@@ -64,6 +104,7 @@ def me(request):
     actor = request.user
     reports = report_choices(actor)
     positions = workspace_positions(actor)
+    revision = authorization_revision(actor)
     personas = [name for name in PERSONAS if cases_for(actor, name).exists()]
     destinations = (
         ('my_work', 'My work', '/my-work', True),
@@ -90,8 +131,9 @@ def me(request):
         'csrf_token': get_token(request), 'assistant_agents': personas,
         # A UI lifetime marker only. Never accepted as a credential or an
         # authority. Another sign-in, including the same user, starts fresh.
+        'authorization_revision': revision,
         'viewer_scope': salted_hmac(
-            'psl.viewer-scope.v1', f'{actor.pk}:{request.session.session_key or ""}', algorithm='sha256',
+            'psl.viewer-scope.v2', f'{actor.pk}:{request.session.session_key or ""}:{revision}', algorithm='sha256',
         ).hexdigest(),
         # A person placed in several workspaces for one position (the PMO Lead on each escalation) shows it once.
         'positions': list({position['name']: position for position in reversed(positions)}.values())[::-1],

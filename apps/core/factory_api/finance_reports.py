@@ -3,11 +3,12 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_hub
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_books, month_hub
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
-from .http import BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
+from .http import Problem, BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
 
+MAPPING_REVIEW = dict(mapping_id=ID, source_version=ID, review_fingerprint={**TEXT, 'pattern': '^[0-9a-f]{64}$'})
 STR = {'type':'string'}
 AMOUNT = nullable(STR)
 KIND = choice(*TITLES)
@@ -232,7 +233,7 @@ HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=cho
                              stations=array(obj(dict(label=TEXT,role=TEXT,status=choice('current','todo')))),
                              choices=array(obj(dict(ref=TEXT,title=TEXT,at=DATETIME,by=TEXT))),
                              upload=nullable(obj(dict(label=TEXT,accept=array(TEXT)))),
-                             mapping=nullable(obj(dict(rows=array(obj(dict(account=TEXT,line=nullable(TEXT),unit=nullable(TEXT))),limit=60),total=COUNT,unmapped=COUNT)))),
+                             mapping=nullable(obj(dict(**MAPPING_REVIEW,rows=array(obj(dict(account=TEXT,line=nullable(TEXT),unit=nullable(TEXT))),limit=60),total=COUNT,unmapped=COUNT)))),
                              optional=('mapping',)))
 HUB_REVIEW = nullable(obj(dict(preparer=nullable(TEXT),prepared_at=DATETIME,you_prepared=BOOLEAN,reviewers=array(TEXT),
                                can_review=BOOLEAN,message=TEXT,reviewer_names=array(TEXT))))
@@ -283,10 +284,18 @@ def hub_prepare(request,case_id,period,key,*,body):
     return dict(prepared=month_hub.prepare(request.user,case_id,period,key))
 
 
-@endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(mapping_id=ID)),
+@endpoint(method='POST',request=obj(MAPPING_REVIEW),path_parameters=HUB_PATH,response=obj(dict(mapping_id=ID)),
           summary='Finance confirms the account mapping Chidi drafted for the month, through the mapping service’s own source review')
 def hub_confirm(request,case_id,period,key,*,body):
-    return dict(mapping_id=month_hub.confirm(request.user,case_id,period,key).pk)
+    month_hub.period_start(period)
+    if key != 'schedules':
+        raise ValidationError('Only the account mapping is confirmed here.')
+    case = month_hub._case(request.user, case_id)
+    try:
+        result = month_books.confirm(request.user, case, period, body)
+    except month_books.MappingChanged:
+        raise Problem(409, 'mapping_changed', 'The account mapping changed. Review the latest mapping before confirming.') from None
+    return dict(mapping_id=result.pk)
 
 
 @endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(sent=array(TEXT))),

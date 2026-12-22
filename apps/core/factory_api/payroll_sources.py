@@ -281,7 +281,7 @@ COUNT = {'type': 'integer', 'minimum': 0}
 WORKING_COUNTS = obj({'total': COUNT, 'held': COUNT, 'conflict': COUNT, 'matched': nullable(COUNT), 'unmatched': nullable(COUNT)})
 
 
-@endpoint(response=obj({'record_id': ID, 'currency': TEXT, 'period': TEXT, 'status': ROW_STATUS,
+@endpoint(response=obj({'record_id': ID, 'request_id': ID, 'currency': TEXT, 'period': TEXT, 'status': ROW_STATUS,
     'rows': array(ROW, limit=25), 'total': COUNT, 'ready': COUNT, 'held': COUNT, 'next_page': nullable(PAGE)}),
     query={'page': PAGE, 'status': ROW_STATUS}, path_parameters={'kind': choice('input', 'run')},
     summary='Read a page of exact currently authorised private payroll working rows')
@@ -298,7 +298,7 @@ def working_rows(request, case_id, kind, record_id):
     table = payroll_working.rows(value, kind if kind == 'input' else subject.kind, page=page_number(request),
                                  status=request.GET.get('status', 'all'))
     page = table['page']
-    return {'record_id': subject.pk, 'currency': subject.request.metadata['currency'], 'period': subject.request.metadata['period'],
+    return {'record_id': subject.pk, 'request_id': subject.request_id, 'currency': subject.request.metadata['currency'], 'period': subject.request.metadata['period'],
             'rows': list(page), **{key: table[key] for key in ('status', 'total', 'ready', 'held')},
             'next_page': page.next_page_number() if page.has_next() and page.number < PAGE['maximum'] else None}
 
@@ -382,13 +382,21 @@ def withdrawal_options(actor, work, state):
     }), limit=3), 'hr_receipt': nullable(obj({'snapshot_id': ID, 'receipt_id': nullable(ID),
         'can_acknowledge': BOOLEAN, 'proofs': array(PROOF, limit=50)})),
     'review': nullable(REVIEWS), 'withdrawal': nullable(WITHDRAWAL),
-}, optional=('review', 'withdrawal')), summary='Read authorised payroll working references and the assigned matcher’s exact HR receipt options')
+}, optional=('review', 'withdrawal')), query={'run_id': ID}, summary='Read authorised payroll working references and the assigned matcher’s exact HR receipt options')
 @read_observation
 def work_options(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, factory_payroll.DEFINITION)
     with limit_queries(1000):
         state = factory_payroll.report(work, actor)
+        # A deep link must refer to this work's current match, never another
+        # authorised run, a combine/aggregate, or a different payroll request.
+        if 'run_id' in request.GET:
+            match = state['working_runs'].get('match')
+            if (not match or request.GET.getlist('run_id') != [str(match['id'])]
+                    or not PayrollRun.objects.filter(pk=match['id'], kind='match', request_id=state['request'],
+                                                     request__case=work.case).exists()):
+                raise Problem(404, 'run_mismatch', 'This matching run is unavailable for this work item.')
         snapshot_id = state['inputs']['hr_snapshot_id']
         hr_receipt = None
         if snapshot_id:
@@ -404,6 +412,8 @@ def work_options(request, work_id):
         for kind, row in state['working_runs'].items():
             try:
                 record = native.exact(work.case, PayrollRun, row['id'])
+                if record.request_id != state['request'] or record.kind != kind:
+                    raise Problem(404, 'run_mismatch', 'This matching run is unavailable for this work item.')
                 native.check_run_access(actor, record)
                 table = payroll_working.rows(record.result, kind)
             except (PermissionDenied, ValidationError):

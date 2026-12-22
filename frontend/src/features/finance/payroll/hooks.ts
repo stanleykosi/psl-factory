@@ -15,48 +15,61 @@ import { failureOf, TEXT } from './model';
 export type Load<T> = { status: 'loading' } | { status: 'error'; error: ApiError } | { status: 'ready'; data: T };
 export const asError = (error: unknown): ApiError => (error instanceof ApiError ? error : networkError());
 
-/** One read, made on mount. `reload` re-reads and resolves to the new data, or null when the re-read failed (the earlier data stays). */
-export function useLoad<T>(read: () => Promise<T>) {
+export function transient(error: unknown): boolean {
+  return error instanceof ApiError && (error.kind === 'network' || error.status === 429 || error.status >= 500);
+}
+
+export function accessLost(error: ApiError): boolean {
+  return [401, 403, 404].includes(error.status);
+}
+
+/** A later read or access loss invalidates every earlier answer, including after unmount. */
+export function useLoad<T>(read: () => Promise<T>, onDenied?: (error: ApiError) => void) {
   const [state, setState] = useState<Load<T>>({ status: 'loading' });
-  const [signedOut, setSignedOut] = useState(false);
-  const mounted = useRef(true);
+  const [pending, setPending] = useState(false);
+  const generation = useRef(0);
+  const fail = useCallback((error: ApiError) => {
+    generation.current++;
+    setPending(false);
+    setState({ status: 'error', error });
+    if (accessLost(error)) onDenied?.(error);
+  }, [onDenied]);
 
-  const settle = useCallback((error: unknown, keep: boolean) => {
-    const e = asError(error);
-    if (e.kind === 'unauthenticated') setSignedOut(true);
-    setState((now) => (keep && now.status === 'ready' ? now : { status: 'error', error: e }));
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    read().then(
-      (data) => mounted.current && setState({ status: 'ready', data }),
-      (error) => mounted.current && settle(error, false),
-    );
-    return () => {
-      mounted.current = false;
-    };
-  }, [read, settle]);
-
-  const reload = useCallback(async (): Promise<T | null> => {
+  const reload = useCallback(async (keep = true): Promise<T | null> => {
+    const ticket = ++generation.current;
+    setPending(true);
+    if (!keep) setState({ status: 'loading' });
     try {
       const data = await read();
-      if (mounted.current) setState({ status: 'ready', data });
+      if (ticket !== generation.current) return null;
+      setState({ status: 'ready', data });
+      setPending(false);
       return data;
     } catch (error) {
-      if (mounted.current) settle(error, true);
+      if (ticket !== generation.current) return null;
+      if (keep && transient(error)) {
+        setPending(false);
+        setState((now) => now.status === 'ready' ? now : { status: 'error', error: asError(error) });
+      } else fail(asError(error));
       return null;
     }
-  }, [read, settle]);
+  }, [read, fail]);
 
-  return { state, reload, signedOut };
+  useEffect(() => {
+    const counter = generation;
+    void reload(false);
+    return () => { counter.current++; };
+  }, [reload]);
+
+  return { state, reload: useCallback(() => reload(), [reload]), pending, fail,
+    signedOut: state.status === 'error' && state.error.status === 401 };
 }
 
 export type Notice = { scope: string; kind: 'success' | 'error'; text: string; fields: Record<string, string> };
 /** How a press ended: 'sent' accepted, 'refused' answered and did not happen, 'unknown' it may have happened, 'skipped' nothing was sent. */
 export type Outcome = 'sent' | 'refused' | 'unknown' | 'skipped';
 
-export function usePayrollWrites(scope: string, reload: () => Promise<unknown | null>) {
+export function usePayrollWrites(scope: string, reload: () => Promise<unknown | null>, onDenied?: (error: ApiError) => void) {
   const lock = useScopedWriteLock(`payroll:${scope}`);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [signedOut, setSignedOut] = useState(false);
@@ -76,7 +89,9 @@ export function usePayrollWrites(scope: string, reload: () => Promise<unknown | 
       try {
         result = await send(key);
       } catch (caught) {
-        const failure = failureOf(asError(caught));
+        const error = asError(caught);
+        if (accessLost(error)) onDenied?.(error);
+        const failure = failureOf(error);
         if (failure.kind === 'signed_out') {
           setSignedOut(true);
           return { outcome: 'refused' };
