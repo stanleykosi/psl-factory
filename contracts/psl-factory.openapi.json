@@ -147088,8 +147088,42 @@
                               "minItems": 1,
                               "uniqueItems": true,
                               "items": {
-                                "type": "string",
-                                "minLength": 1
+                                "oneOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "artifact_ref": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "artifact_version": {
+                                        "type": "integer",
+                                        "minimum": 1
+                                      },
+                                      "sha256": {
+                                        "type": "string",
+                                        "pattern": "^[a-f0-9]{64}$"
+                                      },
+                                      "schema_ref": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "pattern": "^schema:"
+                                      }
+                                    },
+                                    "required": [
+                                      "schema_ref",
+                                      "artifact_ref",
+                                      "artifact_version",
+                                      "sha256"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "Reference to a versioned structured parameter artifact, validated against its registered domain schema before policy activation; not an untyped embedded map."
+                                  }
+                                ]
                               },
                               "description": "Registered versioned record references; resolve and validate each target against its domain schema and access/subject scope."
                             }
