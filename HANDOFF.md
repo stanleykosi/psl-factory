@@ -1,3 +1,7 @@
+## 22 December 2026 - Enterprise audit Phase 2
+
+Run the full GitHub checks, including the six Linux worker process tests and the new mandatory PostgreSQL coverage. Review timings before changing suite weights. Verify the non-root runtime, existing volume permissions, advisory lock contention, worker restart policy, health response and request correlation on Railway using `docs/runbooks/railway.md`. No release or live verification has been performed.
+
 ## 21 December 2026 · PMO and Workflows audit H01-H10
 
 For H01-H10, see BUILD-TESTS.md for local PostgreSQL evidence. Run the full release suite before sign-off. Use apps.baas.support.stranded_intakes(actor, case) with source triage access to identify historical unlinked messages on merged cases. Resolve those under human review without rewriting intake history. No schema migration or policy appointment was added.

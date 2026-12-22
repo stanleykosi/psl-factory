@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 22 December 2026 - Enterprise audit Phase 2
+
+Enterprise Ops remediation is implemented on `fix/audit-p2-ops`. Mandatory backend CI now selects 193 suites or individual checks. API and worker startup, migrations, worker monitoring, trial provisioning and request logging are hardened. Local checks are recorded in BUILD-TESTS.md. Linux, PostgreSQL and deployed runtime verification remain open. Finance Lead self-review and all 122 process IDs across 13 families are unchanged.
+
 ## 21 December 2026 · PMO and Workflows audit H01-H10
 
 H01-H10 cover Finance handoff ownership, planning inbox recovery and replacement authority, commercial lock order, background pauses and cancellation, corrected file archives, receipt reconciliation, recovery availability and merged Support intake. The 122 process IDs and 13 families are unchanged. BaaS remains deferred.

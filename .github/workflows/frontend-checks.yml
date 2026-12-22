@@ -15,10 +15,12 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   scope:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -79,6 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           # Exclude historical evidence and design originals only. Keep the
           # reference coverage JSON, product assets and all test fixtures.
           sparse-checkout-cone-mode: false

@@ -16,7 +16,8 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ('Dockerfile', 'adapters', 'apps', 'config', 'contracts', 'fixtures', 'manage.py',
            'reference', 'requirements.lock', 'requirements.deploy.txt',
-           'SOURCE-MANIFEST.json', 'scripts/railway-worker.sh')
+           'SOURCE-MANIFEST.json', 'scripts/railway-worker.sh', 'scripts/railway-entrypoint.sh',
+           'scripts/run_migrations.py')
 CHECKS = ('tests', 'scripts/railway-native-stations.py', 'docs/design/screen-state-inventory.csv',
           'docs/design/api-state-replay-plan.csv', 'architecture/packages/v7/openapi.json')
 GROUPS = ('pmo', 'accounts', 'operations', 'original', 'surface', 'directory', 'cutover', 'api-only', 'project-api', 'delivery-api', 'planning-api', 'payroll-api', 'setup-api', 'hr-api', 'recover-api', 'go-live-api', 'staff-api', 'money-api', 'decide-api', 'report-api', 'cost-api', 'scope-api', 'close-api', 'cash-api', 'change-api', 'bid-api', 'private-api', 'source-api', 'journey-api', 'final-api')
@@ -80,12 +81,8 @@ def stage(revision, service, groups, coordinator_ticket=None, design_regression=
             command = ('python manage.py check && python manage.py makemigrations --check --dry-run && exec '
                        f'env PSL_API_STATE_REVISION={commit} python scripts/design_acceptance_batch.py '
                        f'--state-replay --parallel-groups 3 {suites}')
-    else:
-        command = ('if [ "$PSL_SERVICE_ROLE" = worker ]; then exec sh /app/railway-worker.sh; fi; '
-                   'python manage.py migrate --noinput && exec gunicorn config.wsgi:application '
-                   '--bind 0.0.0.0:${PORT:-8080} --workers 2 --access-logfile - --error-logfile -')
-    dockerfile.write_text(before_command + '\nCMD ' + json.dumps(['sh', '-ec', command.strip()]) + '\n',
-                          encoding='utf-8', newline='\n')
+        dockerfile.write_text(before_command + '\nUSER 10001:10001\nCMD ' + json.dumps(['sh', '-ec', command.strip()]) + '\n',
+                              encoding='utf-8', newline='\n')
     restart = 'NEVER' if service == 'checks' else 'ON_FAILURE'
     (destination / 'railway.toml').write_text(
         f'[build]\nbuilder = "DOCKERFILE"\n\n[deploy]\nrestartPolicyType = "{restart}"\n', encoding='utf-8')

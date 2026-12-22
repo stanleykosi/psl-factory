@@ -38,8 +38,12 @@ DEBUG = ENVIRONMENT == 'development'
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
-    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'filters': {'request': {'()': 'config.observability.RequestFilter'}},
+    'formatters': {'safe': {'()': 'config.observability.SafeFormatter'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'filters': ['request'], 'formatter': 'safe'}},
     'loggers': {
+        'psl.access': {'handlers': ['console'], 'level': 'WARNING' if DEBUG else 'INFO', 'propagate': False},
+        'django.server': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
         'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
         'django.security': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
         'apps': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
@@ -50,6 +54,7 @@ if not DEBUG and (len(SECRET_KEY.strip()) < 50 or len(set(SECRET_KEY)) < 5
                   or SECRET_KEY.startswith(('django-insecure-', 'local-development-only'))):
     raise RuntimeError('Set a strong PSL_SECRET_KEY of at least 50 characters in production.')
 PROCESS_BUILD_IDENTITY = source_identity(BASE_DIR)
+DEPLOYMENT_REVISION = os.getenv('RAILWAY_GIT_COMMIT_SHA') or PROCESS_BUILD_IDENTITY
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 12}},
@@ -74,7 +79,8 @@ if not DEBUG:
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
                   'django.contrib.messages'] + [
     f'apps.{name}' for name in ['core', 'identity', 'policy', 'workflows', 'pmo', 'finance', 'baas', 'documents', 'agents']]
-MIDDLEWARE = ['django.middleware.security.SecurityMiddleware', 'django.contrib.sessions.middleware.SessionMiddleware',
+MIDDLEWARE = ['config.observability.RequestIDMiddleware',
+              'django.middleware.security.SecurityMiddleware', 'django.contrib.sessions.middleware.SessionMiddleware',
               'django.middleware.common.CommonMiddleware', 'django.middleware.csrf.CsrfViewMiddleware',
               'django.contrib.auth.middleware.AuthenticationMiddleware', 'apps.identity.staff_sessions.StaffSessionMiddleware',
               'django.contrib.messages.middleware.MessageMiddleware',

@@ -7,6 +7,7 @@ from threading import Event
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections, connections
 
+from config.worker import watch_progress
 from apps.agents import specialist_coordination, specialist_memory
 
 
@@ -36,7 +37,9 @@ class Command(BaseCommand):
             try:
                 while not stop.is_set():
                     close_old_connections()
-                    if not run_once():
+                    processed = run_once()
+                    watch_progress()
+                    if not processed:
                         stop.wait(3)
             finally:
                 connections.close_all()

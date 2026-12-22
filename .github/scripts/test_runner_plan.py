@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from runner_plan import allocation, position, distribute
+from runner_plan import allocation, position, distribute, suite_weights
 
 
 class PlannerTests(unittest.TestCase):
@@ -39,6 +39,20 @@ class PlannerTests(unittest.TestCase):
                 self.assertEqual(len(rows), slots)
                 self.assertEqual(sum(row["verify"] for row in rows), 1)
                 self.assertCountEqual(labels, [name for row in rows for name in row["suites"].split()])
+
+    def test_critical_modules_in_weighted_matrix(self):
+        labels = os.environ["SUITES"].split()
+        weights = suite_weights()
+        for module in ("payments", "payment_concurrency", "settlement_workers", "payroll_concurrency",
+                       "ledger_concurrency", "approvals", "factory_receipt_recovery_concurrency",
+                       "billing_concurrency", "finance_rules_setup"):
+            self.assertIn("tests.test_" + module, labels)
+        for slots in (2, 3, 4, 5, 6, 9, 16):
+            for upgrade in (True, False):
+                rows = distribute(labels, weights, slots, upgrade)
+                groups = [row["suites"].split() for row in rows]
+                self.assertTrue(all(len(group) >= 4 for group in groups))
+                self.assertCountEqual(labels, sum(groups, []))
 
     def test_reject_invalid_selectors(self):
         for labels in ([], ["tests.test_a"] * 2, ["tests.test_a", "--failfast"]):

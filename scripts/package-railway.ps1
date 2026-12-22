@@ -60,7 +60,7 @@ $entrypoint = Get-Content -LiteralPath (Join-Path $worker 'Dockerfile') -Raw
 if ($entrypoint -match 'gunicorn|manage.py migrate' -or $entrypoint -notmatch 'exec sh /app/railway-worker.sh') {
     throw 'Expected a worker-only container'
 }
-Export-FactoryArchive -Service 'api' -Sources ($server + 'Dockerfile')
+Export-FactoryArchive -Service 'api' -Sources ($server + @('Dockerfile', 'scripts/railway-entrypoint.sh', 'scripts/run_migrations.py'))
 $client = Join-Path $target 'frontend.tar'
 New-CheckedArchive -Archive $client -Sources @('frontend')
 if (-not $ArchiveOnly) {

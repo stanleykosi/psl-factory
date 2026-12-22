@@ -7,6 +7,8 @@
 !manage.py
 !SOURCE-MANIFEST.json
 !scripts/railway-worker.sh
+!scripts/railway-entrypoint.sh
+!scripts/run_migrations.py
 !apps/**
 !adapters/**
 !config/**

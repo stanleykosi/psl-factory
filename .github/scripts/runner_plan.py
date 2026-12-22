@@ -42,6 +42,10 @@ def allocation(count, rank=0):
     return max(2, share + (rank < spare) - 1), ["all"]
 
 
+def suite_weights():
+    return json.loads(Path(__file__).with_name("suite-seconds.json").read_text())
+
+
 def distribute(labels, weights, slots, upgrade):
     if not labels or len(labels) != len(set(labels)) or not all(
         re.fullmatch(r"tests\.test_\w+(?:\.\w+)*", label) for label in labels
@@ -92,7 +96,7 @@ if __name__ == "__main__":
     count, rank = contenders()
     slots, tasks = allocation(count, rank)
     if sys.argv[1] == "backend":
-        weights = json.loads(Path(__file__).with_name("suite-seconds.json").read_text())
+        weights = suite_weights()
         rows = distribute(os.environ["SUITES"].split(), weights, slots, bool(os.environ.get("PARENT")))
         matrix = {"include": rows}
     else:

@@ -1,5 +1,9 @@
 # Build progress log
 
+## 22 December 2026 - Enterprise audit Phase 2
+
+Implemented H-04 through H-06, M-02, M-04 through M-06 and M-08 plus readiness and log correlation. Updated both CI workflows, Railway startup and packaging paths, the worker supervisor and the Railway runbook. No business policy or database schema changes.
+
 ## 22 December 2026 · Schedule rows show money amounts, P44
 
 Branch `fix/schedule-row-amounts`. Rows on the Schedules page read "IT SERVICES · -945157.00 NGN · A breakdown row." (raw decimal and currency code).
