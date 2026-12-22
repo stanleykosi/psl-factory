@@ -20,9 +20,9 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { buildAction, Chain, chidi, Fact, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
-import { MONTHLY, RECORD_IDS, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
+import { CONFIRM_MAPS, MONTHLY, RECORD_IDS, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
 
-const IDS = [...RECORD_IDS, REPLY, REVIEW];
+const IDS = [...RECORD_IDS, REPLY, REVIEW, CONFIRM_MAPS];
 const REQUEST_LIMIT = 1000;
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 
@@ -34,7 +34,8 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const station: SchedStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
   const [pressed, setPressed] = useState('');
   const byId = (id: string) => commands.find((c) => c.id === id);
-  useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
+  const [mapsConfirmed, setMapsConfirmed] = useState(false);
+  useToastWhen(send.notice?.kind === 'success' ? (mapsConfirmed ? 'Account maps confirmed.' : 'Recorded.') : null);
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
 
@@ -71,7 +72,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
         {st.kind === 'income' && !['review', 'verify', 'export'].includes(station) && (
-          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
+          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} onConfirmed={() => setMapsConfirmed(true)} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
         )}
         {st.kind === 'inventory' && station === 'inventory' && (
           <StationLayout
@@ -252,7 +253,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
 type Send = ReturnType<typeof useWorkCommand>;
 
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
-function IncomeStation({ st, phone, reference, toConfirm, actions }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode }) {
+function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, onConfirmed }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; onConfirmed: () => void }) {
   const held = st.holds.length > 0 || st.fixes.length > 0;
   return (
     <StationLayout
@@ -267,6 +268,26 @@ function IncomeStation({ st, phone, reference, toConfirm, actions }: { st: Readb
               <Link href={f.url} className="psl-link">{f.where}</Link>
             </Fact>
           ))}
+          {st.confirm && (
+            <Fact tone="held" lead={<strong>The account maps are waiting for Finance to confirm them.</strong>} mark="!">
+              {confirmMaps ? (
+                <Button kind="primary" busy={send.busy} busyLabel="Confirming…" onClick={() => { onConfirmed(); void send.run(confirmMaps, {}); }}>{st.confirm.label}</Button>
+              ) : (
+                <span className="fls-aside">{st.confirm.why}</span>
+              )}
+            </Fact>
+          )}
+          {st.accounts.length > 0 && (
+            <>
+              <ColHead title="Accounts held" note={`${st.accounts.length}${st.accounts_total > st.accounts.length ? ` of ${st.accounts_total}` : ''} · not counted as zero`} />
+              {st.accounts.map((a) => (
+                <Fact key={a.account} tone="held" lead={<strong>{a.account}</strong>} mark="!">
+                  <span className="fls-aside">{a.why} </span>
+                  <Link href={a.url} className="psl-link">{a.where}</Link>
+                </Fact>
+              ))}
+            </>
+          )}
           {st.holds.map((h) => (
             <Fact key={h} tone="held" lead={<strong>{h}</strong>} mark="!" />
           ))}

@@ -63,3 +63,34 @@ def plain(findings):
             seen.add(text)
             out.append({'text': text, 'url': url, 'where': where})
     return out
+
+
+# What one account of the drafted mapping is held for, in words, and where it is fixed (the account maps editor for placing an account,
+# the monthly page for the books' own amounts). The mapping's own row findings are the keys; the check is unchanged.
+ACCOUNT_FIXED = (
+    ('Unmapped account', 'Not placed on a report line yet.', MAPS, SETUP_WORDS + ' › Management accounts'),
+    ('Multiply mapped account', 'Placed on more than one report line.', MAPS, SETUP_WORDS + ' › Management accounts'),
+    ('Unknown or invalid exact source amount', 'The amount is not known. It is not counted as zero.', HUB, HUB_WORDS),
+    ('Currency/period does not match', 'The books give this in another currency or month than the account maps expect.', MAPS, SETUP_WORDS + ' › Management accounts'),
+    ('Duplicate source account', 'The account appears more than once in the books.', HUB, HUB_WORDS),
+    ('Mapped source account is absent', 'Placed on a report line, but not in this month’s books. It is not counted as zero.', HUB, HUB_WORDS),
+)
+ACCOUNT_LIMIT = 30
+
+
+def accounts(rows, names=None):
+    """The accounts of a drafted mapping that are not placed or whose amount is not known: ({'account', 'why', 'url', 'where'} up to the limit, how many)."""
+    names, held = names or {}, []
+    for row in rows:
+        if not row.get('findings'):
+            continue
+        said = [(why, url, where) for code in row['findings'] for start, why, url, where in ACCOUNT_FIXED if code.startswith(start)]
+        if not said:
+            said = [('Held by a Finance check.', HUB, HUB_WORDS)]
+        held.append({'account': names.get(row['account']) or row['account'], 'why': ' '.join(dict.fromkeys(w for w, _, _ in said)),
+                     'url': said[0][1], 'where': said[0][2]})
+    return held[:ACCOUNT_LIMIT], len(held)
+
+
+# The two holds the "Confirm the account maps" button on the schedules page clears (it records the mapping's source review and the maps' review).
+CONFIRMED_HERE = {explain('Current Finance rule review missing: D06.account_bu_maps')[0], FIXED['Current Finance source acceptance is missing'][0]}

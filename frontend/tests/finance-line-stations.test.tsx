@@ -76,6 +76,9 @@ const LINES: Record<string, Line> = {
       kind: 'inventory',
       holds: [],
       fixes: [],
+      accounts: [],
+      accounts_total: 0,
+      confirm: null,
       stage: 'preparation',
       investigated: true,
       texts: {},
@@ -315,6 +318,31 @@ describe('FL5 Schedules, an income schedule that is held before it is prepared',
     expect(screen.getByText(/PSL hasn’t set the source-total check yet/)).toBeTruthy();
     expect(screen.queryByText(/D06\.|mapping #/)).toBeNull();
     expect(screen.getAllByText('HELD').length).toBeGreaterThan(0);
+  });
+});
+
+describe('FL5 Schedules, holds you can act on', () => {
+  const confirm = { label: 'Confirm the account maps for November 2026', can: true, why: null };
+  it('confirms the account maps from the held line and posts to the confirmation', async () => {
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'From QuickBooks', period: 'November 2026' }, holds: [], fixes: [], confirm, schedules: [] });
+    fireEvent.click(screen.getByRole('button', { name: confirm.label }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(writes()[0][0].url).toContain(`/api/v1/work/${ID}/schedule-maps/confirmation`);
+  });
+  it('says in words who may confirm when this person may not, with no button', async () => {
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm: { ...confirm, can: false, why: 'Only the Finance Lead confirms them.' }, schedules: [] });
+    expect(screen.queryByRole('button', { name: confirm.label })).toBeNull();
+    expect(screen.getByText('Only the Finance Lead confirms them.')).toBeTruthy();
+  });
+  it('names each account that is not placed, with where it is fixed, and each row with its account and amount', async () => {
+    const row = { key: 'S-1', purpose: 'Sales · -1200.00 NGN · A breakdown row.', feeds: [], owner_id: null, owner: null, owner_named_in_workbook: false, needs: [], restricted: false, request: null, reminded: false, delivery: null, reply: null };
+    const accounts = [{ account: 'Travel', why: 'Not placed on a report line yet.', url: '/setup/rules/finance#management-accounts', where: 'Setup › Finance rules › Management accounts' }];
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts, accounts_total: 3, schedules: [row] });
+    expect(screen.getByText('Travel')).toBeTruthy();
+    expect(screen.getByText(/Not placed on a report line yet/)).toBeTruthy();
+    expect(screen.getByText(/1 of 3/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Setup › Finance rules › Management accounts' }).getAttribute('href')).toBe('/setup/rules/finance#management-accounts');
+    expect(screen.getByText(/Sales · -1200.00 NGN · A breakdown row\./)).toBeTruthy();
   });
 });
 
