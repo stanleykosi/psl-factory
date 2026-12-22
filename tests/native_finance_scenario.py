@@ -374,6 +374,22 @@ def transport_prepare():
     check.assertEqual(ids[0],ids[1]);j=t.Job.objects.get(pk=ids[0])
     with check.assertRaises(DatabaseError),transaction.atomic():t.Job.objects.filter(pk=j.pk).update(intent={})
     client=Client();client.force_login(a);response=client.get(reverse('native_finance',args=[c.pk]));check.assertContains(response,'Signed source intake delivery')
+    # Isolate this failure path from the separate-process lost-reply scenario below.
+    class Unreachable:
+        def lookup(self, job):
+            raise ConnectionError('Synthetic destination offline')
+
+    with transaction.atomic():
+        second = t.reserve(a, c.pk, v['packet'], 'next-source-intake')
+        budget = j.intent['rules']['max_attempts']
+        for _ in range(budget):
+            check.assertTrue(t.run_once(Unreachable()))
+        j.refresh_from_db()
+        check.assertEqual((j.status, j.attempts), ('held', budget))
+        check.assertTrue(t.run_once(Unreachable()))
+        second.refresh_from_db()
+        check.assertEqual(second.attempts, 1)
+        transaction.set_rollback(True)
     return {'transport_job':j.pk}
 
 def transport_uncertain():

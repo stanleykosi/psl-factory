@@ -103,6 +103,10 @@ class ChatDocIntakeTests(TestCase):
             reused = self._run_turn(self.lead, self.chat, 'Check our saved Finance domain documents for BaaS')
         self.assertEqual(reused.status, 'answered')
         self.assertIn('domain_documents', reused.operation['state'].get('calls', []))
+        guard = next(g['value'] for g in reused.operation['state']['evidence'] if g['kind'] == 'domain_documents')
+        self.assertEqual(guard['args'], {'query': 'baas'})
+        self.assertTrue(guard['observed_at'])
+        self.assertEqual(len(guard['hash']), 64)
 
     def test_finance_member_cannot_promote_document_domain_wide(self):
         member = self.member

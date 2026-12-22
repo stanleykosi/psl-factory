@@ -145,6 +145,34 @@ def propose_schema():
     }
 
 
+def _preview(value):
+    """Keep untrusted text visible inside a single Markdown field."""
+    return re.sub(r'([\\|*_~\x60<>\[\]])', r'\\\1', ' '.join(value.splitlines()))
+
+
+def _setup_summary(outcome):
+    applied = []
+    pending = []
+    if outcome['rules_applied']:
+        applied.append(f"organisation rules ({outcome['rules_applied']})")
+    if outcome['rules_pending']:
+        pending.append(f"rules needing project values ({outcome['rules_pending']})")
+    elif not outcome['rules_applied']:
+        pending.append('organisation rules')
+    if outcome['templates_copied']:
+        applied.append(f"templates ({outcome['templates_copied']})")
+    else:
+        pending.append('templates')
+    (applied if outcome['roles_synced'] else pending).append('staff roles')
+    (applied if outcome['signature_applied'] else pending).append('client signature rule')
+    lines = []
+    if applied:
+        lines.append('Applied — ' + ', '.join(applied) + '.')
+    if pending:
+        lines.append('Skipped or pending setup — ' + ', '.join(pending) + '.')
+    return '\n'.join(lines)
+
+
 def propose(conversation, *, project_name, current_phase, files, client_name='', milestones=(), missing_items=(), summary=''):
     """Validate the proposed classification and render an explicit Lead confirmation card."""
     if not can_migrate(conversation):
@@ -180,48 +208,42 @@ def propose(conversation, *, project_name, current_phase, files, client_name='',
     note_summary = (summary or '').strip()[:500]
 
     lines = [
-        f'## Project Migration Preview: {title}',
+        f'## Project Migration Preview: {_preview(title)}',
         '',
-        f'- **Project name:** {title}',
+        f'- **Project name:** {_preview(title)}',
     ]
     if client:
-        lines.append(f'- **Client:** {client}')
+        lines.append(f'- **Client:** {_preview(client)}')
     lines.extend([
-        f'- **Lifecycle phase:** {phase_label}',
+        f'- **Lifecycle phase:** {phase_label} (`{current_phase}`)',
         '',
         '### Classified Documents',
-        '| Document | Native Factory Slot | Fingerprint |',
-        '| --- | --- | --- |',
+        '| Document | Native Factory Slot | Fingerprint | Classification note |',
+        '| --- | --- | --- | --- |',
     ])
     for item in verified:
-        lines.append(f"| `{item['name']}` | **{item['slot_label']}** | `{item['sha256'][:12]}…` |")
-
-    for item in verified:
-        if item['note']:
-            lines.append(f"\nClassification note for `{item['name']}`: {item['note']}")
+        lines.append(f"| {_preview(item['name'])} | **{item['slot_label']}** (`{item['slot']}`) "
+                     f"| `{item['sha256'][:12]}…` | {_preview(item['note'])} |")
 
     if clean_milestones:
         lines.extend([
             '',
             '### Milestones Captured',
-            '| Milestone | Status | Target Date |',
-            '| --- | --- | --- |',
+            '| Milestone | Status | Target Date | Milestone note |',
+            '| --- | --- | --- | --- |',
         ])
         for m in clean_milestones:
             status_label = m['status'].replace('_', ' ').title()
-            lines.append(f"| {m['name']} | {status_label} | {m['target_date'] or 'Not stated'} |")
-
-        for milestone in clean_milestones:
-            if milestone['note']:
-                lines.append(f"\nMilestone note for {milestone['name']}: {milestone['note']}")
+            lines.append(f"| {_preview(m['name'])} | {status_label} (`{m['status']}`) "
+                         f"| {_preview(m['target_date']) or 'Not stated'} | {_preview(m['note'])} |")
 
     if clean_missing:
         lines.extend(['', '### Open Gaps Recorded for Follow-Up'])
         for gap in clean_missing:
-            lines.append(f'- {gap}')
+            lines.append(f'- {_preview(gap)}')
 
     if note_summary:
-        lines.extend(['', f'> {note_summary}'])
+        lines.extend(['', f'**Summary:** {_preview(note_summary)}'])
 
     lines.extend([
         '',
@@ -311,7 +333,7 @@ def handle(conversation, question, state, key, hint=None):
             )
             answer = (
                 f"## Project Migrated: {result['title']}\n\n"
-                "The workspace was created. Check its rules, roles and templates before starting delivery.\n\n"
+                f"The workspace was created.\n\n{_setup_summary(result['provisioning'])}\n\n"
                 f"### Filed Factory Inputs\n"
                 f"{filed_lines}\n"
                 f"- Migration manifest recorded as **Evidence #{result['manifest_evidence_id']}**\n\n"

@@ -98,6 +98,9 @@ class PMOProjectMigrationTests(TestCase):
         with patch.object(openrouter, 'chat_step', side_effect=turn1_calls):
             t1 = self._run_turn(self.pmo_lead, self.tola_room, 'Migrate Acme Core Banking from these files', files=[sow_upload.pk, plan_upload.pk])
         self.assertEqual(t1.status, 'answered')
+        guide = next(g['value'] for g in t1.operation['state']['evidence'] if g['kind'] == 'migration_guide')
+        self.assertEqual(guide['scope']['conversation'], str(self.tola_room.pk))
+        self.assertTrue(guide['observed_at'])
         self.assertEqual(Case.objects.count(), cases_before)
 
         # Turn 2: PMO Lead attaches Costing sheet; Tola proposes full migration across all 3 accumulated uploads.
@@ -133,6 +136,9 @@ class PMOProjectMigrationTests(TestCase):
         self.assertIn('Confirm project migration', (t2.operation.get('result') or {}).get('suggestions') or [])
         self.assertIn('Check UAT owner', t2.answer)
         self.assertIn('Master SOW', t2.answer)
+        for text in ('Acme Bank', 'Delivery schedule', 'Approved budget', 'completed_pending_proof',
+                     'Discovery completion sign-off', '2027-01-20', 'Migrated active delivery project'):
+            self.assertIn(text, t2.answer)
         # Still zero new projects created before explicit confirmation.
         self.assertEqual(Case.objects.count(), cases_before)
 
@@ -143,6 +149,7 @@ class PMOProjectMigrationTests(TestCase):
         self.assertEqual(t3.status, 'answered')
         self.assertEqual((t3.operation.get('result') or {}).get('status'), 'Project migrated')
         self.assertEqual(Case.objects.count(), cases_before + 1)
+        self.assertIn('Skipped or pending setup', t3.answer)
 
         migrated = Case.objects.get(title='Acme Core Banking Upgrade', kind='project')
         kinds = set(public_evidence(migrated.evidence.all()).values_list('kind', flat=True))
@@ -152,6 +159,16 @@ class PMOProjectMigrationTests(TestCase):
         self.assertIsNotNone(proj_audit)
         self.assertEqual(proj_audit.data['filed_count'], 3)
         self.assertTrue(public_timeline(migrated).filter(pk=proj_audit.pk).exists())
+
+    def test_setup_summary_distinguishes_applied_and_pending_components(self):
+        summary = chat_project_migration._setup_summary(dict(
+            rules_applied=3, rules_pending=2, templates_copied=1, roles_synced=False, signature_applied=True))
+        applied, pending = summary.splitlines()
+        self.assertIn('organisation rules (3)', applied)
+        self.assertIn('templates (1)', applied)
+        self.assertIn('client signature rule', applied)
+        self.assertIn('rules needing project values (2)', pending)
+        self.assertIn('staff roles', pending)
 
     def test_migration_rejects_foreign_thread_duplicate_and_changed_attachment(self):
         upload = upload_views.upload_file(self.pmo_lead, self.case, SimpleUploadedFile('sow.txt', b'private'))

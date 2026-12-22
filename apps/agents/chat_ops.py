@@ -97,7 +97,15 @@ def _home(conversation):
     return conversation.case
 
 
-def system_health(conversation):
+def _audit_rows(cases, since, receipt_turns):
+    rows = Audit.objects.filter(case__in=cases, created_at__gte=since)
+    # Saving a diagnostic reply must not invalidate its own observation.
+    if receipt_turns:
+        rows = rows.exclude(action='assistant.operation', data__turn__in=receipt_turns)
+    return rows
+
+
+def system_health(conversation, *, receipt_turns=()):
     cases = _require_admin(conversation)
     now = timezone.now()
     since_24h = now - timedelta(hours=24)
@@ -124,7 +132,7 @@ def system_health(conversation):
     held_deliveries = AccountDelivery.objects.filter(
         actor__staffmembership__case_id__in=case_ids, state__in=['held', 'uncertain'],
     ).distinct().count()
-    recent_audits = Audit.objects.filter(case_id__in=case_ids, created_at__gte=since_24h).count()
+    recent_audits = _audit_rows(cases, since_24h, receipt_turns).count()
 
     # Check QuickBooks / Intuit connection readiness without exposing credentials.
     qbo_status = 'Not configured'
@@ -156,13 +164,33 @@ def system_health(conversation):
     }
 
 
-def audit_search(conversation, *, action='', actor='', project='', days=7, limit=20):
+# Deliberately shared across event types. Adding a new audit field does not
+# make it model-visible, even if its name happens to end in "_id".
+_SAFE_AUDIT_KEYS = frozenset({
+    'id', 'case_id', 'project_case_id', 'actor_id', 'user_id', 'work', 'work_id', 'job', 'job_id',
+    'turn', 'turn_id', 'record', 'record_id', 'version', 'version_id', 'revision', 'configuration',
+    'evidence', 'evidence_id', 'manifest_evidence_id', 'attempt_id', 'file_id', 'schedule', 'receipt',
+    'count', 'filed_count', 'milestones_count', 'missing_count', 'attempts',
+    'status', 'previous_status', 'state', 'outcome', 'phase', 'current_phase', 'transition',
+    'created_at', 'updated_at', 'started_at', 'finished_at', 'due_at', 'recorded_at', 'timestamp',
+    'action', 'event', 'event_name', 'tool', 'recovery_action',
+})
+
+
+def _safe_audit_data(data):
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if k in _SAFE_AUDIT_KEYS and (
+        type(v) is int or (isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9_.:+/-]{1,100}', v)))}
+
+
+def audit_search(conversation, *, action='', actor='', project='', days=7, limit=20, receipt_turns=()):
     cases = _require_admin(conversation)
     days = max(1, min(int(days or 7), 90))
     limit = max(1, min(int(limit or 20), 40))
     since = timezone.now() - timedelta(days=days)
 
-    qs = Audit.objects.filter(case__in=cases, created_at__gte=since).select_related('actor', 'case')
+    qs = _audit_rows(cases, since, receipt_turns).select_related('actor', 'case')
     if action and action.strip():
         qs = qs.filter(action__icontains=action.strip())
     if project and project.strip():
@@ -187,7 +215,7 @@ def audit_search(conversation, *, action='', actor='', project='', days=7, limit
                 'actor': _actor_label(row.actor),
                 'project': workspace_name(row.case),
                 'project_url': f'/projects/{row.case_id}',
-                'data': {k: str(v)[:180] for k, v in (row.data or {}).items() if k not in ('body', 'token', 'secret')},
+                'data': _safe_audit_data(row.data),
             }
             for row in rows
         ],
@@ -203,18 +231,18 @@ def stuck_work(conversation, *, limit=15):
     waiting_work = list(
         FactoryWork.objects.filter(case_id__in=case_ids, status__in=['waiting', 'held'])
         .select_related('case')
-        .order_by('-updated_at')[:limit]
+        .order_by('-updated_at', 'pk')[:limit]
     )
     held_jobs = list(
         FactoryProgress.objects.filter(work__case_id__in=case_ids, status='held')
         .select_related('work__case', 'requested_by')
-        .order_by('-updated_at')[:limit]
+        .order_by('-updated_at', 'pk')[:limit]
     )
     stuck_turns = list(
         AssistantTurn.objects.filter(conversation__case_id__in=case_ids)
         .filter(_recoverable())
         .select_related('conversation__actor', 'conversation__case')
-        .order_by('-created_at')[:limit]
+        .order_by('-created_at', 'pk')[:limit]
     )
     held_agent = list(
         AgentJob.objects.filter(upload__case_id__in=case_ids, status__in=['held', 'interrupted'])
@@ -296,7 +324,7 @@ def permission_debug(conversation, *, user='', project=''):
             memberships = list(
                 StaffMembership.objects.filter(user=u, case_id__in=case_ids)
                 .select_related('case')
-                .order_by('-active', 'role')[:25]
+                .order_by('-active', 'role', 'pk')[:25]
             )
             auth = TenantAuthority.objects.filter(user=u, tenant=conversation.case.tenant).order_by('-version').first()
             # Never fall back to a superseded authority for this classification.
@@ -333,13 +361,13 @@ def permission_debug(conversation, *, user='', project=''):
         result['users'] = users_out
 
     if project and project.strip():
-        matched_cases = list(cases.filter(title__icontains=project.strip()).order_by('title')[:5])
+        matched_cases = list(cases.filter(title__icontains=project.strip()).order_by('title', 'pk')[:5])
         projects_out = []
         for c in matched_cases:
             members = list(
                 StaffMembership.objects.filter(case=c, active=True)
                 .select_related('user')
-                .order_by('role', 'mode')[:30]
+                .order_by('role', 'mode', 'pk')[:30]
             )
             projects_out.append({
                 'project': workspace_name(c),
@@ -357,7 +385,7 @@ def permission_debug(conversation, *, user='', project=''):
         members = list(
             StaffMembership.objects.filter(case_id__in=case_ids, active=True, user__is_active=True)
             .select_related('user', 'case')
-            .order_by('role', 'mode', 'user__username')[:40]
+            .order_by('role', 'mode', 'user__username', 'pk')[:40]
         )
         result['active_staff_roster'] = [
             {'user': _actor_label(m.user), 'email': m.user.email, 'role': m.role, 'mode': m.mode, 'workspace': workspace_name(m.case)}

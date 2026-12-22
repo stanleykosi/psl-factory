@@ -379,6 +379,29 @@ class ReportingProcessTests(TransactionTestCase):
         self.assertEqual(ReportOccurrence.objects.count(),1);self.assertEqual(HumanTask.objects.count(),1)
         self.assertFalse(PublicationJob.objects.exists())
 
+    def test_busy_first_twenty_cases_do_not_hide_a_due_schedule(self):
+        actor, case, schedule = self.fixture()
+        busy = Case.objects.bulk_create([
+            Case(kind='project', tenant=case.tenant, title=f'Busy {n}', synthetic=True) for n in range(20)
+        ])
+        ReportSchedule.objects.bulk_create([
+            ReportSchedule(case=project, actor=actor, template=schedule.template, kind=schedule.kind,
+                           audience=schedule.audience, status='active',
+                           next_due_at=schedule.next_due_at - timedelta(minutes=1)) for project in busy
+        ])
+
+        def work():
+            close_old_connections()
+            try:
+                return run_report_once(schedule.next_due_at)
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=1) as pool, transaction.atomic():
+            list(Case.objects.select_for_update().filter(pk__in=[project.pk for project in busy]))
+            self.assertTrue(pool.submit(work).result(timeout=30))
+        self.assertEqual(ReportOccurrence.objects.get().schedule_id, schedule.pk)
+
     def test_two_connections_generate_one_occurrence(self):
         actor,case,schedule=self.fixture()
         def work():

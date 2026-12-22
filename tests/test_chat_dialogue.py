@@ -424,6 +424,19 @@ class TolaDialogueTests(TestCase):
         from uuid import uuid4
         self.chat = open_conversation(self.pmo_lead, 'tola', None, uuid4(), 'department')
 
+    def test_final_register_check_bypasses_the_prompt_cache(self):
+        from django.core.exceptions import PermissionDenied
+        from uuid import uuid4
+
+        session = chat_dialogue.Session(self.chat, str(uuid4()), 'List projects')
+        self.chat._chat_read_cache = {}
+        session.invoke('records', {'category': 'projects', 'topic': ''})
+        stale = chat_dialogue.digest({'projects': ['An earlier project'], 'count': 1})
+        session.guards[0]['value']['hash'] = stale
+        self.chat._chat_read_cache[('dialogue-register', 'projects', '', None)] = stale
+        with self.assertRaises(PermissionDenied):
+            session.finish('An earlier project')
+
     def _ask(self, text):
         from uuid import uuid4
         from apps.agents import assistant

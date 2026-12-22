@@ -90,7 +90,10 @@ class WeeklyLineTests(TestCase):
             row = sent.record_sent(self.actor, self.work.pk, self.work.revision, rev(self.case), 'Client sponsor', 'email', 'sponsor@example.test',
                                    timezone.localdate(), 'k2')
             self.assertEqual(row.version_id, version.pk)
-            self.advance()
+            with patch('apps.pmo.sow_sent.sending_set_up', return_value=True):
+                self.assertTrue(sent.uses_record(self.work))
+                self.advance()
+                self.assertEqual(reporting.verify(self.work)['sent_record'], row.pk)
             self.assertEqual(self.work.status, 'verified', self.work.finding)
             proof = reporting.verify(self.work)
             self.assertEqual(proof['sent_record'], row.pk)

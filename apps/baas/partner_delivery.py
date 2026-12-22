@@ -2,6 +2,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from .delivery_lease import LeaseLost, check_lease as check, finish_if_current
 from django.core.exceptions import ValidationError,PermissionDenied
 from apps.core.models import Case
 from apps.identity.models import Grant
@@ -18,8 +19,6 @@ def claim():
     if not j:return None
     j.status='leased';j.fence+=1;j.attempts+=1;j.lease_until=now+timedelta(seconds=j.intent['lease_seconds']);j.save(update_fields=['status','fence','attempts','lease_until']);return j.pk,j.fence
 
-def check(j,fence):
-    if j.status!='leased' or j.fence!=fence or j.lease_until<=timezone.now():raise ValidationError('Expired partner Finance fence')
 
 @transaction.atomic
 def finish(pk,fence,status,error=''):
@@ -34,22 +33,34 @@ def deliver_local(pk,fence):
     gate(case,'partner')
     value=domain.finance_intent(j.actor,j.report,j.intent['role'])
     if value!=j.intent:raise ValidationError('Partner source, review, authority or recipient changed; reconcile reserved intent')
+    check(j,fence)
     r=PartnerFinanceReceipt.objects.create(report=j.report,job=j,recipient_id=value['recipient'],payload=value['public'],sha256=digest(value['public']))
     event(j.actor,case,'partner.finance_received',receipt=r.pk,invoice_created=False);return r.pk
 
 def run_once(adapter=None):
-    adapter=adapter or InternalPartnerFinanceAdapter();lease=claim()
-    if not lease:return False
-    pk,fence=lease;j=PartnerFinanceJob.objects.select_related('report__record__case').get(pk=pk)
-    if type(adapter) is not InternalPartnerFinanceAdapter and not j.report.record.case.synthetic:finish(pk,fence,'held','Fault adapters require synthetic scope');return True
+    adapter = adapter or InternalPartnerFinanceAdapter()
+    lease = claim()
+    if not lease:
+        return False
+    pk, fence = lease
+    job = PartnerFinanceJob.objects.select_related('report__record__case').get(pk=pk)
+    if type(adapter) is not InternalPartnerFinanceAdapter and not job.report.record.case.synthetic:
+        return finish_if_current(job, fence, finish, 'held', 'Fault adapters require synthetic scope')
     try:
-        if adapter.lookup(j):finish(pk,fence,'confirmed');return True
-        if j.attempts>j.intent['max_attempts']:finish(pk,fence,'held','Attempt budget exhausted; operator reconciliation required');return True
-        adapter.deliver(pk,fence)
-    except (TimeoutError,ConnectionError):finish(pk,fence,'unknown','Outcome unknown; query actual Finance receipt before retry')
-    except (ValidationError,PermissionDenied,ValueError) as exc:finish(pk,fence,'held',str(exc))
-    else:finish(pk,fence,'confirmed')
-    return True
+        check(job, fence)
+        if not adapter.lookup(job):
+            if job.attempts > job.intent['max_attempts']:
+                return finish_if_current(job, fence, finish, 'held', 'Attempt budget exhausted; operator reconciliation required')
+            adapter.deliver(pk, fence)
+    except LeaseLost:
+        return True
+    except (TimeoutError, ConnectionError):
+        status, error = 'unknown', 'Outcome unknown; query actual Finance receipt before retry'
+    except (ValidationError, PermissionDenied, ValueError) as exc:
+        status, error = 'held', str(exc)
+    else:
+        status, error = 'confirmed', ''
+    return finish_if_current(job, fence, finish, status, error)
 
 @transaction.atomic
 def operate(actor,case_id,job_id,operation,reason,expected):

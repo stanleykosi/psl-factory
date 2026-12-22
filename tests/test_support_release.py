@@ -68,6 +68,18 @@ class SupportReleaseTests(TestCase):
   f=self.f;j=release(f)
   with patch('apps.baas.support_release.timezone.now',return_value=timezone.now()+timedelta(hours=2)):
    with self.assertRaises(ValidationError):d.releasable(j)
+ def test_lost_fence_skips_finish_and_the_next_worker_can_reconcile(self):
+  from unittest.mock import patch
+  f=self.f;j=release(f)
+  class Superseded(InternalSupportResponseAdapter):
+   def deliver(self,pk,fence):
+    return super().deliver(pk,fence+1)
+  with patch.object(worker,'finish',wraps=worker.finish) as finish:
+   self.assertTrue(worker.run_once(f['case'].pk,Superseded()))
+   finish.assert_not_called()
+  j.refresh_from_db();self.assertEqual(j.status,'leased');self.assertFalse(d.Receipt.objects.exists())
+  d.Job.objects.filter(pk=j.pk).update(lease_until=timezone.now()-timedelta(seconds=1))
+  self.assertTrue(worker.run_once(f['case'].pk));j.refresh_from_db();self.assertEqual(j.status,'confirmed')
  def test_unknown_receipt_recovers_after_revocation_without_resending(self):
   f=self.f;j=release(f)
   class LoseReply(InternalSupportResponseAdapter):

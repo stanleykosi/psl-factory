@@ -260,7 +260,8 @@ def run_once(job_id=None, *, actor=None, adapter=None, lookup_only=False, expect
         outcome, receipt = 'uncertain', None
     with transaction.atomic():
         current = ArchiveCopyJob.objects.select_for_update().get(pk=job.pk)
-        if current.lease_token != token:
+        if (current.status != 'leased' or current.lease_token != token
+                or current.lease_until is None or current.lease_until <= timezone.now()):
             return False
         attempt = ArchiveCopyAttempt.objects.create(job=current, token=token, operation=operation, outcome=outcome)
         if receipt is not None:

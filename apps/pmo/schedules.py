@@ -1,7 +1,6 @@
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from django.utils import timezone
-from apps.core.models import Case
 from apps.core.services import lock_case, event, bump
 from apps.identity.services import require
 from apps.documents.models import Template
@@ -10,6 +9,8 @@ from apps.workflows.models import HumanTask
 from .models import ReportSchedule, ReportOccurrence
 from .clocks import report_window, aware, REPORT_KINDS
 from .reporting import draft_period_report
+
+REPORT_SCAN_LIMIT = 200
 
 
 @transaction.atomic
@@ -55,20 +56,14 @@ def pause_schedule(actor,case_id,schedule_id,reason,expected):
 @transaction.atomic
 def run_report_once(at=None):
     at=at or timezone.now()
-    # Scan past any locked case to avoid head-of-line blocking on busy projects.
-    targets=list(ReportSchedule.objects.filter(status='active',next_due_at__lte=at).order_by('next_due_at','pk')[:20])
-    if not targets:return False
-    case=None
-    target=None
-    for candidate in targets:
-        locked=Case.objects.select_for_update(skip_locked=True).filter(pk=candidate.case_id).first()
-        if locked is not None:
-            case=locked
-            target=candidate
-            break
-    if case is None or target is None:return False
-    schedule=ReportSchedule.objects.select_for_update().get(pk=target.pk)
-    if schedule.status!='active' or schedule.next_due_at>at:return False
+    # Bound the candidate set before SKIP LOCKED. A busy case or schedule
+    # should not hide a ready occurrence further down the queue.
+    due = ReportSchedule.objects.filter(status='active', next_due_at__lte=at).order_by('next_due_at', 'pk')
+    schedule = (due.filter(pk__in=due.values('pk')[:REPORT_SCAN_LIMIT])
+                .select_related('case').select_for_update(of=('case', 'self'), skip_locked=True).first())
+    if schedule is None:
+        return False
+    case = schedule.case
     actor=schedule.actor
     try:
         with transaction.atomic():

@@ -743,7 +743,7 @@ class PslLineTests(TestCase):
         args = dict(sent_to='Tunde Bakare', how='email', where='procurement@client.example', sent_on=timezone.localdate(), proof_id=None)
         args.update(over)
         return sow_sent.record(f['actor'], f['case'].pk, version.pk, args['sent_to'], args['how'], args['where'], args['sent_on'],
-                               args['proof_id'], uuid.uuid4(), rev(f['case']))
+                               args['proof_id'], args.get('operation_key', uuid.uuid4()), rev(f['case']))
 
     def answer(self, f, revision, sent, outcome='signed', notes='Signed'):
         """The PM records the client's answer to the SOW the PM recorded as sent."""
@@ -801,6 +801,13 @@ class PslLineTests(TestCase):
         self.assertEqual(sow_sent.SowSentRecord.objects.count(), 0)
         # the PM records the send of this exact version: the work is woken and verifies it
         sent = self.record_send(f, v1)
+        self.assertEqual(self.record_send(f, v1, operation_key=sent.operation_key).pk, sent.pk)
+        from apps.agents.upload_views import upload_file
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        with mock.patch('adapters.case_uploads.put'):
+            proof = upload_file(f['actor'], f['case'], SimpleUploadedFile('sent.txt', b'Delivery evidence'))
+        with self.assertRaisesMessage(ValidationError, 'different details'):
+            self.record_send(f, v1, operation_key=sent.operation_key, proof_id=proof.pk)
         self.assertEqual((sent.version_id, sent.actor_id, sent.how), (v1.pk, f['actor'].pk, 'email'))
         from apps.workflows.models import FactoryProgress
         self.assertEqual(FactoryProgress.objects.get(work=w).status, 'queued')

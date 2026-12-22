@@ -9,6 +9,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 URL = 'https://openrouter.ai/api/v1/chat/completions'
 MAX_RESPONSE_BYTES = 1024 * 1024
+MAX_STREAM_LINE_BYTES = 64 * 1024
+MAX_COMPLETION_TOKENS = 16384
 _RECEIPT = ContextVar('openrouter_receipt', default=None)
 
 
@@ -169,10 +171,9 @@ def open_completion(request, timeout):
 
 def completion(model, instructions, data, *, timeout=150, plugins=None, with_receipt=False,
                response_schema=None, temperature=None, on_truncation=None, prefer_latency=False):
-    # Leave generation length to the model. Structure and validate the answer
-    # per task, and account for actual usage from the provider's receipt.
     body = {
         'model': model,
+        'max_tokens': MAX_COMPLETION_TOKENS,
         'provider': {'data_collection': 'deny'},
         'reasoning': {'enabled': False},
         'response_format': {'type': 'json_object'},
@@ -271,6 +272,46 @@ def _unique_fields(pairs):
     return value
 
 
+def _stream_lines(response, deadline):
+    """Read at most one buffered chunk at a time, even on an unterminated line."""
+    # urllib's timeout is normally renewed on every recv inside readline().
+    # Use read1 and shrink the socket timeout as the absolute budget is spent.
+    sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
+    read = getattr(response, 'read1', None) or response.readline
+    total = 0
+    line = bytearray()
+    while True:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError('OpenRouter stream deadline expired')
+        if sock is not None:
+            sock.settimeout(remaining)
+        size = min(8192, MAX_STREAM_LINE_BYTES - len(line) + 1, MAX_RESPONSE_BYTES - total + 1)
+        chunk = read(size)
+        if monotonic() >= deadline:
+            raise TimeoutError('OpenRouter stream deadline expired')
+        if not chunk:
+            if line:
+                yield bytes(line)
+            return
+        total += len(chunk)
+        if total > MAX_RESPONSE_BYTES:
+            raise ValueError('OpenRouter response exceeded maximum size')
+        start = 0
+        while start < len(chunk):
+            end = chunk.find(b'\n', start)
+            line.extend(chunk[start:] if end < 0 else chunk[start:end + 1])
+            if len(line) > MAX_STREAM_LINE_BYTES:
+                raise ValueError('OpenRouter stream exceeded maximum size')
+            if end < 0:
+                break
+            if monotonic() >= deadline:
+                raise TimeoutError('OpenRouter stream deadline expired')
+            yield bytes(line)
+            line.clear()
+            start = end + 1
+
+
 def _request_stream(body, timeout, on_delta):
     """Stream an OpenRouter chat completion over SSE, flushing text deltas to on_delta."""
     if body['model'] == 'deepseek/deepseek-v4.1-flash-1017':
@@ -290,12 +331,9 @@ def _request_stream(body, timeout, on_delta):
     gen_id, actual_model, provider_name, usage = None, None, None, {}
     last_flush = started
     flushed_len = 0
-    total_bytes = 0
+    deadline = started + timeout
     with open_completion(request, timeout) as response:
-        for raw_line in response:
-            total_bytes += len(raw_line)
-            if total_bytes > MAX_RESPONSE_BYTES:
-                raise ValueError('OpenRouter response exceeded maximum size')
+        for raw_line in _stream_lines(response, deadline):
             line = raw_line.decode('utf-8').strip()
             if not line or line.startswith(':') or not line.startswith('data:'):
                 continue

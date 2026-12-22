@@ -1,4 +1,5 @@
 """Department assistant backed by saved requests and scoped native readers."""
+import hashlib
 import os
 import re
 from datetime import timedelta
@@ -11,6 +12,7 @@ from django.utils import timezone
 
 from adapters import openrouter
 from adapters.payroll_questions import TOPICS as PAYROLL_REPORT_TOPICS
+from apps.core.services import event
 from apps.core.workbench import granted
 from apps.documents.contracts import digest
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases, role_managed
@@ -746,6 +748,22 @@ def conversation_history(turn, handles, context_hash, *, report_only):
     return history
 
 
+@transaction.atomic
+def record_answer(turn, claim, values, *, tool=None, work=None):
+    """Commit the fenced answer and its audit receipt together."""
+    changed = claim.update(**values)
+    if changed == 0:
+        return False
+    if changed != 1:
+        raise ValidationError('Expected exactly one Assistant turn claim.')
+    metadata = {'turn': str(turn.pk), 'answer_sha256': hashlib.sha256(values['answer'].encode()).hexdigest()}
+    if tool is not None:
+        metadata.update(tool=tool, work=work)
+    event(turn.conversation.actor, turn.conversation.case,
+          'assistant.operation' if tool is not None else 'assistant.answered', **metadata)
+    return True
+
+
 def answer_claim(turn, model):
     if turn.status != 'running' or turn.started_at is None:
         raise ValidationError('A current Assistant claim is required.')
@@ -773,11 +791,10 @@ def answer_claim(turn, model):
             raise ValidationError('A received-report conversation uses the listed payroll questions.')
         context_hash = digest(sources)
         if not sources:
-            claim.update(
+            return record_answer(turn, claim, dict(
                 status='answered', answer=INSUFFICIENT_EVIDENCE, sources=[], context_hash=context_hash, next_work='',
                 finished_at=timezone.now(),
-            )
-            return True
+            ))
         handles = {f'S{index}': source for index, source in enumerate(sources, start=1)}
         context = [{'handle': handle, 'label': source['label'], 'fact': source['fact']} for handle, source in handles.items()]
         history = conversation_history(turn, handles, context_hash, report_only=report_only)
@@ -821,16 +838,15 @@ def answer_claim(turn, model):
             # A user-selected, freshly rechecked receipt can speak for itself.
             cited = current
             answer = current[0]['label'] + '. ' + current[0]['fact']
-        claim.update(
+        return record_answer(turn, claim, dict(
             status='answered', answer=answer, sources=cited, context_hash=context_hash, next_work=suggestion,
             finished_at=timezone.now(),
-        )
+        ))
     except Exception as exc:
         import logging
 
         logging.getLogger(__name__).warning('Assistant turn %s held: %s', turn.pk, type(exc).__name__)
-        claim.update(status='held', finished_at=timezone.now())
-    return True
+        return claim.update(status='held', finished_at=timezone.now()) == 1
 
 
 def worker_once():

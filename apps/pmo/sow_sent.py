@@ -125,22 +125,24 @@ def record(actor, case_id, version_id, sent_to, how, where, sent_on, proof_id, o
         raise ValidationError('Choose how the SOW was sent.')
     if not isinstance(sent_on, date) or sent_on > timezone.localdate():
         raise ValidationError('The date sent cannot be in the future.')
-    existing = SowSentRecord.objects.filter(operation_key=operation_key).first()
-    if existing:
-        if (existing.version_id, existing.sent_to, existing.how, existing.where, existing.sent_on, existing.actor_id) != (
-                version.pk, sent_to, how, where, sent_on, actor.pk):
-            raise ValidationError('This send reference already identifies different details.')
-        return existing
-    if delivered(version) is not None:
-        raise ValidationError('The send of this SOW version is already recorded.')
     proof = None
     if proof_id is not None:
         proof = CaseUpload.objects.filter(case=case, actor=actor, pk=proof_id).first()
         if proof is None:
             raise PermissionDenied('Only your own file on this project can be the proof.')
+    proof_sha256 = proof.sha256 if proof else ''
+    existing = SowSentRecord.objects.filter(operation_key=operation_key).first()
+    if existing:
+        if (existing.version_id, existing.sent_to, existing.how, existing.where, existing.sent_on, existing.actor_id,
+                existing.proof_id, existing.proof_sha256) != (
+                version.pk, sent_to, how, where, sent_on, actor.pk, proof.pk if proof else None, proof_sha256):
+            raise ValidationError('This send reference already identifies different details.')
+        return existing
+    if delivered(version) is not None:
+        raise ValidationError('The send of this SOW version is already recorded.')
     from .commercial_stations import _current_id
     row = SowSentRecord.objects.create(case=case, revision_id=_current_id(case), version=version, sent_to=sent_to, how=how, where=where,
-                                       sent_on=sent_on, proof=proof, proof_sha256=proof.sha256 if proof else '',
+                                       sent_on=sent_on, proof=proof, proof_sha256=proof_sha256,
                                        operation_key=operation_key, actor=actor)
     event(actor, case, 'commercial.sow_sent_recorded', record=row.pk, version=version.pk, how=how, authority=authority,
           proof=proof.pk if proof else None)
