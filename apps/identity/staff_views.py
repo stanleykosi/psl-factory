@@ -10,14 +10,15 @@ class DepartureForm(forms.Form):
     reason = forms.CharField(max_length=1000, widget=forms.Textarea(attrs={'rows': 4}))
     revision = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
 
-    def __init__(self, case, items, data=None, *, actor):
+    def __init__(self, scope, data=None, *, actor):
+        """Build choices only from the inventory returned by prepare_departure."""
+        case, items = scope['case'], scope['items']
         super().__init__(data, initial={'revision': case.revision})
         if items:
             self.fields['evidence'] = forms.ChoiceField(label='Reassignment evidence',
                 choices=[(record.pk, str(record)) for record in public_evidence(case.evidence.all()).defer('body').order_by('-pk')[:30]])
             from django.contrib.auth import get_user_model
             from apps.policy.role_assignments import eligibility
-            from apps.policy.services import active_component, reference_values
 
             _, values = staff.role_context(actor, case)
             original = eligibility(case, values, items[0].current.owner_id)

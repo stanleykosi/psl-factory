@@ -10,7 +10,6 @@ from django.utils import timezone
 from apps.core.models import Case
 from apps.core.services import event
 from apps.documents.contracts import digest
-from apps.identity.services import require, visible_cases
 from apps.workflows.models import FactoryWork, HumanTask
 
 from . import intake, staff
@@ -78,21 +77,16 @@ def prepare(actor,person_id):
     scopes=[]
     # Check all scope authority before returning any other workspace information.
     for case in cases:
-        cfg,_=staff.authority(actor,case,'allow_account_deactivation')
-        grants=list(Grant.objects.filter(case=case,user=person,active=True).order_by('pk').values('id','action'))
-        if any(g['action'] not in cfg.value['allowed_actions'] for g in grants):
-            raise PermissionDenied('The complete account scope needs its authorised administrators.')
-        scopes.append({'case':case,'authority':cfg,'grants':grants})
+        scope = staff.prepare_departure(actor, case, person.pk, account=True)
+        scope['grants'] = [{'id': row.pk, 'action': row.action} for row in scope['grants']]
+        scopes.append(scope)
     blocked=[]
     for scope in scopes:
         case=scope['case']
         handover_findings = staff.work_handover_findings(case,person)
         blocked.extend(handover_findings)
         scope['handover_pending'] = bool(handover_findings)
-        items=list(staff.open_actions(case,person.pk)[:101])
-        if len(items)>100:raise ValidationError('The complete action inventory needs administrator review.')
-        if items:require(actor,case,'action.manage')
-        scope['items']=items
+        items = scope['items']
         scope['role_policy']=None
         if items:
             try:scope['role_policy']=staff.role_context(actor,case)[0].pk

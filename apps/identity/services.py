@@ -106,18 +106,23 @@ def _require(actor, case, action):
         cases_with_grant = Case.objects.filter(pk=case.pk, grant__user=actor, grant__action=action,
                                               grant__user__is_active=True, grant__active=True)
         # And a project a PMO member manages (pm_projects), for PMO work, with the grant stored.
-        if within([action]) and case.pk in managed_cases(actor) and cases_with_grant.exists():
+        if within([action]) and cases_with_grant.exists() and case.pk in managed_cases(actor, case.pk):
             return
         from . import finance_projects
 
         # And a project whose Finance Lead this is (finance_projects), for the invoice line, with the grant stored.
-        if finance_projects.within([action]) and case.pk in finance_projects.finance_cases(actor) and cases_with_grant.exists():
+        if (finance_projects.within([action]) and cases_with_grant.exists()
+                and case.pk in finance_projects.finance_cases(actor, case.pk)):
             return
-        from apps.workflows.factory_preparers import assigned
+        from apps.workflows.factory_preparers import INVOICE_PREPARATION, assigned
+        from .factory_access import department_memberships
 
-        # And an invoice the Finance Lead assigned this Finance team member to prepare (3 Dec 2026).
-        if assigned(actor, case, action):
-            return
+        # Check department scope before looking up any assigned invoice work.
+        if action in INVOICE_PREPARATION and case.kind == 'project':
+            members = department_memberships(actor, 'finance-lead').filter(
+                case__tenant=case.tenant, case__synthetic=case.synthetic)
+            if members.exists() and assigned(actor, case, action):
+                return
         raise MissingGrant(action)
 
 

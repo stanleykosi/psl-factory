@@ -12,7 +12,7 @@ from apps.core.models import Case, Evidence, Audit
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
 from apps.policy.models import Configuration, ScopeVersion, ScopeState, ScopeApplication
-from apps.policy import scopes
+from apps.policy import organisation_rules, scopes
 from apps.policy.services import save_draft, transition, resolve, register_reference, reference_values
 from apps.agents.policy_scope import investigate
 from adapters.policy_scope import bind
@@ -110,6 +110,30 @@ class PolicyScopeTests(TestCase):
         response = self.client.post(target, {'action': 'apply', 'source_id': source['id'],
             'evidence_id': self.te.pk, 'bindings': []}, content_type='application/json')
         self.assertEqual(response.status_code, 403)
+
+    def test_only_registered_home_distributes_and_legacy_source_still_needs_explicit_adoption(self):
+        old = source_version(self.a, self.t, self.te)
+        self.assertEqual(organisation_rules.active_sources(self.s.tenant, True), [])
+        organisation_rules.register(self.a, self.s, self.a)
+        self.assertEqual(organisation_rules.active_sources(self.s.tenant, True), [])
+        home = source_version(self.a, self.s, self.se)
+        self.assertEqual(organisation_rules.active_sources(self.s.tenant, True), [home])
+        with self.assertRaises(PermissionDenied):
+            source_version(self.a, self.t, self.te)
+        self.assertEqual(scopes.state(old), 'active')
+        explicit = scopes.apply(self.a, old.pk, self.s.pk, self.se.pk, [])
+        self.assertEqual(scopes.application_health(explicit), 'ACTIVE')
+        self.assertEqual(organisation_rules.active_sources(self.s.tenant, True), [home])
+
+    def test_organisation_publication_rechecks_home_after_draft(self):
+        draft = save_draft(self.a, self.t.pk, envelope(self.t, COMPONENT, 'UTC', self.te))
+        transition(self.a, draft.pk, 'validated')
+        source = scopes.create(self.a, draft.pk, 'organization', self.t.tenant, [])
+        scopes.transition(self.a, source.pk, 'validated')
+        organisation_rules.register(self.a, self.s, self.a)
+        with self.assertRaises(PermissionDenied):
+            scopes.transition(self.a, source.pk, 'active')
+        self.assertEqual(scopes.state(source), 'validated')
 
     def test_explicit_application_preserves_local_fk_and_narrow_holds(self):
         src=source_version(self.a,self.s,self.se)
@@ -366,6 +390,64 @@ class PolicyScopeTests(TestCase):
 
 
 class ScopeConcurrencyTests(TransactionTestCase):
+    def test_concurrent_supersession_between_candidate_and_state_read(self):
+        actor, case, _, decision, _ = fixture()
+        old = activate(actor, case, COMPONENT, 'UTC', decision)
+        new = save_draft(actor, case.pk, envelope(case, COMPONENT, 'Africa/Lagos', decision))
+        transition(actor, new.pk, 'validated')
+
+        def supersede():
+            try:
+                transition(actor, new.pk, 'active')
+            finally:
+                connection.close()
+
+        def after_selection(execute, sql, params, many, context):
+            result = execute(sql, params, many, context)
+            if 'latest.state AS observed_state' in sql:
+                pool.submit(supersede).result(timeout=30)
+            return result
+
+        with ThreadPoolExecutor(max_workers=1) as pool, connection.execute_wrapper(after_selection):
+            result = resolve(COMPONENT, case, expected_revision=old.revision)
+        self.assertEqual(result.status, 'INVALID')
+        self.assertIsNone(result.configuration)
+        self.assertEqual(resolve(COMPONENT, case).configuration.pk, new.pk)
+
+    def test_rollout_waits_for_local_decision_before_checking_project_ownership(self):
+        from apps.identity import intake
+        from tests.test_lines_by_role import organisation
+
+        _, actor, home = organisation('rollout-race')
+        project = intake.create_case(actor, home.tenant, 'LOCAL', 'Local decision', 'project')
+        organisation_rules.register(actor, home, actor)
+        decision = add_evidence(actor, home.pk, 'policy_decision', 'Organisation timezone', 'synthetic:home')
+        source_version(actor, home, decision)
+        proof = add_evidence(actor, project.pk, 'policy_decision', 'Project timezone', 'synthetic:project')
+        waiting = Event()
+
+        def before_lock(execute, sql, params, many, context):
+            if 'FROM "core_case"' in sql and 'FOR UPDATE' in sql:
+                waiting.set()
+            return execute(sql, params, many, context)
+
+        def rollout():
+            try:
+                with connection.execute_wrapper(before_lock):
+                    return organisation_rules.apply_to_existing_projects(home.tenant, True, refresh=[COMPONENT])
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                Case.objects.select_for_update().get(pk=project.pk)
+                future = pool.submit(rollout)
+                self.assertTrue(waiting.wait(30))
+                local = activate(actor, project, COMPONENT, 'Africa/Lagos', proof)
+            self.assertEqual(future.result(timeout=30), [])
+        self.assertEqual(resolve(COMPONENT, project).configuration.pk, local.pk)
+        self.assertFalse(Audit.objects.filter(case=project, action='policy.organisation_rule_copied').exists())
+
     def test_two_applications_serialize_local_revisions(self):
         a,s,t,se,te=fixture();src=source_version(a,s,se);barrier=Barrier(2)
         def worker(_):

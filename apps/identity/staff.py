@@ -384,22 +384,40 @@ def require_work_handover(case,user):
     if findings:raise ValidationError(findings)
 
 
+def prepare_departure(actor, case, person_id, *, account=False, lock=False):
+    """Check the entire workspace before exposing handover details or changing access."""
+    control = 'allow_account_deactivation' if account else 'allow_deactivation'
+    cfg, settings = authority(actor, case, control)
+    user = get_user_model().objects.filter(pk=person_id).first()
+    if not user or user.pk == actor.pk or user.is_superuser or user.is_staff:
+        raise PermissionDenied('Select an account you are delegated to manage.')
+    grants = Grant.objects.filter(case=case, user=user, active=True).order_by('pk')
+    actions = open_actions(case, user.pk)
+    if lock:
+        grants = grants.select_for_update()
+        actions = actions.select_for_update(of=('self',))
+    grants = list(grants)
+    if not grants or any(row.action not in cfg.value['allowed_actions'] for row in grants):
+        raise PermissionDenied('Current access exceeds this administrator’s delegation.')
+    items = list(actions[:101])
+    if items:
+        require(actor, case, 'action.manage')
+    if len(items) > 100:
+        raise ValidationError('The complete action inventory needs administrator review.')
+    return {'case': case, 'person': user, 'authority': cfg, 'settings': settings, 'grants': grants, 'items': items}
+
+
 @transaction.atomic
 def deactivate(actor, case_id, person_id, replacements, evidence_id, reason, expected):
     case = Case.objects.select_for_update().get(pk=case_id)
     intake.lock_users({actor.pk, person_id, *(pk for pk in replacements.values() if pk is not None)})
-    cfg, settings = authority(actor, case, 'allow_deactivation')
+    scope = prepare_departure(actor, case, person_id, lock=True)
+    user, cfg, settings = scope['person'], scope['authority'], scope['settings']
+    grants, items = scope['grants'], scope['items']
     _revision(case, expected)
     intake.text(reason, 1000)
-    user = get_user_model().objects.filter(pk=person_id).first()
-    if not user or user.pk == actor.pk or user.is_superuser or user.is_staff:
-        raise PermissionDenied('Select an account you are delegated to manage.')
-    grants = list(Grant.objects.select_for_update().filter(case=case, user=user, active=True).order_by('pk'))
-    if not grants or any(row.action not in cfg.value['allowed_actions'] for row in grants):
-        raise PermissionDenied('Current access exceeds this administrator’s delegation.')
     require_work_handover(case,user)
-    items = list(open_actions(case, user.pk)[:101])
-    if len(items) > 100 or {item.pk for item in items} != set(replacements):
+    if {item.pk for item in items} != set(replacements):
         raise ValidationError('Select a successor for every open project action.')
     if items:
         if any(pk is None for pk in replacements.values()) and not (

@@ -73,7 +73,7 @@ class DepartureForm(forms.Form):
             if items:
                 self.fields[proof_name]=forms.ChoiceField(label='Handover evidence',choices=[(p.pk,str(p)) for p in
                     public_evidence(case.evidence.all()).defer('body').order_by('-pk')[:50]])
-                try:workspace=WorkspaceDeparture(case,items,actor=prepared['actor'])
+                try:workspace=WorkspaceDeparture(scope, actor=prepared['actor'])
                 except (ValidationError,PermissionDenied):workspace=None
             rows=[]
             unassigned=scope['authority'].value['staff_lifecycle'].get('allow_unassigned_departure') is True

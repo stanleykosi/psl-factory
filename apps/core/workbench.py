@@ -53,6 +53,13 @@ def project_listing(actor, query):
 
 
 def discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifecycle='',include_counts=False):
+    from apps.core.read_observation import observation_scope
+
+    with observation_scope():
+        return _discover(actor,q=q,tenant=tenant,kind=kind,cursor=cursor,page_size=page_size,area=area,lifecycle=lifecycle,include_counts=include_counts)
+
+
+def _discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifecycle='',include_counts=False):
     active(actor)
     if not all(isinstance(x,str) for x in [q,tenant,kind,area]) or len(q)>120 or len(tenant)>100 or kind not in ['', 'project','support'] or area not in ['', 'finance'] or type(page_size) is not int or not 1<=page_size<=50:raise ValidationError('Valid workspace search, organization, type, area and page size required')
     from apps.identity.factory_access import project_cases

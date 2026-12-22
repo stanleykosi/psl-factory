@@ -33,6 +33,16 @@ def authorized(actor, case, action):
     require(actor, case, action)
 
 
+def authorize_publication(actor, case):
+    """The home publishes automatic rules. Older sources remain usable by explicit application."""
+    from .organisation_rules import current_set
+
+    authorized(actor, case, 'policy.read')
+    registration = current_set(case.tenant, case.synthetic)
+    if registration and case.pk != registration.home_id:
+        raise PermissionDenied('Publish organisation rules from the registered home workspace.')
+
+
 def descriptor(config, kind, ref):
     case = config.case
     if kind == 'organization' and ref == case.tenant:
@@ -105,6 +115,8 @@ def create(actor, configuration_id, kind, ref, binding_paths):
     if config.states.order_by('-pk').first().state != 'validated' or ScopeApplication.objects.filter(configuration=config).exists():
         raise ValidationError('Sources require an independently validated, unapplied configuration')
     descriptor(config, kind, ref)
+    if kind == 'organization':
+        authorize_publication(actor, case)
     validate_envelope(case, config.envelope)
     bind(values(config), binding_paths, [])
     versions = ScopeVersion.objects.filter(configuration__case=case, configuration__component=config.component, kind=kind, ref=ref)
@@ -122,6 +134,8 @@ def transition(actor, source_id, target):
     source = ScopeVersion.objects.select_related('configuration__case').get(pk=source_id)
     case = Case.objects.select_for_update().get(pk=source.configuration.case_id)
     authorized(actor, case, 'policy.activate' if target in ['active', 'revoked'] else 'policy.configure')
+    if source.kind == 'organization' and target != 'revoked':
+        authorize_publication(actor, case)
     # Lock every existing version before supersession (canonical order).
     for item in family(source).order_by('pk'):
         mutex(item)
@@ -135,9 +149,11 @@ def transition(actor, source_id, target):
     if target == 'active':
         if family(source).order_by('-revision').first().pk != source.pk:
             raise ValidationError('Stale scope draft')
-        for other in family(source).exclude(pk=source.pk):
-            if state(other) == 'active':
-                ScopeState.objects.create(source=other, state='superseded', actor=actor)
+        active = [other for other in family(source).exclude(pk=source.pk) if state(other) == 'active']
+        if source.kind == 'organization' and len(active) > 1:
+            raise ValidationError('Conflicting active organisation sources require review.')
+        for other in active:
+            ScopeState.objects.create(source=other, state='superseded', actor=actor)
     ScopeState.objects.create(source=source, state=target, actor=actor)
     event(actor, case, 'policy.scope.' + target, source=source.pk,
         impact_reassessment_required=target in ['active', 'revoked'])
@@ -202,6 +218,10 @@ def application_health(config, at=None, *, budget=None):
     application = applications.first()
     if not application:
         return 'INVALID'
+    return _application_health(config, application, at, budget=budget)
+
+
+def _application_health(config, application, at=None, *, budget=None):
     try:
         authorized(application.actor, config.case, 'policy.configure')
         authorized(application.actor, application.source.configuration.case, 'policy.read')

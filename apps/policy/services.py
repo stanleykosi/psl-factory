@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import re
 import hashlib
 import json
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -40,7 +41,64 @@ def _observed_list(case_id, values, budget):
     return observed_value(('policy.registered-list', case_id, tuple(values)), read)
 
 
-def validate_envelope(case, envelope, runtime=False, *, budget=None):
+def evidence_key(ref):
+    if not isinstance(ref, str) or not re.fullmatch(r'evidence:[1-9][0-9]{0,18}', ref):
+        raise ValidationError('Use an exact evidence reference on this case.')
+    key = int(ref[9:])
+    if key > 2**63 - 1:
+        raise ValidationError('Evidence reference is out of range.')
+    return key
+
+
+def policy_decisions(case):
+    from apps.core.evidence_access import public_evidence
+    return public_evidence(case.evidence.filter(kind='policy_decision'))
+
+
+def decision_evidence(case, key):
+    """Only a policy recorder or activator can supply a decision for adoption."""
+    from apps.identity.services import can
+
+    decision = policy_decisions(case).filter(pk=key).select_related('created_by').defer('body').first()
+    if decision is None:
+        raise ValidationError('Use policy-decision evidence from this exact case')
+    if not any(can(decision.created_by, case, action) for action in ('policy.configure', 'policy.activate')):
+        raise ValidationError('The decision recorder lacks policy authority on this case.')
+    return decision
+
+
+def _validate_evidence(case, envelope, *, runtime, batch=None):
+    decision = evidence_key(envelope.get('human_decision_ref'))
+    if not isinstance(envelope.get('evidence_refs'), list):
+        raise ValidationError('Supply a list of supporting evidence references.')
+    supporting = {evidence_key(ref) for ref in envelope['evidence_refs']}
+    ids = supporting | {decision}
+    if not runtime:
+        # Recheck the recorder through activation. Later staff changes do not
+        # undo an adopted decision. Its category and case remain mandatory.
+        decision_evidence(case, decision)
+        other = supporting - {decision}
+        if other and Evidence.objects.filter(case=case, pk__in=other).count() != len(other):
+            raise ValidationError('Evidence/decision references must identify evidence on this case')
+        return
+    if batch is None:
+        kinds = observed_value(
+            ('envelope-evidence', case.pk, tuple(sorted(ids))),
+            lambda: dict(Evidence.objects.filter(case=case, pk__in=ids).values_list('pk', 'kind')),
+        )
+    else:
+        kinds = batch.evidence.get(case.pk, {})
+    if not supporting.issubset(kinds):
+        raise ValidationError('Evidence/decision references must identify evidence on this case')
+    if kinds.get(decision) != 'policy_decision':
+        raise ValidationError('Use policy-decision evidence from this exact case')
+
+
+def reference_key(item):
+    return (item['artifact_ref'], item['artifact_version']) if isinstance(item, dict) else (item, 1)
+
+
+def validate_envelope(case, envelope, runtime=False, *, budget=None, batch=None):
     errors = sorted(envelope_errors(envelope), key=lambda e: str(e.path))
     if errors:
         raise ValidationError([f'{list(e.path)}: {e.message}' for e in errors])
@@ -66,19 +124,7 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
         raise ValidationError('Effective timestamps must include an explicit timezone offset')
     if end and end <= start:
         raise ValidationError('Effective end must follow start')
-    refs = envelope['evidence_refs'] + [envelope['human_decision_ref']]
-    evidence_ids = set()
-    for ref in refs:
-        key = ref.split(':')[-1]
-        if not ref.startswith('evidence:') or not key.isdecimal():
-            raise ValidationError('Evidence/decision references must identify evidence on this case')
-        evidence_ids.add(int(key))
-    evidence_count = observed_value(
-        ('envelope-evidence', case.pk, tuple(sorted(evidence_ids))),
-        lambda: Evidence.objects.filter(case=case, pk__in=evidence_ids).count(),
-    )
-    if evidence_count != len(evidence_ids):
-        raise ValidationError('Evidence/decision references must identify evidence on this case')
+    _validate_evidence(case, envelope, runtime=runtime, batch=batch)
     value = envelope['value']
     from .registry import PROJECT_USE_COMPONENTS
     if envelope['component_id'] in PROJECT_USE_COMPONENTS:
@@ -112,16 +158,15 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
     values = value if isinstance(value, list) else [value]
     storage_rule = envelope['component_id'] == 'D11.template_storage_retention_rules'
     resolved_contents=[]
-    observed = _observed_list(case.pk, values, budget)
+    observed = _observed_list(case.pk, values, budget) if batch is None else None
     batched = None
-    if observed is None and budget is None and len(values) > 1:
+    if batch is not None:
+        batched = batch.references.get(case.pk, {})
+    elif observed is None and budget is None and len(values) > 1:
         wanted_refs = {item['artifact_ref'] if isinstance(item, dict) else item for item in values}
         batched = {(row.ref, row.version): row for row in RegisteredReference.objects.filter(case=case, ref__in=wanted_refs)}
     for item in values:
-        if isinstance(item, dict):
-            ref, version = item['artifact_ref'], item['artifact_version']
-        else:
-            ref, version = item, 1
+        ref, version = reference_key(item)
         if observed is not None:
             target = observed.get(ref)
         elif batched is not None:
@@ -271,7 +316,8 @@ def validate_envelope(case, envelope, runtime=False, *, budget=None):
             raise ValidationError('Domain semantic validator is not implemented for this component yet; draft is retained')
     if envelope['component_id']=='D05.role_principal_assignments':
         from .role_assignments import validate_collection as validate_role_collection
-        validate_role_collection(resolved_contents, runtime=runtime)
+        validate_role_collection(resolved_contents, runtime=runtime, known_users=batch.users if batch else None)
+        return resolved_contents
     if not storage_rule:
         from .d03_validators import validate_collection as validate_d03_collection
         validate_d03_collection(envelope['component_id'],resolved_contents)
@@ -301,6 +347,7 @@ def save_draft(actor, case_id, envelope):
     component = envelope.get('component_id')
     if component not in components():
         raise ValidationError('Unknown component')
+    _validate_evidence(case, envelope, runtime=False)
     revision = (Configuration.objects.filter(case=case, component=component).order_by('-revision').values_list('revision', flat=True).first() or 0) + 1
     envelope = dict(envelope, policy_revision=revision, lifecycle='draft')
     config = Configuration.objects.create(case=case, component=component, revision=revision, envelope=envelope, created_by=actor)
@@ -348,7 +395,7 @@ def _resolution_candidate(component, case):
     # the state filter inside the lateral join could resurrect a revoked rule.
     rows = Configuration.objects.raw("""
         SELECT c.id, c.case_id, c.component, c.revision, latest.state AS observed_state
-        FROM policy_configuration c
+        FROM "policy_configuration" c
         LEFT JOIN LATERAL (
             SELECT s.state FROM policy_policystate s
             WHERE s.configuration_id = c.id ORDER BY s.id DESC LIMIT 1
@@ -372,7 +419,7 @@ def _latest_state(config):
         if config.observed_state is None:
             raise ValidationError('A configuration revision is missing its state.')
         return config.observed_state
-    return config.states.order_by('-pk').first().state
+    return config.states.order_by('-pk').values_list('state', flat=True).first()
 
 
 def resolve(component, case, at=None, expected_revision=None, *, budget=None):
@@ -390,6 +437,8 @@ def _resolve(component, case, at=None, expected_revision=None, *, budget=None):
     state = _latest_state(config)
     if state == 'revoked':
         return Resolution('REVOKED', component)
+    if state != 'active':
+        return Resolution('INVALID', component, reason='Selected policy revision is no longer active')
     from .scopes import application_health
     origin_status = application_health(config, at, budget=budget)
     if origin_status != 'ACTIVE':
@@ -433,7 +482,7 @@ def role_policy(actor, case, role):
 @transaction.atomic
 def register_reference(actor, case_id, ref, schema_ref, content, evidence_id):
     case = lock_case(actor,case_id,'policy.configure')
-    evidence = Evidence.objects.filter(case=case,pk=evidence_id,kind='policy_decision').first()
+    evidence = policy_decisions(case).filter(pk=evidence_id).first()
     if not evidence or not ref.strip() or not schema_ref.startswith('schema:'):
         raise ValidationError('Reference needs a schema identifier and this case owner-decision evidence')
     try:
@@ -460,10 +509,7 @@ def reference_values(configuration, *, budget=None):
     if budget is not None and 'envelope' in configuration.get_deferred_fields():
         budget.load(configuration, 'envelope')
     value=configuration.envelope['value']
-    if isinstance(value,dict):
-        refs = [(value['artifact_ref'], value['artifact_version'])]
-    else:
-        refs = [(ref, 1) for ref in ([value] if isinstance(value,str) else value)]
+    refs = [reference_key(item) for item in (value if isinstance(value, list) else [value])]
     if isinstance(value, list):
         observed = _observed_list(configuration.case_id, value, budget)
         if observed is not None:

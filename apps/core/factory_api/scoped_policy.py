@@ -4,11 +4,11 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 
 from adapters import policy_impact as adapter
-from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.views import accessible_case
-from apps.identity.services import active_case_grants
+from apps.identity.services import can
 from apps.policy import impact, scopes
+from apps.policy.services import policy_decisions
 from apps.policy.models import Configuration, ImpactAssessment, ScopeApplication, ScopeVersion
 
 from .delivery import PROOF, proof_rows
@@ -62,12 +62,11 @@ def catalogue(request, case_id):
                         .order_by('-pk')[window])
         applications = list(ScopeApplication.objects.filter(configuration__case=case).select_related(
             'configuration__case', 'source__configuration__case').order_by('-pk')[window])
-        grants = {action for _, action in active_case_grants(actor, [case.pk])}
-        configure = 'policy.configure' in grants
-        evidence = public_evidence(case.evidence.filter(kind='policy_decision')).only('id', 'kind', 'version').order_by('-pk')
+        configure = can(actor, case, 'policy.configure')
+        evidence = policy_decisions(case).only('id', 'kind', 'version').order_by('-pk')
         return {'sources': [source_summary(row) for row in versions[:15]],
                 'applications': [scopes.readable_application(actor, row) for row in applications[:15]],
-                'can_configure': configure, 'can_activate': 'policy.activate' in grants,
+                'can_configure': configure, 'can_activate': can(actor, case, 'policy.activate'),
                 'decisions': proof_rows(evidence[:30]) if configure else [],
                 'next_page': page + 1 if max(len(versions), len(applications)) > 15 and page < PAGE['maximum'] else None}
 
@@ -107,7 +106,6 @@ def impacts(request, case_id):
     case = impact.context(actor, case_id)
     page = page_number(request)
     offset = (page - 1) * 20
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
     available = []
     for key in adapter.REGISTRY:
         try:
@@ -117,8 +115,8 @@ def impacts(request, case_id):
         available.append(key)
     rows = list(ImpactAssessment.objects.filter(previous__case=case, adapters__contained_by=available).order_by('-pk')
                 .values('id', 'previous_id', 'successor_id', 'adapters')[offset:offset + 21])
-    return {'available_adapters': available, 'assessments': rows[:20], 'can_capture': 'policy.configure' in grants,
-            'can_review': 'policy.activate' in grants, 'next_page': page + 1 if len(rows) > 20 and page < PAGE['maximum'] else None}
+    return {'available_adapters': available, 'assessments': rows[:20], 'can_capture': can(actor, case, 'policy.configure'),
+            'can_review': can(actor, case, 'policy.activate'), 'next_page': page + 1 if len(rows) > 20 and page < PAGE['maximum'] else None}
 
 
 @endpoint(method='POST', request=obj({'previous_id': ID, 'successor_id': ID,

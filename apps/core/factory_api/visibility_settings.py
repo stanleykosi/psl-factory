@@ -4,7 +4,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
-from apps.core.evidence_access import public_evidence
 from apps.core.services import bump, lock_case
 from apps.identity.services import active_case_grants, require
 from apps.policy import impact
@@ -24,7 +23,7 @@ from apps.policy.ppe_validators import SCHEMAS as ASSET_RULES
 from apps.policy.schedule_drafts import draft_schedule_policy
 from apps.policy.schedule_validators import SCHEMAS as SCHEDULE_RULES
 from apps.policy.registry import envelope_schema
-from apps.policy.services import reference_values, register_reference, resolve, save_draft, validate_envelope
+from apps.policy.services import policy_decisions, reference_values, register_reference, resolve, save_draft, validate_envelope
 from apps.policy.validation_drafts import draft_validation_policy
 from apps.policy.validation_validators import ACCEPTANCE, NATIVE_VALUE, PRIVATE_VALUE, SCHEMAS as EVIDENCE_RULES
 
@@ -70,7 +69,7 @@ def visibility(request, case_id):
         else:
             draft = {'id': latest.pk, 'version': latest.revision, 'state': latest.current_state}
     can_propose = value is not None and 'policy.configure' in grants
-    evidence = public_evidence(case.evidence.filter(kind='policy_decision')).only('id', 'kind', 'version').order_by('-pk')
+    evidence = policy_decisions(case).only('id', 'kind', 'version').order_by('-pk')
     return {'case_revision': case.revision, 'base_id': config.pk if config else None,
             'latest_version': latest.revision if latest else None, 'status': status, 'draft': draft,
             'fields': [{'key': key, 'included': key in value['allowed_fields'],
@@ -133,7 +132,7 @@ def draft_policy(request, case_id, *, body):
     case = lock_case(actor, case_id, 'policy.configure', body['case_revision'])
     require(actor, case, 'case.read')
     require(actor, case, 'policy.read')
-    if not public_evidence(case.evidence.filter(pk=body['evidence_id'], kind='policy_decision')).exists():
+    if not policy_decisions(case).filter(pk=body['evidence_id']).exists():
         raise Problem(422, 'invalid_input', 'Choose an available owner decision from this project.')
     component = body['component']
     previous = Configuration.objects.filter(case=case, component=component).order_by('-revision').first()
@@ -159,7 +158,7 @@ def register_policy_reference(request, case_id, *, body):
     case = lock_case(actor, case_id, 'policy.configure', body['case_revision'])
     require(actor, case, 'case.read')
     require(actor, case, 'policy.read')
-    if not public_evidence(case.evidence.filter(pk=body['evidence_id'], kind='policy_decision')).exists():
+    if not policy_decisions(case).filter(pk=body['evidence_id']).exists():
         raise Problem(422, 'invalid_input', 'Choose an available owner decision from this project.')
     reference = register_reference(actor, case.pk, body['ref'], body['schema_ref'], body['content'], body['evidence_id'])
     bump(case)
