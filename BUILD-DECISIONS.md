@@ -1,5 +1,11 @@
 # Build decisions
 
+## 22 December 2026 - PSL sign-off on Finance Lead self-review (H-01) and real/sample separation (M3, M4)
+
+- **H-01 (management sign-off):** PSL confirmed management sign-off for the single Finance Lead reviewing and approving her own Finance work while she is the only Finance reviewer (`self_review: true` stays recorded on each self-review). When a secondary Finance person joins later, self-approval will be locked back down. No code change to `FINANCE_LEAD_REVIEWS`.
+- **M3 (client grouping separation):** Real (`synthetic=False`) and sample/test (`synthetic=True`) client records must never merge into the same client group, project count or debt summary. Operational client groups keep `sha256(tenant, issuer, reference)` so existing live links remain intact; synthetic/sample groups use `sha256(tenant, 'synthetic', issuer, reference)` enforced in both `apps/core/client_workspace_links.py` and PostgreSQL migration `core.0010_client_workspace_link_synthetic` (plus a `core_case` trigger preventing tenant/classification changes once linked). `client_directory.grouped_page()` and `clients.py` also separate real and synthetic records as defense-in-depth for any pre-`0010` historical collision.
+- **M4 (PMO head uniqueness separation):** Real (`synthetic=False`) and sample/test (`synthetic=True`) workspaces hold independent PMO heads. Partitioned the application check, advisory lock and PostgreSQL triggers by `(tenant, synthetic)` in `apps/identity/teams.py` and `identity.0026_pmo_head_synthetic_scope`.
+
 ## 22 December 2026 - Enterprise audit Phase 2
 
 Use one PostgreSQL session for the advisory lock and Django migration commands so per-migration commits keep the lock. Default to API startup with an optional pre-deploy mode. A polling pass fails if any batch command fails, even when later commands succeed. Continuous watchers renew their deadline on a completed poll. Keep request logs to an explicit list of fields and route templates.

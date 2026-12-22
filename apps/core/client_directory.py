@@ -81,9 +81,13 @@ def contact_status(links):
 
 def grouped_page(links, search, billing, number):
     if search:
-        matches = links.filter(Q(client_label__icontains=search) | Q(case__title__icontains=search))
-        links = links.filter(group_key__in=matches.values('group_key'))
-    groups = contact_status(links).values('group_key').annotate(
+        matches = links.filter(
+            Q(client_label__icontains=search) | Q(case__title__icontains=search),
+            group_key=OuterRef('group_key'),
+            case__synthetic=OuterRef('case__synthetic'),
+        )
+        links = links.filter(Exists(matches))
+    groups = contact_status(links).values('group_key', 'case__synthetic').annotate(
         label=Min('client_label'), project_count=Count('pk'),
         contacts_needed=Count('pk', filter=Q(billing_status='needed')),
     )
@@ -93,11 +97,14 @@ def grouped_page(links, search, billing, number):
         groups = groups.filter(contacts_needed=0)
     elif billing == 'unknown':
         groups = groups.none()
-    return Paginator(groups.order_by('label', 'group_key'), 25).get_page(number)
+    return Paginator(groups.order_by('label', 'group_key', 'case__synthetic'), 25).get_page(number)
 
 
-def group_members(links, group_key, number):
-    members = contact_status(links.filter(group_key=group_key)).select_related('case').only(
+def group_members(links, group_key, number, *, synthetic=None):
+    filtered = links.filter(group_key=group_key)
+    if synthetic is not None:
+        filtered = filtered.filter(case__synthetic=synthetic)
+    members = contact_status(filtered).select_related('case').only(
         'client_label', 'case__title', 'case__kind', 'case__synthetic')
     title = members.order_by('client_label', 'pk').values_list('client_label', flat=True).first()
     return title, Paginator(members.order_by('case__title', 'case_id'), 25).get_page(number)

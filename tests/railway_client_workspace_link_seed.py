@@ -99,7 +99,7 @@ def prepare(invitation_id, user_id, *, hosted=False):
     if len(set(newly_created)) != 1:
         raise RuntimeError('Prepare both related projects together or preserve their original state.')
     index = '/clients'
-    group = links.group_key(TENANT, ISSUER, REFERENCE)
+    group = links.group_key(TENANT, ISSUER, REFERENCE, synthetic=True)
     return {'tenant': TENANT, 'client': NAME, **identities, 'projects': result,
             'directory': index + '?' + urlencode({'q': NAME}),
             'group': f'{index}/{group}',

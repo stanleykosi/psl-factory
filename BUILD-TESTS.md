@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 22 December 2026 - PSL business decisions (H-01, M3, M4)
+
+Added PostgreSQL regression tests `test_synthetic_and_operational_client_groups_stay_separate` (`tests/test_client_workspace_link.py`) and `test_pmo_head_uniqueness_separates_synthetic_and_operational_workspaces` (`tests/test_role_scoped_work.py`), and updated `tests/railway_client_workspace_link_seed.py` for the synthetic group key. Local `py_compile` verifies syntax; full PostgreSQL migration clean-install vs. upgrade and regression verification run in GitHub Actions cloud CI on the PR.
+
 ## 22 December 2026 - Enterprise audit closeout
 
 Prior audit PRs `#444`, `#446`–`#448`, `#450`–`#451` and `#453`–`#457` passed GitHub Actions cloud CI (backend PostgreSQL matrix, frontend build/lint/Vitest, and security checks including `pip-audit --strict` after `Django 5.2.20` and Playwright sign-in/out smoke). On `fix/audit-final-closeout`, `python -m py_compile` passed for `apps/core/factory_api/commercial.py` and `apps/core/factory_api/client_uat.py`. Full verification of `M1`, `cross-spawn 7.1.2` (`npm ci` and `npm audit --audit-level=high` as a hard gate) and the full matrix runs in GitHub Actions on the closeout PR. Local `npm audit fix` was not waited out due to slow local execution; registry metadata for `cross-spawn 7.1.2` was verified directly.
