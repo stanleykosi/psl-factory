@@ -4,6 +4,7 @@ and Setup holds the report checks PSL sets (never a default).
 
 Real services, PostgreSQL, the real policy lifecycle and the real hub; QuickBooks is never called (tests/test_finance_month_books.py).
 """
+import json
 import re
 
 from datetime import timedelta
@@ -158,6 +159,55 @@ class SchedulesLineTests(TestCase):
             self.assertTrue(fix['url'].startswith('/') and fix['where'])
         page = self.client.get(f'/api/v1/work/{work.pk}/finance-schedule').json()
         self.assertFalse(RAW.search(page['finding']), page['finding'])
+
+    def started_unreviewed(self):
+        """The maps were saved and the source confirmed, but no one yet reviewed the account maps (as on production): the work exists and is held."""
+        self.prepared(reviewer=False)
+        self.post('schedules/confirm')
+        work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
+        return work, f'/api/v1/work/{work.pk}'
+
+    def test_the_account_maps_hold_has_a_button_that_confirms_them_and_the_station_reads_again(self):
+        work, api = self.started_unreviewed()
+        read = self.client.get(api + '/schedules-stations').json()
+        self.assertEqual(read['confirm']['label'], 'Confirm the account maps for October 2026')
+        self.assertFalse(read['confirm']['can'])   # no reviewer is named yet: said in words, no button
+        self.assertTrue(read['confirm']['why'])
+        refused = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        self.assertEqual(refused.status_code, 422, refused.content[:300])
+        self.assertIn('You may not record the review of the account maps', refused.content.decode())
+        self.review_rules(self.lead)   # now the Finance Lead is the named reviewer
+        read = self.client.get(api + '/schedules-stations').json()
+        self.assertTrue(read['confirm']['can'])
+        self.assertFalse(any('account maps' in f['text'] for f in read['fixes']), read['fixes'])   # the button replaces that line
+        done = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        self.assertEqual(done.status_code, 201, done.content[:400])
+        work.refresh_from_db()
+        run = FinanceRun.objects.get(pk=json.loads(work.source_head.body)['parent_id'])
+        self.assertFalse(month_books.maps_unreviewed(self.case))
+        self.assertNotIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(run))
+        self.assertIsNone(self.client.get(api + '/schedules-stations').json()['confirm'])
+        again = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        self.assertEqual(again.status_code, 422)
+
+    def test_the_page_names_the_accounts_that_are_not_placed_and_each_row_in_words(self):
+        work, api = self.started_unreviewed()
+        read = self.client.get(api + '/schedules-stations').json()
+        travel = next(a for a in read['accounts'] if a['account'].lower().startswith('travel') or 'travel' in a['account'].lower())
+        self.assertEqual(travel['why'], 'Not placed on a report line yet.')
+        self.assertEqual(travel['url'], '/setup/rules/finance#management-accounts')
+        self.assertGreaterEqual(read['accounts_total'], len(read['accounts']))
+        self.assertEqual(read['header']['entity'], 'From QuickBooks')
+        for row in read['schedules']:
+            self.assertNotIn('Treated as', row['purpose'])
+            self.assertIn('A breakdown row.', row['purpose'])
+            self.assertRegex(row['purpose'], r'\d')
+
+    def test_several_holds_are_counted_in_the_banner_never_joined_by_semicolons(self):
+        work, api = self.started_unreviewed()
+        detail = self.client.get(api + '/finance-schedule').json()
+        self.assertRegex(detail['finding'], r'^Held for \d+ reasons?, listed below\.$')
+        self.assertNotIn(';', detail['finding'])
 
     def test_setup_holds_the_report_checks_and_never_sets_them_itself(self):
         self.unset_controls()

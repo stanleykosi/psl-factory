@@ -1,5 +1,15 @@
 # Build progress log
 
+## 22 December 2026 · Schedules holds you can act on, P40–P43 (API 1.154.0)
+
+Branch `fix/schedules-holds-actions`. Production work 51 (Schedules · November 2026, "Prepare the schedule" Waiting) had holds with no way to clear them.
+
+- **P42, the blocking one:** the hold "the review of the account maps isn't recorded" linked to Setup, which cannot record that review, and the hub's confirm is gone once the Schedules work exists. The held line now has "Confirm the account maps for <month>" (`POST /work/{id}/schedule-maps/confirmation`). It runs `month_books.confirm` (the same review_authority-checked path as the hub), then points the work at the mapping drawn again on the reviewed maps (`factory_schedules.correct`, same income detail) and wakes it, so the station re-reads. The check is unchanged. Someone who may not review gets plain words (no button, and a 403 sentence if sent anyway).
+- **P43:** the "not placed or not known" hold now lists the accounts (name, what is missing in words, link to where it is fixed: the account maps editor for unplaced or doubly placed accounts, the monthly reports page for amounts). Nothing is placed for the person. `accounts` and `accounts_total` on the schedules read.
+- **P40:** the "Why it is stuck." banner no longer joins sentences with "; ": several holds read "Held for N reasons, listed below."
+- **P41:** each row says its account(s), amount and what it is ("A breakdown row.") instead of "Treated as disaggregation."; the header says "From QuickBooks", not the connection key.
+- Tests: `tests/test_finance_schedules_holds.py`, `frontend/tests/finance-line-stations.test.tsx`. No report-check value was set.
+
 ## 22 December 2026 · Schedules line drawn to FL5, plain holds (API 1.153.0)
 
 Branch `fix/schedules-line-page`. Production work 18: "Prepare the schedules" opened a bare "Income detail and schedule inventory" page of raw text.

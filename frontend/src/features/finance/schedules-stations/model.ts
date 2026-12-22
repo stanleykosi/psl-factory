@@ -18,6 +18,7 @@ export const SEND = 'schedules.requests';
 export const REMIND = 'schedules.reminder';
 export const REPLY = 'schedules.reply';
 export const REVIEW = 'income-schedules.review';
+export const CONFIRM_MAPS = 'schedules.maps';
 export const RECORD_IDS = [SAVE, SEND, REMIND];
 export const MONTHLY = [
   { value: 'separate', label: 'Handled separately' },
@@ -38,6 +39,8 @@ export function scheduleStationCommands(r: Readback, ctx: LineContext): CommandD
   if (r.st.can_record) {
     out.push(recordCommand(SAVE, 'Save the inventory', 'inventory', ctx.workId, r.st), recordCommand(SEND, 'Send the requests', 'requests', ctx.workId, r.st), recordCommand(REMIND, 'Remind', 'reminder', ctx.workId, r.st));
   }
+  // the hold on the account maps' review is acted on where it is (the server checks who may record it and refuses in words)
+  if (r.st.confirm?.can) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens: {}, action: null, successStatuses: [201] }));
   // an owner answers the request sent to them: no station recording, the server checks the request was sent to this person
   if (r.st.mine.some((m) => !m.answered)) out.push(makeCommand({ id: REPLY, label: 'Send the evidence', url: `/api/v1/work/${ctx.workId}/schedule-reply`, tokens: {}, action: null, successStatuses: [200] }));
   return [...out, ...(r.schedule ? scheduleCommands(r.schedule, ctx) : [])];

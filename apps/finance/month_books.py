@@ -464,6 +464,25 @@ def rules_pending(actor, case, run):
     return pending
 
 
+def maps_unreviewed(case):
+    """Whether an account map version in force has no recorded review (the hold "The review of the account maps isn't recorded")."""
+    from . import analysis
+    for component in MAP_RULES:
+        resolved = resolve(component, case)
+        if resolved.status == 'ACTIVE' and not analysis.current_review(case, analysis.PURPOSE[component], configuration=resolved.configuration)['valid']:
+            return True
+    return False
+
+
+def account_names(actor, case, period):
+    """{account key: its QuickBooks name} from the month's stored read, or {} when this person may not read it."""
+    try:
+        found = current(actor, case, period)
+    except (PermissionDenied, ValidationError):
+        return {}
+    return {account_key(a): a['name'] for a in found[1].payload['accounts'] if a.get('name')} if found else {}
+
+
 def needs_confirming(actor, case, run):
     """Whether the mapping still waits for Finance: its source is not confirmed, or the account maps it was drawn with were never reviewed."""
     return unconfirmed(case, run) or bool(rules_pending(actor, case, run))

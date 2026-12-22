@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
-from apps.finance import ppe
+from apps.finance import finding_words, month_books, ppe
 from apps.finance.models import ForecastReview
 from apps.finance.rules import number, total
 from apps.identity.services import can
@@ -242,9 +242,35 @@ MINE = obj({'schedule': TEXT, 'text': TEXT, 'at': DATETIME, 'answered': BOOLEAN}
 REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
 
 
+def plain_entity(entity):
+    """The company the books came from, by its plain name, never the connection's own key (quickbooks-<number>)."""
+    return 'From QuickBooks' if (entity or '').startswith('quickbooks-') else entity
+
+
+RELATIONSHIP = {'disaggregation': 'A breakdown row.', 'reclassification': 'Moved from another report line.', 'additive': 'Added to the report line.'}
+
+
+def income_row_words(row, body, names):
+    """One income row in words: its account, its amount and what it is treated as."""
+    accounts = ', '.join(names.get(a) or a for a in row.get('source_accounts') or []) or row['key']
+    return f"{accounts} · {row['amount']} {body.get('currency', '')}".rstrip() + ' · ' + RELATIONSHIP.get(row['relationship'], 'Treated as ' + row['relationship'].replace('_', ' ') + '.')
+
+
+def maps_to_confirm(actor, case, parent, body):
+    """The hold "the review of the account maps isn't recorded" has an action where it is: confirm the maps for the month (month_books.confirm)."""
+    if not (month_books.maps_unreviewed(case) or month_books.unconfirmed(case, parent)):
+        return None
+    pending = month_books.rules_pending(actor, case, parent) or month_books.unconfirmed(case, parent)
+    can_do = month_books.can_confirm(actor, case) and bool(pending)
+    return {'label': f"Confirm the account maps for {month_name(body.get('period') or '') or 'the month'}", 'can': can_do,
+            'why': None if can_do else 'Only the Finance Lead, or the reviewer Finance names for the account maps, confirms them.'}
+
+
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
     'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40),
-    'fixes': array(obj({'text': TEXT, 'url': TEXT, 'where': TEXT}), limit=20), 'schedules': array(SCHEDULE_ROW, limit=100),
+    'fixes': array(obj({'text': TEXT, 'url': TEXT, 'where': TEXT}), limit=20),
+    'accounts': array(obj({'account': TEXT, 'why': TEXT, 'url': TEXT, 'where': TEXT}), limit=30), 'accounts_total': {'type': 'integer'},
+    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT)})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
@@ -260,9 +286,9 @@ def schedules_read(request, work_id):
     kind = (work.request or {}).get('kind', 'income')
     stage = (panel['native'] or {}).get('stage') or 'preparation'
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
-    body = {}
+    body, parent = {}, None
     if can(actor, work.case, 'schedules.read'):
-        body = factory_schedules.source(work, actor, False)[3]
+        _, _, parent, body = factory_schedules.source(work, actor, False)
     held = panel['schedule'].result if panel.get('schedule') and panel['schedule'].result['status'] == 'held' else None
     saved, asked, reminded = records.latest(work, 'inventory'), records.latest(work, 'requests'), records.latest(work, 'reminder')
     chosen = records.said(saved)['payload'] if saved else {}
@@ -282,6 +308,7 @@ def schedules_read(request, work_id):
     ready = panel['schedule'].result if panel.get('schedule') else None
     gaps = {r['key']: r['gaps'] for r in (ready or {}).get('schedules', [])}
     schedules = []
+    names = month_books.account_names(actor, work.case, body.get('period')) if kind == 'income' and body.get('period') else {}
     if kind == 'income':
         # the income schedule's own rows, read from the same record the schedule page shows
         needs = {}
@@ -290,7 +317,7 @@ def schedules_read(request, work_id):
             if row_key:
                 needs.setdefault(row_key, []).extend(factory_schedules.finding_words({'findings': [code]}))
         for r in body.get('rows', []):
-            schedules.append({'key': r['key'], 'purpose': 'Treated as ' + r['relationship'].replace('_', ' ') + '.', 'feeds': [body['report_line']], 'owner_id': None,
+            schedules.append({'key': r['key'], 'purpose': income_row_words(r, body, names), 'feeds': [body['report_line']], 'owner_id': None,
                               'owner': None, 'owner_named_in_workbook': False, 'needs': needs.get(r['key'], []), 'restricted': False, 'request': None,
                               'reminded': False, 'delivery': None, 'reply': None})
     for s in body.get('schedules', []):
@@ -314,13 +341,16 @@ def schedules_read(request, work_id):
             policy = reference_values(active_component(INVENTORY, work.case))[0]['monthly_performance']
         except (ValidationError, PermissionDenied):
             policy = 'undecided'
+    held_accounts, held_total = finding_words.accounts(parent.result['rows'], names) if parent is not None and kind == 'income' else ([], 0)
+    confirm = maps_to_confirm(actor, work.case, parent, body) if parent is not None and kind == 'income' else None
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
-            'texts': texts, 'header': header(work, body.get('entity'), month_name(body.get('period') or '') or None),
+            'texts': texts, 'header': header(work, plain_entity(body.get('entity')), month_name(body.get('period') or '') or None),
             'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
             'holds': factory_schedules.finding_words(held) if held and kind == 'income' else [],
-            'fixes': (panel['native'] or {}).get('fixes') or [],
+            'fixes': [f for f in (panel['native'] or {}).get('fixes') or [] if not (confirm and f['text'] in finding_words.CONFIRMED_HERE)], 'accounts': held_accounts, 'accounts_total': held_total,
+            'confirm': confirm,
             'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
             'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},
             'requests': records.said(asked) and {k: v for k, v in records.said(asked).items() if k != 'payload'},
@@ -478,6 +508,14 @@ def station_record(request, work_id, *, body):
     work = records.record(request.user, work_id, body['expected_revision'], body['case_revision'], body['station'],
                           body.get('note', ''), body.get('payload'))
     return result(work)
+
+
+@endpoint(method='POST', request=obj({}), response=obj({'confirmed': BOOLEAN}), status=201,
+          summary='Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them')
+def schedule_confirm_maps(request, work_id, *, body):
+    require_line(request.user, work_id, factory_schedules.DEFINITION)
+    factory_schedules.confirm_maps(request.user, work_id)
+    return {'confirmed': True}
 
 
 @endpoint(method='POST', request=obj({'schedule': TEXT, 'note': {'type': 'string', 'maxLength': records.REPLY_LIMIT}}),

@@ -56,7 +56,12 @@ def finding_words(result):
         else:words.append(key.replace('_',' ').capitalize()+'.')
     return list(dict.fromkeys(words))
 
-def finding(exc):return '; '.join(exc.messages) if isinstance(exc,ValidationError) else str(exc)
+def held_for(count):return f'Held for {count} reason{"" if count==1 else "s"}, listed below.'
+
+def finding(exc):
+    """Why the work is held, for the line's banner: one message as it is; several are listed on the station, so the banner only counts them (never full sentences joined by a semicolon)."""
+    if not isinstance(exc,ValidationError):return str(exc)
+    return exc.messages[0] if len(exc.messages)==1 else held_for(len(exc.messages))
 
 def inputs(actor,case,kind,parent_id,evidence_id,payload,check=True):
     native.readable(actor,case)
@@ -136,7 +141,7 @@ def report(work,actor):
             return dict(result, stage='returned', finding='Correct the source and prepare a new version for Finance review.')
         result['stage']='output_review';native.approved(w)
         result['stage']='complete'
-    except (ValidationError,PermissionDenied) as exc:result['finding']=finding(exc)
+    except (ValidationError,PermissionDenied) as exc:result['finding']=held_for(len(result['fixes'])) if result['fixes'] else finding(exc)
     return result
 
 def snapshot(work,value,reader=None):
@@ -216,6 +221,36 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
     event(actor,c,'factory.schedules_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason)
     from .factory_progress import wake_waiting
     wake_waiting(w.pk)
+    return w
+
+
+@transaction.atomic
+def confirm_maps(actor,work_id):
+    """Finance confirms the account maps (and the mapping drawn with them) where the hold is, through month_books.confirm: the same
+    authority-checked review as the monthly page. The review changes the mapping's snapshot, so the work is pointed at the mapping drawn
+    again, with the same income detail, and wakes. Refused in words when this person may not record the review."""
+    from apps.finance import month_books
+    from .factory import access
+    w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
+    access(actor,w.case,'factory.start',DEFINITION)
+    data,_,parent,_=source(w,actor,False)
+    if data['kind']!='income' or not parent:raise ValidationError('This schedule has no account mapping to confirm.')
+    if not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):raise ValidationError('The account maps are already confirmed.')
+    try:made=month_books.confirm(actor,w.case,parent.result['period'])
+    except PermissionDenied as exc:
+        raise ValidationError('The review of the account maps must come from someone other than who set them.' if 'different reviewer' in str(exc) else
+                               'You may not record the review of the account maps. Ask the Finance Lead.') from None
+    if month_books.maps_unreviewed(w.case):raise ValidationError('You may not record the review of the account maps. Ask the Finance Lead.')
+    w.case.refresh_from_db(fields=['revision'])
+    if made.pk!=parent.pk:
+        # Like a correction, but the new head is the work's own intake again (the person who started it holds factory.start, not factory.manage)
+        c=lock_case(actor,w.case_id,'evidence.add',w.case.revision);w.case=c
+        if w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active schedule work')
+        settled(w);before=w.source_head_id
+        w.source_head=capture(actor,c,dict(data,parent_id=made.pk),'factory.schedules_intake');w.status='ready';w.finding='';w.revision+=1;w.save()
+        event(actor,c,'factory.schedules_corrected',work=w.pk,previous=before,current=w.source_head_id,reason='The account maps were confirmed, so the schedule is drawn again on the confirmed mapping.')
+        from .factory_progress import wake_waiting
+        wake_waiting(w.pk)
     return w
 
 
