@@ -7,9 +7,10 @@ register file is replaced by its reply; the file's text is really extracted.
 import io
 import json
 from datetime import date, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -445,6 +446,54 @@ class MonthBooksTests(TestCase):
         # an open month's ledger reading is uncertain, never "posted"
         source = month_books.prepare(self.lead, self.case, PERIOD, 'ledger')['ledger_source']
         self.assertEqual(json.loads(source.body)['outcome'], 'uncertain')
+
+    def quiet_books(self, **change):
+        """A complete month where one cost account had no posting at all, beside a balance-sheet account with no balance."""
+        data = books()
+        for row in data['accounts']:
+            if row['type'] != 'Bank' and row['type'] != 'Fixed Asset':
+                row['monthly'] = [None] * 9 + ['1.00']
+        data['accounts'] += [account('6', 'quiet_cost', 'Expense', None), account('7', 'typed_zero', 'Expense', '0.00')]
+        data['counts'] = dict(data['counts'], profit=3, accounts=7)
+        data.update(change)
+        return data
+
+    def amounts(self, mapping):
+        return {r['account']: (r['amount'], r['findings']) for r in mapping.result['rows']}
+
+    def test_a_cost_account_with_no_postings_in_the_month_is_nothing_and_says_so(self):
+        self.ledger_rules()
+        self.read(self.quiet_books())
+        mapping = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        rows = self.amounts(mapping)
+        self.assertEqual(Decimal(rows['quiet_cost'][0]), 0)
+        self.assertNotIn('Unknown or invalid exact source amount; not zero', rows['quiet_cost'][1])
+        self.assertIsNone(rows['bank'][0])   # a balance-sheet account stays unknown
+        self.assertIn('Unknown or invalid exact source amount; not zero', rows['bank'][1])
+        # only the account with no postings is labelled; a zero QuickBooks gave is just a zero
+        self.assertEqual(month_books.mapped_without_postings(mapping), {'quiet_cost'})
+
+    def test_no_postings_is_not_assumed_when_the_read_does_not_say_so(self):
+        for data in (self.quiet_books(complete=False),                      # partial month
+                     self.quiet_books(issues={'income': 'unavailable'}),    # the profit and loss failed
+                     self.quiet_books(counts={'trial': 4, 'accounts': 7}),  # no profit and loss read
+                     self.quiet_books(period='2026-11')):                   # the figures stop before the month
+            self.assertEqual(month_books.no_postings(data), set(), data['period'])
+        self.assertEqual(month_books.no_postings(self.quiet_books()), {'6', '7'})
+
+    def test_an_incomplete_read_keeps_the_cost_account_unknown(self):
+        self.ledger_rules()
+        self.read(self.quiet_books(complete=False))
+        mapping = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        self.assertIsNone(self.amounts(mapping)['quiet_cost'][0])
+        self.assertEqual(month_books.mapped_without_postings(mapping), set())
+
+    def test_without_a_read_there_is_no_mapping_and_no_zero(self):
+        self.ledger_rules()
+        with self.assertRaisesMessage(ValidationError, 'has not read the books'):
+            month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, source__batch__evidence__source__startswith=month_books.ORIGIN).exists())
+        self.assertEqual(month_books.no_postings({'period': PERIOD, 'accounts': []}), set())
 
     def test_without_the_ledger_rules_the_hub_says_what_to_set_and_links_to_it(self):
         self.read()

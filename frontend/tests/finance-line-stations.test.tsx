@@ -78,6 +78,8 @@ const LINES: Record<string, Line> = {
       fixes: [],
       accounts: [],
       accounts_total: 0,
+      no_postings: [],
+      no_postings_total: 0,
       confirm: null,
       stage: 'preparation',
       investigated: true,
@@ -343,6 +345,14 @@ describe('FL5 Schedules, holds you can act on', () => {
     expect(screen.getByText(/1 of 3/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Setup › Finance rules › Management accounts' }).getAttribute('href')).toBe('/setup/rules/finance#management-accounts');
     expect(screen.getByText(/Sales · −₦1,200 · A breakdown row\./)).toBeTruthy();
+  });
+});
+
+describe('FL5 Schedules, accounts with no postings', () => {
+  it('counts them as ₦0 and says why', async () => {
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts: [], accounts_total: 0, no_postings: [{ account: 'Training', basis: 'no_postings' }], no_postings_total: 1, schedules: [] });
+    expect(screen.getByText('Training')).toBeTruthy();
+    expect(screen.getByText(/₦0 · No postings in QuickBooks this month/)).toBeTruthy();
   });
 });
 

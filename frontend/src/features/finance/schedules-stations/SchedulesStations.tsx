@@ -291,6 +291,19 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
           {st.holds.map((h) => (
             <Fact key={h} tone="held" lead={<strong>{h}</strong>} mark="!" />
           ))}
+          {st.no_postings.length > 0 && (
+            <>
+              <ColHead title="Counted as ₦0" note={`${st.no_postings.length}${st.no_postings_total > st.no_postings.length ? ` of ${st.no_postings_total}` : ''}`} />
+              {st.no_postings.map((a) => (
+                <FieldRow key={a.account} label={a.account} bare>
+                  <RowText label={a.account}>
+                    <strong>{a.account}</strong>
+                    <span className="fls-aside"> · ₦0 · No postings in QuickBooks this month</span>
+                  </RowText>
+                </FieldRow>
+              ))}
+            </>
+          )}
           <ColHead title="Rows" note={`${st.schedules.length} · from the schedule`} />
           {st.schedules.map((row) => (
             <FieldRow key={row.key} label={row.key} bare>

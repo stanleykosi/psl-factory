@@ -1,5 +1,13 @@
 # Build progress log
 
+## 22 December 2026 · No postings this month count as ₦0, labelled, P45 (API 1.155.0)
+
+Branch `fix/no-postings-zero`. An income or cost account with nothing posted was listed under "Accounts held" as "The amount is not known" and held the account mapping.
+
+- One rule, in `apps/finance/month_books.no_postings`: in a complete company read whose profit and loss came back and reaches the month, an income or cost account with no figure for the month had no activity. Where it also has no trial balance figure, the mapping counts it as 0 and the Schedules page lists it as "₦0 · No postings in QuickBooks this month" (`no_postings`, basis `no_postings`), separate from a zero QuickBooks gave. Balance-sheet accounts, and missing, failed, partial or other-month reads, stay unknown. The ledger's Business units step already leaves such accounts out, so its totals are unchanged.
+- A mapping already drafted from a stored read is kept as it was: the next read of the books draws the new one.
+- Tests: `tests/test_finance_month_books.py`, `tests/test_finance_schedules_holds.py`, `frontend/tests/finance-line-stations.test.tsx`.
+
 ## 22 December 2026 · Schedule rows show money amounts, P44
 
 Branch `fix/schedule-row-amounts`. Rows on the Schedules page read "IT SERVICES · -945157.00 NGN · A breakdown row." (raw decimal and currency code).

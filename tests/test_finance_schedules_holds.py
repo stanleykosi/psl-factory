@@ -201,6 +201,7 @@ class SchedulesLineTests(TestCase):
         self.assertEqual(travel['why'], 'Not placed on a report line yet.')
         self.assertEqual(travel['url'], '/setup/rules/finance#management-accounts')
         self.assertGreaterEqual(read['accounts_total'], len(read['accounts']))
+        self.assertEqual((read['no_postings'], read['no_postings_total']), ([], 0))
         self.assertEqual(read['header']['entity'], 'From QuickBooks')
         for row in read['schedules']:
             self.assertNotIn('Treated as', row['purpose'])

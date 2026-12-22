@@ -11,7 +11,8 @@ service:
 
 Every record names its origin ("Read from QuickBooks by Chidi", the read's id and when it was checked) in its evidence source. One read makes
 one record of each kind; a newer read makes a new version. A value the read does not give stays unknown (null, or an empty amount the import
-marks "Unknown amount; not zero"), never 0. Values the read cannot give (which company the rules name, whose postings are checked and the Finance
+marks "Unknown amount; not zero"), never 0; the one exception is an income or cost account with no postings in a complete read of the
+month, which is ₦0 and labelled so (`no_postings`). Values the read cannot give (which company the rules name, whose postings are checked and the Finance
 treatment of the ledger checks, the income report line and units) come only from PSL's own active rules; when a rule is missing or does not
 name one value, the record is not made and the hub says what to set. Nothing is written to QuickBooks.
 """
@@ -35,6 +36,7 @@ from apps.policy.services import reference_values, resolve
 
 from . import report_ledger
 from .models import FinanceRun, FinancialImport
+from .report_models import ReportLedgerReading
 
 ORIGIN = 'chidi:quickbooks-read:'
 READ_KIND = 'qbo_month_read'
@@ -267,13 +269,55 @@ def ledger_source(actor, case, cfg, read):
     return add_evidence(actor, case.pk, 'ledger_source', json.dumps(body, sort_keys=True), origin(read))
 
 
+NO_POSTINGS = 'no_postings'
+NO_POSTINGS_WORDS = 'No postings in QuickBooks this month'
+PROFIT_TYPES = {'Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense'}
+
+
+def no_postings(data):
+    """The ids of the income and cost accounts with no posting in the read's month: their month is ₦0 activity, not unknown (design
+    engineer, 22 Dec 2026). Only a complete company read whose trial balance and month-by-month profit and loss came back, and reach the
+    month, says so; then an account the profit and loss leaves out or leaves blank had nothing posted (the read reconciles that to the
+    ledger). Balance-sheet accounts and every other read stay unknown."""
+    if (data.get('lane') != 'company' or not data.get('complete') or {'chart', 'closing', 'income'} & set(data.get('issues') or ())
+            or not (data.get('counts') or {}).get('profit')):
+        return set()
+    index = int(data['period'][5:7]) - 1
+    if not any(a['type'] in PROFIT_TYPES and len(a.get('monthly') or []) > index for a in data['accounts']):
+        return set()
+    return {a['id'] for a in data['accounts'] if a['type'] in PROFIT_TYPES
+            and (len(a.get('monthly') or []) <= index or a['monthly'][index] is None)}
+
+
+def counted_as_nothing(data):
+    """The accounts among them with no balance in the trial balance and no figure in any month: the mapping counts these as 0."""
+    empty = no_postings(data)
+    return {a['id'] for a in data['accounts'] if a['id'] in empty and a['closing'] is None
+            and all(v is None for v in a.get('monthly') or [])}
+
+
+def mapped_without_postings(run):
+    """The account keys a drafted mapping counts as ₦0 because QuickBooks has no postings for them, so a page can say so beside the
+    figure (a zero QuickBooks or a person gave carries no such label)."""
+    source = run.source.batch.evidence.source
+    if not source.startswith(ORIGIN):
+        return set()
+    read = ReportLedgerReading.objects.filter(case=run.case, pk=source[len(ORIGIN):].split(':', 1)[0]).first()
+    if read is None:
+        return set()
+    empty = counted_as_nothing(read.payload)
+    return {account_key(a) for a in read.payload['accounts'] if a['id'] in empty}
+
+
 def trial_balance_csv(read):
     out = io.StringIO()
     writer = csv.writer(out, lineterminator='\n')
     writer.writerow(['account', 'amount', 'currency', 'period'])
+    nothing = counted_as_nothing(read.payload)
     for account in read.payload['accounts']:
-        # An account QuickBooks gives no closing balance for is left empty: the import records it as an unknown amount, not zero.
-        writer.writerow([account_key(account), account['closing'] or '', 'NGN', read.period])
+        # An account QuickBooks gives no closing balance for is left empty (the import records it as an unknown amount, not zero), except
+        # an income or cost account with no postings at all, which is 0.
+        writer.writerow([account_key(account), account['closing'] or ('0' if account['id'] in nothing else ''), 'NGN', read.period])
     return out.getvalue()
 
 

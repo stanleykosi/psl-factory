@@ -281,6 +281,7 @@ def maps_to_confirm(actor, case, parent, body):
     'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40),
     'fixes': array(obj({'text': TEXT, 'url': TEXT, 'where': TEXT}), limit=20),
     'accounts': array(obj({'account': TEXT, 'why': TEXT, 'url': TEXT, 'where': TEXT}), limit=30), 'accounts_total': {'type': 'integer'},
+    'no_postings': array(obj({'account': TEXT, 'basis': choice('no_postings')}), limit=30), 'no_postings_total': {'type': 'integer'},
     'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT)})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
@@ -353,6 +354,9 @@ def schedules_read(request, work_id):
         except (ValidationError, PermissionDenied):
             policy = 'undecided'
     held_accounts, held_total = finding_words.accounts(parent.result['rows'], names) if parent is not None and kind == 'income' else ([], 0)
+    empty = month_books.mapped_without_postings(parent) if parent is not None and kind == 'income' else set()
+    nothing = [{'account': names.get(r['account']) or r['account'], 'basis': month_books.NO_POSTINGS}
+               for r in (parent.result['rows'] if empty else []) if r['account'] in empty]
     confirm = maps_to_confirm(actor, work.case, parent, body) if parent is not None and kind == 'income' else None
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
@@ -361,6 +365,7 @@ def schedules_read(request, work_id):
             'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
             'holds': factory_schedules.finding_words(held) if held and kind == 'income' else [],
             'fixes': [f for f in (panel['native'] or {}).get('fixes') or [] if not (confirm and f['text'] in finding_words.CONFIRMED_HERE)], 'accounts': held_accounts, 'accounts_total': held_total,
+            'no_postings': nothing[:finding_words.ACCOUNT_LIMIT], 'no_postings_total': len(nothing),
             'confirm': confirm,
             'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
             'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},

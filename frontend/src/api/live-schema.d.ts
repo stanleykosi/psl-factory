@@ -23142,6 +23142,12 @@ export interface operations {
                             where: string;
                         }[];
                         accounts_total: number;
+                        no_postings: {
+                            account: string;
+                            /** @enum {string} */
+                            basis: "no_postings";
+                        }[];
+                        no_postings_total: number;
                         confirm: {
                             label: string;
                             can: boolean;
