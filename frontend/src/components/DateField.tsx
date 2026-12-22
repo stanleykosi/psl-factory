@@ -431,11 +431,14 @@ function Calendar({ popRef, embedded = false, value, today, unavailable, onPick,
     if (moves[event.key]) {
       event.preventDefault();
       setFocus(moves[event.key]());
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
     }
+  }
+
+  function closeOnEscape(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
   }
 
   function choose(iso: string) {
@@ -443,7 +446,13 @@ function Calendar({ popRef, embedded = false, value, today, unavailable, onPick,
   }
 
   return (
-    <div ref={boxRef} className={embedded ? 'psl-cal cmp-dtpop__cal' : 'psl-pop psl-cal cmp-pop'} role={embedded ? undefined : 'dialog'} aria-label={embedded ? undefined : 'Choose a date'}>
+    <div
+      ref={boxRef}
+      className={embedded ? 'psl-cal cmp-dtpop__cal' : 'psl-pop psl-cal cmp-pop'}
+      role={embedded ? undefined : 'dialog'}
+      aria-label={embedded ? undefined : 'Choose a date'}
+      onKeyDownCapture={closeOnEscape}
+    >
       <div className="psl-cal__head">
         <IconButton bare icon="back" label="Previous month" onClick={() => setFocus(shiftMonth(focus, -1))} />
         <span aria-live="polite">

@@ -2,7 +2,7 @@
 // tokens.css: one :root custom property per token in design/system/project/tokens.json, plus each named
 // text style as --text-<name>-size, -line and -weight.
 // psl-bundle.css: components/bundle.css without the Google Fonts @import (fonts are
-// self-hosted) and without the preview-only helpers at the end of the file.
+// self-hosted), without preview helpers, and with a system-colour keyboard focus fallback.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,13 @@ const designDir = join(here, '..', '..', 'design', 'system', 'project');
 const stylesDir = join(here, '..', 'src', 'styles');
 
 const PREVIEW_MARKER = '/* ---------- preview-only layout helpers';
+export const forcedColors = `@media (forced-colors: active) {
+  .psl :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+}
+`;
 
 export function buildTokensCss(tokens) {
   const lines = [];
@@ -40,7 +47,7 @@ export function buildBundleCss(bundle) {
   }
   const cut = bundle.indexOf(PREVIEW_MARKER);
   if (cut < 0) throw new Error('bundle.css has no preview-only helpers marker');
-  return bundle.slice(firstNewline + 1, cut);
+  return bundle.slice(firstNewline + 1, cut) + forcedColors;
 }
 
 export function readDesignSources() {

@@ -304,21 +304,22 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
   // when the most recent read was a refusal or the panel has been unmounted.
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
-  const readPanel = useCallback(async () => {
-    if (!adapter) return;
+  const readPanel = useCallback(async (): Promise<{ ok: true } | { ok: false }> => {
+    if (!adapter) return { ok: false };
     const ticket = ++generation.current;
     const here = { workId, caseId, revision, caseRevision, state: itemState };
     try {
       const readback = await adapter.read(panel, here);
-      if (ticket !== generation.current) return;
+      if (ticket !== generation.current) return { ok: false };
       const sections = adapter.sections(readback, here);
       generation.current++;
       setReady({ sections, readback });
       onRead?.(panel.key, readback);
       setFailed(false);
       setNotYours(false);
+      return { ok: true };
     } catch (error: unknown) {
-      if (ticket !== generation.current) return;
+      if (ticket !== generation.current) return { ok: false };
       generation.current++;
       const kind = (error as Partial<ApiError> | null)?.kind;
       if (kind === 'not_found' || kind === 'forbidden' || kind === 'unauthenticated') {
@@ -329,12 +330,13 @@ function PanelView({ panel, ctx, version, reloadItem, onAccessLost, onRead, onFa
         if (kind === 'unauthenticated') onAccessLost(error as ApiError);
       } else setFailed(true);
       onFail?.(panel.key);
+      return { ok: false };
     }
   }, [adapter, panel, workId, caseId, revision, caseRevision, itemState, onRead, onFail, onAccessLost]);
   // after a press the item and this panel are read again together, and the press is told done only once both have landed
   const reloadPanel = useCallback(async () => {
-    const [fresh] = await Promise.all([reloadItem(), readPanel()]);
-    return fresh;
+    const [fresh, result] = await Promise.all([reloadItem(), readPanel()]);
+    return result.ok ? fresh : null;
   }, [reloadItem, readPanel]);
 
   // 13 Dec 2026 (finding 59): a reference panel (the drawer's records) that fails to read is tried once more by itself and, if it still

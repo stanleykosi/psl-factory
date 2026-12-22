@@ -363,7 +363,7 @@ describe('recording the signatures (AC3 to AC8, AC24)', () => {
     expect(writes()).toHaveLength(1);
   });
   it('422 and 429 and 503 show the words and send nothing again', async () => {
-    for (const [name, words] of [['w422', /The request was not accepted\. A note is needed\./], ['w429', /Try again shortly\./], ['w503', /Try again shortly\./]] as const) {
+    for (const [name, words] of [['w422', /The request was not accepted\. A note is needed\./], ['w429', /Try again shortly\./], ['w503', /We couldn’t confirm that this happened\./]] as const) {
       cleanup();
       resetScopedWriteLocks();
       resetGoLiveLive();

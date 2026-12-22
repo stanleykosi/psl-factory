@@ -11,7 +11,8 @@ import type { LiveWorkItem } from '@/api/types';
 /** 'requested': the server accepted it (202). 'uncertain': no answer we can trust (timeout, 5xx), or the page closed mid-send. */
 export type ReleaseMark = { revision: number; kind: 'requested' | 'uncertain' };
 
-const KEY = (workId: number) => `psl.release-invoice.${workId}`;
+const PREFIX = 'psl.release-invoice.';
+const KEY = (workId: number) => PREFIX + workId;
 const memory = new Map<number, string | null>();
 const listeners = new Set<() => void>();
 
@@ -44,6 +45,8 @@ export function writeMark(workId: number, mark: ReleaseMark | null): void {
   try {
     if (text === null) window.localStorage.removeItem(KEY(workId));
     else window.localStorage.setItem(KEY(workId), text);
+    // Only failed storage writes need a fallback, even while no view is subscribed.
+    memory.delete(workId);
   } catch {
     /* storage is off: the page still holds the release for as long as it stays open */
   }
@@ -58,12 +61,20 @@ export function heldMark(item: Pick<LiveWorkItem, 'id' | 'revision' | 'actions'>
   return mark.revision === -1 || mark.revision === item.revision ? mark : null;
 }
 
+function storageChanged(event: StorageEvent) {
+  if (event.storageArea && event.storageArea !== window.localStorage) return;
+  if (event.key === null) memory.clear();
+  else if (event.key.startsWith(PREFIX)) memory.delete(Number(event.key.slice(PREFIX.length)));
+  else return;
+  listeners.forEach((listener) => listener());
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  window.addEventListener('storage', listener);
+  if (listeners.size === 1) window.addEventListener('storage', storageChanged);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', listener);
+    if (!listeners.size) window.removeEventListener('storage', storageChanged);
   };
 };
 
@@ -77,7 +88,7 @@ export function useReleaseMark(workId: number): ReleaseMark | null {
 export function resetReleaseMarks(): void {
   try {
     for (const workId of memory.keys()) window.localStorage.removeItem(KEY(workId));
-    Object.keys(window.localStorage).filter((k) => k.startsWith('psl.release-invoice.')).forEach((k) => window.localStorage.removeItem(k));
+    Object.keys(window.localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => window.localStorage.removeItem(k));
   } catch {
     /* nothing stored */
   }

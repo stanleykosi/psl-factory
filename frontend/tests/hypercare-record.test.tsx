@@ -211,7 +211,7 @@ describe('errors send once and keep what was typed (AC14)', () => {
     ['w409', /This changed while you were working\./],
     ['w422', /The request was not accepted\./],
     ['w429', /Try again shortly\./],
-    ['w503', /Try again shortly\./],
+    ['w503', /We couldn’t confirm that this happened\./],
     ['w500', /We couldn’t confirm that this happened\./],
     ['wdrop0', /We couldn’t confirm that this happened\./],
   ];

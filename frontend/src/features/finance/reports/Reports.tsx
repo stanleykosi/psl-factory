@@ -3,9 +3,10 @@
 import { Breadcrumb, Button, buttonClass, Callout, Disclosure, FileUpload, Loading, MonthField, PageTitle, SampleLabel, Select, Tag } from '@/components';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 
 import { useMe } from '@/shell/AppShell';
+import { UUID } from '@/shell/staffHref';
 
 import { PrepareInvoiceButton } from '../PrepareInvoiceButton';
 
@@ -22,21 +23,23 @@ export const names: Record<Kind, string> = {
   receivables: 'Receivables', forecast: 'Cash forecast',
 };
 
+const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 const monthName = (period: string) =>
-  /^\d{4}-\d{2}$/.test(period) ? new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(period + '-01')) : period;
+  PERIOD.test(period) ? new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(period + '-01')) : period;
+
+function InvalidLink() {
+  return <Callout kind="problem">This report link is invalid. <Link href="/finance/reports">Open monthly reports</Link></Callout>;
+}
 
 export function Reports() {
   const params = useSearchParams();
+  const period = params.get('period');
+  const report = params.get('report');
+  const scope = params.get('case');
+  if ((period !== null && !PERIOD.test(period)) ||
+      (report !== null && (!/^[1-9]\d*$/.test(report) || !Number.isSafeInteger(Number(report)))) ||
+      (scope !== null && !UUID.test(scope))) return <InvalidLink />;
   return <ReportWorkspace key={params.toString()} />;
-}
-
-function rememberedScope(viewer: string | undefined): string {
-  if (!viewer || typeof window === 'undefined') return '';
-  try {
-    return window.sessionStorage.getItem(`psl:finance-reports-scope:${viewer}`) ?? '';
-  } catch {
-    return '';
-  }
 }
 
 function ReportWorkspace() {
@@ -49,18 +52,10 @@ function ReportWorkspace() {
   const [period, setPeriod] = useState(params.get('period') || today().slice(0,7));
   const [edition, setEdition] = useState(Number(params.get('report')));
   const [refresh, setRefresh] = useState(0);
-  const cachedScope = !urlScope && !scope ? rememberedScope(me.viewer_scope) : '';
-  const resolved = data ? (scope && data.finance.some(s => s.id === scope) ? scope : data.finance[0]?.id ?? '') : '';
-  const id = data ? resolved : (scope || cachedScope);
-  useEffect(() => {
-    const first = data?.finance[0]?.id;
-    if (!first || !me.viewer_scope || typeof window === 'undefined') return;
-    try {
-      window.sessionStorage.setItem(`psl:finance-reports-scope:${me.viewer_scope}`, first);
-    } catch {
-      // ignore storage restrictions
-    }
-  }, [data, me.viewer_scope]);
+  // Only mount a board for a workspace in this viewer's current list.
+  const workspaces = data?.finance ?? [];
+  const id = data ? scope || workspaces[0]?.id || '' : '';
+  if (id && (!UUID.test(id) || !workspaces.some(s => s.id === id))) return <InvalidLink />;
   function selectPeriod(nextScope: string, nextPeriod: string, nextEdition = 0) {
     setEdition(nextEdition); setScope(nextScope); setPeriod(nextPeriod);
     if (!nextPeriod || !nextScope) return;
@@ -68,7 +63,6 @@ function ReportWorkspace() {
     if (nextEdition) query.set('report',String(nextEdition));
     router.replace('/finance/reports?' + query, {scroll:false});
   }
-  const workspaces = data?.finance ?? [];
   const head = (chips: ReactNode) => <header className="fr-head">
     <div className="fr-head__main">
       <PageTitle above={<Breadcrumb items={[{ label: 'Finance', href: '/my-work' }]} current={`Monthly reports · ${monthName(period)}`} />} size={34} phoneSize={26}>Monthly Finance reports</PageTitle>
@@ -86,7 +80,7 @@ function ReportWorkspace() {
     {error && <Callout kind="problem" announce={false}>{error}</Callout>}
     {!id && !data && !error && <Loading>Finding your reports…</Loading>}
     {data && !data.finance.length && <>{head(null)}<Callout kind="info">No Finance workspace is assigned to this account.</Callout></>}
-    {id && period && (!data || data.finance.length > 0) && <Board key={[id,period,refresh].join('/')} head={head} scope={id} period={period} data={data} edition={edition}
+    {id && PERIOD.test(period) && <Board key={JSON.stringify([me.viewer_scope,id,period,refresh])} head={head} scope={id} period={period} data={data} edition={edition}
       open={n=>{ if (n) selectPeriod(id,period,n); else setEdition(0); }}
       changeMonth={(p, n) => selectPeriod(id,p,n)} reload={() => setRefresh(v => v+1)} />}
   </div>;
@@ -106,7 +100,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
   const [file,setFile] = useState<File>();
   const [saving, setSaving] = useState(false);
   const me = useMe();
-  const changes = useChanges(scope, period, board?.hub);
+  const changes = useChanges(me.viewer_scope, scope, period, board?.hub);
   if (error) return <>{head(null)}<Callout kind="problem" announce={false}>{error}</Callout></>;
   if (!board) return <>{head(null)}<Loading>Reading the selected month…</Loading></>;
   const existing = board.reports.find(r => r.kind === kind);

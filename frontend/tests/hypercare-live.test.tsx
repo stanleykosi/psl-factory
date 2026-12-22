@@ -191,10 +191,10 @@ describe('pause and continue (AC14 to AC18, AC21)', () => {
   it('csrf_failed: "Press the button again", no second write', () => fail('w403csrf', /Press the button again/));
   it('409: the change notice and a re-read, no resend', () => fail('w409', /This changed while you were working/));
   it('422: the server message and the first field message', () => fail('w422', /The request was not accepted\. This cannot be changed now\./));
-  it('429 and 503: "Try again shortly."', async () => {
+  it('429: "Try again shortly."', async () => {
     await fail('w429', 'Try again shortly.');
   });
-  it('503: "Try again shortly."', () => fail('w503', 'Try again shortly.'));
+  it('503 leaves the result uncertain', () => fail('w503', /We couldn’t confirm that this happened\./, true));
   it('500: "We couldn’t confirm that this happened. Check the page before trying again." and the button locks', () => fail('w500', /We couldn’t confirm that this happened\. Check the page before trying again\./, true));
   it('a lost answer before the write ran locks the button and sends nothing more', async () => {
     await open(5202);

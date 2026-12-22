@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // @ts-expect-error plain ESM script without type declarations
-import { buildBundleCss, buildTokensCss, outputPaths, readDesignSources } from '../scripts/gen-styles.mjs';
+import { buildBundleCss, buildTokensCss, forcedColors, outputPaths, readDesignSources } from '../scripts/gen-styles.mjs';
 
 const root = join(__dirname, '..');
 
@@ -19,12 +19,18 @@ describe('design system styles have a single source', () => {
     expect(bundleCss).toBe(buildBundleCss(bundle));
   });
 
-  it('psl-bundle.css is bundle.css minus only the font import line and the preview helpers', () => {
+  it('preserves the source bundle between the font import and preview helpers, then adds forced-colors focus', () => {
     const [firstLine] = bundle.split('\n');
     const tail = bundle.slice(bundle.indexOf('/* ---------- preview-only layout helpers'));
     expect(firstLine).toMatch(/^@import url\('https:\/\/fonts\.googleapis\.com\//);
     expect(tail).toMatch(/^[^\n]*\n(\.ds[^\n]*\n?)+$/);
-    expect(`${firstLine}\n${bundleCss}${tail}`).toBe(bundle);
+    expect(bundleCss.endsWith(forcedColors)).toBe(true);
+    expect(`${firstLine}\n${bundleCss.slice(0, -forcedColors.length)}${tail}`).toBe(bundle);
+  });
+
+  it.each(['styles/psl-bundle.css', 'components/components.css'])('%s restores keyboard focus in forced colors', (file) => {
+    const css = readFileSync(join(root, 'src', file), 'utf8');
+    expect(css).toMatch(/@media \(forced-colors: active\)\s*\{[^}]*:focus-visible[^}]*outline: 2px solid Highlight !important/);
   });
 
   it('every var(--x) used by psl-bundle.css is defined in tokens.css', () => {
