@@ -53,9 +53,9 @@ def project_listing(actor, query):
 
 
 def discover(actor,q='',tenant='',kind='',cursor=None,page_size=25,area='',lifecycle='',include_counts=False):
-    from apps.core.read_observation import observe_reads
+    from apps.core.read_observation import observation_scope
 
-    with observe_reads():
+    with observation_scope():
         return _discover(actor,q=q,tenant=tenant,kind=kind,cursor=cursor,page_size=page_size,area=area,lifecycle=lifecycle,include_counts=include_counts)
 
 
