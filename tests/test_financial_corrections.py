@@ -53,7 +53,20 @@ class FinancialCorrectionTests(TransactionTestCase):
         n=note(self.a,self.c,self.iss,self.e);review(self.a,self.c,n,self.e);j=corrections.reserve(self.a,self.c.pk,n.pk,'adjust','Finance',rev(self.c))
         invoice_delivery.run_once(BeforeAcceptance());j.refresh_from_db();self.assertEqual(j.status,'unknown')
         s=receivables.snapshot(self.a,self.c.pk,timezone.localdate(),rev(self.c));self.assertEqual(Decimal(s.result['groups'][0]['receivable']),Decimal('32.25'));self.assertEqual(len(s.result['uncertain_corrections']),1)
+        replacement=note(self.a,self.c,self.iss,self.e)
+        _,result=receivables.calculate(self.c,timezone.localdate())
+        self.assertEqual([v['correction'] for v in result['pending_corrections']],[replacement.pk])
+        self.assertEqual(result['uncertain_corrections'][0]['correction'],n.pk)
         with self.assertRaises(ValidationError):invoice_delivery.operate(self.a,self.c.pk,j.pk,'cancel','Cannot assume no effect',rev(self.c))
+    def test_rejected_request_leaves_queue_but_returned_work_stays_pending(self):
+        n=note(self.a,self.c,self.iss,self.e)
+        for verdict, pending in [('return',True),('reject',False)]:
+            financial_reviews.review(self.a,self.c.pk,'invoice',n.pk,'Finance',verdict,self.e['review'].pk,
+                                     'Check the supplied legal document',rev(self.c))
+            _,result=receivables.calculate(self.c,timezone.localdate())
+            self.assertEqual(bool(result['pending_corrections']),pending)
+        self.assertEqual(InvoiceCorrection.objects.count(),1)
+
     def test_timeout_after_applied_note_reconciles_before_revoked_executor(self):
         n=note(self.a,self.c,self.iss,self.e);review(self.a,self.c,n,self.e);j=corrections.reserve(self.a,self.c.pk,n.pk,'adjust','Finance',rev(self.c))
         invoice_delivery.run_once(TimeoutAfterInvoiceAccept());j.refresh_from_db();self.assertEqual(j.status,'unknown');self.assertEqual(corrections.adjusted_face(self.iss),Decimal('27.25'))

@@ -12,6 +12,7 @@ from django.test import Client, TestCase
 from django.utils import timezone
 from jsonschema import Draft202012Validator, FormatChecker
 
+from apps.agents import chat_operations
 from apps.core.factory_api.urls import contract
 from apps.core.services import add_evidence
 from apps.documents import controlled
@@ -535,17 +536,18 @@ class RoleScopedWorkTests(TestCase):
         self.assertEqual(role_work.entry_for(member.user, task.pk).action.current.status, 'open')
         ask(opened)
         ask(start)
-        ask('Note I checked the approved release notes')
+        proposal = ask('Note I checked the approved release notes')
+        command = chat_operations.review_command(proposal)
         key = uuid4()
-        recorded = ask(confirm, key)
+        recorded = ask(command, key)
         self.assertEqual(recorded.operation['result']['status'], 'Recorded')
-        self.assertEqual(ask(confirm, key).pk, recorded.pk)
+        self.assertEqual(ask(command, key).pk, recorded.pk)
         self.assertEqual(role_work.entry_for(member.user, task.pk).action.current.status, 'in_progress')
         ask(opened)
         ask(f'Complete assignment #{task.pk}')
-        ask('Note Release notes verified against the signed source')
+        proposal = ask('Note Release notes verified against the signed source')
         role_work.transfer(self.admin, self.case.pk, task.pk, peer.pk, 'Changed reviewer', rev(self.case))
-        denied = ask(f'Confirm completion for assignment #{task.pk}')
+        denied = ask(chat_operations.review_command(proposal))
         self.assertNotIn('Recorded', denied.answer)
         task.action.refresh_from_db()
         self.assertNotEqual(task.action.current.status, 'completed')
@@ -560,12 +562,14 @@ class RoleScopedWorkTests(TestCase):
         note = 'Reconciled with QuickBooks and the November report'
         preview = ask('My note is ' + note)
         self.assertIn(note, preview.answer)
-        ask(f'Confirm completion for assignment {second.pk}')
+        command = chat_operations.review_command(preview)
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            ask(command.replace(f'#{first.pk}', f'#{second.pk}'))
         self.assertEqual(role_work.entry_for(finance.user, second.pk).action.current.status, 'open')
         ask(f'Open assignment {first.pk}')
         ask(f'Complete assignment {first.pk}')
-        ask('Note ' + note)
-        recorded = ask(f'Confirm completion for assignment number {first.pk}.')
+        proposal = ask('Note ' + note)
+        recorded = ask(chat_operations.review_command(proposal))
         self.assertEqual(recorded.operation['result']['status'], 'Recorded', recorded.answer)
         self.assertEqual(role_work.entry_for(finance.user, first.pk).action.current.status, 'completed')
         now = ask('Show my assignments')
@@ -1091,7 +1095,7 @@ class RoleScopedWorkTests(TestCase):
         checked = ask('Note I compared the client wording with this week’s project records')
         self.assertIn(confirm, checked.operation['result']['suggestions'])
         self.assertFalse(StaffReviewUse.objects.filter(assignment=row).exists())
-        receipt_turn = ask(confirm)
+        receipt_turn = ask(chat_operations.review_command(checked))
         self.assertEqual(receipt_turn.operation['result']['status'], 'Recorded', receipt_turn.answer)
         result = {'review_id': StaffReviewUse.objects.get(assignment=row).review_id}
         f.advance()

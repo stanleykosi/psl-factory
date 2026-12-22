@@ -61,14 +61,15 @@ class ServiceLinkTests(TestCase):
         self.finances()
         self.activity('Security & Control','Assessment')
         line = '2026-01-03,SALE,Example,it,security,IT Services,,,act'
-        self.sales(line)
+        self.sales(generation.with_zero_inventory('sales',line))
         for kind in ['accounts','units']:
             self.assertIn('classification_ref',self.gaps(kind))
         held = self.generate('accounts')
         self.assertIsNone(next(x['amount'] for x in held['figures'] if x['key']=='revenue'))
         url = self.base+'/edition/'+str(held['id'])
         self.assertIn('classification_ref',self.post(url+'/explain',question='What is missing?').json()['answer'])
-        self.sales(line+',TEST-MAP-17')
+        # Replacing sales replaces the inactive classifications as well.
+        self.sales(generation.with_zero_inventory('sales',line+',TEST-MAP-17'))
         self.assertTrue(self.client.get(url).json()['stale'])
         for kind,key in [('accounts','revenue'),('units','J4')]:
             draft = self.generate(kind,prior=held['id'] if kind=='accounts' else 0)
@@ -80,6 +81,7 @@ class ServiceLinkTests(TestCase):
             self.assertEqual(book.value('Service checks','I2'),'IT Services')
             self.assertEqual(book.value('Service checks','K2'),'TEST-MAP-17')
             self.assertEqual(book.value('Source sales','J3'),'TEST-MAP-17')
+            self.assertFalse({'Source pay','Source costs','Source split','Sheet2'}.intersection(book.paths))
         tracker = revenue.tracker(self.ceo,self.case.pk,'2026-01-03')
         self.assertEqual(tracker['approved_sales']['units'],[dict(name='IT Services',amount='1000.00')])
         self.assertEqual(tracker['entries'][0]['unit'],'Security & Control')
@@ -109,6 +111,15 @@ class ServiceLinkTests(TestCase):
         self.sales('2026-01-03,SALE,Example,baas,verification,BaaS,,,act')
         self.assertIn('no price',self.gaps())
         self.assertIsNone(next(f['amount'] for f in self.generate('accounts')['figures'] if f['key']=='revenue'))
+
+    def test_checked_fee_does_not_certify_other_sales_or_reuse_replaced_zeros(self):
+        self.finances()
+        self.activity()
+        self.sales('2026-01-03,SALE,Example,baas,verification,BaaS,,,act')
+        figures = {f['key']:f['amount'] for f in self.generate('accounts')['figures']}
+        self.assertEqual(figures['note9'],'1000.00')
+        self.assertIsNone(figures['note10'])
+        self.assertIsNone(figures['revenue'])
 
     def test_pending_returned_and_price_override(self):
         item = self.activity(accepted=None)

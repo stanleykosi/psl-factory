@@ -145,7 +145,8 @@ class ReportChatTests(TestCase):
         name, raw = chat.download(self.chat, copy.state)
         self.assertEqual(name, 'accounts-2026-01-incomplete.xlsx')
         book = Book(raw)
-        self.assertEqual(book.value('Income statement', 'H9'), Decimal('0.00'))
+        self.assertEqual(book.value('Notes 1-4', 'G9'), Decimal('0.00'))
+        self.assertIsNone(book.value('Income statement', 'H9'))
         self.assertIsNone(book.value('Income statement', 'H27'))
         self.assertIn('Inputs and checks', book.paths)
         self.assertFalse(ReportEdition.objects.exists())
@@ -179,7 +180,8 @@ class ReportChatTests(TestCase):
 
     def test_interim_draft_and_explanation_never_use_later_sales_or_month_end_balances(self):
         self.finances()
-        self.supply('sales', '2026-01-25,LATE25,LaterCustomer,baas,verification,BaaS,1,987654,,',
+        late = '2026-01-25,LATE25,LaterCustomer,baas,verification,BaaS,1,987654,,'
+        self.supply('sales', fixtures.with_zero_inventory('sales', late),
                     prior=ReportInput.objects.get(source='sales').pk)
         for kind, sheet in [('management accounts', 'Income statement'), ('business-unit financials', 'Income stat')]:
             with self.subTest(kind=kind):

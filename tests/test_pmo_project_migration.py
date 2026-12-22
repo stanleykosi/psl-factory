@@ -5,8 +5,7 @@ import os
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
@@ -15,7 +14,9 @@ from adapters import openrouter
 from apps.agents import assistant, chat_project_migration, upload_views
 from apps.core.evidence_access import public_evidence, public_timeline
 from apps.core.models import Audit, Case, Evidence
-from apps.identity import intake as identity, staff
+from apps.identity import intake as identity, staff, teams
+from apps.agents.chat_operations import review_command
+from tests.helpers import rev
 from apps.pmo import project_migration
 from . import test_chat_operations as ops
 
@@ -37,10 +38,8 @@ class PMOProjectMigrationTests(TestCase):
 
     def setUp(self):
         ops.OperationTests.setUp(self)
-        User = get_user_model()
-        self.pmo_lead = User.objects.create_user(username='pmo.lead.mig', email='pmo.lead.mig@psl.com', password='x')
-        invite = staff.invite_person(self.admin, self.case.pk, 'pmo.lead.mig@psl.com', 'pmo-lead', mode='lead')
-        staff.accept(self.pmo_lead, invite.token)
+        self.team = teams.create_team(self.admin, self.case.pk, 'pmo-lead', 'Migration')
+        self.pmo_lead = self._invite(self.admin, 'lead')
         # Grant technical TenantAuthority to create project workspaces (matching production PMO Lead).
         self.admin.is_superuser = True
         self.admin.save(update_fields=['is_superuser'])
@@ -62,8 +61,14 @@ class PMOProjectMigrationTests(TestCase):
             'PMO Lead project migration test authority',
         )
         self.tola_room = assistant.AssistantConversation.objects.create(
-            actor=self.pmo_lead, case=self.case, persona='tola', scope='department', title='PMO',
+            actor=self.pmo_lead, case=self.case, persona='tola', scope='department',
         )
+
+    def _invite(self, issuer, mode):
+        name = 'pmo-' + mode
+        _, token = staff.invite_person(issuer, self.case.pk, name, name, name + '@example.test',
+                                       rev(self.case), role='pmo-lead', mode=mode, team_id=self.team.pk)
+        return staff.accept(token, 'Synthetic migration test 893!')
 
     def _run_turn(self, actor, conversation, text, *, files=None):
         turn = assistant.reserve(actor, conversation.pk, uuid4(), text, file_upload_ids=files or [])
@@ -100,36 +105,41 @@ class PMOProjectMigrationTests(TestCase):
             self.pmo_lead, self.tola_room.case,
             SimpleUploadedFile('acme-costing.csv', b'item,amount_ngn\nEngineering,30000000\nQA,15000000\n', content_type='text/csv'),
         )
-        turn2_calls = [
-            _call('migration_guide'),
-            _call(
+        def propose(*args, **kwargs):
+            guide = chat_project_migration.guide_payload(self.tola_room)
+            handles = {row['name']: row['handle'] for row in guide['accumulated_uploads']}
+            return _call(
                 'propose_project_migration',
                 project_name='Acme Core Banking Upgrade',
                 client_name='Acme Bank',
                 current_phase='delivery',
                 files=[
-                    {'upload_id': sow_upload.pk, 'slot': 'sow', 'note': 'Master SOW'},
-                    {'upload_id': plan_upload.pk, 'slot': 'plan', 'note': 'Delivery schedule'},
-                    {'upload_id': cost_upload.pk, 'slot': 'costing', 'note': 'Approved budget'},
+                    {'handle': handles[sow_upload.name], 'slot': 'sow', 'note': 'Master SOW'},
+                    {'handle': handles[plan_upload.name], 'slot': 'plan', 'note': 'Delivery schedule'},
+                    {'handle': handles[cost_upload.name], 'slot': 'costing', 'note': 'Approved budget'},
                 ],
                 milestones=[
                     {'name': 'Discovery', 'status': 'completed_pending_proof', 'target_date': '2026-11-15'},
-                    {'name': 'UAT', 'status': 'in_progress', 'target_date': '2027-01-20'},
+                    {'name': 'UAT', 'status': 'in_progress', 'target_date': '2027-01-20', 'note': 'Check UAT owner'},
                 ],
                 missing_items=['Signed SOW copy (signature)', 'Discovery completion sign-off'],
                 summary='Migrated active delivery project with SOW, Plan and Costing.',
-            ),
-        ]
-        with patch.object(openrouter, 'chat_step', side_effect=turn2_calls):
+            )
+        calls = iter([_call('migration_guide'), None])
+        with patch.object(openrouter, 'chat_step', side_effect=lambda *a, **kw: next(calls) or propose()):
             t2 = self._run_turn(self.pmo_lead, self.tola_room, 'Here is the costing sheet, prepare the migration', files=[cost_upload.pk])
         self.assertEqual(t2.status, 'answered')
         self.assertEqual((t2.operation.get('result') or {}).get('status'), 'Check before I proceed')
         self.assertIn('Confirm project migration', (t2.operation.get('result') or {}).get('suggestions') or [])
+        self.assertIn('Check UAT owner', t2.answer)
+        self.assertIn('Master SOW', t2.answer)
         # Still zero new projects created before explicit confirmation.
         self.assertEqual(Case.objects.count(), cases_before)
 
         # Turn 3: PMO Lead confirms -> project created, all 3 files classified into native Evidence slots, Admin sees it.
-        t3 = self._run_turn(self.pmo_lead, self.tola_room, 'Confirm project migration')
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            self._run_turn(self.pmo_lead, self.tola_room, 'yesconfirm migration')
+        t3 = self._run_turn(self.pmo_lead, self.tola_room, review_command(t2))
         self.assertEqual(t3.status, 'answered')
         self.assertEqual((t3.operation.get('result') or {}).get('status'), 'Project migrated')
         self.assertEqual(Case.objects.count(), cases_before + 1)
@@ -143,16 +153,35 @@ class PMOProjectMigrationTests(TestCase):
         self.assertEqual(proj_audit.data['filed_count'], 3)
         self.assertTrue(public_timeline(migrated).filter(pk=proj_audit.pk).exists())
 
+    def test_migration_rejects_foreign_thread_duplicate_and_changed_attachment(self):
+        upload = upload_views.upload_file(self.pmo_lead, self.case, SimpleUploadedFile('sow.txt', b'private'))
+        other = assistant.AssistantConversation.objects.create(actor=self.pmo_lead, case=self.case,
+                                                               persona='tola', scope='department')
+        for room in (other, self.tola_room):
+            room.turns.create(question='file', operation={'tool': 'guidance', 'files': [upload.pk]}, status='answered')
+        def item(room):
+            return dict(handle=chat_project_migration.thread_uploads(room)[0]['handle'], slot='sow')
+        def propose(files):
+            return chat_project_migration.propose(self.tola_room, project_name='Example',
+                                                  current_phase='planning', files=files)
+        own = item(self.tola_room)
+        for files in ([item(other)], [own, own], [dict(upload_id=upload.pk, slot='sow')]):
+            with self.assertRaises(ValidationError):
+                propose(files)
+        preview = propose([own])
+        self.tola_room.turns.update(operation={'tool': 'guidance', 'files': []})
+        with self.assertRaises(ValidationError):
+            chat_project_migration.handle(self.tola_room, 'Confirm project migration', preview.state, str(uuid4()))
+
     def test_cancel_creates_nothing(self):
         doc = upload_views.upload_file(
             self.pmo_lead, self.tola_room.case,
             SimpleUploadedFile('draft-sow.txt', b'Draft SOW content', content_type='text/plain'),
         )
         cases_before = Case.objects.count()
-        with patch.object(openrouter, 'chat_step', side_effect=[
+        with patch.object(openrouter, 'chat_step', side_effect=lambda *a, **kw:
             _call('propose_project_migration', project_name='Cancel Me Project', current_phase='planning',
-                  files=[{'upload_id': doc.pk, 'slot': 'sow'}]),
-        ]):
+                  files=[{'handle': chat_project_migration.thread_uploads(self.tola_room)[0]['handle'], 'slot': 'sow'}])):
             t1 = self._run_turn(self.pmo_lead, self.tola_room, 'Migrate Cancel Me Project', files=[doc.pk])
         self.assertEqual((t1.operation.get('result') or {}).get('status'), 'Check before I proceed')
         t2 = self._run_turn(self.pmo_lead, self.tola_room, 'Cancel')
@@ -160,12 +189,9 @@ class PMOProjectMigrationTests(TestCase):
         self.assertEqual(Case.objects.count(), cases_before)
 
     def test_pmo_member_and_finance_lead_cannot_migrate_projects(self):
-        User = get_user_model()
-        member = User.objects.create_user(username='pmo.member.mig', email='pmo.member.mig@psl.com', password='x')
-        invite = staff.invite_person(self.admin, self.case.pk, 'pmo.member.mig@psl.com', 'pmo-lead', mode='member')
-        staff.accept(member, invite.token)
+        member = self._invite(self.pmo_lead, 'member')
         member_room = assistant.AssistantConversation.objects.create(
-            actor=member, case=self.case, persona='tola', scope='department', title='PMO',
+            actor=member, case=self.case, persona='tola', scope='department',
         )
         self.assertFalse(chat_project_migration.can_migrate(member_room))
         offered_tools = []

@@ -159,11 +159,12 @@ class DeliveryReassessmentTests(TestCase):
             return response.json()['message']
 
         preview = say(self.command + '; reason: ' + REASON, uuid4())
-        self.assertIn(CONFIRM, preview['result']['suggestions'], preview['answer'])
+        command = preview['result']['suggestions'][0]
+        self.assertTrue(command.startswith(CONFIRM + ' [review '), preview['answer'])
         self.assertFalse(self.audits().exists())
         key = uuid4()
-        self.assertEqual(say(CONFIRM, key)['started_work_id'], f.work.pk)
-        self.assertEqual(say(CONFIRM, key)['id'], str(key))
+        self.assertEqual(say(command, key)['started_work_id'], f.work.pk)
+        self.assertEqual(say(command, key)['id'], str(key))
         self.assertEqual(self.audits().get().actor_id, f.actor.pk)
         f.work.refresh_from_db()
         self.assertEqual(f.work.status, 'ready')

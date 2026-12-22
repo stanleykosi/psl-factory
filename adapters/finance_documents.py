@@ -1,14 +1,11 @@
 """Interpret an original document. All returned values remain a draft for Finance."""
 import base64
 import re
-from io import BytesIO
 from pathlib import PurePath
 
 from django.core.exceptions import ValidationError
-from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
-from . import amount_evidence, finance_source, openrouter, upload_text
+from . import amount_evidence, finance_source, openrouter, pdf_text, upload_text
 
 EXTENSIONS = {'.pdf', '.csv', '.xlsx', '.docx', '.txt'}
 UNITS = {'units', 'thousands', 'millions'}
@@ -62,28 +59,9 @@ def read(model, name, data, *, before_request=None):
     plugins = None
     pdf_image_notice = False
     if suffix == '.pdf':
-        try:
-            pdf = PdfReader(BytesIO(data))
-            if pdf.is_encrypted or not 1 <= len(pdf.pages) <= 20:
-                raise ValidationError('Use an unencrypted PDF of up to 20 pages.')
-            pages = []
-            has_images = False
-            for page in pdf.pages:
-                try:
-                    text = page.extract_text(extraction_mode='layout') if page.get('/Contents') else ''
-                except (PdfReadError, KeyError, ValueError):
-                    text = ''
-                pages.append(text.strip())
-                if not has_images:
-                    try:
-                        has_images = bool(len(page.images))
-                    except (PdfReadError, KeyError, ValueError, OSError):
-                        has_images = True
-        except (PdfReadError, ValueError, KeyError, OSError) as exc:
-            raise ValidationError('The PDF could not be opened. Upload a readable copy.') from exc
+        pages, has_images = pdf_text.read_pages(data, layout=True)
         digital_figures = (
             all(pages)
-            and sum(map(len, pages)) <= upload_text.DOCUMENT_LIMIT
             and (not has_images or (all(len(page) >= 20 for page in pages) and any(amount_evidence.MONEY.search(page) for page in pages)))
         )
         if digital_figures:

@@ -176,6 +176,8 @@ class FinanceChecklistTests(TestCase):
         for supplied in (False, True):
             if supplied:
                 self.finances()
+                # Count the complete Finance file, including explicit zero rows.
+                sales = report_inputs.current(self.case, '2026-01')['sales']
             checks = generation.Run(self.case, '2026-01', 'accounts', self.lead).calculate().checklist()
             with self.assertNumQueries(0):
                 raw = render(read, reference(self.case), 'accounts', checks, OBSERVED)
@@ -183,7 +185,7 @@ class FinanceChecklistTests(TestCase):
             self.assertEqual(book.label('Template check', 'A5'), '6 of 6 received' if supplied else '0 of 6 received')
             self.assertEqual(book.label('Template check', 'B8'), 'Received' if supplied else 'Missing')
             self.assertEqual(book.value('Template check', 'C8'), 'v1' if supplied else None)
-            self.assertEqual(book.value('Template check', 'D8'), '1' if supplied else None)
+            self.assertEqual(book.value('Template check', 'D8'), str(len(sales.records)) if supplied else None)
             if not supplied:
                 self.assertIn('Supply records or confirm no activity', str(book.read('Template check')))
             self.assertIsNone(read.pk)

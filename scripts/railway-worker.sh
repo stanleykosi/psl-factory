@@ -3,6 +3,8 @@ set -eu
 
 export PSL_OPENROUTER_COORDINATION=${PSL_OPENROUTER_COORDINATION:-1}
 
+# Configuration errors are fatal. Only retry once settings have loaded.
+python -c 'import config.settings'
 until python manage.py migrate --check; do
     sleep 10
 done

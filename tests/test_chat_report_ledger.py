@@ -416,7 +416,7 @@ class LedgerReviewTests(TestCase):
         message(ledger.PREVIEW)
         proposal = message('Checked against close pack GL-42')
         self.assertIn(ledger.CONFIRM, proposal.operation['result']['suggestions'])
-        saved = message(ledger.CONFIRM, worker=True)
+        saved = message(chat_operations.review_command(proposal), worker=True)
         self.assertEqual(saved.operation['result']['status'], 'Ledger input saved', saved.answer)
         self.assertFalse(chat_operations.verified(proposal))
         self.assertEqual(ReportInput.objects.filter(source='control').count(), 1)
@@ -446,7 +446,7 @@ class LedgerReviewTests(TestCase):
 
     def test_full_month_ledger_cannot_be_submitted_as_a_report_or_reuse_an_old_confirmation(self):
         self.prepare('accounts')
-        self.reading('accounts', [account('401', 'Expense', '20.00', monthly=[None, None, None, '20.00'])],
+        self.reading('accounts', [account('401', 'Expense', '20.00', monthly=['0.00', '0.00', '0.00', '20.00'])],
                      period='2026-04', through='2026-04-30')
         menu = self.ask('Review ledger proposals for April 2026 management accounts')
         page = self.ask('Review expense schedule', menu)

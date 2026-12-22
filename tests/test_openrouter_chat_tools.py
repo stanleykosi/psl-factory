@@ -26,6 +26,20 @@ def response(finish, **fields):
 
 @patch.dict(os.environ, OPENROUTER_API_KEY='test-key')
 class OpenRouterToolTests(TestCase):
+    def test_stream_requires_finish_and_done_before_accepting_text_or_tools(self):
+        for delta, finish, done in [
+            ({'content': 'Incomplete'}, None, True),
+            ({'content': 'Incomplete'}, 'stop', False),
+            ({'content': 'Incomplete'}, 'length', True),
+            ({'tool_calls': [CALL]}, None, True),
+            ({'tool_calls': [CALL]}, 'stop', True),
+        ]:
+            data = 'data: ' + json.dumps(dict(choices=[dict(delta=delta, finish_reason=finish)])) + '\n'
+            with self.subTest(delta=delta, finish=finish, done=done), patch.object(
+                    openrouter, 'open_completion', return_value=BytesIO((data + ('data: [DONE]\n' if done else '')).encode())):
+                with self.assertRaises(openrouter.IncompleteResponse):
+                    openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda _: True)
+
     @patch.object(openrouter, 'urlopen')
     def test_call_replay_and_final_answer_without_tools(self, send):
         send.side_effect = [

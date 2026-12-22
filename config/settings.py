@@ -1,10 +1,39 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from django.http.request import split_domain_port
+
+from .build_identity import identity as source_identity
+
+
+def _csv(name, default=''):
+    return [item.strip() for item in os.getenv(name, default).split(',') if item.strip()]
+
+
+def _environment():
+    mode = os.getenv('PSL_ENV')
+    deployed = (any(key.startswith('RAILWAY_') for key in os.environ)
+                or any(key in os.environ for key in ('PSL_DEPLOYED', 'PSL_SERVICE_ROLE', 'K_SERVICE', 'DYNO')))
+    if deployed and mode != 'production':
+        raise RuntimeError('Set PSL_ENV=production for deployed services.')
+    if mode is None:
+        local = {'localhost', '127.0.0.1', '::1', '[::1]', 'testserver'}
+        db_host = os.getenv('PGHOST', '')
+        if (os.getenv('DJANGO_DEBUG', '').lower() in {'0', 'false'}
+                or any(key in os.environ for key in ('PORT', 'GUNICORN_CMD_ARGS', 'DATABASE_URL', 'PSL_UPLOAD_BUCKET'))
+                or (db_host and not db_host.startswith('/') and db_host not in local)
+                or any(host not in local for host in _csv('PSL_ALLOWED_HOSTS'))
+                or any(urlsplit(origin).hostname not in local for origin in _csv('PSL_FRONTEND_ORIGINS'))):
+            raise RuntimeError('Set PSL_ENV explicitly for non-local settings.')
+        return 'development'
+    if mode not in ('development', 'production'):
+        raise RuntimeError('PSL_ENV must be development or production.')
+    return mode
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-from .build_identity import identity as source_identity
-PROCESS_BUILD_IDENTITY = source_identity(BASE_DIR)
-ENVIRONMENT = os.getenv('PSL_ENV', 'development')
+ENVIRONMENT = _environment()
 DEBUG = ENVIRONMENT == 'development'
 LOGGING = {
     'version': 1,
@@ -16,20 +45,26 @@ LOGGING = {
         'apps': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
     },
 }
-SECRET_KEY = os.getenv('PSL_SECRET_KEY', 'local-development-only-do-not-deploy')
-if not DEBUG and SECRET_KEY == 'local-development-only-do-not-deploy':
-    raise RuntimeError('PSL_SECRET_KEY is required outside development')
+SECRET_KEY = os.getenv('PSL_SECRET_KEY', 'local-development-only-do-not-deploy' if DEBUG else '')
+if not DEBUG and (len(SECRET_KEY.strip()) < 50 or len(set(SECRET_KEY)) < 5
+                  or SECRET_KEY.startswith(('django-insecure-', 'local-development-only'))):
+    raise RuntimeError('Set a strong PSL_SECRET_KEY of at least 50 characters in production.')
+PROCESS_BUILD_IDENTITY = source_identity(BASE_DIR)
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 12}},
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
-ALLOWED_HOSTS = [host.strip() for host in os.getenv('PSL_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver').split(',') if host.strip()]
+ALLOWED_HOSTS = _csv('PSL_ALLOWED_HOSTS', 'localhost,127.0.0.1,testserver' if DEBUG else '')
 RAILWAY_DOMAIN = os.getenv('RAILWAY_PUBLIC_DOMAIN')
 if RAILWAY_DOMAIN:
     ALLOWED_HOSTS.extend([RAILWAY_DOMAIN, 'healthcheck.railway.app'])
 if not DEBUG:
+    if (not ALLOWED_HOSTS and os.getenv('PSL_SERVICE_ROLE') != 'worker') or any(
+            host.startswith('.') or split_domain_port(host) != (host.lower().rstrip('.'), '')
+            for host in ALLOWED_HOSTS):
+        raise RuntimeError('Set PSL_ALLOWED_HOSTS to exact API hosts in production.')
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_SSL_REDIRECT = True
     SECURE_REDIRECT_EXEMPT = [r'^health/$']
@@ -71,9 +106,16 @@ SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 # A separately hosted frontend can forward same-origin browser requests to Django.
 # Trust only deployment-selected frontend origins. Django still requires the session CSRF token.
-CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.getenv('PSL_FRONTEND_ORIGINS', '').split(',') if origin.strip()]
+CSRF_TRUSTED_ORIGINS = _csv('PSL_FRONTEND_ORIGINS')
 if any('*' in origin for origin in CSRF_TRUSTED_ORIGINS):
     raise ValueError('Set PSL_FRONTEND_ORIGINS to exact frontend origins.')
+if not DEBUG:
+    for origin in CSRF_TRUSTED_ORIGINS:
+        parsed = urlsplit(origin)
+        if (parsed.scheme != 'https' or origin != 'https://' + parsed.netloc
+                or not split_domain_port(parsed.netloc)[0] or parsed.hostname.startswith('.')
+                or parsed.port == 0):
+            raise ValueError('Set PSL_FRONTEND_ORIGINS to exact HTTPS origins.')
 CSRF_FAILURE_VIEW = 'apps.core.error_views.csrf_failure'
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'

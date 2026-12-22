@@ -104,7 +104,7 @@ def work_definitions(persona):
 
 
 def registers(persona, cases, actor):
-    if persona == 'zainab':
+    if persona not in ('tola', 'chidi'):
         return []
     from apps.core.design_views import discoverable_work
 
@@ -187,7 +187,7 @@ def registers(persona, cases, actor):
             Register('verified_cash', 'Verified cash', CashVerification.objects.filter(receipt__case__in=cases,
                      cashreversal__isnull=True), 'Verified cash #{pk}', '{receipt__payload__currency} {amount} verified '
                      'for receipt {receipt__transaction_ref} on {created_at}.', 'receipt__case'),
-            Register('allocation', 'Cash allocations', CashAllocation.objects.filter(issue__invoice__case__in=cases,
+            Register('allocation', 'Cash allocations', CashAllocation.objects.filter(issue__invoice__in=invoices,
                      lot__receipt__case__in=cases), 'Allocation #{pk}', '{issue__invoice__currency} {amount} allocated to '
                      '{issue__invoice__reference}. Reversal recorded: {cashreversal__created_at}.', 'issue__invoice__case'),
             Register('handoff', 'Milestones received by Finance', Handoff.objects.filter(case__in=cases),
@@ -260,6 +260,12 @@ def records(conversation, question=''):
     named_fact = '' if count == total else f' The question names {count} of the {total} project(s) in view.'
     result = [{'label': 'Projects in this view', 'fact': f'{count} project(s). Showing {len(names)} names: ' + ', '.join(names)
                + named_fact, 'url': url}]
+    if persona == 'ops':
+        from .chat_ops import is_admin
+        if not is_admin(conversation.actor, conversation):
+            return []
+        return result + [dict(label='Your role', fact='Administrator for this organisation. '
+                              'Use Ops diagnostics to inspect permissions, policies and stuck work.', url=url)]
     role_fact = role_facts(conversation, total)
     if persona == 'zainab':
         from .specialist_memory import hr_outcome_sources

@@ -2,7 +2,7 @@
 from django.core.exceptions import ValidationError
 from pypdf.errors import PdfReadError
 
-from adapters import upload_text
+from . import document_parser
 from apps.core.factory_api import commands, minutes
 
 from .chat_line_actions import recorded
@@ -62,7 +62,7 @@ def apply(f, action):
                         'You can use the same file again if it still reflects the meeting.')
     file = file_for(upload)
     try:
-        excerpt = upload_text.extract(file.name, file.read())
+        excerpt = document_parser.extract(file.name, file.read())
     except (ValidationError, PdfReadError, IndexError, ValueError):
         f.clear('notes_file')
         f.state.pop('attachments', None)

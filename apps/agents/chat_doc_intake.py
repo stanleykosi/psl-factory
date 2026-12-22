@@ -5,7 +5,8 @@ import re
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
-from adapters import case_uploads, upload_text
+from adapters import case_uploads
+from .document_parser import bounded
 from apps.core.presentation import workspace_name
 from apps.core.services import add_evidence, event
 from apps.identity.factory_access import department_memberships
@@ -63,31 +64,7 @@ def _extract_bounded(name, data, limit=CHAT_EXCERPT_LIMIT):
     suffix = PurePath(name).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
         raise ValidationError('Choose a PDF, Word, Excel, CSV or text file.')
-    try:
-        return upload_text.extract(name, data, text_limit=limit), False
-    except ValidationError as exc:
-        if 'exceeds the agent text limit' not in str(exc):
-            raise
-    readers = {'.docx': upload_text.word, '.xlsx': upload_text.excel, '.pdf': upload_text.pdf}
-    if suffix in ('.txt', '.csv'):
-        text = upload_text._decode_text(data)
-        if '\x00' in text or not text.strip():
-            raise ValidationError('The file has no readable text.')
-        return text[:limit], len(text) > limit
-    lines, size, truncated = [], 0, False
-    for line in readers[suffix](data):
-        if size + len(line) + 1 > limit:
-            remaining = max(0, limit - size)
-            if remaining > 40:
-                lines.append(line[:remaining])
-            truncated = True
-            break
-        lines.append(line)
-        size += len(line) + 1
-    text = '\n'.join(lines)
-    if not text.strip() or '\x00' in text:
-        raise ValidationError('The file has no readable text. Scanned PDFs need text recognition first.')
-    return text, truncated
+    return bounded(name, data, limit)
 
 
 def _resolve_uploads(conversation, file_ids, *, case_id=None):
@@ -110,6 +87,16 @@ def _resolve_uploads(conversation, file_ids, *, case_id=None):
         if PurePath(upload.name).suffix.lower() not in ALLOWED_SUFFIXES or not 0 < upload.size <= MAX_FILE_BYTES:
             raise ValidationError('Use a private PDF, Word, Excel, text or CSV file from this workspace, up to 5 MiB each.')
     return case, ordered
+
+
+def prepare_evidence(conversation, specs):
+    """Parse outside the write transaction. Commit rechecks access, IDs and bytes."""
+    for spec in specs:
+        _, uploads = _resolve_uploads(conversation, [spec['upload_id']], case_id=spec['case_id'])
+        upload = uploads[0]
+        if upload.sha256 != spec['sha256']:
+            raise ValidationError('The attachment changed. Review the current document.')
+        _extract_bounded(upload.name, case_uploads.read(upload), EVIDENCE_TEXT_LIMIT)
 
 
 def inspect_uploads(conversation, file_ids, *, case_id=None):

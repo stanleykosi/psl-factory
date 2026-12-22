@@ -1,5 +1,4 @@
 """PSL's four workbook layouts, revision one. Amounts are signed NGN, never binary floats."""
-import calendar
 import re
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP, localcontext
@@ -8,6 +7,7 @@ from django.core.exceptions import ValidationError
 
 from .report_books import Book
 
+WORKBOOK_RULES = 'finance-workbook/v2'
 TITLES = {'accounts': 'Management accounts', 'units': 'Business-unit financials',
           'receivables': 'Receivables', 'forecast': 'Cash forecast'}
 PL = 'Income statement'
@@ -149,16 +149,27 @@ class Calculation:
         for label,a,b,action in [
                 ('Assets less liabilities and equity','balance16','balance35','Check balance sheet accounts.'),
                 ('Historical closing cash less components','cash45','cash51','Reconcile bank and cash balances and check the period.'),
-                ('Cumulative profit comparison','balance29','ytd_profit','Check opening equity and prior period entries.')]:
+                ('Cumulative profit comparison','balance29','ytd_after_tax','Check opening equity and prior period entries.')]:
             self.check(label,self.values[a],self.values[b],action)
+
+    def require_period(self, sheet, cell, expected):
+        label = self.book.label(sheet, cell).upper().removeprefix('TOTAL ').strip()
+        for pattern in ('%Y-%m', '%b %Y', '%B %Y', '%b-%Y', '%B-%Y', '%Y-%m-%d', '%d %B %Y', '%d/%m/%Y'):
+            try:
+                stamp = datetime.strptime(label, pattern)
+            except ValueError:
+                continue
+            if stamp.strftime('%Y-%m') == expected:
+                return
+        raise ValidationError(f'Check {sheet}!{cell}. Include the month and year for {expected}.')
 
     def units(self):
         self.require_label(UNITS,'A4','revenue')
-        self.require_label(UNITS,'X3',self.start.strftime('%b'))
+        self.require_period(UNITS,'X3',self.period)
         for col, first, name in [('E','B','BaaS'),('J','G','IT Services'),('O','L','SaaS'),('T','Q','Bank'),('X','X','Company')]:
             if col != 'X':
                 self.require_label(UNITS, first+'2', name)
-                self.require_label(UNITS, col+'3', self.start.strftime('%b'))
+                self.require_period(UNITS, col+'3', self.period)
             for r in (4,5,6,7,8,9,10,11,12):
                 key = col+str(r)
                 parts = {6:[4,-5],8:[6,-7],12:[8,-9,-10,-11]}.get(r,[])
@@ -266,7 +277,7 @@ class Calculation:
         previous = None
         for i,c in enumerate('BCDEF'):
             month = period_after(self.start,i)
-            self.require_label(PLAN,c+'1',calendar.month_abbr[int(month[-2:])])
+            self.require_period(PLAN,c+'1',month)
             for r in [*range(3,16),*range(17,36)]:
                 key = c+str(r)
                 v = self.book.value(PLAN,key)
@@ -304,4 +315,5 @@ def calculate(data, kind, period):
         ctx.prec = 42
         run = Calculation(Book(data),period)
         getattr(run,kind)()
-        return dict(figures=run.figures, checks=run.checks, sheets=list(run.book.paths), generated=run.generated)
+        return dict(figures=run.figures, checks=run.checks, sheets=list(run.book.paths), generated=run.generated,
+                    workbook_rules=WORKBOOK_RULES)

@@ -90,6 +90,10 @@ def columns(source):
 def guide(source):
     help_text = SPECS[source][2]
     if source in CODES:
+        help_text += ' Include explicit zeros for inactive classifications. Missing amounts stay unknown.'
+    if source in ('sales','costs','pay'):
+        help_text += ' Cover each reporting unit and month, or use a dated none row for a month with no activity.'
+    if source in CODES:
         help_text += ' Codes — '+', '.join(CODES[source])+'.'
     if source=='sales':
         help_text += ' Products — '+', '.join(PRODUCTS)+'.'

@@ -501,7 +501,7 @@ class Flow:
         lines = [effect] + [f'{label} · {value}' for label, value in self.facts]
         if self.confirmation and code != self.confirmation:
             lines.insert(0, 'The details changed. Check this updated proposal before continuing.')
-        lines.append(f'Reply “{phrase}” to continue, or tell me what to change.')
+        lines.append(f'Use the confirmation button marked “{phrase}” to continue, or tell me what to change.')
         self.reply('\n'.join(lines), 'Check before I proceed', suggestions=[phrase, 'Cancel'])
 
     def read(self, fn, *args, query=None):

@@ -72,6 +72,7 @@ def proportional(amount,weights,rule):
     with localcontext() as c:
         c.prec=512;quantum=Decimal(1).scaleb(-rule['decimal_places'])
         if amount!=amount.quantize(quantum):raise ValidationError('Source amount exceeds configured allocation precision; no implicit source rounding')
+        if any(w < 0 for w in weights.values()):raise ValidationError('Allocation weights cannot be negative')
         denominator=sum(weights.values(),Decimal(0))
         if denominator<=0:raise ValidationError('Allocation denominator is zero or unknown')
         allocations={bu:(amount*w/denominator).quantize(quantum,rounding=ROUNDING[rule['rounding']]) for bu,w in sorted(weights.items())}
@@ -79,5 +80,10 @@ def proportional(amount,weights,rule):
         if rule['residual']=='assign_to_configured_bu':
             bu=rule['residual_bu']
             if bu not in weights:raise ValidationError('Residual destination must be an eligible BU')
-            allocations[bu]+=residual;residual=Decimal(0)
+            adjusted = allocations[bu] + residual
+            if residual and not weights[bu]:
+                raise ValidationError('Cannot assign a residual to a zero-weight BU')
+            if (amount > 0 and adjusted < 0) or (amount < 0 and adjusted > 0):
+                raise ValidationError('Residual would reverse the sign of the BU allocation')
+            allocations[bu]=adjusted;residual=Decimal(0)
         return allocations,residual,denominator
