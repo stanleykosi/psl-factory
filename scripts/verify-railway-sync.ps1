@@ -39,9 +39,13 @@ function Get-SourceDigest([string[]] $Paths, [switch] $Client) {
     $bytes = [Text.Encoding]::UTF8.GetBytes(($entries -join "`n"))
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
-$serverFiles = @('apps','adapters','config','contracts','fixtures','reference','requirements.lock','requirements.deploy.txt','SOURCE-MANIFEST.json','manage.py','scripts/railway-worker.sh')
-$server = Get-SourceDigest $serverFiles
-$api = Get-SourceDigest ($serverFiles + @('scripts/railway-entrypoint.sh','scripts/run_migrations.py'))
+# Both sides traverse config recursively, including config/observability.py and config/worker.py.
+$serverFiles = @(
+    'apps','adapters','config','contracts','fixtures','reference',
+    'requirements.lock','requirements.deploy.txt','SOURCE-MANIFEST.json','manage.py','scripts/railway-worker.sh'
+)
+$worker = Get-SourceDigest ($serverFiles + 'deploy/worker/Dockerfile')
+$api = Get-SourceDigest ($serverFiles + @('Dockerfile','scripts/railway-entrypoint.sh','scripts/run_migrations.py'))
 $client = Get-SourceDigest @('frontend/src','frontend/next.config.ts','frontend/package.json','frontend/package-lock.json') -Client
 $backendProbe = @'
 cd /app && python - <<'PY'
@@ -50,8 +54,9 @@ from hashlib import sha1, sha256
 files = [p for root in ('apps','adapters','config','contracts','fixtures','reference')
          for p in Path(root).rglob('*') if p.is_file() and '__pycache__' not in p.parts]
 files += list(map(Path, ('requirements.lock','requirements.deploy.txt','SOURCE-MANIFEST.json','manage.py','railway-worker.sh')))
-if Path('scripts/railway-entrypoint.sh').exists():
-    files.extend(map(Path, ('scripts/railway-entrypoint.sh','scripts/run_migrations.py')))
+for path in ('Dockerfile', 'deploy/worker/Dockerfile', 'scripts/railway-entrypoint.sh', 'scripts/run_migrations.py'):
+    if Path(path).is_file():
+        files.append(Path(path))
 def entry(p):
     data = p.read_bytes()
     return str(p) + ' ' + sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
@@ -96,7 +101,7 @@ $before = @(Get-ReleaseServices)
 $results = foreach ($item in $before) {
     $web = $item.kind -eq 'frontend'
     $probe = if ($web) { $frontendProbe } else { $backendProbe }
-    $expected = if ($web) { $client } elseif ($item.kind -eq 'api') { $api } else { $server }
+    $expected = if ($web) { $client } elseif ($item.kind -eq 'api') { $api } else { $worker }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe.Replace("`r","")+"`n"))
     $response = railway ssh -s $item.id -e $item.environment "echo $encoded | base64 -d | sh"
     $ok = $LASTEXITCODE -eq 0 -and ($response -contains "SOURCE $expected")
