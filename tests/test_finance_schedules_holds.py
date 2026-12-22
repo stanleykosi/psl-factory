@@ -167,7 +167,7 @@ class SchedulesLineTests(TestCase):
     def started_unreviewed(self):
         """The maps were saved and the source confirmed, but no one yet reviewed the account maps (as on production): the work exists and is held."""
         self.prepared(reviewer=False)
-        self.post('schedules/confirm')
+        self.confirm()
         work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
         return work, f'/api/v1/work/{work.pk}'
 
