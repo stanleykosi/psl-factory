@@ -28,9 +28,9 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.core.models import Evidence
+from apps.core.models import Case, Evidence
 from apps.core.services import add_evidence, event
-from apps.documents.contracts import validate
+from apps.documents.contracts import digest, validate
 from apps.policy.services import reference_values, resolve
 
 from . import report_ledger
@@ -488,20 +488,46 @@ def needs_confirming(actor, case, run):
     return unconfirmed(case, run) or bool(rules_pending(actor, case, run))
 
 
-def confirm(actor, case, period):
+class MappingChanged(Exception):
+    """The reviewed mapping is no longer the one Finance can approve."""
+
+
+def mapping_review(run):
+    # Bind the full draft (including rows beyond the display limit) and its immutable inputs.
+    return {
+        'mapping_id': run.pk,
+        'source_version': run.source.batch.evidence.version,
+        'review_fingerprint': digest({
+            'mapping': run.pk, 'source': run.source_id, 'snapshot': run.snapshot,
+            'request': run.request, 'result': run.result,
+        }),
+    }
+
+
+@transaction.atomic
+def confirm(actor, case, period, reviewed):
     """Finance confirms the account mapping through the mapping service's source review (and reviews the account maps it was drawn with,
     which Setup saves without a review of that version), then the mapping is drawn again on them."""
     from . import analysis
-    run = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').select_related('source__batch__evidence').order_by('-pk')[:20]
-                if r.result.get('period') == period), None)
-    if run is None:
-        raise ValidationError(f'There is no account mapping for {month_label(period)} to confirm.')
+    # map_source and review take this same lock. Select the head only after acquiring it.
+    case = Case.objects.select_for_update().get(pk=case.pk)
+    if not can_confirm(actor, case):
+        raise PermissionDenied
+    run = FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
+        'source__batch__evidence', 'actor').order_by('-pk').first()
+    if run is None or mapping_review(run) != reviewed:
+        raise MappingChanged
+    try:
+        analysis.ensure_current(run)
+    except (ValidationError, PermissionDenied) as exc:
+        raise MappingChanged from exc
     if not needs_confirming(actor, case, run):
         return run
     with transaction.atomic():
         who = actor.get_full_name() or actor.get_username()
         proof = add_evidence(actor, case.pk, 'finance_review', f'{who} confirmed the account mapping for {month_label(period)} on the monthly '
-                             f'reports page, {timezone.localtime().strftime("%-d %b %Y %H:%M")}.', f'hub-confirm:{period}:{run.pk}')
+                             f'reports page, {timezone.localtime():%d %b %Y %H:%M}. Mapping {run.pk}, source version '
+                             f'{reviewed["source_version"]}, fingerprint {reviewed["review_fingerprint"]}.', f'hub-confirm:{period}:{run.pk}')
         case.refresh_from_db(fields=['revision'])
         with _scope(actor, case, run):
             if unconfirmed(case, run):
@@ -527,6 +553,7 @@ def mapping_view(run, limit=60):
     from .books_rules import LINE_NAMES
     rows = [r for r in run.result['rows'] if r['origin'] == 'import']
     shown = sorted(rows, key=lambda r: bool(r['mapping_key']))[:limit]
-    return {'rows': [{'account': r['account'], 'line': LINE_NAMES.get(r['report_line'], r['report_line']) if r['mapping_key'] else None,
+    return {**mapping_review(run),
+            'rows': [{'account': r['account'], 'line': LINE_NAMES.get(r['report_line'], r['report_line']) if r['mapping_key'] else None,
                       'unit': r.get('bu') or None} for r in shown],
             'total': len(rows), 'unmapped': sum(not r['mapping_key'] for r in rows)}

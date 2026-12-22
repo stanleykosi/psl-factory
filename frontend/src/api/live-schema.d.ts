@@ -7365,6 +7365,9 @@ export interface operations {
                                         accept: string[];
                                     } | null;
                                     mapping?: {
+                                        mapping_id: number;
+                                        source_version: number;
+                                        review_fingerprint: string;
                                         rows: {
                                             account: string;
                                             line: string | null;
@@ -7479,6 +7482,9 @@ export interface operations {
                                         accept: string[];
                                     } | null;
                                     mapping?: {
+                                        mapping_id: number;
+                                        source_version: number;
+                                        review_fingerprint: string;
                                         rows: {
                                             account: string;
                                             line: string | null;
@@ -7959,7 +7965,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    mapping_id: number;
+                    source_version: number;
+                    review_fingerprint: string;
+                };
             };
         };
         responses: {
@@ -9483,6 +9493,7 @@ export interface operations {
                             manage_url: string | null;
                         }[];
                         viewer_scope?: string;
+                        authorization_revision?: string;
                     };
                 };
             };
@@ -22260,7 +22271,9 @@ export interface operations {
     };
     payroll_sources_work_options: {
         parameters: {
-            query?: never;
+            query?: {
+                run_id?: number;
+            };
             header?: never;
             path: {
                 work_id: number;
@@ -40486,6 +40499,7 @@ export interface operations {
                 case_id: string;
                 kind: "input" | "run";
                 record_id: number;
+                        request_id: number;
             };
             cookie?: never;
         };

@@ -4,7 +4,7 @@
 // sheet, Budget and Income breakdown. Each shows what Chidi (or the mapping) worked out, lets the person change what is theirs to change
 // and records it with their name and the time. An unknown figure stays blank, never 0; a rule PSL has not set is named under "PSL to
 // confirm" and nothing is guessed; nothing is posted to QuickBooks. Sums on the page only update it; the server keeps its own.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
 import { Callout, FileUpload, formatDayTime, TextArea } from '@/components';
 import { AddLineRow, ChoiceGroup, ColHead, FieldRow, MoneyBox, RowInput, RowText } from '@/features/stations/rows';
@@ -262,14 +262,45 @@ export function BalanceSheet({ s, commands, send, phone, references, problem }: 
 }
 
 // ---- 6 Budget ----
+type BudgetSelection = { file: File; generation: number } & (
+  | { status: 'reading' }
+  | { status: 'ready'; text: string }
+  | { status: 'error'; message: string }
+);
+
+export function useBudgetFile() {
+  const generation = useRef(0);
+  const [selection, setSelection] = useState<BudgetSelection | null>(null);
+  function remove() {
+    generation.current++;
+    setSelection(null);
+  }
+  async function select(file: File) {
+    const current = { file, generation: ++generation.current };
+    setSelection({ ...current, status: 'reading' });
+    try {
+      const text = await file.text();
+      if (generation.current !== current.generation) return;
+      // JSON Schema maxLength counts Unicode code points, as Python does.
+      if (!text.trim() || Array.from(text).length > 100_000) {
+        setSelection({ ...current, status: 'error', message: 'Choose a non-empty CSV of at most 100,000 characters.' });
+      } else setSelection({ ...current, status: 'ready', text });
+    } catch {
+      if (generation.current === current.generation) setSelection({ ...current, status: 'error', message: 'Could not read this CSV. Choose it again.' });
+    }
+  }
+  function currentText() {
+    return selection?.status === 'ready' && generation.current === selection.generation ? selection.text : null;
+  }
+  return { selection, select, remove, currentText };
+}
+
 export function Budget({ s, commands, send, phone, references, problem }: Props) {
   const name = usePersonName();
   const rec = s.records.budget;
   const [reference, setReference] = useState('');
   const [completeness, setCompleteness] = useState('complete');
-  const [text, setText] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [size, setSize] = useState(0);
+  const { selection, select, remove, currentText } = useBudgetFile();
   const [approval, setApproval] = useState('');
   const command = find(commands, IDS.budget);
   const b = s.budget;
@@ -281,8 +312,12 @@ export function Budget({ s, commands, send, phone, references, problem }: Props)
     { key: 'budget', label: 'Total, budget', value: naira(profit('budget')) },
     { key: 'unit', label: 'Rows left out of unit views', value: b ? String(b.rows_without_unit) : NOT_YET, sub: 'Not counted as 0' },
   ];
-  const held = !reference.trim() ? 'Name the budget version.' : !text ? 'Choose the budget file.' : !approval.trim() ? 'Add the approval: who approved this version, and where it came from.' : null;
-  const press = () => void send.run(command!, { reference: reference.trim(), completeness, file_text: text, approval: approval.trim() });
+  const held = !reference.trim() ? 'Name the budget version.' : selection?.status !== 'ready' ? 'Choose a budget file and wait for it to finish reading.' : !approval.trim() ? 'Add the approval: who approved this version, and where it came from.' : null;
+  const press = () => {
+    const text = currentText();
+    if (!command || held || text === null) return;
+    void send.run(command, { reference: reference.trim(), completeness, file_text: text, approval: approval.trim() });
+  };
   return (
     <StationLayout
       id="station-accounting"
@@ -299,16 +334,14 @@ export function Budget({ s, commands, send, phone, references, problem }: Props)
               label="Budget file"
               hideLabel
               accept={['.csv']}
-              state={fileName ? { status: 'uploaded', name: fileName, size } : { status: 'empty' }}
-              onFile={(file) => {
-                setFileName(file.name);
-                setSize(file.size);
-                void file.text().then(setText);
-              }}
-              onRemove={() => {
-                setFileName('');
-                setText('');
-              }}
+              state={!selection ? { status: 'empty' }
+                : selection.status === 'reading' ? { status: 'uploading', name: selection.file.name }
+                : selection.status === 'error' ? { status: 'error', name: selection.file.name, message: selection.message, remove: true }
+                : { status: 'uploaded', name: selection.file.name, size: selection.file.size }}
+              onFile={select}
+              onCancel={remove}
+              onRemove={remove}
+              onRefused={remove}
             />
           </FieldRow>
           <FieldRow label="Version" why={<p>The name you give this budget version, for example Budget-2026-v3.</p>}>

@@ -26,8 +26,9 @@ export const hubSource = (case_id: string, period: string, key: HubKey, file: Fi
 export const hubPrepare = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/prepare', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 /** Finance confirms the account mapping Chidi drafted (the mapping service's own source review). */
-export const hubConfirm = (case_id: string, period: string, key: HubKey) =>
-  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
+type MappingReview = operations['finance_reports_hub_confirm']['requestBody']['content']['application/json'];
+export const hubConfirm = (case_id: string, period: string, key: HubKey, { mapping_id, source_version, review_fingerprint }: MappingReview) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm', { params: { path: { case_id, period, key }, ...csrfHeader }, body: { mapping_id, source_version, review_fingerprint } }));
 export const hubRemind = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/remind', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 export type Report = Awaited<ReturnType<typeof report>>;

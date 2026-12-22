@@ -58,7 +58,7 @@ def detail(request, work_id):
     action('save_notes', remark=NOTE, optional=('remark',)),
     action('save_balance', assets=LINES, liabilities=LINES, equity=LINES, optional=('assets', 'liabilities', 'equity')),
     action('save_budget', reference={'type': 'string', 'maxLength': 100}, completeness=choice('complete', 'partial', 'unknown'),
-           file_text={'type': 'string', 'minLength': 1, 'maxLength': 100000}, approval=NOTE),
+           file_text={'type': 'string', 'minLength': 1, 'maxLength': 100_000}, approval=NOTE),
     action('save_breakdown', rows=array(ROW, limit=500), moves=array(INCOME_MOVE, limit=50), trial_balance_income=MONEY, optional=('moves', 'trial_balance_income')),
     action('publish'),
 ]}, summary='Record a management accounts station: send the lined-up accounts for review, save a station, or publish the accounts')

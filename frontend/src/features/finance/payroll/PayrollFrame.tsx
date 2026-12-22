@@ -37,7 +37,7 @@ function PayrollFrameBody({ caseId, load, signedOut, title, sub, current, back, 
           </div>
         ) : (
           <div className="pr-stack">
-            <Callout kind="warning">{refusal === 'restricted' ? TEXT.restricted : TEXT.notFound}</Callout>
+            <Callout kind="warning">{load.error.code === 'run_mismatch' ? 'This matching run is unavailable for this work item.' : refusal === 'restricted' ? TEXT.restricted : TEXT.notFound}</Callout>
             <Link href={`/projects/${encodeURIComponent(caseId)}`}>Back to the project</Link>
           </div>
         )}

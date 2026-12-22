@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
@@ -21,39 +21,63 @@ export type LiveWorkItemState =
 export function useLiveWorkItem(id: number) {
   const [state, setState] = useState<LiveWorkItemState>({ status: 'loading' });
 
-  const fetchItem = useCallback(() => call(liveApi.GET('/api/v1/work/{work_id}', { params: { path: { work_id: id } } })), [id]);
+  const generation = useRef(0);
+  const active = useRef<AbortController | null>(null);
+  const denied = useRef(false);
+  const invalidate = useCallback(() => {
+    generation.current++;
+    active.current?.abort();
+    active.current = null;
+  }, []);
+  const lose = useCallback((error: ApiError) => {
+    denied.current = true;
+    invalidate();
+    setState({ status: 'error', error });
+  }, [invalidate]);
 
-  const load = useCallback(async () => {
-    setState({ status: 'loading' });
-    try {
-      setState({ status: 'ready', item: await fetchItem(), loadedAt: new Date(), refreshFailed: false });
-    } catch (error) {
-      setState({ status: 'error', error: error instanceof ApiError ? error : networkError() });
+  // Initial reads, retries, polls and post-write reloads share one lifetime.
+  const read = useCallback(async (initial: boolean): Promise<LiveWorkItem | null> => {
+    if (denied.current && !initial) return null;
+    invalidate();
+    const ticket = generation.current;
+    const request = new AbortController();
+    active.current = request;
+    if (initial) {
+      denied.current = false;
+      setState({ status: 'loading' });
     }
-  }, [fetchItem]);
-
-  useEffect(() => {
-    // One read per opened item; the effect only starts the request.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load();
-  }, [load]);
-
-  /** A quiet re-read after a write: the page stays as it is while it loads. Resolves to the new item, or null when the read failed
-   *  (the page then says it couldn't refresh); lost access replaces the page. */
-  const reload = useCallback(async (): Promise<LiveWorkItem | null> => {
     try {
-      const item = await fetchItem();
+      const item = await call(liveApi.GET('/api/v1/work/{work_id}', {
+        params: { path: { work_id: id } }, signal: request.signal,
+      }));
+      if (ticket !== generation.current) return null;
+      generation.current++;
+      active.current = null;
       setState({ status: 'ready', item, loadedAt: new Date(), refreshFailed: false });
       return item;
-    } catch (error) {
-      if (error instanceof ApiError && ACCESS_LOST.has(error.kind)) setState({ status: 'error', error });
-      else setState((s) => (s.status === 'ready' ? { ...s, refreshFailed: true } : s));
+    } catch (caught) {
+      if (ticket !== generation.current) return null;
+      const error = caught instanceof ApiError ? caught : networkError();
+      if (ACCESS_LOST.has(error.kind)) lose(error);
+      else {
+        generation.current++;
+        active.current = null;
+        setState((s) => !initial && s.status === 'ready' ? { ...s, refreshFailed: true } : { status: 'error', error });
+      }
       return null;
     }
-  }, [fetchItem]);
+  }, [id, invalidate, lose]);
 
-  /** A write answered 401 or 404: the page shows the signed-out or unavailable state. */
-  const lose = useCallback((error: ApiError) => setState({ status: 'error', error }), []);
+  const load = useCallback(() => read(true), [read]);
+  const reload = useCallback(() => read(false), [read]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+    return () => {
+      denied.current = true;
+      invalidate();
+    };
+  }, [load, invalidate]);
 
   const polling = state.status === 'ready' && needsPolling(state.item);
 
@@ -67,16 +91,8 @@ export function useLiveWorkItem(id: number) {
       timer = document.visibilityState === 'visible' ? setTimeout(() => void poll(), POLL_MS) : undefined;
     };
     const poll = async () => {
-      try {
-        const item = await fetchItem();
-        if (active) setState({ status: 'ready', item, loadedAt: new Date(), refreshFailed: false });
-      } catch (error) {
-        if (error instanceof ApiError && ACCESS_LOST.has(error.kind)) {
-          if (active) setState({ status: 'error', error });
-          return;
-        }
-        if (active) setState((s) => (s.status === 'ready' ? { ...s, refreshFailed: true } : s));
-      }
+      if (!active || denied.current) return;
+      await reload();
       if (active) schedule();
     };
 
@@ -87,7 +103,7 @@ export function useLiveWorkItem(id: number) {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [polling, fetchItem]);
+  }, [polling, reload]);
 
   return { state, retry: load, reload, lose };
 }

@@ -6,7 +6,7 @@
 .invdoc-send { display: grid; width: min(100%, 210mm); gap: var(--space-3); padding-block: var(--space-4); overflow-wrap: anywhere; justify-items: start; }
 .invdoc-send p { margin: 0; }
 .invdoc-send form { align-items: end; }
-@media print { .invdoc-send { display: none; } }
+@media print { body:not(.shell-check-session) .invdoc-send { display: none; } }
 
 .invdoc {
   box-sizing: border-box; width: 210mm; max-width: 100%; min-height: 297mm; padding: 16mm 14mm 14mm; background: var(--invdoc-paper); color: var(--invdoc-ink);
@@ -57,8 +57,8 @@
 @page { size: A4; margin: 0; }
 @media print {
   /* Everything but the invoice goes (app chrome, the toolbar), whatever the shell renders around it. */
-  body * { visibility: hidden !important; }
-  .invdoc, .invdoc * { visibility: visible !important; }
-  html, body { background: var(--invdoc-paper) !important; margin: 0 !important; }
-  .invdoc { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; min-height: 0; border: 0; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body:not(.shell-check-session) * { visibility: hidden !important; }
+  body:not(.shell-check-session) .invdoc, body:not(.shell-check-session) .invdoc * { visibility: visible !important; }
+  html:has(body:not(.shell-check-session)), body:not(.shell-check-session) { background: var(--invdoc-paper) !important; margin: 0 !important; }
+  body:not(.shell-check-session) .invdoc { position: absolute; left: 0; top: 0; width: 210mm; height: 297mm; min-height: 0; border: 0; overflow: hidden; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

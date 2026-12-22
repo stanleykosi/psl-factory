@@ -67,6 +67,8 @@ type Props = {
   pending?: boolean;
   /** A file that passed the type and size checks: start the upload. */
   onFile: (file: File) => void;
+  /** Clear a previous selection when an invalid replacement takes its place. */
+  onRefused?: () => void;
   onRemove: (key?: string | number) => void;
   onCancel?: (key?: string | number) => void;
   /** Send the same file again; without it, Try again clears the row and opens the chooser. */
@@ -86,7 +88,7 @@ type Props = {
   className?: string;
 };
 
-export function FileUpload({ label, hideLabel, state, files, multiple, pending, onFile, onRemove, onCancel, onRetry, accept = PROOF_TYPES, maxBytes = PROOF_MAX_BYTES, prompt = 'Drop a file here or', hint, error, disabledReason, className }: Props) {
+export function FileUpload({ label, hideLabel, state, files, multiple, pending, onFile, onRefused, onRemove, onCancel, onRetry, accept = PROOF_TYPES, maxBytes = PROOF_MAX_BYTES, prompt = 'Drop a file here or', hint, error, disabledReason, className }: Props) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const phone = usePhone();
@@ -100,10 +102,12 @@ export function FileUpload({ label, hideLabel, state, files, multiple, pending, 
     if (!file) return;
     const lower = file.name.toLowerCase();
     if (accept.length > 0 && !accept.some((t) => lower.endsWith(t))) {
+      onRefused?.();
       setRefused({ name: file.name, message: `${file.name.split('.').pop()?.toUpperCase() ?? 'This'} files can’t be used as proof` });
       return;
     }
     if (maxBytes && file.size > maxBytes) {
+      onRefused?.();
       setRefused({ name: file.name, message: `Too large: ${formatSize(file.size)}, ${limit}` });
       return;
     }

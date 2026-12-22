@@ -17,12 +17,12 @@ export function roleWordsFrom(positions: readonly { name: string }[]): string | 
 export function useRoleWords(): string | null {
   const [words, setWords] = useState<string | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    call(liveApi.GET('/api/v1/role-dashboard'))
-      .then((dashboard) => (cancelled ? undefined : setWords(roleWordsFrom(dashboard.positions))))
+    const read = new AbortController();
+    call(liveApi.GET('/api/v1/role-dashboard', { signal: read.signal, cache: 'no-store' }))
+      .then((dashboard) => (read.signal.aborted ? undefined : setWords(roleWordsFrom(dashboard.positions))))
       .catch(() => undefined);
     return () => {
-      cancelled = true;
+      read.abort();
     };
   }, []);
   return words;

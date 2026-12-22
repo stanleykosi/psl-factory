@@ -157,7 +157,7 @@ it('drafts the mapping from the books, then Finance confirms it in the panel', a
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
   schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping. 1 account is not mapped.', choices: [], upload: null, where: null,
     items: [{ state: 'finance', title: 'travel', text: 'Not mapped. Finance to confirm.' }], stations: [{ label: 'Prepare', role: 'Finance', status: 'current' }],
-    mapping: { total: 2, unmapped: 1, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
+    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 2, unmapped: 1, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs', enabled: true, why: null, report: null };
   render(<MonthHub {...p} />);
   expect(screen.getByText('Finance to confirm')).toBeTruthy();
@@ -169,7 +169,9 @@ it('drafts the mapping from the books, then Finance confirms it in the panel', a
   expect([drafted.getByText('Revenue'), drafted.getByText('SaaS')]).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm the account mapping' }));
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
-  expect(new URL((fetcher.mock.calls[1] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');
+  const submitted = fetcher.mock.calls[1][0];
+  expect(new URL(submitted.url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');
+  expect(await submitted.json()).toEqual({ mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64) });
 });
 
 it('says who may confirm the mapping when the person may not', () => {
@@ -341,7 +343,8 @@ it('shows each input’s own needs panel when two inputs need the person, and th
   const value = missing(hub());
   const schedules = value.inputs[2];
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
-  schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping.', choices: [], upload: null, where: null, items: [], stations: [] };
+  schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping.', choices: [], upload: null, where: null, items: [], stations: [],
+    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 0, unmapped: 0, rows: [] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs-schedules', enabled: true, why: null, report: null };
   render(<MonthHub {...props(value)} />);
   const ppe = document.getElementById('mh-needs-ppe')!;
