@@ -335,14 +335,14 @@ describe('FL5 Schedules, holds you can act on', () => {
     expect(screen.getByText('Only the Finance Lead confirms them.')).toBeTruthy();
   });
   it('names each account that is not placed, with where it is fixed, and each row with its account and amount', async () => {
-    const row = { key: 'S-1', purpose: 'Sales · -1200.00 NGN · A breakdown row.', feeds: [], owner_id: null, owner: null, owner_named_in_workbook: false, needs: [], restricted: false, request: null, reminded: false, delivery: null, reply: null };
+    const row = { key: 'S-1', purpose: 'Sales · −₦1,200 · A breakdown row.', feeds: [], owner_id: null, owner: null, owner_named_in_workbook: false, needs: [], restricted: false, request: null, reminded: false, delivery: null, reply: null };
     const accounts = [{ account: 'Travel', why: 'Not placed on a report line yet.', url: '/setup/rules/finance#management-accounts', where: 'Setup › Finance rules › Management accounts' }];
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts, accounts_total: 3, schedules: [row] });
     expect(screen.getByText('Travel')).toBeTruthy();
     expect(screen.getByText(/Not placed on a report line yet/)).toBeTruthy();
     expect(screen.getByText(/1 of 3/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Setup › Finance rules › Management accounts' }).getAttribute('href')).toBe('/setup/rules/finance#management-accounts');
-    expect(screen.getByText(/Sales · -1200.00 NGN · A breakdown row\./)).toBeTruthy();
+    expect(screen.getByText(/Sales · −₦1,200 · A breakdown row\./)).toBeTruthy();
   });
 });
 

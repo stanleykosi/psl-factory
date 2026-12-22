@@ -1,5 +1,12 @@
 # Build progress log
 
+## 22 December 2026 · Schedule rows show money amounts, P44
+
+Branch `fix/schedule-row-amounts`. Rows on the Schedules page read "IT SERVICES · -945157.00 NGN · A breakdown row." (raw decimal and currency code).
+
+- The server writes that sentence (`income_row_words`), so the fix is there, not in the page: the amount now reads like the rest of Finance, from the row's own currency ("−₦945,157", "₦1,200.50", "$1,200", "CHF 1,200"; zero kobo dropped). An amount that is missing or unreadable says "Amount not available", never 0. It reuses `apps.pmo.sow_document.money`. No API schema change, so no version bump. The "Accounts held" list carries no amounts.
+- Tests: `tests/test_finance_schedules_holds.py` (rows plus `IncomeAmountWords`), `frontend/tests/finance-line-stations.test.tsx` fixture.
+
 ## 22 December 2026 · Schedules holds you can act on, P40–P43 (API 1.154.0)
 
 Branch `fix/schedules-holds-actions`. Production work 51 (Schedules · November 2026, "Prepare the schedule" Waiting) had holds with no way to clear them.
