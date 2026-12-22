@@ -9,9 +9,13 @@ from apps.core.factory_api.urls import contract
 from apps.workflows.process_directory import definitions, process_url
 
 
+def screen_map():
+    return json.loads((settings.BASE_DIR / 'contracts/factory-api-screen-map.json').read_text(encoding='utf-8'))
+
+
 def expand_screen_map():
     root = settings.BASE_DIR
-    mapping = json.loads((root / 'contracts/factory-api-screen-map.json').read_text(encoding='utf-8'))
+    mapping = screen_map()
     with (root / mapping['inventory']).open(encoding='utf-8', newline='') as source:
         inventory = list(csv.DictReader(source))
     routes = contract()['paths']
@@ -39,13 +43,33 @@ def expand_screen_map():
     return {'inventory': len(states), 'screen_groups': len(groups), 'states': states}
 
 
+def operations(spec):
+    methods = {'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'}
+    return {(method.upper(), path) for path, entry in spec['paths'].items() for method in entry if method in methods}
+
+
+def unmapped():
+    mapping = screen_map()
+    prefix = mapping['api_prefix']
+    mapped = set()
+    for screen in mapping['screens'].values():
+        for label in screen['json']:
+            method, path = label.split(' ', 1)
+            mapped.add((method.upper(), prefix + path))
+
+    missing = operations(contract()) - mapped
+    groups = {}
+    for method, path in sorted(missing):
+        # Group by the first resource after the API version, retaining full paths.
+        base = prefix if path.startswith(prefix + '/') else ''
+        resource = path.removeprefix(base).lstrip('/').partition('/')[0]
+        groups.setdefault(method, {}).setdefault(f'{base}/{resource}', []).append(path)
+    return {'unmapped_operations': len(missing), 'by_method_and_prefix': groups}
+
+
 def coverage():
     expanded = expand_screen_map()
     document = contract()
-    methods = {'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'}
-
-    def operations(spec):
-        return {(method.upper(), path) for path, entry in spec['paths'].items() for method in entry if method in methods}
 
     native = operations(document)
     design_path = settings.BASE_DIR / 'architecture/packages/v7/openapi.json'
@@ -79,12 +103,20 @@ class Command(BaseCommand):
         selection = parser.add_mutually_exclusive_group()
         selection.add_argument('--screen-map', action='store_true', help='Expand and validate the 262 accepted states.')
         selection.add_argument('--coverage', action='store_true', help='Compare prototype and live routes, screens and release processes.')
+        selection.add_argument('--unmapped', action='store_true', help='List live operations absent from the screen map by method and path prefix.')
         parser.add_argument('--output', type=str, help='Write the result to the supplied path as UTF-8 JSON.')
 
     def handle(self, *args, **options):
         from pathlib import Path
 
-        value = coverage() if options['coverage'] else expand_screen_map() if options['screen_map'] else contract()
+        if options['unmapped']:
+            value = unmapped()
+        elif options['coverage']:
+            value = coverage()
+        elif options['screen_map']:
+            value = expand_screen_map()
+        else:
+            value = contract()
         output = json.dumps(value, indent=2, ensure_ascii=True)
         if options['output']:
             Path(options['output']).write_text(output + '\n', encoding='utf-8', newline='\n')
