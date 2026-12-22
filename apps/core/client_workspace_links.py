@@ -38,8 +38,9 @@ def authorise(actor, case, permission=None):
         require(actor, case, permission)
 
 
-def group_key(tenant, issuer, reference):
-    return sha256('\x1f'.join((tenant, issuer, reference)).encode('utf-8')).hexdigest()
+def group_key(tenant, issuer, reference, *, synthetic=False):
+    parts = (tenant, 'synthetic', issuer, reference) if synthetic else (tenant, issuer, reference)
+    return sha256('\x1f'.join(parts).encode('utf-8')).hexdigest()
 
 
 def validate(case, value):
@@ -63,7 +64,7 @@ def validate(case, value):
     coverage = current_coverages(case).filter(pk=value['coverage']).first()
     if not coverage or value['customer'] != coverage.customer:
         raise ValidationError('The selected billing coverage has changed. Prepare a fresh client link.')
-    return coverage, group_key(case.tenant, issuer, reference), name
+    return coverage, group_key(case.tenant, issuer, reference, synthetic=case.synthetic), name
 
 
 def facts_from(source):

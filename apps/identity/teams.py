@@ -129,11 +129,14 @@ def check_head_appointment(case, pin, user_id=None, *, lock=False):
     if lock:
         from django.db import connection
 
+        scope = 'synthetic' if case.synthetic else 'operational'
         with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ['psl-pmo-head:' + case.tenant])
-    if StaffMembership.objects.filter(case__tenant=case.tenant, role='pmo-lead', mode='lead',
-                                      active=True).exclude(user_id=user_id).exists():
-        raise ValidationError('This organisation already has a PMO head. An administrator must end that appointment before naming a new head.')
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                           [f'psl-pmo-head:{case.tenant}:{scope}'])
+    if StaffMembership.objects.filter(case__tenant=case.tenant, case__synthetic=case.synthetic,
+                                      role='pmo-lead', mode='lead', active=True).exclude(user_id=user_id).exists():
+        label = 'sample workspace' if case.synthetic else 'organisation'
+        raise ValidationError(f'This {label} already has a PMO head. An administrator must end that appointment before naming a new head.')
 
 
 @transaction.atomic

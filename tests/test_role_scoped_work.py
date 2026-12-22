@@ -188,6 +188,36 @@ class RoleScopedWorkTests(TestCase):
         self.assertEqual(opened['scope'], 'department')
         self.assertEqual(opened['agent'], 'tola')
         self.assertEqual(opened['title'], 'All your projects')
+
+    def test_pmo_head_uniqueness_separates_synthetic_and_operational_workspaces(self):
+        from django.db import DatabaseError, transaction
+        from apps.core.models import Case
+        from apps.identity.team_models import StaffMembership
+
+        tenant = 'pmo-head-scope-split'
+        sample_case = Case.objects.create(tenant=tenant, kind='project', synthetic=True, title='Sample PMO home')
+        live_case = Case.objects.create(tenant=tenant, kind='project', synthetic=False, title='Live PMO home')
+        sample_team = teams.create_team(self.admin, sample_case.pk, 'pmo-lead', 'Sample PMO')
+        live_team = teams.create_team(self.admin, live_case.pk, 'pmo-lead', 'Live PMO')
+        users = get_user_model().objects
+        sample_head = users.create_user('sample-pmo-head-split')
+        live_head = users.create_user('live-pmo-head-split')
+        extra_head = users.create_user('extra-pmo-head-split')
+
+        sample_pin = {'role': 'pmo-lead', 'mode': 'lead', 'team_id': sample_team.pk}
+        live_pin = {'role': 'pmo-lead', 'mode': 'lead', 'team_id': live_team.pk}
+        teams.check_head_appointment(sample_case, sample_pin, sample_head.pk, lock=True)
+        StaffMembership.objects.create(case=sample_case, user=sample_head, role='pmo-lead', mode='lead', team=sample_team)
+        # Same tenant, different classification: allowed.
+        teams.check_head_appointment(live_case, live_pin, live_head.pk, lock=True)
+        StaffMembership.objects.create(case=live_case, user=live_head, role='pmo-lead', mode='lead', team=live_team)
+        # Same tenant and classification: blocked by both Python and PostgreSQL trigger.
+        with self.assertRaises(ValidationError):
+            teams.check_head_appointment(live_case, live_pin, extra_head.pk)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            StaffMembership.objects.create(case=live_case, user=extra_head, role='pmo-lead', mode='lead', team=live_team)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Case.objects.filter(pk=sample_case.pk).update(synthetic=False)
         path = f"/assistant/conversations/{opened['conversation_id']}"
         self.assertIn(project, assistant.cases_for(person, 'tola'))
         sent = self.checked(self.api(path + '/messages', {

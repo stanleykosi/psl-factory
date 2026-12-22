@@ -65,7 +65,7 @@ def group_debt(actor, members):
         except (PermissionDenied, ValidationError):
             continue
         visible.append(case)
-    if not visible:
+    if not visible or len({case.synthetic for case in visible}) > 1:
         return None
     today = timezone.localdate()
     _, totals, cursor, limited = payments_overview.page(actor, visible, '', '', None, today)
@@ -83,6 +83,10 @@ def group(http, group):
     if len(group) != 64 or any(char not in '0123456789abcdef' for char in group):
         raise Http404
     links = client_directory.active_links(client_directory.visible_links(http.user))
+    scopes = set(links.filter(group_key=group).values_list('case__synthetic', flat=True).distinct())
+    if len(scopes) > 1:
+        raise Problem(409, 'ambiguous_group',
+                      'This historical client group combines real and sample records and must be separated before viewing.')
     label, members = client_directory.group_members(links, group, http.GET.get('page'))
     if not label:
         raise Http404
