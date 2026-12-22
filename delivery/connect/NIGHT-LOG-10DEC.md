@@ -227,3 +227,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 22 Dec 15:28 The laptop slept overnight (woke 15:20). The P40–P43 builder's test run froze with 12 files changed and none committed. Told it to restart its tests and open the PR.
 - 22 Dec 15:50 Builder opened #449 (P40–P43; API 1.154.0): a confirm-the-maps button on the work 51 hold, a list of held accounts, a banner count, plain rows. Decided: accept its re-point through the intake head (needs factory.start, which the Finance Lead has) rather than correct (needs factory.manage); check it live. Merge on green.
 - 22 Dec 16:00 Merged #449 on green (22/22).
+- 22 Dec 16:17 Production on 1.154.0 (#449). Not decided (needs the design engineer): P46 admin reviewer rule for the account maps (needs an admin sign-in) and P45 (no-postings accounts: no activity or unknown). Decided: small builder for P44 (naira formatting on schedule rows).
