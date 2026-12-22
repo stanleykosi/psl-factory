@@ -1,5 +1,9 @@
 # Actual test execution ledger
 
+## 22 December 2026 - Enterprise audit Phase 2
+
+Windows, Python 3.13 and Django 5.2.18. Six planner tests passed with the real 193 selectors. Discovery loaded 92 tests across the nine requested modules without executing them. `manage.py check` and `check --deploy` passed. The focused run of `tests.test_railway_worker` and the `HealthAndLoggingTests` and `TrialProvisioningTests` classes in `tests.test_phase0_hardening` passed 15 tests and skipped six POSIX process tests. Database failure and migration locking tests used mocks. Both shell scripts passed dash syntax checks. A simulated non-root startup with fake Python and Gunicorn commands covered startup defaults, pre-deploy checks, overrides and failures. No local PostgreSQL suite, container build, GitHub Actions run or Railway deployment.
+
 ## 21 December 2026 · PMO and Workflows audit H01-H10
 
 On Windows, Django 5.2.18 and isolated PostgreSQL 16.15 with 527 migrations, 38 distinct tests passed across runs. These included 14 new H01-H10 regressions, both previous wake-race tests, seven previous application recovery tests and 15 related planning, archive, RFP, go-live, reporting, commercial, API and cancellation tests. The first warm-up process loaded pre-edit modules and failed two imports. Fresh processes passed both. Two native restore tests failed under concurrent load and passed separately with unchanged timeouts. The temporary cluster used fsync and synchronous_commit off for the final runs, so these tests do not establish power-loss durability. The planning API handoff failed on Windows strftime and passed after a portable date change. Django check and in-memory compilation of all 28 changed Python files passed. Synthetic fixtures, real native pg_dump and isolated restores. No live-provider evaluation or full suite.

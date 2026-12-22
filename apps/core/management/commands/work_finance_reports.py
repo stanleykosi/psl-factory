@@ -3,6 +3,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
+from config.worker import watch_progress
 from apps.finance.preparation import process
 
 
@@ -17,7 +18,10 @@ class Command(BaseCommand):
         completed = 0
         while options['watch'] or completed < options['limit']:
             close_old_connections()
-            if process():
+            processed = process()
+            if options['watch']:
+                watch_progress()
+            if processed:
                 completed += 1
             elif options['watch']:
                 time.sleep(3)

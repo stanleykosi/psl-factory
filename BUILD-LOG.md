@@ -8,6 +8,11 @@ Branch `fix/no-postings-zero`. An income or cost account with nothing posted was
 - A mapping already drafted from a stored read is kept as it was: the next read of the books draws the new one.
 - Tests: `tests/test_finance_month_books.py`, `tests/test_finance_schedules_holds.py`, `frontend/tests/finance-line-stations.test.tsx`.
 
+## 22 December 2026 - Enterprise audit Phase 2
+
+Implemented H-04 through H-06, M-02, M-04 through M-06 and M-08 plus readiness and log correlation. Updated both CI workflows, Railway startup and packaging paths, the worker supervisor and the Railway runbook. No business policy or database schema changes.
+
+
 ## 22 December 2026 · Schedule rows show money amounts, P44
 
 Branch `fix/schedule-row-amounts`. Rows on the Schedules page read "IT SERVICES · -945157.00 NGN · A breakdown row." (raw decimal and currency code).

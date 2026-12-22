@@ -1,7 +1,9 @@
 """Phase 0 production-blocker regression tests (real services + PostgreSQL)."""
 from datetime import timedelta
 from decimal import Decimal
+import io
 import json
+import logging
 import os
 from unittest.mock import patch
 
@@ -9,8 +11,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import connection
-from django.test import TestCase
+from django.db import OperationalError, connection
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from adapters.delivery import SyntheticDeliverySourceAdapter
@@ -26,6 +28,80 @@ from apps.policy import organisation_rules, services as policy_services
 from apps.workflows import factory, services as outbox_services
 from apps.workflows.models import Outbox
 from tests.helpers import rev, setup_case
+
+
+class TrialProvisioningTests(SimpleTestCase):
+    def test_production_trial_requires_explicit_opt_in_before_database_access(self):
+        from django.core.management.base import CommandError
+        from apps.agents.management.commands.provision_agent_trial import Command
+        with patch.dict(os.environ, PSL_ENV='production'), patch.object(Command, 'provision') as provision:
+            for value in ('', 'true', '0'):
+                os.environ['PSL_ALLOW_PRODUCTION_TRIAL_PROVISIONING'] = value
+                with self.assertRaisesRegex(CommandError, 'disabled in production'):
+                    Command().handle()
+            provision.assert_not_called()
+            os.environ['PSL_ALLOW_PRODUCTION_TRIAL_PROVISIONING'] = '1'
+            Command().handle()
+            provision.assert_called_once_with()
+
+
+class HealthAndLoggingTests(SimpleTestCase):
+    @patch('config.health.connection')
+    @patch('config.health._MIGRATIONS_OK_UNTIL', float('inf'))
+    def test_database_unavailable_even_with_cached_migrations(self, db):
+        from config import health
+        db.cursor.side_effect = OperationalError('password=private-db-secret')
+        response = self.client.get('/health/')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {'status': 'unavailable', 'reason': 'database_unavailable'})
+        self.assertEqual(health._MIGRATIONS_OK_UNTIL, 0)
+        self.assertRegex(response['X-Request-ID'], r'^[a-f0-9]{32}$')
+
+    @patch('config.health._MIGRATIONS_OK_UNTIL', 0)
+    @patch('config.health.MigrationExecutor')
+    @patch('config.health.connection')
+    def test_pending_migrations_and_recovery(self, db, executor):
+        executor.return_value.migration_plan.side_effect = [[('private-name', False)], []]
+        response = self.client.get('/health/', HTTP_X_REQUEST_ID='invalid id')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json(), {'status': 'unavailable', 'reason': 'pending_migrations'})
+        self.assertRegex(response['X-Request-ID'], r'^[a-f0-9]{32}$')
+        recovered = self.client.get('/health/', HTTP_X_REQUEST_ID='probe.42')
+        self.assertEqual((recovered.status_code, recovered.content), (200, b'ok'))
+        self.assertEqual(recovered['X-Request-ID'], 'probe.42')
+        self.assertEqual(executor.return_value.migration_plan.call_count, 2)
+
+    @override_settings(DEPLOYMENT_REVISION='test-revision')
+    @patch('config.health.connection')
+    def test_structured_access_and_error_logs_exclude_request_and_exception_secrets(self, db):
+        from config.observability import _current_request
+        access = logging.getLogger('psl.access')
+        output = io.StringIO()
+        previous = access.level
+        self.addCleanup(access.setLevel, previous)
+        access.setLevel(logging.INFO)
+
+        def fail():
+            try:
+                raise OperationalError('private-exception')
+            except OperationalError:
+                logging.getLogger('apps.test').exception('private-message %s', 'private-payload')
+                raise
+
+        db.cursor.side_effect = fail
+        self.client.cookies['example'] = 'private-cookie'
+        with patch.object(access.handlers[0], 'stream', output):
+            response = self.client.get('/health/?code=private-code', HTTP_X_REQUEST_ID='probe-123',
+                                       HTTP_AUTHORIZATION='Bearer private-token')
+        self.assertEqual(response['X-Request-ID'], 'probe-123')
+        self.assertNotIn('private-', output.getvalue())
+        self.assertNotIn('Traceback', output.getvalue())
+        records = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual({r['logger'] for r in records}, {'psl.access', 'apps.test', 'django.request'})
+        for record in records:
+            self.assertEqual((record['request_id'], record['revision']), ('probe-123', 'test-revision'))
+        self.assertEqual(next(r for r in records if r['logger'] == 'psl.access')['status'], 503)
+        self.assertIsNone(_current_request.get())
 
 
 class Phase0SecurityAndValidationTests(TestCase):
@@ -87,6 +163,7 @@ class Phase0SecurityAndValidationTests(TestCase):
             authed = self.client.get('/api/v1/openapi.json')
             self.assertEqual(authed.status_code, 200)
 
+    @patch('config.health._MIGRATIONS_OK_UNTIL', 0)
     def test_health_endpoint_checks_real_migrations(self):
         resp = self.client.get('/health/')
         self.assertEqual(resp.status_code, 200)

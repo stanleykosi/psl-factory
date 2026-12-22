@@ -1,5 +1,9 @@
 # Build decisions
 
+## 22 December 2026 - Enterprise audit Phase 2
+
+Use one PostgreSQL session for the advisory lock and Django migration commands so per-migration commits keep the lock. Default to API startup with an optional pre-deploy mode. A polling pass fails if any batch command fails, even when later commands succeed. Continuous watchers renew their deadline on a completed poll. Keep request logs to an explicit list of fields and route templates.
+
 ## 21 December 2026 · PMO and Workflows audit H01-H10
 
 A committed factory claim may finish one activity. Pause prevents later background claims. Lock work before its case when both are needed. Only the local inbox can establish absence under its delivery lock. Reuse the original operation key after that check. A previous recovery receipt remains evidence after revocation. New archive and restore effects use a separate PostgreSQL advisory lock with short authority checks before and after native execution.
