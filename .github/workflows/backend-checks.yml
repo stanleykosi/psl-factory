@@ -12,10 +12,12 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   scope:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -132,7 +134,9 @@ jobs:
               tests.test_preparation_handoff tests.test_issue_workbook_template
               tests.test_contract_support tests.test_pmo_meeting_trackers
               tests.test_finance_lead_guards tests.test_finance_month_books tests.test_finance_schedules_holds
-              tests.test_finance_rules_setup.FinanceRulesSetupTests.test_business_units_open_with_the_costs_the_account_maps_place
+              tests.test_finance_rules_setup tests.test_payments tests.test_payment_concurrency
+              tests.test_settlement_workers tests.test_payroll_concurrency tests.test_ledger_concurrency
+              tests.test_approvals tests.test_factory_receipt_recovery_concurrency tests.test_billing_concurrency
               tests.test_chat_line_bid_reader tests.test_chat_line_notes
               tests.test_chat_billing tests.test_chat_client_payments
               tests.test_chat_asset_journey
@@ -215,6 +219,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           # Exclude historical evidence and design originals only. Keep the
           # reference coverage JSON, product assets and all test fixtures.
           sparse-checkout-cone-mode: false

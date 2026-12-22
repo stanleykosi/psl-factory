@@ -7,6 +7,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connections
 from django.utils import timezone
 
+from config.worker import watch_progress
 from apps.agents.assistant import worker_once
 from apps.agents import weekly_writer
 from apps.agents.assistant_models import AssistantTurn, AssistantBookCache
@@ -46,6 +47,7 @@ def watch():
             if free:
                 queue = AssistantTurn.objects.filter(status='queued').values_list('pk', flat=True)[:free]
                 active.extend(workers.submit(run_job, worker_once) for _ in queue)
+                watch_progress()
             sleep(0.3)
 
 

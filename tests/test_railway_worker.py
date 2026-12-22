@@ -6,8 +6,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from time import monotonic, sleep
 from unittest import TestCase, skipUnless
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 
 SHELL = shutil.which('sh') if os.name == 'posix' else None
@@ -28,7 +29,7 @@ esac
 '''
 PROBE = '''
 set -eu
-export PATH="$PWD/bin:$PATH"
+export PATH="$PWD/bin:$PATH" PSL_WORKER_STATE_DIR="$PWD/state"
 sh "$1" &
 worker=$!
 trap 'kill "$worker" 2>/dev/null || true; wait "$worker" || true' EXIT
@@ -77,6 +78,173 @@ class RailwayWorkerTests(TestCase):
                                     capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def start_worker(self, body, **options):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        fake = root / 'python'
+        fake.write_text('#!/bin/sh\n' + body, encoding='utf-8', newline='\n')
+        fake.chmod(0o755)
+        env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}', PSL_WORKER_STATE_DIR=str(root),
+                   PSL_WORKER_POLL_SECONDS='1', **options)
+        worker = subprocess.Popen([SHELL, str(SCRIPT)], cwd=root, env=env, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(worker.stderr.close)
+
+        def stop():
+            if worker.poll() is None:
+                worker.terminate()
+                worker.wait(timeout=8)
+
+        self.addCleanup(stop)
+        return root, worker
+
+    def wait_for(self, path, worker):
+        deadline = monotonic() + 12
+        while monotonic() < deadline:
+            if path.exists():
+                return
+            if worker.poll() is not None:
+                self.fail(worker.stderr.read())
+            sleep(0.05)
+        self.fail(f'Timed out waiting for {path.name}')
+
+    def test_deadline_allows_next_command_and_watch_renews_heartbeat(self):
+        root, worker = self.start_worker("""
+case "$2" in
+    work_invoices) exec sleep 60 ;;
+    work_payment_reminders) touch continued ;;
+    work_assistant) while true; do touch "$PSL_WORKER_PROGRESS_FILE"; sleep 0.2; done ;;
+esac
+""", PSL_WORKER_CMD_TIMEOUT='1')
+        self.wait_for(root / 'assistant.last_success', worker)
+        first = int((root / 'assistant.last_success').read_text())
+        self.wait_for(root / 'continued', worker)
+        self.wait_for(root / 'progress.last_success', worker)
+        self.assertGreater(int((root / 'assistant.heartbeat').read_text()), first)
+        self.assertEqual(int((root / 'assistant.failures').read_text()), 0)
+        worker.terminate()
+        self.assertEqual(worker.wait(timeout=8), 0)
+        self.assertIn('work_invoices exited with status 124', worker.stderr.read())
+
+    def test_unhealthy_group_stops_service(self):
+        root, worker = self.start_worker("""
+case "$2" in
+    work_agent_uploads) exit 17 ;;
+    work_assistant|work_specialist_readings|work_finance_reports) exec sleep 60 ;;
+esac
+""", PSL_WORKER_MAX_CONSECUTIVE_FAILURES='2')
+        self.assertEqual(worker.wait(timeout=12), 1)
+        self.assertEqual(int((root / 'uploads.failures').read_text()), 2)
+        self.assertIn('uploads failed 2 consecutive polls', worker.stderr.read())
+
+    def test_sigterm_stops_active_command_and_does_not_claim_next(self):
+        root, worker = self.start_worker("""
+case "$2" in
+    work_outbox)
+        trap 'touch stopped; exit 0' TERM
+        touch started
+        while true; do sleep 1; done ;;
+    work_publications) touch claimed ;;
+esac
+""")
+        self.wait_for(root / 'started', worker)
+        worker.terminate()
+        self.assertEqual(worker.wait(timeout=8), 0)
+        self.assertTrue((root / 'stopped').exists())
+        self.assertFalse((root / 'claimed').exists())
+
+
+class WorkerProgressTests(TestCase):
+    def setUp(self):
+        from config.worker import Supervisor
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        with patch.dict(os.environ, PSL_WORKER_STATE_DIR=directory.name, PSL_WORKER_MAX_CONSECUTIVE_FAILURES='2'):
+            self.worker = Supervisor()
+
+    def test_successful_sibling_does_not_mask_failures_and_recovery_resets_count(self):
+        outcomes = [124, 0, 0, 0, 124, 0, 124, 0]
+        with patch.object(self.worker, 'command', side_effect=outcomes) as execute, \
+             patch.object(self.worker.stop, 'wait'), self.assertRaisesRegex(RuntimeError, '2 consecutive'):
+            self.worker.poll('effects', ('work_invoices', 'work_payment_reminders'))
+        self.assertEqual(execute.call_count, len(outcomes))
+        self.assertEqual(int((self.root / 'effects.failures').read_text()), 2)
+        self.assertGreaterEqual(int((self.root / 'effects.heartbeat').read_text()),
+                                int((self.root / 'effects.last_success').read_text()))
+
+    @patch('config.worker.subprocess.Popen')
+    def test_timeout_is_bounded_and_discards_stale_watch_progress(self, popen):
+        child = popen.return_value.__enter__.return_value
+        child.poll.return_value = 124
+        with patch.object(self.worker.stop, 'wait', return_value=False):
+            self.assertEqual(self.worker.command(['python', 'manage.py', 'work_invoices']), 124)
+            self.assertEqual(popen.call_args.args[0][:3], ['timeout', '--kill-after=5s', str(self.worker.timeout)])
+            watch = self.root / 'assistant.progress'
+            watch.touch()
+            child.poll.return_value = None
+            with patch('config.worker.monotonic', side_effect=[0, self.worker.timeout + 1]), \
+                 patch('config.worker.os.killpg', create=True) as terminate:
+                self.assertEqual(self.worker.command(['python', 'manage.py', 'work_assistant', '--watch'],
+                                                     watch, self.fail), 124)
+                terminate.assert_called_once()
+                child.wait.assert_called_once_with(timeout=5)
+            self.assertFalse(watch.exists())
+
+
+class MigrationTests(TestCase):
+    @patch('scripts.run_migrations.connection')
+    @patch('scripts.run_migrations.call_command')
+    def test_migration_session_bounded_and_unlocked_on_success_or_failure(self, migrate, db):
+        from scripts.run_migrations import MIGRATION_LOCK, run_migrations
+        cursor = db.cursor.return_value.__enter__.return_value
+        before = [call("SET lock_timeout = '15s'"), call("SET statement_timeout = '120s'"),
+                  call('SELECT pg_advisory_lock(%s)', [MIGRATION_LOCK])]
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                db.reset_mock()
+                migrate.reset_mock()
+
+                def execute(*args, **kwargs):
+                    self.assertEqual(cursor.execute.call_args_list, before)
+                    if fail:
+                        raise RuntimeError('failed migration')
+
+                migrate.side_effect = execute
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError, 'failed migration'):
+                        run_migrations()
+                else:
+                    run_migrations()
+                migrate.assert_called_once_with('migrate', interactive=False, skip_checks=False)
+                self.assertEqual(cursor.execute.call_args_list,
+                                 before + [call('SELECT pg_advisory_unlock(%s)', [MIGRATION_LOCK])])
+                db.close.assert_called_once_with()
+
+    @patch('scripts.run_migrations.connection')
+    @patch('scripts.run_migrations.call_command')
+    def test_lock_timeout_never_runs_migrate(self, migrate, db):
+        from django.db import OperationalError
+        from scripts.run_migrations import run_migrations
+        cursor = db.cursor.return_value.__enter__.return_value
+        cursor.execute.side_effect = [None, None, OperationalError('timeout')]
+        with self.assertRaises(OperationalError):
+            run_migrations()
+        migrate.assert_not_called()
+        self.assertEqual(cursor.execute.call_count, 3)
+        db.close.assert_called_once_with()
+
+    @patch.dict(os.environ, PSL_SERVICE_ROLE='worker')
+    @patch('scripts.run_migrations.connection')
+    @patch('scripts.run_migrations.call_command')
+    def test_no_worker_migrations(self, migrate, db):
+        from django.core.management.base import CommandError
+        from scripts.run_migrations import run_migrations
+        with self.assertRaisesRegex(CommandError, 'worker'):
+            run_migrations()
+        db.cursor.assert_not_called()
+        migrate.assert_not_called()
+
 
 class StartupTests(TestCase):
     def settings(self, **environment):
@@ -116,6 +284,19 @@ class StartupTests(TestCase):
 
 
 class PackagingTests(TestCase):
+    def test_api_and_worker_drop_root_and_omit_trial_startup(self):
+        api = (ROOT / 'Dockerfile').read_text()
+        worker = (ROOT / 'deploy/worker/Dockerfile').read_text()
+        entry = (ROOT / 'scripts/railway-entrypoint.sh').read_text()
+        self.assertIn('USER 10001:10001', worker)
+        self.assertIn('/app/scripts/railway-entrypoint.sh', api)
+        drop = entry.index('exec setpriv --reuid=10001 --regid=10001 --init-groups')
+        self.assertLess(entry.index('chown -hR 10001:10001 /app/.runtime'), drop)
+        self.assertLess(drop, entry.index('python scripts/run_migrations.py'))
+        self.assertLess(drop, entry.index('exec gunicorn'))
+        for name in ('provision_agent_trial', 'prepare_agent_trial_workflows', 'check_agent_trial_outcomes'):
+            self.assertNotIn(name, api + entry + worker)
+
     def test_context_is_allowlisted_with_nested_exclusions_last(self):
         rules = [line for line in (ROOT / '.dockerignore').read_text().splitlines()
                  if line and not line.startswith('#')]

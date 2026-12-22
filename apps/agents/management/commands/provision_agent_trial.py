@@ -1,5 +1,6 @@
 import os
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -14,8 +15,14 @@ from apps.pmo.models import DeliveryCandidate
 class Command(BaseCommand):
     help = 'Provision one scoped synthetic account for the hosted agent trial.'
 
-    @transaction.atomic
     def handle(self, *args, **options):
+        if ((settings.ENVIRONMENT == 'production' or os.getenv('PSL_ENV') == 'production')
+                and os.getenv('PSL_ALLOW_PRODUCTION_TRIAL_PROVISIONING') != '1'):
+            raise CommandError('Trial provisioning is disabled in production.')
+        self.provision()
+
+    @transaction.atomic
+    def provision(self):
         password = os.getenv('PSL_AGENT_TRIAL_PASSWORD')
         if not password or len(password) < 24:
             raise CommandError('A dedicated trial password is required.')

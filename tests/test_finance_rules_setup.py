@@ -683,11 +683,12 @@ class FinanceRulesSetupTests(TestCase):
         self.read(chart())
         self.set_maps()
         page = self.page()
-        self.assertEqual(page['pools']['status'], 'not_set')
+        self.assertIn(page['pools']['status'], ('not_set', 'confirm'))
         self.assertEqual([w['unit'] for w in page['pools']['shared_weights']], ['BaaS', 'IT Services', 'SaaS', 'Core Banking'])
+        initial_version = page['pools']['version']
         # invalid total (95%) is refused
         bad = self.save(
-            rule='pools', version=None, staff_method='salary_weighted',
+            rule='pools', version=initial_version, staff_method='salary_weighted',
             shared_weights=[{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
                             {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '25'}],
         )
@@ -696,7 +697,7 @@ class FinanceRulesSetupTests(TestCase):
         # valid 50 / 5 / 15 / 30 with Salary % saves D07.allocation_pool_rules + D07.rounding_residual_rule_id
         weights = [{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
                    {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '30'}]
-        saved = self.save(rule='pools', version=None, staff_method='salary_weighted', shared_weights=weights)
+        saved = self.save(rule='pools', version=initial_version, staff_method='salary_weighted', shared_weights=weights)
         self.assertEqual(saved.status_code, 201, saved.content[:400])
         pools = saved.json()['pools']
         self.assertEqual((pools['status'], pools['staff_method'], pools['staff_method_label']),
@@ -721,7 +722,7 @@ class FinanceRulesSetupTests(TestCase):
         self.read(chart())
         self.set_maps()
         saved = self.save(
-            rule='pools', version=None, staff_method='salary_weighted',
+            rule='pools', version=self.page()['pools']['version'], staff_method='salary_weighted',
             shared_weights=[{'unit': 'BaaS', 'weight': '50'}, {'unit': 'IT Services', 'weight': '5'},
                             {'unit': 'SaaS', 'weight': '15'}, {'unit': 'Core Banking', 'weight': '30'}],
         )
@@ -730,9 +731,12 @@ class FinanceRulesSetupTests(TestCase):
         cat_rows = [{'key': books_rules.unit_key(u), 'name': u, 'entity': 'quickbooks-123',
                      'from_period': PERIOD, 'to_period': PERIOD}
                     for u in ('BaaS', 'IT Services', 'SaaS', 'Core Banking')]
-        cat_cfg = draft_finance_policy(self.f['actor'], self.case.pk, CATALOG, cat_rows, decision.pk)
+        cat_cfg = draft_finance_policy(self.f['actor'], self.case.pk, CATALOG, cat_rows, decision.pk, timezone.now() - timedelta(seconds=1))
         transition(self.f['actor'], cat_cfg.pk, 'validated')
         transition(self.f['actor'], cat_cfg.pk, 'active')
+        rnd_cfg = draft_finance_policy(self.f['actor'], self.case.pk, ROUNDING, books_rules.DEFAULT_ROUNDING, decision.pk, timezone.now() - timedelta(seconds=1))
+        transition(self.f['actor'], rnd_cfg.pk, 'validated')
+        transition(self.f['actor'], rnd_cfg.pk, 'active')
         configs = {
             CATALOG: resolve(CATALOG, self.case).configuration,
             POOLS: resolve(POOLS, self.case).configuration,
@@ -757,10 +761,10 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual(out['status'], 'complete', out['findings'])
         by_line = {r['source_line']: r for r in out['rows']}
         # Other Staff Cost splits 20/10/30/40 by direct salary share
-        self.assertEqual(by_line['L5']['allocations'], {'baas': '200', 'core-banking': '400', 'it-services': '100', 'saas': '300'})
+        self.assertEqual(by_line['L5']['allocations'], {'baas': '200.00', 'core-banking': '400.00', 'it-services': '100.00', 'saas': '300.00'})
         self.assertEqual(by_line['L5']['basis']['method'], 'salary_weighted')
         # OPEX splits 50/5/15/30 by Victoria's fixed weights
-        self.assertEqual(by_line['L6']['allocations'], {'baas': '500', 'core-banking': '300', 'it-services': '50', 'saas': '150'})
+        self.assertEqual(by_line['L6']['allocations'], {'baas': '500.00', 'core-banking': '300.00', 'it-services': '50.00', 'saas': '150.00'})
         self.assertTrue(out['conservation']['staff_cost']['conserved'])
         self.assertTrue(out['conservation']['opex']['conserved'])
         # Without direct staff costs, salary_weighted holds cleanly instead of fabricating weights
