@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within, render as plainRender, type RenderResult } from '@testing-library/react';
+import { cleanup, fireEvent, renderHook, screen, waitFor, within, render as plainRender, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { ToastProvider } from '@/components';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { MonthHub, type HubItem } from '@/features/finance/reports/MonthHub';
-import { compare } from '@/features/finance/reports/seen';
+import { clearReportHistory, compare, useChanges } from '@/features/finance/reports/seen';
 import type { Month } from '@/features/finance/reports/service';
 const render = (ui: ReactElement): RenderResult => plainRender(ui, { wrapper: ToastProvider });
 
@@ -56,6 +56,25 @@ const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data)
 
 beforeEach(() => setCsrfToken('test-token'));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); nav.push.mockReset(); setCsrfToken(null); });
+
+it('compares only within the same verified viewer, workspace and period until sign-out', () => {
+  const earlier = hub();
+  earlier.inputs[0].state_label = 'Earlier status';
+  const open = (viewer?: string, scope = 'case-1', month = '2026-11', data = hub()) => {
+    const view = renderHook(() => useChanges(viewer, scope, month, data));
+    view.unmount();
+    return view.result.current;
+  };
+  expect(open('A', 'case-1', '2026-11', earlier)).toEqual([]);
+  expect(JSON.stringify({ ...localStorage })).not.toContain('Earlier status');
+  expect(open('B')).toEqual([]);
+  expect(open()).toEqual([]);
+  expect(open('A', 'case-2')).toEqual([]);
+  expect(open('A', 'case-1', '2026-12')).toEqual([]);
+  expect(open('A')[0].before).toBe('Earlier status');
+  clearReportHistory();
+  expect(Object.keys(sessionStorage).some(key => key.startsWith('psl.finance.hub.'))).toBe(false);
+});
 
 it('shows what Chidi read, four inputs and four reports with one action each', () => {
   render(<MonthHub {...props(hub())} />);

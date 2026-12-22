@@ -140,8 +140,8 @@ describe('start (5304)', () => {
     await waitFor(() => expect(reads(/\/work\/5304\/archive-files$/).length).toBeGreaterThan(before));
     expect(posts()).toHaveLength(1);
   });
-  it('422 shows the message and the first field message; 403 csrf says press again; 429 and 503 say try again shortly; no second POST', async () => {
-    for (const [name, words] of [['w422', /The request was not accepted\./], ['w403csrf', /Press the button again\./], ['w429', /Try again shortly\./], ['w503', /Try again shortly\./]] as const) {
+  it('422 shows the message and the first field message; 403 csrf says press again; 429 asks to wait and 503 is uncertain; no second POST', async () => {
+    for (const [name, words] of [['w422', /The request was not accepted\./], ['w403csrf', /Press the button again\./], ['w429', /Try again shortly\./], ['w503', /We couldn’t confirm that this happened\./]] as const) {
       cleanup();
       fetchStub.mockClear();
       resetArchiveLive();

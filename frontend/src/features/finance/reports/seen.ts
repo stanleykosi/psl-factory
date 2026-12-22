@@ -1,5 +1,5 @@
-// FL1 board 4: what changed since this person last looked at the month. The page keeps one small reading per workspace and
-// month in this browser; when the next reading differs, the changed cards say "Just now", the header says "Updated" and
+// FL1 board 4: one reading per verified viewer, workspace and month in this tab. When the next reading differs,
+// the changed cards say "Just now", the header says "Updated" and
 // "Before and now" lists each change. Nothing here is sent anywhere or decides anything; the server still says every state.
 import { useEffect, useState } from 'react';
 
@@ -9,7 +9,21 @@ type Hub = NonNullable<Month['hub']>;
 type Reading = Record<string, { plain: string; full: string }>;
 export type Change = { key: string; title: string; before: string; now: string };
 
-const stored = (scope: string, period: string) => `psl.finance.hub.${scope}.${period}`;
+const PREFIX = 'psl.finance.hub.';
+
+export function clearReportHistory() {
+  try {
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key.startsWith(PREFIX) || key.startsWith('psl:finance-reports-scope:')) window.sessionStorage.removeItem(key);
+    }
+  } catch { /* storage may be disabled */ }
+  // Retire unscoped comparisons from older versions without reading their contents.
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(PREFIX)) window.localStorage.removeItem(key);
+    }
+  } catch { /* storage may be disabled */ }
+}
 
 function read(hub: Hub): Reading {
   const out: Reading = {};
@@ -28,19 +42,25 @@ export function compare(before: Reading, hub: Hub): Change[] {
     .map(i => ({ key: i.key, title: i.title, before: before[i.key].plain, now: now[i.key].full }));
 }
 
-function stash(scope: string, period: string): Reading | undefined {
+function stash(key: string): Reading | undefined {
   try {
-    const last = window.localStorage.getItem(stored(scope, period));
-    return last ? JSON.parse(last) as Reading : undefined;
+    const last = window.sessionStorage.getItem(key);
+    if (!last) return;
+    const reading: unknown = JSON.parse(last);
+    if (!reading || typeof reading !== 'object' || Array.isArray(reading)) return;
+    if (Object.values(reading).every(row => typeof row?.plain === 'string' && typeof row?.full === 'string')) {
+      return reading as Reading;
+    }
   } catch { return undefined; }
 }
 
-/** The changes since this browser last read this month, as it stood when the page opened; they stay while the page polls. */
-export function useChanges(scope: string, period: string, hub: Hub | undefined): Change[] {
-  const [opened] = useState(() => stash(scope, period));
+/** Keep the opening comparison stable while polling. No verified viewer or storage means no comparison. */
+export function useChanges(viewer: string | undefined, scope: string, period: string, hub: Hub | undefined): Change[] {
+  const key = viewer ? PREFIX + JSON.stringify([viewer, scope, period]) : null;
+  const [opened] = useState(() => key ? { key, reading: stash(key) } : null);
   useEffect(() => {
-    if (!hub) return;
-    try { window.localStorage.setItem(stored(scope, period), JSON.stringify(read(hub))); } catch { /* storage unavailable: no comparison */ }
-  }, [scope, period, hub]);
-  return opened && hub ? compare(opened, hub) : [];
+    if (!key || !hub) return;
+    try { window.sessionStorage.setItem(key, JSON.stringify(read(hub))); } catch { /* storage unavailable: no comparison */ }
+  }, [key, hub]);
+  return opened && opened.key === key && opened.reading && hub ? compare(opened.reading, hub) : [];
 }

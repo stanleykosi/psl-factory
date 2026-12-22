@@ -16,7 +16,7 @@ import { useScopedWriteLock } from './useWriteLock';
 
 export const WORK_COMMAND_TEXT = {
   noVersion: 'We don’t have this item’s current version yet. Reload and try again.',
-  unreadable: 'Sent. We couldn’t reload the item; reload the page to see its state.',
+  unreadable: 'Submitted, verification pending. Refresh the page to check the latest record.',
   changed: 'This changed while you were working. Showing the latest version.',
   uncertain: 'We couldn’t confirm that this happened. Check the page before trying again.',
   lockedBeside: 'Check the page before trying again.',
@@ -97,7 +97,7 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
   const run = useCallback(
     async (command: CommandDescriptor, inputs: Record<string, unknown> = {}): Promise<WorkCommandOutcome> => {
       if (command.disabledReason || item.revision === null || busy || locked.has(lockKey(command.id, item.revision))) return 'skipped';
-      if (!begin(command.id)) return 'skipped';
+      if (!begin(command.id, lockKey(command.id, item.revision))) return 'skipped';
       setNotice(null);
       const sentRevision = item.revision;
       try {
@@ -144,12 +144,8 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
             setNotice({ kind: 'error', text: error.message });
             return 'refused';
           default:
-            if (error.status === 503) {
-              setNotice({ kind: 'error', text: WORK_COMMAND_TEXT.shortly });
-              return 'unknown';
-            }
             // Network or server: it may or may not have happened. Re-read to show what did; never send again on our own.
-            if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision));
+            if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision), command.idempotency.value ?? undefined);
             setNotice({ kind: 'error', text: WORK_COMMAND_TEXT.uncertain });
             await reload();
             return 'unknown';

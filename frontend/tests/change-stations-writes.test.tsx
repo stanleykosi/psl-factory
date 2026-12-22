@@ -165,7 +165,7 @@ describe('Decide: the write safety rules', () => {
   it.each([
     ['w422', /The request was not accepted\. A note is needed\./],
     ['w429', /Try again shortly\./],
-    ['w503', /Try again shortly\./],
+    ['w503', /We couldn’t confirm that this happened\./],
   ] as const)('%s shows the words, keeps the note and sends nothing again', async (name, words) => {
     await decideNow();
     scenario = name;
@@ -431,7 +431,7 @@ describe('Change notice: reviewing a document', () => {
     scenario = 'w503';
     press(/^Approve the change notice/);
     await waitFor(() => expect(writes()).toHaveLength(4));
-    await screen.findAllByText('Try again shortly.');
+    await screen.findByText(LOST);
     expect(writes()).toHaveLength(4);
   });
   it('a dropped answer locks with the words and offers Check again; no resend', async () => {

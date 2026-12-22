@@ -413,9 +413,16 @@ describe('signing out from the frame', () => {
 
   it('Sign out posts {} with the token, keeps the new one and goes to /sign-in with no next', async () => {
     await frame();
+    const comparison = 'psl.finance.hub.["A","workspace","2026-11"]';
+    const release = 'psl.release-invoice.4140';
+    sessionStorage.setItem(comparison, '{}');
+    localStorage.setItem(release, JSON.stringify({ revision: 9, kind: 'uncertain' }));
     fireEvent.click(within(topNav()).getByRole('button', { name: /Account menu/ }));
     fireEvent.click(screen.getByRole('menuitem'));
     await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/sign-in'));
+    expect(sessionStorage.getItem(comparison)).toBeNull();
+    expect(localStorage.getItem(release)).toContain('uncertain');
+    localStorage.removeItem(release);
     const request = calls('POST', '/api/v1/session/logout')[0];
     expect(await bodyOf(request)).toEqual({});
     expect(request.headers.get('X-CSRFToken')).toBe('t');

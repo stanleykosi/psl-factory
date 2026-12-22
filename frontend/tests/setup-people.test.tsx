@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -48,7 +48,7 @@ const invited = {
 
 type Sent = { method: string; path: string; search: string; body: unknown };
 let sent: Sent[];
-let answer: (call: Sent) => Response | undefined;
+let answer: (call: Sent) => Response | Promise<Response> | undefined;
 
 beforeEach(() => {
   setCsrfToken('token');
@@ -190,6 +190,31 @@ describe('the Roles screen', () => {
     await fill('Team name', 'Payables');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create team' }));
     expect(await screen.findByText('You can’t do this.')).toBeTruthy();
+  });
+
+  it('ignores a late preview and refuses a preview for a different role', async () => {
+    let resolveFirst!: (response: Response) => void;
+    const first = new Promise<Response>(resolve => { resolveFirst = resolve; });
+    const review = { case_id: CASE, person_id: 22, current: null, roles: builtIns.roles };
+    const preview = { selected: builtIns.roles[0], added: ['Old access'], removed: [], fingerprint: 'old', changed: true };
+    answer = c => {
+      if (!c.path.endsWith('/people/22/primary-role')) return;
+      if (!c.search) return json(200, { ...review, preview: null });
+      if (c.search.includes('role=pmo-lead')) return first;
+      return json(200, { ...review, preview });
+    };
+    open();
+    const row = (await screen.findByText('Tunde Member')).closest('li') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Change role' }));
+    await choose('New primary role', 'PMO Lead');
+    const confirm = screen.getByRole('button', { name: 'Confirm change' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    await choose('New primary role', 'Finance Lead');
+    await screen.findByText(/couldn’t verify the selected role/);
+    await act(async () => resolveFirst(json(200, { ...review, preview })));
+    expect(screen.queryByText('Old access')).toBeNull();
+    expect(confirm.disabled).toBe(true);
+    expect(posts()).toHaveLength(0);
   });
 
   it('changes a primary role only after the exact review, under one operation key', async () => {

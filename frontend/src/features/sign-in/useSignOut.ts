@@ -6,8 +6,8 @@ import { useCallback, useRef, useState } from 'react';
 import { call, csrfHeader, liveApi, setCsrfToken } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { useToast } from '@/components';
+import { clearReportHistory } from '@/features/finance/reports/seen';
 import { clearRfpFrameMemory } from '@/features/rfp/frameMemory';
-import { resetReleaseMarks } from '@/features/work-item/live/releaseMark';
 
 /**
  * Ends the session (POST /api/v1/session/logout), keeps the new token and goes to /sign-in, which leaves the old frame
@@ -25,7 +25,8 @@ export function useSignOut(onSignedOut?: () => void) {
     try {
       const session = await call(liveApi.POST('/api/v1/session/logout', { params: csrfHeader, body: {} }));
       setCsrfToken(session.csrf_token);
-      resetReleaseMarks();
+      // Invoice release holds belong to the operation and must survive a change of operator.
+      clearReportHistory();
       clearRfpFrameMemory();
       router.replace('/sign-in');
       // Already on /sign-in (the not-admitted notice): the page stays mounted, so it starts over itself.

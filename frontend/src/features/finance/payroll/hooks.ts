@@ -73,18 +73,13 @@ export function usePayrollWrites(scope: string, reload: () => Promise<unknown | 
   const lock = useScopedWriteLock(`payroll:${scope}`);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [signedOut, setSignedOut] = useState(false);
-  const keys = useRef(new Map<string, string>());
 
   /** Sends `send` once. `confirm` runs after the re-read and returns the words of success, or null when the change is not seen. */
   async function run<T>(token: string, send: (key: string) => Promise<T>, confirm: (result: T, fresh: unknown) => string | null): Promise<{ outcome: Outcome; result?: T }> {
     if (lock.locked.has(token) || !lock.begin(token)) return { outcome: 'skipped' };
     setNotice(null);
     try {
-      let key = keys.current.get(token);
-      if (!key) {
-        key = newIdempotencyKey();
-        keys.current.set(token, key);
-      }
+      const key = newIdempotencyKey();
       let result: T;
       try {
         result = await send(key);
@@ -97,18 +92,16 @@ export function usePayrollWrites(scope: string, reload: () => Promise<unknown | 
           return { outcome: 'refused' };
         }
         if (failure.kind === 'uncertain') {
-          // it may have happened: the key stays and the press is closed until the page is reloaded
-          lock.lock(token);
+          // This includes generic 503/unavailable. A refresh alone cannot prove that the write failed.
+          lock.lock(token, key);
           setNotice({ scope: token, kind: 'error', text: failure.text, fields: {} });
           await reload();
           return { outcome: 'unknown' };
         }
-        keys.current.delete(token);
         setNotice({ scope: token, kind: 'error', text: failure.text, fields: failure.fields });
         if (failure.kind === 'changed' || failure.kind === 'invalid') await reload();
         return { outcome: 'refused' };
       }
-      keys.current.delete(token);
       const fresh = await reload();
       if (fresh === null) setNotice({ scope: token, kind: 'error', text: TEXT.unreadable, fields: {} });
       else {

@@ -44,7 +44,7 @@ export function EngineeringTracker({ caseId, initialSearch = '' }: { caseId: str
     } finally { setBusy(false); }
   }
   return (
-    <main className="projects__page" id="main">
+    <section className="projects__page">
       <Link href={'/projects/' + encodeURIComponent(caseId)}>Back to project</Link>
       <h1>Engineering work</h1>
       {error && <p role="alert">{error}</p>}
@@ -83,6 +83,6 @@ export function EngineeringTracker({ caseId, initialSearch = '' }: { caseId: str
           <Button kind="secondary" onClick={() => setRefresh((n) => n + 1)}>Refresh view</Button>
         </>}
       </>}
-    </main>
+    </section>
   );
 }

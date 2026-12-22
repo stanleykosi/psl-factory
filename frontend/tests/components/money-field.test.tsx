@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { formatAmount, Money, MoneyField } from '@/components';
 
@@ -50,12 +50,39 @@ describe('MoneyField', () => {
     expect(input.closest('.psl-input')?.className).toBe('psl-input psl-input--money cmp-wrapped');
     expect(input.closest('.psl-input')?.querySelector('.psl-affix')?.textContent).toBe('₦');
     expect((input as HTMLInputElement).value).toBe('');
-    fireEvent.change(input, { target: { value: '4250000.509' } });
+    fireEvent.change(input, { target: { value: '4250000.50' } });
     expect((input as HTMLInputElement).value).toBe('4,250,000.50');
     expect(screen.getByText('[4250000.50]')).toBeTruthy();
-    fireEvent.change(input, { target: { value: '12a3' } });
-    expect(screen.getByText('[123]')).toBeTruthy();
     expect(await violations()).toEqual([]);
+  });
+
+  it.each(['-50', '−50', '1,23', '1.234,56', '1.2.3', '4250000.509', '12a3'])('keeps invalid text %s until corrected and clears the usable value', (text) => {
+    render(<Amount start="99" />);
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.blur(input);
+    expect(input.value).toBe(text);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.checkValidity()).toBe(false);
+    expect(screen.getByText('[]')).toBeTruthy();
+    fireEvent.change(input, { target: { value: '1,234.56' } });
+    expect(screen.getByText('[1234.56]')).toBeTruthy();
+    expect(input.checkValidity()).toBe(true);
+  });
+
+  it('regroups thousands as more digits are typed', () => {
+    render(<Amount start="1234" />);
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.input(input, { target: { value: '1,2345' }, inputType: 'insertText', data: '5' });
+    expect(input.value).toBe('12,345');
+    expect(screen.getByText('[12345]')).toBeTruthy();
+  });
+
+  it('keeps the minus sign when the form explicitly allows negative amounts', () => {
+    const change = vi.fn();
+    render(<MoneyField label="Adjustment" allowNegative value="" onChange={change} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '-1,200.45' } });
+    expect(change).toHaveBeenCalledWith('-1200.45');
   });
 
   it('empty is empty, not 0; Unknown is the amber tag and can be undone where allowed', async () => {

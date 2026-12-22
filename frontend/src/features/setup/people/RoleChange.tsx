@@ -2,7 +2,7 @@
 
 // Change one person's primary role: choose the role, read what would be added and removed, say why, then confirm. The server checks the
 // reviewed access again when it is confirmed; a lost answer is retried under the same operation key, so it can never apply twice.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Button, Callout, Drawer, Select, TextArea, useToast } from '@/components';
 
@@ -18,6 +18,7 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
   const [picked, setPicked] = useState<string>();
   const [preview, setPreview] = useState<RoleReview['preview']>(null);
   const [reading, setReading] = useState(false);
+  const generation = useRef(0);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -26,25 +27,32 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
   const { busy, run } = useSetupWrite();
 
   const choose = async (value: string) => {
+    const ticket = ++generation.current;
     setPicked(value);
     setPreview(null);
     setNotice(null);
     setReading(true);
     try {
       const body = await readRoleReview(caseId, person.person_id, value === NONE ? '' : value);
+      if (ticket !== generation.current) return;
+      if (!body.preview || (body.preview.selected === null ? NONE : body.preview.selected.key) !== value) {
+        setNotice({ tone: 'problem', text: 'We couldn’t verify the selected role. Choose the role again.' });
+        return;
+      }
       setPreview(body.preview);
     } catch (error) {
-      setNotice(failureNotice(asApiError(error)));
+      if (ticket === generation.current) setNotice(failureNotice(asApiError(error)));
     } finally {
-      setReading(false);
+      if (ticket === generation.current) setReading(false);
     }
   };
 
+  const canConfirm = !reading && preview?.changed && (preview.selected?.key ?? NONE) === picked;
   const confirm = async () => {
-    if (!preview) return;
+    if (!canConfirm || !preview || busy) return;
     if (!reason.trim()) return setReasonError('Say why this role is changing.');
     setReasonError(undefined);
-    const result = await run(() => applyRole(caseId, person.person_id, { role_key: picked === NONE ? null : picked!, fingerprint: preview.fingerprint, reason: reason.trim(), operation }));
+    const result = await run(() => applyRole(caseId, person.person_id, { role_key: preview.selected?.key ?? null, fingerprint: preview.fingerprint, reason: reason.trim(), operation }));
     if (!result) return;
     if (result.ok) {
       // D-151: what a press did is a toast, not a success callout.
@@ -68,7 +76,7 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
         )}
         {data && (
           <>
-            <Select label="New primary role" placeholder="Choose a role" value={picked}
+            <Select label="New primary role" placeholder="Choose a role" value={picked} disabled={busy}
               options={[...data.roles.map((r) => ({ value: r.key, label: r.name, hint: r.description || undefined })), { value: NONE, label: 'No primary role' }]} onChange={(v) => void choose(v)} />
             {reading && <p className="setup-help" role="status">Checking what changes…</p>}
             {preview && !preview.changed && <Callout kind="info" announce={false}>This is already their role. Nothing would change.</Callout>}
@@ -81,7 +89,7 @@ export function RoleChange({ caseId, person, onClose, onChanged }: { caseId: str
             )}
             {notice && <OutcomeNotice notice={notice} />}
             <div className="people-actions">
-              <Button busy={busy} disabled={!preview?.changed} onClick={() => void confirm()}>Confirm change</Button>
+              <Button busy={busy} disabled={!canConfirm} onClick={() => void confirm()}>Confirm change</Button>
               <Button kind="secondary" onClick={onClose}>Cancel</Button>
             </div>
           </>
