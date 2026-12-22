@@ -16,7 +16,8 @@ from apps.agents.pmo_document_checks import readback as document_readback
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.services import event, lock_case
-from apps.identity.services import require, visible_cases
+from apps.identity.factory_access import project_cases, readable_cases
+from apps.identity.services import require
 from apps.pmo import commercial as native, commercial_client_response as witness, commercial_rework, signatures, sow_sent
 from apps.pmo.commercial_client_views import ResponseForm, revision_context, signature_form
 from apps.pmo.commercial_models import BaselineAdoption, ClientResponse, CommercialCase
@@ -73,7 +74,7 @@ def send_state(actor, case):
 
 
 def project(actor, case_id):
-    case = get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    case = get_object_or_404(project_cases(actor), pk=case_id, kind='project')
     witness.readable(actor, case)
     return case
 
@@ -328,7 +329,7 @@ def sending(request, case_id):
     goes through their own draft, validation and activation (guide/10-POLICY-CONFIGURATION.md); this read only says where they stand."""
     from django.contrib.auth import get_user_model
     from apps.policy.services import reference_values, resolve
-    case = get_object_or_404(visible_cases(request.user), pk=case_id)
+    case = get_object_or_404(readable_cases(request.user), pk=case_id)
     require(request.user, case, 'policy.read')
     missing, names, days = [], [], None
     recipients = resolve(sow_sent.RECIPIENTS, case)
