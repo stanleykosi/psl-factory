@@ -115,6 +115,19 @@ describe('private assistant state across tabs', () => {
     expect(screen.queryByText('First private conversation')).toBeNull();
   });
 
+  it('remounts protected data on a role revision with the same session and display name', async () => {
+    routes['/api/v1/role-dashboard'] = () => json(200, dashboard([position('Finance Lead')]));
+    const input = await writeDraft();
+    await waitFor(() => expect(roleSpan()?.textContent).toContain('Finance Lead'));
+    routes['/api/v1/me'] = () => json(200, me({ viewer_scope: 'A', authorization_revision: 'revoked' }));
+    routes['/api/v1/role-dashboard'] = () => json(200, dashboard([]));
+    resume();
+    await waitFor(() => expect(input.isConnected).toBe(false));
+    expect(screen.queryByDisplayValue('Unsaved personal draft')).toBeNull();
+    await waitFor(() => expect(calls('/api/v1/role-dashboard')).toHaveLength(2));
+    expect(roleSpan()).toBeNull();
+  });
+
   it('removes an idle conversation on loss of project access', async () => {
     const input = await writeDraft();
     routes[route] = () => json(200, { items: [], as_of: '2026-11-26T09:01:00Z' });

@@ -220,8 +220,12 @@ export const rowKeyOf = (r: PayrollRow): string | null => r.row_ref;
 const COUNT_WORDS: [string, string][] = [['total', 'Staff rows'], ['matched', 'Matched'], ['unmatched', 'Unmatched'], ['conflict', 'Conflict'], ['held', 'Held']];
 
 /** The counts of the match run: a figure for each key the API sent (a null figure reads "Unknown"); null when no counts were served. */
-export function matchCounts(ops: PayrollOperations): { label: string; value: string }[] | null {
-  const run = ops.working.find((w) => w.kind === 'match');
+export function matchingRun(ops: PayrollOperations, runId: number, requestId: number) {
+  return ops.request_id === requestId && ops.working.some((run) => run.kind === 'match' && run.id === runId);
+}
+
+export function matchCounts(ops: PayrollOperations, runId?: number): { label: string; value: string }[] | null {
+  const run = ops.working.find((w) => w.kind === 'match' && (runId === undefined || w.id === runId));
   const c = run?.counts;
   if (!c || typeof c !== 'object') return null;
   const out = COUNT_WORDS.filter(([key]) => key in c).map(([key, label]) => ({ label, value: typeof (c as Record<string, unknown>)[key] === 'number' ? String((c as Record<string, number>)[key]) : UNKNOWN }));

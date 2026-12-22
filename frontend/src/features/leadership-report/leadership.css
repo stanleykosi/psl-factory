@@ -24,15 +24,15 @@
 .ldr-doc { display: none; }
 @page { size: A4; margin: 18mm; }
 @media print {
-  body:has(.ldr-doc) * { visibility: hidden !important; }
-  body:has(.ldr-doc) .ldr-doc, body:has(.ldr-doc) .ldr-doc * { visibility: visible !important; }
-  .ldr-doc { display: block; position: absolute; left: 0; top: 0; width: 100%; color: var(--ink); background: var(--surface); font-size: 11pt; line-height: 1.5; }
-  .ldr-doc__logo { height: 14mm; margin-bottom: 8mm; }
-  .ldr-doc__title { margin: 0 0 2mm; font-size: 20pt; }
-  .ldr-doc__meta { margin: 0 0 8mm; color: var(--ink-muted); }
-  .ldr-doc__section { margin: 0 0 6mm; break-inside: avoid; }
-  .ldr-doc__section h2 { margin: 0 0 1.5mm; font-size: 12pt; }
-  .ldr-doc__section p { margin: 0; white-space: pre-wrap; }
+  body:not(.shell-check-session):has(.ldr-doc) * { visibility: hidden !important; }
+  body:not(.shell-check-session):has(.ldr-doc) .ldr-doc, body:not(.shell-check-session):has(.ldr-doc) .ldr-doc * { visibility: visible !important; }
+  body:not(.shell-check-session) .ldr-doc { display: block; position: absolute; left: 0; top: 0; width: 100%; color: var(--ink); background: var(--surface); font-size: 11pt; line-height: 1.5; }
+  body:not(.shell-check-session) .ldr-doc__logo { height: 14mm; margin-bottom: 8mm; }
+  body:not(.shell-check-session) .ldr-doc__title { margin: 0 0 2mm; font-size: 20pt; }
+  body:not(.shell-check-session) .ldr-doc__meta { margin: 0 0 8mm; color: var(--ink-muted); }
+  body:not(.shell-check-session) .ldr-doc__section { margin: 0 0 6mm; break-inside: avoid; }
+  body:not(.shell-check-session) .ldr-doc__section h2 { margin: 0 0 1.5mm; font-size: 12pt; }
+  body:not(.shell-check-session) .ldr-doc__section p { margin: 0; white-space: pre-wrap; }
 }
 
 @media (max-width: 719.98px) {

@@ -97,13 +97,17 @@ class SchedulesLineTests(TestCase):
     def findings(self, run):
         return analysis.certification_findings(FinanceRun.objects.get(pk=run.pk))
 
+    def confirm(self):
+        mapping = item(self.hub(), 'schedules')['needs']['mapping']
+        return self.post('schedules/confirm', **{k: mapping[k] for k in ('mapping_id', 'source_version', 'review_fingerprint')})
+
     def test_the_hub_names_the_line_it_opens_and_the_page_draws_its_stations(self):
         run = self.prepared()
         shown = item(self.hub(), 'schedules')
         self.assertEqual(shown['action']['kind'], 'confirm')
         self.assertEqual([s['label'] for s in shown['needs']['stations']],
                          ['Investigate', 'Prepare the schedule', 'Review the schedule', 'Verify', 'Export (optional)'])
-        self.assertEqual(self.post('schedules/confirm').status_code, 200)
+        self.assertEqual(self.confirm().status_code, 200)
         ready = item(self.hub(), 'schedules')
         self.assertEqual((ready['action']['kind'], ready['start']['where']), ('start', 'Opens Schedules, station 1 of 5, Investigate.'))
         started = self.post('schedules/start')
@@ -131,7 +135,7 @@ class SchedulesLineTests(TestCase):
         before = self.findings(run)
         self.assertIn('Current Finance rule review missing: ' + month_books.MAPS, before)
         # the Finance Lead already confirmed the mapping itself (as production did): the rule review is still asked for
-        self.post('schedules/confirm')
+        self.confirm()
         again = FinanceRun.objects.filter(kind='mapping', source=run.source).order_by('-pk').first()
         self.assertNotIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(again))
         self.assertFalse(month_books.needs_confirming(self.lead, self.case, again))
@@ -140,14 +144,14 @@ class SchedulesLineTests(TestCase):
         run = self.prepared(reviewer=False)
         for who in (self.member, self.lead):   # the Finance Lead holds no Finance role here: the authority check refuses, so nothing is asked
             self.assertEqual(month_books.rules_pending(who, self.case, run), [])
-        self.assertEqual(self.post('schedules/confirm').status_code, 200)   # the source is still confirmed
+        self.assertEqual(self.confirm().status_code, 200)   # the source is still confirmed
         again = FinanceRun.objects.filter(kind='mapping', source=run.source).order_by('-pk').first()
         self.assertFalse(month_books.unconfirmed(self.case, again))
         self.assertIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(again))
 
     def test_the_page_says_each_hold_in_plain_words_with_its_fix(self):
         self.prepared()
-        self.post('schedules/confirm')
+        self.confirm()
         started = self.post('schedules/start')
         work = FactoryWork.objects.get(pk=started.json()['work_id'])
         read = self.client.get(f'/api/v1/work/{work.pk}/schedules-stations').json()
@@ -163,7 +167,7 @@ class SchedulesLineTests(TestCase):
     def started_unreviewed(self):
         """The maps were saved and the source confirmed, but no one yet reviewed the account maps (as on production): the work exists and is held."""
         self.prepared(reviewer=False)
-        self.post('schedules/confirm')
+        self.confirm()
         work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
         return work, f'/api/v1/work/{work.pk}'
 

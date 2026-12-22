@@ -235,7 +235,7 @@ describe('Download PDF on the PMO Lead review', () => {
     expect(print).toHaveBeenCalledTimes(1);
     const css = readFileSync('src/features/workspace/weekly-stations.css', 'utf8');
     expect(css).toMatch(/\.wk-doc \{ display: none; \}/);
-    expect(css).toMatch(/@media print[^]*body:has\(\.wk-doc\) \* \{ visibility: hidden/);
+    expect(css).toMatch(/@media print[^]*body:not\(\.shell-check-session\):has\(\.wk-doc\) \* \{ visibility: hidden/);
   });
   it('is on the review station only, and not before there is a report to download', async () => {
     await open(6301, 'What the client will see');

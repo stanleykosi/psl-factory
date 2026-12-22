@@ -234,7 +234,7 @@ describe('Download PDF on the Review station', () => {
     expect(print).toHaveBeenCalledTimes(1);
     const css = readFileSync('src/features/leadership-report/leadership.css', 'utf8');
     expect(css).toMatch(/\.ldr-doc \{ display: none; \}/);
-    expect(css).toMatch(/@media print[^]*body:has\(\.ldr-doc\) \* \{ visibility: hidden/);
+    expect(css).toMatch(/@media print[^]*body:not\(\.shell-check-session\):has\(\.ldr-doc\) \* \{ visibility: hidden/);
   });
   it('is on the Review station only, and not before there is a report to download', async () => {
     await open(7109, 'The report as it will read');

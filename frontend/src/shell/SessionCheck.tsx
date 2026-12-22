@@ -33,6 +33,8 @@ export function SessionCheck({ accept, denied }: {
     }
     function verify() {
       cancel();
+      // beforeprint can run in the same task, before React commits the portal.
+      document.body.classList.add('shell-check-session');
       setCheck('checking');
       if (document.visibilityState === 'hidden') return;
       const read = new AbortController();
@@ -41,7 +43,7 @@ export function SessionCheck({ accept, denied }: {
         cancel();
         setCheck('waiting');
       }, 15_000);
-      void call(liveApi.GET('/api/v1/me', { signal: read.signal }), false)
+      void call(liveApi.GET('/api/v1/me', { signal: read.signal, cache: 'no-store' }), false)
         .then((fresh) => {
           if (read.signal.aborted) return;
           clearTimeout(timer);

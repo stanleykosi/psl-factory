@@ -5,6 +5,7 @@
 // never in an address. Staff names are shown only here, in this protected page's state.
 import { useCallback, useState } from 'react';
 
+import type { ApiError } from '@/api/errors';
 import type { PayrollNameChecks, PayrollRow } from '@/api/types';
 import { Button, Callout, Panel, RadioGroup, Select, TextField, useToastWhen } from '@/components';
 
@@ -15,10 +16,10 @@ import { PartNote } from './PayrollFrame';
 
 type Result = { id: number; result: keyof typeof RESULT_WORDS; sent: boolean };
 
-export function NameChecks({ caseId, runId, rows, snapshotId }: { caseId: string; runId: number; rows: PayrollRow[]; snapshotId: number | null }) {
+export function NameChecks({ caseId, runId, rows, snapshotId, onDenied }: { onDenied: (error: ApiError) => void; caseId: string; runId: number; rows: PayrollRow[]; snapshotId: number | null }) {
   const read = useCallback(() => readNameChecks(caseId), [caseId]);
-  const { state, reload } = useLoad<PayrollNameChecks>(read);
-  const writes = usePayrollWrites(`${caseId}:names:${runId}`, reload);
+  const { state, reload } = useLoad<PayrollNameChecks>(read, onDenied);
+  const writes = usePayrollWrites(`${caseId}:names:${runId}`, reload, onDenied);
   const [results, setResults] = useState<Record<string, Result>>({});
   const [side, setSide] = useState<string | undefined>(undefined);
   const [rowChoice, setRowChoice] = useState<string | undefined>(undefined);

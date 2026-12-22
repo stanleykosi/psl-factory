@@ -2,7 +2,7 @@
 // F-108: the payroll import pages against the live-shaped mock (mock/payroll-import.mjs): the list and the start form, the request page's
 // upload, refusal board, template and start, the matching rows, the report and the questions, and the rule that a person without payroll
 // access sees nothing: no name, amount, provider or control, in the page, in storage, in an address or in the console.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -288,12 +288,63 @@ describe('the matching rows', () => {
     expect((await screen.findAllByRole('button', { name: 'Compare the two names' })).length).toBe(2);
   });
 
-  it('keeps the counts when the rows answer 403 and shows the refusal in the row area only', async () => {
+  it('clears counts and name controls when the first page answers 403', async () => {
     wrap(<RowsPage caseId={CASE2} kind="run" idSegment="402" workSegment="9202" />);
     await screen.findByText('Payroll is restricted. You aren’t admitted to this payroll record.');
-    expect(screen.getByText('136')).toBeTruthy();
+    expect(screen.queryByLabelText('Match counts')).toBeNull();
     expect(screen.queryByText('Ada Example')).toBeNull();
     expect(urls().some((u) => /name-checks/.test(u))).toBe(false);
+  });
+
+  it.each([401, 403, 404])('drops rows and names when restoration answers %i', async (status) => {
+    wrap(<RowsPage caseId={CASE} kind="run" idSegment="402" workSegment="9201" />);
+    await screen.findByText('Name checks');
+    fetchStub.mockResolvedValueOnce(json(status, { code: 'denied', message: 'Unavailable' }));
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screen.queryByText('Ada Example')).toBeNull());
+    expect(screen.queryByLabelText('Match counts')).toBeNull();
+    expect(screen.queryByText('Name checks')).toBeNull();
+  });
+
+  it('discards all loaded pages and checks when a later page denies access', async () => {
+    const real = fetchStub.getMockImplementation()!;
+    let page = 0;
+    fetchStub.mockImplementation(async (request) => {
+      if (!request.url.includes('working-rows')) return real(request);
+      page++;
+      if (page === 3) return json(403, { code: 'forbidden', message: 'Unavailable' });
+      const data = await (await real(request)).json();
+      if (page === 2) data.rows = [{ ...data.rows[0], position: 99, employee: 'Later employee' }];
+      return json(200, { ...data, next_page: page + 1 });
+    });
+    wrap(<RowsPage caseId={CASE} kind="run" idSegment="402" workSegment="9201" />);
+    await screen.findByText('Name checks');
+    fireEvent.click(screen.getByRole('button', { name: 'Show more rows' }));
+    await screen.findByText('Later employee');
+    fireEvent.click(screen.getByRole('button', { name: 'Show more rows' }));
+    await screen.findByText(/Payroll is restricted/);
+    expect(screen.queryByText('Later employee')).toBeNull();
+    expect(screen.queryByText('Ada Example')).toBeNull();
+    expect(screen.queryByText('Name checks')).toBeNull();
+    expect(screen.queryByLabelText('Match counts')).toBeNull();
+  });
+
+  it.each(['run', 'request'])('rejects a different %s before showing counts or enabling attestations', async (field) => {
+    const real = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request) => {
+      const response = await real(request);
+      if (!request.url.includes('payroll-operations')) return response;
+      expect(new URL(request.url).searchParams.get('run_id')).toBe('402');
+      const data = await response.json();
+      if (field === 'run') data.working[1].id = 403;
+      else data.request_id = 2;
+      return json(200, data);
+    });
+    wrap(<RowsPage caseId={CASE} kind="run" idSegment="402" workSegment="9201" />);
+    await screen.findByText('This matching run is unavailable for this work item.');
+    expect(screen.queryByLabelText('Match counts')).toBeNull();
+    expect(screen.queryByText('Ada Example')).toBeNull();
+    expect(urls().some((url) => url.includes('name-checks'))).toBe(false);
   });
 
   it('shows the Finance reader the refusal for the run rows and the input rows, and nothing else', async () => {

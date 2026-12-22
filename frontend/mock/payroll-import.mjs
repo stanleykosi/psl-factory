@@ -223,7 +223,7 @@ function read(path, caseNo, url, persona) {
     const id = Number(m[2]);
     const scoped = m[1] === 'input' ? ROWS.filter((r) => r.sources.some((s) => s.input_id === id)) : ROWS;
     const rows = status === 'held' ? scoped.filter((r) => !r.ready) : status === 'ready' ? scoped.filter((r) => r.ready) : scoped;
-    return [200, { record_id: id, currency: 'NGN', period: '2026-10', status, rows, total: scoped.length, ready: scoped.filter((r) => r.ready).length, held: scoped.filter((r) => !r.ready).length, next_page: null }];
+    return [200, { record_id: id, request_id: 1, currency: 'NGN', period: '2026-10', status, rows, total: scoped.length, ready: scoped.filter((r) => r.ready).length, held: scoped.filter((r) => !r.ready).length, next_page: null }];
   }
   if ((m = /^payroll\/reports\/(\d+)$/.exec(path))) return state.reports[m[1]] ? [200, state.reports[m[1]]] : [404, BODIES[404]];
   if (path === 'payroll/questions') {

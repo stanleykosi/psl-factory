@@ -1,56 +1,96 @@
 'use client';
 
-// SCR-18, HR's view (/projects/<case_id>/payroll/runs/<run_id>?work=<work_id> and .../inputs/<input_id>): the stage, the match counts
-// (from the work item's own read, for the keys it sends) and the private rows. Each part answers by its own read: counts that came back
-// 200 stay when the rows answer 403, and no count is worked out from rows. Rows, names and amounts live in this component's state only.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { PayrollOperations, PayrollWorkingRows } from '@/api/types';
+import { ApiError } from '@/api/errors';
+import type { PayrollWorkingRows } from '@/api/types';
 import { Button, Callout, Panel, Table } from '@/components';
 
 import { readOperations, readRows } from './api';
-import { asError, useLoad } from './hooks';
-import { matchCounts, parseId, runRowView, TEXT, type RunRowView } from './model';
+import { asError, transient, useLoad } from './hooks';
+import { matchCounts, matchingRun, parseId, runRowView, TEXT, type RunRowView } from './model';
 import { NameChecks } from './NameChecks';
-import { PartNote, PayrollFrame } from './PayrollFrame';
-import { ApiError } from '@/api/errors';
+import { PayrollFrame } from './PayrollFrame';
 
-export function RowsPage({ caseId, kind, idSegment, workSegment }: { caseId: string; kind: 'run' | 'input'; idSegment: string; workSegment: string | null }) {
+type Props = { caseId: string; kind: 'run' | 'input'; idSegment: string; workSegment: string | null };
+
+export function RowsPage(props: Props) {
+  return <PrivateRows key={JSON.stringify([props.caseId, props.kind, props.idSegment, props.workSegment])} {...props} />;
+}
+
+function mismatch() {
+  return new ApiError(404, 'not_found', 'run_mismatch', 'This matching run is unavailable for this work item.');
+}
+
+function PrivateRows({ caseId, kind, idSegment, workSegment }: Props) {
   const id = parseId(idSegment);
   const workId = workSegment === null ? null : parseId(workSegment);
-  const gone = useCallback(() => Promise.reject(new ApiError(404, 'not_found', 'not_found', TEXT.notFound)), []);
-  const readR = useCallback(() => (id === null ? gone() : readRows(caseId, kind, id, 'all')), [caseId, kind, id, gone]);
-  const rows = useLoad<PayrollWorkingRows>(readR);
-  const readO = useCallback(() => (workId === null ? Promise.reject(new ApiError(0, 'bad_request', 'no_work', '')) : readOperations(workId)), [workId]);
-  const ops = useLoad<PayrollOperations>(readO);
-  const [more, setMore] = useState<{ rows: PayrollWorkingRows['rows']; next: number | null } | null>(null);
+  const read = useCallback(async () => {
+    if (id === null) throw new ApiError(404, 'not_found', 'not_found', TEXT.notFound);
+    if (workSegment !== null && (kind !== 'run' || workId === null)) throw mismatch();
+    const [page, ops] = await Promise.all([
+      readRows(caseId, kind, id, 'all'),
+      workId === null ? null : readOperations(workId, id),
+    ]);
+    if (page.record_id !== id || (ops && !matchingRun(ops, id, page.request_id))) throw mismatch();
+    return { page, ops };
+  }, [caseId, kind, id, workId, workSegment]);
+  const { state, reload, signedOut, fail, pending } = useLoad(read);
+  useEffect(() => {
+    function refresh() {
+      if (document.visibilityState !== 'hidden') void reload();
+    }
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [reload]);
+  const data = state.status === 'ready' ? state.data : null;
+  const title = kind === 'run' ? 'Matching' : 'Imported rows';
+  return (
+    <PayrollFrame caseId={caseId} load={state} signedOut={signedOut} title={title} sub={data?.ops?.finding} current={title}>
+      {data && id !== null && <RowDetails key={data.page.request_id} caseId={caseId} kind={kind} id={id}
+        first={data.page} ops={data.ops} pending={pending} fail={fail} />}
+    </PayrollFrame>
+  );
+}
+
+function RowDetails({ caseId, kind, id, first, ops, pending, fail }: {
+  caseId: string; kind: Props['kind']; id: number; first: PayrollWorkingRows;
+  ops: Awaited<ReturnType<typeof readOperations>> | null; pending: boolean; fail: (error: ApiError) => void;
+}) {
+  const [more, setMore] = useState<{ first: PayrollWorkingRows; rows: PayrollWorkingRows['rows']; next: number | null } | null>(null);
   const [moreFailed, setMoreFailed] = useState(false);
-  const withOps = workSegment !== null;
-  // with a work id the counts decide whether the page shows at all; without one the rows read does
-  const frame = withOps ? ops.state : rows.state;
-  const data = rows.state.status === 'ready' ? rows.state.data : null;
-  const all = data ? [...data.rows, ...(more?.rows ?? [])] : [];
-  const next = more ? more.next : (data?.next_page ?? null);
+  const [loading, setLoading] = useState<PayrollWorkingRows | null>(null);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, [first]);
+  const extra = more?.first === first ? more : null;
+  const all = [...first.rows, ...(extra?.rows ?? [])];
+  const next = extra ? extra.next : first.next_page;
   const views = all.map(runRowView);
-  const counts = ops.state.status === 'ready' ? matchCounts(ops.state.data) : null;
+  const counts = ops ? matchCounts(ops, id) : null;
 
   async function showMore() {
-    if (id === null || next === null) return;
+    if (loading === first || pending || next === null) return;
+    const ticket = ++generation.current;
+    setLoading(first);
     setMoreFailed(false);
     try {
       const page = await readRows(caseId, kind, id, 'all', next);
-      setMore({ rows: [...(more?.rows ?? []), ...page.rows], next: page.next_page });
+      if (ticket !== generation.current) return;
+      if (page.record_id !== id || page.request_id !== first.request_id) throw mismatch();
+      setMore({ first, rows: [...(extra?.rows ?? []), ...page.rows], next: page.next_page });
     } catch (error) {
-      void asError(error);
-      setMoreFailed(true);
+      if (ticket !== generation.current) return;
+      if (transient(error)) setMoreFailed(true);
+      else fail(asError(error));
+    } finally {
+      if (ticket === generation.current) setLoading(null);
     }
   }
 
   return (
-    <PayrollFrame caseId={caseId} load={frame} signedOut={rows.signedOut || ops.signedOut} title={kind === 'run' ? 'Matching' : 'Imported rows'} sub={ops.state.status === 'ready' ? ops.state.data.finding : undefined} current={kind === 'run' ? 'Matching' : 'Rows'}>
       <div className="pr-body">
         <div className="pr-main">
-          {withOps && ops.state.status === 'ready' && (
+          {ops && (
             <Panel head="Where the match stands" headingLevel={2} bodyClassName="pr-stack">
               {counts === null ? (
                 <p className="pr-line">{TEXT.noCounts}</p>
@@ -67,10 +107,7 @@ export function RowsPage({ caseId, kind, idSegment, workSegment }: { caseId: str
             </Panel>
           )}
           <Panel head="Rows" headingLevel={2} bodyClassName="pr-stack">
-            {rows.state.status === 'loading' ? null : rows.state.status === 'error' ? (
-              <PartNote error={rows.state.error} />
-            ) : (
-              <>
+
                 <div className="pr-table-wrap">
                   <Table<RunRowView>
                     caption="Private rows"
@@ -88,20 +125,17 @@ export function RowsPage({ caseId, kind, idSegment, workSegment }: { caseId: str
                 </div>
                 {next !== null && (
                   <div className="pr-buttons">
-                    <Button kind="secondary" onClick={() => void showMore()}>
+                    <Button kind="secondary" disabled={pending || loading === first} onClick={() => void showMore()}>
                       Show more rows
                     </Button>
                   </div>
                 )}
                 {moreFailed && <Callout kind="problem">We couldn’t load more rows. Try again.</Callout>}
-              </>
-            )}
           </Panel>
         </div>
         <div className="pr-aside">
-          {kind === 'run' && id !== null && data && <NameChecks caseId={caseId} runId={id} rows={all} snapshotId={ops.state.status === 'ready' ? ops.state.data.selected.hr_snapshot_id : null} />}
+          {kind === 'run' && ops && <NameChecks onDenied={fail} caseId={caseId} runId={id} rows={all} snapshotId={ops.selected.hr_snapshot_id} />}
         </div>
       </div>
-    </PayrollFrame>
   );
 }

@@ -24,15 +24,15 @@
 .esc-doc { display: none; }
 @page { size: A4; margin: 18mm; }
 @media print {
-  body:has(.esc-doc) * { visibility: hidden !important; }
-  body:has(.esc-doc) .esc-doc, body:has(.esc-doc) .esc-doc * { visibility: visible !important; }
-  .esc-doc { display: block; position: absolute; left: 0; top: 0; width: 100%; color: var(--ink); background: var(--surface); font-size: 11pt; line-height: 1.5; }
-  .esc-doc__logo { height: 14mm; margin-bottom: 8mm; }
-  .esc-doc__title { margin: 0 0 2mm; font-size: 20pt; }
-  .esc-doc__meta { margin: 0 0 8mm; color: var(--ink-muted); }
-  .esc-doc__section { margin: 0 0 6mm; break-inside: avoid; }
-  .esc-doc__section h2 { margin: 0 0 1.5mm; font-size: 12pt; }
-  .esc-doc__section p { margin: 0; white-space: pre-wrap; }
+  body:not(.shell-check-session):has(.esc-doc) * { visibility: hidden !important; }
+  body:not(.shell-check-session):has(.esc-doc) .esc-doc, body:not(.shell-check-session):has(.esc-doc) .esc-doc * { visibility: visible !important; }
+  body:not(.shell-check-session) .esc-doc { display: block; position: absolute; left: 0; top: 0; width: 100%; color: var(--ink); background: var(--surface); font-size: 11pt; line-height: 1.5; }
+  body:not(.shell-check-session) .esc-doc__logo { height: 14mm; margin-bottom: 8mm; }
+  body:not(.shell-check-session) .esc-doc__title { margin: 0 0 2mm; font-size: 20pt; }
+  body:not(.shell-check-session) .esc-doc__meta { margin: 0 0 8mm; color: var(--ink-muted); }
+  body:not(.shell-check-session) .esc-doc__section { margin: 0 0 6mm; break-inside: avoid; }
+  body:not(.shell-check-session) .esc-doc__section h2 { margin: 0 0 1.5mm; font-size: 12pt; }
+  body:not(.shell-check-session) .esc-doc__section p { margin: 0; white-space: pre-wrap; }
 }
 
 @media (max-width: 719.98px) {

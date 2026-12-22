@@ -4,6 +4,7 @@
 // What Chidi read from the books, the four inputs and the four reports of the month, each with a plain state and ONE action.
 // The server decides every state and every action (apps/finance/month_hub.py); this only draws them. An action opens the line's
 // work page, starts the line for the month, reminds the person who can act, opens a report, or says where a missing record is added.
+import { ApiError } from '@/api/errors';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -73,7 +74,13 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
         setNotice({ text: `Chidi drafted the ${item.title.toLowerCase()} records from the books.`, problem: false });
         reload();
       } else if (action.kind === 'confirm') {
-        await hubConfirm(scope, period, item.key);
+        const mapping = item.needs?.mapping;
+        if (!mapping) {
+          setNotice({ text: 'Reload and review the account mapping before confirming.', problem: true });
+          reload();
+          return;
+        }
+        await hubConfirm(scope, period, item.key, mapping);
         setNotice({ text: 'Account mapping confirmed.', problem: false });
         reload();
       } else if (action.kind === 'remind') {
@@ -81,7 +88,10 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
         setNotice({ text: 'Reminder sent to ' + result.sent.join(', ') + '.', problem: false });
         reload();
       }
-    } catch (e) { setNotice({ text: errorText(e), problem: true }); } finally { setBusy(''); }
+    } catch (e) {
+      if (action.kind === 'confirm' && e instanceof ApiError && e.status === 409) reload();
+      setNotice({ text: errorText(e), problem: true });
+    } finally { setBusy(''); }
   }
   const all = [...hub.inputs, ...hub.reports];
   const needingAll = hub.inputs.filter(i => i.needs && !i.work_id);

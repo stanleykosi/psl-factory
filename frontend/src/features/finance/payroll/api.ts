@@ -51,7 +51,7 @@ export async function downloadTemplate(caseId: string, requestId: number, provid
 export const readRows = (caseId: string, kind: 'input' | 'run', recordId: number, status: 'all' | 'held', page = 1) =>
   call(liveApi.GET('/api/v1/projects/{case_id}/payroll/{kind}/{record_id}/working-rows', { params: { path: { ...path(caseId), kind, record_id: recordId }, query: { status, page } }, ...NO_STORE }));
 
-export const readOperations = (workId: number) => call(liveApi.GET('/api/v1/work/{work_id}/payroll-operations', { params: { path: { work_id: workId } }, ...NO_STORE }));
+export const readOperations = (workId: number, runId?: number) => call(liveApi.GET('/api/v1/work/{work_id}/payroll-operations', { params: { path: { work_id: workId }, query: { run_id: runId } }, ...NO_STORE }));
 
 /** POST /work finance-payroll/v1. The contract answers `work_id`. */
 export async function startRun(body: StartBody): Promise<{ workId: number }> {
