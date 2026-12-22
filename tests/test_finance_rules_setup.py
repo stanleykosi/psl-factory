@@ -731,7 +731,7 @@ class FinanceRulesSetupTests(TestCase):
         cat_rows = [{'key': books_rules.unit_key(u), 'name': u, 'entity': 'quickbooks-123',
                      'from_period': PERIOD, 'to_period': PERIOD}
                     for u in ('BaaS', 'IT Services', 'SaaS', 'Core Banking')]
-        cat_cfg = draft_finance_policy(self.f['actor'], self.case.pk, CATALOG, cat_rows, decision.pk)
+        cat_cfg = draft_finance_policy(self.f['actor'], self.case.pk, CATALOG, cat_rows, decision.pk, timezone.now() - timedelta(seconds=1))
         transition(self.f['actor'], cat_cfg.pk, 'validated')
         transition(self.f['actor'], cat_cfg.pk, 'active')
         configs = {
