@@ -1,4 +1,5 @@
 """Ops Admin Operations & Oversight Agent: strict Admin-only access, diagnostics, and confirmed recovery."""
+import hashlib
 import json
 import os
 from unittest.mock import patch
@@ -11,7 +12,7 @@ from datetime import timedelta
 from django.test import TestCase
 
 from adapters import openrouter
-from apps.agents import assistant, chat_operations, chat_ops
+from apps.agents import assistant, chat_dialogue, chat_operations, chat_ops
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.core.models import Audit, Case
 from tests.process_role_helpers import role_accounts
@@ -40,6 +41,37 @@ class OpsAgentTests(TestCase):
         self.room = AssistantConversation.objects.create(
             actor=self.admin_user, case=self.case, persona='ops', scope='department')
 
+    def test_audit_read_only_forwards_allowlisted_scalars_and_rechecks_scope_and_changes(self):
+        safe = dict(work_id=17, count=2, state='held', event_name='worker.held', created_at=timezone.now().isoformat())
+        Audit.objects.create(case=self.case, actor=self.admin_user, action='custom.diagnostic', data=dict(
+            safe, reason='private', notes='private', password='private', token='private', external_id='private',
+            job_id={'secret': 'private'}, status=['private'], outcome='a free text message'))
+        session = chat_dialogue.Session(self.room, str(uuid4()), 'Audit')
+        result = session.invoke('audit_search', {'action': 'custom.diagnostic'})
+        self.assertEqual(result['events'][0]['data'], safe)
+        state = dict(calls=['audit_search'], evidence=session.guards)
+        self.assertTrue(chat_dialogue.current(self.room, state))
+        self.assertFalse(chat_dialogue.current(self.room, dict(calls=['audit_search'])))
+        other = AssistantConversation.objects.create(actor=self.admin_user, case=self.case, persona='ops')
+        self.assertFalse(chat_dialogue.current(other, state))
+        Audit.objects.create(case=self.case, actor=self.admin_user, action='custom.diagnostic', data={})
+        self.assertFalse(chat_dialogue.current(self.room, state))
+
+    def test_answer_and_audit_commit_together_and_a_stale_claim_writes_neither(self):
+        turn = AssistantTurn.objects.create(conversation=self.room, question='Health')
+        claim = AssistantTurn.objects.filter(pk=turn.pk, status='queued')
+        values = dict(status='answered', answer='Result', finished_at=timezone.now())
+        with patch.object(assistant, 'event', side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            assistant.record_answer(turn, claim, values)
+        turn.refresh_from_db()
+        self.assertEqual(turn.status, 'queued')
+        self.assertTrue(assistant.record_answer(turn, claim, values))
+        self.assertFalse(assistant.record_answer(turn, claim, dict(values, answer='Stale')))
+        audit = Audit.objects.get(action='assistant.answered', data__turn=str(turn.pk))
+        self.assertEqual(audit.data['answer_sha256'], hashlib.sha256(b'Result').hexdigest())
+        turn.refresh_from_db()
+        self.assertEqual(turn.answer, 'Result')
+
     def test_scoped_identity_search_and_native_policy_state(self):
         users = get_user_model().objects
         for tenant, synthetic in [('psl', True), ('psl', False), ('elsewhere', True)]:
@@ -66,7 +98,10 @@ class OpsAgentTests(TestCase):
         config = Configuration.objects.create(case=self.case, component='example', revision=2,
                                               envelope={}, created_by=self.admin_user)
         PolicyState.objects.create(configuration=config, state='draft', actor=self.admin_user)
-        row = chat_ops.policy_overview(self.room)['components'][0]
+        session = chat_dialogue.Session(self.room, str(uuid4()), 'Policy')
+        row = session.invoke('policy_overview', {})['components'][0]
+        self.assertEqual(session.guards[0]['kind'], 'policy_overview')
+        self.assertTrue(chat_dialogue.current(self.room, {'evidence': session.guards}))
         self.assertEqual((row['version'], row['state'], row['status']), (2, 'draft', 'MISSING'))
         sources, choices = assistant.tool_context(self.room)
         self.assertIn('Administrator', str(sources))
@@ -149,6 +184,13 @@ class OpsAgentTests(TestCase):
         self.assertEqual(t1.status, 'answered')
         self.assertIn(str(stuck.pk), t1.answer)
         self.assertTrue(chat_operations.verified(t1))
+        guards = {g['kind']: g['value'] for g in t1.operation['state']['evidence']}
+        for name in ('system_health', 'audit_search', 'stuck_work', 'permission_debug'):
+            self.assertEqual(guards[name]['scope']['actor'], self.admin_user.pk)
+            self.assertEqual(len(guards[name]['hash']), 64)
+            self.assertTrue(guards[name]['observed_at'])
+        receipt = Audit.objects.get(action='assistant.operation', data__turn=str(t1.pk))
+        self.assertEqual(receipt.data['answer_sha256'], hashlib.sha256(t1.answer.encode()).hexdigest())
 
         # Turn 2: Ops proposes releasing the stuck turn -> confirmation card, turn still held.
         with patch.object(openrouter, 'chat_step', side_effect=[

@@ -28,7 +28,9 @@ def by_record(case):
 
 
 def uses_record(work):
-    """True when this work is finished by the PM's record of the send: sending is not set up and the factory has published nothing."""
+    """A recorded send fixes the delivery mode for this version, even after setup changes."""
+    if sent_record(work):
+        return True
     from apps.documents.models import Publication
     return by_record(work.case) and not Publication.objects.filter(factory_work=work).exists()
 
@@ -52,8 +54,6 @@ def why_not_record(actor, work, version=None):
     from apps.documents.controlled import validate_review
     if work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
         return 'This work is stopped.'
-    if not by_record(work.case):
-        return 'The factory sends this report to the client.'
     try:
         version = version or reporting.bound_document(work, actor)[1]
         validate_review(work.case, version)
@@ -61,6 +61,8 @@ def why_not_record(actor, work, version=None):
         return 'The report must be reviewed and approved before it is sent.'
     if sent_record(work, version):
         return 'The send of this report is already recorded.'
+    if not uses_record(work):
+        return 'The factory sends this report to the client.'
     try:
         require(actor, work.case, 'document.publish')
     except PermissionDenied:

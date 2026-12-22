@@ -60,7 +60,8 @@ class FinanceDocumentTests(TestCase):
                 patch('adapters.openrouter.urlopen', return_value=BytesIO(json.dumps(response).encode())) as model:
             self.assertTrue(service.run_once())
             request = json.loads(model.call_args.args[0].data)
-            self.assertFalse({'max_tokens', 'max_completion_tokens', 'max_output_tokens'} & request.keys())
+            self.assertEqual(request['max_tokens'], 16384)
+            self.assertFalse({'max_completion_tokens', 'max_output_tokens'} & request.keys())
             content = request['messages'][1]['content']
             self.assertTrue(content[1]['file']['file_data'].startswith('data:application/pdf;base64,'))
         self.doc.refresh_from_db()

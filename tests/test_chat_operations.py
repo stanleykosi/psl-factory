@@ -954,4 +954,4 @@ class OperationTests(TestCase):
         self.assertEqual(parsed['tool'], {'name': 'briefing'})
         body = json.loads(network.call_args.args[0].data)
         self.assertEqual(body['provider'], {'data_collection': 'deny', 'sort': 'latency'})
-        self.assertFalse(any('max_token' in k for k in body))
+        self.assertEqual(body['max_tokens'], openrouter.MAX_COMPLETION_TOKENS)

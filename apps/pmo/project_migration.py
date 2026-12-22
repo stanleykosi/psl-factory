@@ -9,6 +9,7 @@ from adapters import case_uploads
 from apps.agents.chat_doc_intake import ALLOWED_SUFFIXES, EVIDENCE_TEXT_LIMIT, MAX_FILE_BYTES, _extract_bounded
 from apps.agents.models import CaseUpload
 from apps.agents.upload_views import file_workspaces
+from apps.core.models import Audit
 from apps.core.services import add_evidence, event
 from apps.documents.contracts import digest
 from apps.identity import intake as identity
@@ -106,6 +107,26 @@ def _clean_missing(raw_missing):
     return cleaned
 
 
+def _provisioning(case):
+    """Report only setup confirmed by the native project intake receipts."""
+    rules = 'policy.organisation_rules_applied'
+    template = 'organisation.template_copied'
+    roles = 'policy.staff_roles_synced'
+    signature = 'policy.client_signature_rules_in_force'
+    events = Audit.objects.filter(case=case, action__in=[rules, template, roles, signature]).order_by('pk')
+    rows = list(events.values_list('action', 'data'))
+    receipts = dict(rows)
+    rule_data = receipts.get(rules, {})
+    role_data = receipts.get(roles, {})
+    return {
+        'rules_applied': len(rule_data.get('applied', [])),
+        'rules_pending': len(rule_data.get('needing_values', [])),
+        'templates_copied': sum(action == template for action, _ in rows),
+        'roles_synced': bool(role_data.get('configuration') and not role_data.get('revoked')),
+        'signature_applied': signature in receipts,
+    }
+
+
 @transaction.atomic
 def migrate_project(
     actor,
@@ -160,6 +181,7 @@ def migrate_project(
 
     start_reference = 'pmo-migration:' + digest([actor.pk, str(operation_key)])[:40]
     case = identity.create_case(actor, tenant, start_reference, title, 'project')
+    provisioning = _provisioning(case)
     actor_name = _actor_label(actor)
     client = (client_name or '').strip()[:160]
     clean_milestones = _clean_milestones(milestones)
@@ -241,6 +263,7 @@ def migrate_project(
     return {
         'case_id': str(case.pk),
         'title': case.title,
+        'provisioning': provisioning,
         'url': f'/projects/{case.pk}',
         'current_phase': current_phase,
         'current_phase_label': PHASES[current_phase],

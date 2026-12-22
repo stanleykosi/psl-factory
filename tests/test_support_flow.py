@@ -70,6 +70,24 @@ class SupportFlowTests(TestCase):
   with self.assertRaises(ValidationError):act(f,'investigate')
   d.transition(f['actor'],f['case'].pk,'adopt_flow',f['actor'].pk,f['e']['support_migration'].pk,timezone.now().isoformat());act(f,'investigate')
   with self.assertRaises(ValidationError):d.read_report(f['actor'],f['case'].pk,r.pk)
+ def test_adopting_a_new_flow_preserves_original_resolution(self):
+  f=self.f;ready(f);act(f,'investigate');pending=act(f,'await_specialist');result(f,pending)
+  resolved=act(f,'resolve')
+  flow=copy.deepcopy(f['v']['flow']);flow['migration_mode']='reviewed_legacy_adoption';policy(f,FLOW,flow)
+  d.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk)
+  d.transition(f['actor'],f['case'].pk,'adopt_flow',f['actor'].pk,f['e']['support_migration'].pk,timezone.now().isoformat())
+  case=SupportCase.objects.get(case=f['case'])
+  self.assertEqual((case.resolution_id,case.resolved_at),(resolved.evidence_id,resolved.occurred_at))
+ def test_legacy_adoption_keeps_the_resolved_cases_original_proof(self):
+  f=self.f
+  old=SupportCase.objects.create(case=f['case'],channel='legacy',external_ref='resolved-1',status='resolved',
+                                 resolution=f['e']['support_transition'],resolved_at=f['t'])
+  intake=capture(f);d.link(f['actor'],f['case'].pk,intake.pk,f['e']['support_triage'].pk)
+  flow=copy.deepcopy(f['v']['flow']);flow['migration_mode']='reviewed_legacy_adoption';policy(f,FLOW,flow)
+  d.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk)
+  d.start(f['actor'],f['case'].pk,f['actor'].pk,f['e']['support_migration'].pk,timezone.now().isoformat())
+  old.refresh_from_db()
+  self.assertEqual((old.resolution_id,old.resolved_at),(f['e']['support_transition'].pk,f['t']))
  def test_legacy_projection_requires_explicit_migration_and_keeps_timestamps(self):
   f=self.f;old=SupportCase.objects.create(case=f['case'],channel='legacy',external_ref='legacy-1',first_response_at=f['t']);i=capture(f);d.link(f['actor'],f['case'].pk,i.pk,f['e']['support_triage'].pk);d.review_flow(f['reviewer'],f['case'].pk,f['e']['support_review'].pk)
   with self.assertRaises(ValidationError):d.start(f['actor'],f['case'].pk,f['actor'].pk,f['e']['support_start'].pk,timezone.now().isoformat())

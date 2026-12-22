@@ -312,7 +312,7 @@ def eligible(work,value,state,latest,missing,stale,tasks,jobs):
     if not HumanTask.objects.filter(version_id=state['document']).exists():return ['ACT09'],'Request native PMO Lead review of the retained exact report'
     if state['review']['status']!='ready':return [],'Await current exact PMO Lead review or deliberate source-owned rework'
     from .factory_reporting_sent import uses_record
-    if not state['publication'] and uses_record(work):
+    if state.get('sent_record') or (not state['publication'] and uses_record(work)):
         if not state.get('sent_record'):return [],'Record that the report was sent to the client.'
         return ['ACT13'],'Verify the exact approved report and the recorded send'
     if not state['publication']:return ['ACT11'],'Reserve the exact reviewed weekly client report'
@@ -369,6 +369,9 @@ def publication_scope(actor,case,version,work_id):
     if w.cancel_requested or w.status in ['verified','cancelled','followup_needed']:raise ValidationError('Weekly report publication is stopped')
     _,v,_=bound_document(w,actor)
     if v.pk!=version.pk:raise ValidationError('Exact observed source-bound weekly report required')
+    from .factory_reporting_sent import sent_record
+    if sent_record(w,v):
+        raise ValidationError('The send of this report is already recorded.')
     return {'factory_work_id':w.pk,'factory_policy_id':config.pk,'factory_source_id':w.source_head_id}
 
 def verify(work,actor=None):

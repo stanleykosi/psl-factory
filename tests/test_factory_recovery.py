@@ -22,6 +22,18 @@ def replacement(f,**changes):
     transition(f['actor'],c.pk,'validated');transition(f['actor'],c.pk,'active');return c
 
 class FactoryRecoveryTests(TransactionTestCase):
+    def test_late_failure_preserves_an_observed_attempt(self):
+        work = fixture()['work']
+        token = factory.claim(work.pk)
+        activity = FactoryActivity.objects.create(work=work, kind='ACT04', key=factory.digest(['observed']),
+                                                  plan_revision=work.plan_revision, status='succeeded')
+        for phase in ('started', 'observed'):
+            FactoryAttempt.objects.create(activity=activity, number=1, phase=phase, fence=token, observation={})
+        factory.record_failure(work.pk, token, ValidationError('Late coordinator failure'))
+        activity.refresh_from_db()
+        self.assertEqual(activity.status, 'succeeded')
+        self.assertFalse(activity.attempts.filter(phase='failed').exists())
+
     def test_native_worker_rechecks_the_reserved_factory_profile_before_sending(self):
         from .obligation_helpers import factory_approve_identified
         f=fixture();w=f['work'];factory.run_until_wait(w.pk);factory_approve_identified(f);factory.run_once(w.pk);w.refresh_from_db()

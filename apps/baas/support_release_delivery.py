@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from .delivery_lease import LeaseLost, check_lease as check, finish_if_current
 from apps.core.models import Case
 from apps.core.services import event
 from apps.agents.boundary import lock_principals
@@ -16,8 +17,6 @@ def claim(case_id):
  # Lease uses the immutable prepared budget; receipt recovery does not resolve current policy.
  j.status='leased';j.fence+=1;j.attempts+=1;j.lease_until=now+timedelta(seconds=j.packet.snapshot['lease_seconds']);j.save(update_fields=['status','fence','attempts','lease_until']);return j.pk,j.fence
 
-def check(j,fence):
- if j.status!='leased' or j.fence!=fence or j.lease_until<=timezone.now():raise ValidationError('Expired response worker fence')
 
 @transaction.atomic
 def finish(pk,fence,status):
@@ -35,19 +34,32 @@ def deliver_internal(pk,fence):
  gate(c,'supportresponse')
  v=d.releasable(j)
  if j.attempts>v['max_attempts']:raise ValidationError('Response attempt budget exhausted')
+ check(j,fence)
  return d.Receipt.objects.create(job=j,operation_key='support-response:'+str(c.pk)+':'+str(j.packet_id),recipient_id=j.packet.snapshot['recipient'],payload=j.packet.payload,sha256=j.packet.sha256,classification='internal_storage_only')
 
-def run_once(case_id,adapter=None):
- from adapters.support_response import InternalSupportResponseAdapter
- lease=claim(case_id)
- if not lease:return False
- pk,fence=lease;j=d.Job.objects.select_related('packet__case').get(pk=pk);adapter=adapter or InternalSupportResponseAdapter()
- if type(adapter) is not InternalSupportResponseAdapter and not j.packet.case.synthetic:finish(pk,fence,'held');return True
- try:
-  if not adapter.lookup(j):adapter.deliver(pk,fence)
-  # Verify persisted native receipt independently of adapter-returned claims.
-  if not InternalSupportResponseAdapter().lookup(j):raise ValidationError('No native verified receipt')
- except (TimeoutError,ConnectionError):finish(pk,fence,'unknown')
- except (ValidationError,PermissionDenied,ValueError,TypeError):finish(pk,fence,'held')
- else:finish(pk,fence,'confirmed')
- return True
+def run_once(case_id, adapter=None):
+    from adapters.support_response import InternalSupportResponseAdapter
+    lease = claim(case_id)
+    if not lease:
+        return False
+    pk, fence = lease
+    job = d.Job.objects.select_related('packet__case').get(pk=pk)
+    adapter = adapter or InternalSupportResponseAdapter()
+    if type(adapter) is not InternalSupportResponseAdapter and not job.packet.case.synthetic:
+        return finish_if_current(job, fence, finish, 'held')
+    try:
+        check(job, fence)
+        if not adapter.lookup(job):
+            adapter.deliver(pk, fence)
+        # An adapter response is insufficient without a persisted native receipt.
+        if not InternalSupportResponseAdapter().lookup(job):
+            raise ValidationError('No native verified receipt')
+    except LeaseLost:
+        return True
+    except (TimeoutError, ConnectionError):
+        status = 'unknown'
+    except (ValidationError, PermissionDenied, ValueError, TypeError):
+        status = 'held'
+    else:
+        status = 'confirmed'
+    return finish_if_current(job, fence, finish, status)

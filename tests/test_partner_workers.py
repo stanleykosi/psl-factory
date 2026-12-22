@@ -31,6 +31,21 @@ class PartnerWorkerTests(TransactionTestCase):
         env=os.environ.copy();env['PGDATABASE']=connections['default'].settings_dict['NAME'];env['PYTHONIOENCODING']='utf-8'
         out=subprocess.run([sys.executable,str(settings.BASE_DIR/'manage.py'),'work_partner_finance','--limit','1'],cwd=settings.BASE_DIR,env=env,capture_output=True,text=True,timeout=60)
         self.assertEqual(out.returncode,0,out.stderr);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(PartnerFinanceReceipt.objects.count(),1)
+    def test_expiry_during_finish_leaves_the_job_for_receipt_recovery(self):
+        class LateReply(InternalPartnerFinanceAdapter):
+            def deliver(self, pk, fence):
+                super().deliver(pk, fence)
+                PartnerFinanceJob.objects.filter(pk=pk).update(lease_until=timezone.now()-timedelta(seconds=1))
+
+        job = self.ready()
+        self.assertTrue(partner_delivery.run_once(LateReply()))
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'leased')
+        self.assertTrue(partner_delivery.run_once())
+        job.refresh_from_db()
+        self.assertEqual(job.status, 'confirmed')
+        self.assertEqual(PartnerFinanceReceipt.objects.count(), 1)
+
     def test_old_fence_cannot_deliver(self):
         j=self.ready();pk,old=partner_delivery.claim();PartnerFinanceJob.objects.filter(pk=pk).update(lease_until=timezone.now()-timedelta(seconds=1));pk,new=partner_delivery.claim()
         with self.assertRaisesMessage(ValidationError,'fence'):partner_delivery.deliver_local(pk,old)
