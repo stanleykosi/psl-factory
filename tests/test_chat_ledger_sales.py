@@ -103,6 +103,7 @@ class LedgerSalesChat(TestCase):
         message = self.finish(message)
         if stage:
             self.assertEqual(self.operation(message)['state'].get('stage'), stage, message['answer'])
+        self.suggestions = message['result']['suggestions']
         return message
 
     def download(self, message):
@@ -144,7 +145,9 @@ class LedgerSalesChat(TestCase):
         return self.ask(NOTE, stage='confirm')
 
     def pending_save(self, phrase=SAVE):
-        pending = self.send(phrase)
+        self.command = self.suggestions[0]
+        self.assertTrue(self.command.startswith(phrase + ' [review '))
+        pending = self.send(self.command)
         self.assertEqual(pending['status'], 'queued', pending)
         return pending
 
@@ -179,14 +182,14 @@ class LedgerSalesChat(TestCase):
         self.assertFalse(ReportInput.objects.exists())
         proposal = self.ask(NOTE, stage='confirm')
         self.assertIn(REASON, proposal['answer'])
-        self.assertIn(SAVE, proposal['result']['suggestions'])
-        self.ask('yes', stage='confirm')
+        self.assertTrue(proposal['result']['suggestions'][0].startswith(SAVE + ' [review '))
+        self.assertEqual(self.post(self.route + '/messages', text='yes', idempotency_key=str(uuid4())).status_code, 409)
         pending = self.pending_save()
         self.assertFalse(ReportInput.objects.exists())
         saved = self.finish(pending)
         self.assertEqual(self.operation(saved)['state']['stage'], 'saved')
         self.assertIn(RECHECK, saved['result']['suggestions'])
-        self.assertEqual(self.ask(SAVE, key=saved['id'])['answer'], saved['answer'])
+        self.assertEqual(self.ask(self.command, key=saved['id'])['answer'], saved['answer'])
         self.assertIsNone(assistant.claim_turn(saved['id']))
         decision = ReportLedgerSource.objects.select_related('batch').get()
         self.assertEqual((decision.reason, decision.reading_id), (REASON, self.read.pk))
@@ -396,7 +399,7 @@ class LedgerSalesChat(TestCase):
         original = ReportInput.objects.get(source='sales')
         proposal = self.proposal()
         correction = SAVE + ' for correction of management accounts v1'
-        self.assertIn(correction, proposal['result']['suggestions'])
+        self.assertTrue(proposal['result']['suggestions'][0].startswith(correction + ' [review '))
         self.assertNotIn(SAVE, proposal['result']['suggestions'])
         self.ask(SAVE, stage='confirm')
         self.ask(correction.replace('v1', 'v2'), stage='confirm')

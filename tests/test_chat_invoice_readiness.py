@@ -126,7 +126,7 @@ class InvoiceReadiness(TestCase):
         self.assertEqual(proposal.operation['state']['values'],
                          {'mode': 'completion', 'coverage_id': self.coverage.pk, 'handoff_id': handoff.pk})
         self.assertFalse(self.work().exists())
-        receipt = self.ask('Confirm start', 'lines')
+        receipt = self.ask(chat_operations.review_command(proposal), 'lines')
         work = self.work().get()
         self.assertEqual(receipt.started_work_id, work.pk, receipt.answer)
         self.assertEqual((work.request['position'], work.request['handoff']), (1, handoff.pk))
@@ -142,7 +142,7 @@ class InvoiceReadiness(TestCase):
         self.invoice(self.data, self.coverage, None, 'DRAFT-SIGNING')
         self.assertFalse(chat_operations.verified(before))
         self.assertFalse(chat_operations.verified(proposal))
-        stale = self.ask('Confirm start', 'lines')
+        stale = self.ask(chat_operations.review_command(proposal), 'lines')
         self.assertIsNone(stale.started_work_id)
         checked = self.ask(ready.QUESTION)
         self.assertIn('Draft', checked.answer)

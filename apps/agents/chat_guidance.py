@@ -40,9 +40,12 @@ def handle(conversation, question, previous, key, *, hint=None):
         raise PermissionDenied
     history = []
     if previous.get('general'):
+        from .chat_operations import verified
         for row in conversation.turns.exclude(pk=key).only('status', 'question', 'answer', 'operation').order_by(
                 '-created_at', '-pk')[:4]:
             if row.status != 'answered' or (row.operation or {}).get('tool') != 'guidance':
+                break
+            if row.operation.get('disclosure') != 'conversation' or not verified(row):
                 break
             history.append({'question': row.question[:900], 'answer': row.answer[:1600]})
     model = os.getenv('OPENROUTER_MODEL')

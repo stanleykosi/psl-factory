@@ -17,7 +17,7 @@ from apps.identity.factory_access import organisation_scope
 from apps.identity.intake_models import TenantAuthority
 from apps.identity.models import Grant
 from apps.identity.team_models import StaffMembership
-from apps.policy import organisation_rules
+from apps.policy import organisation_rules, services as policies
 from apps.policy.models import Configuration
 from apps.workflows.models import FactoryProgress, FactoryWork
 from .assistant_models import AssistantTurn
@@ -54,7 +54,7 @@ def admin_memberships(actor):
         user__is_active=True,
         active=True,
         role='admin',
-        mode__in=('lead', 'administrator'),
+        mode='lead',
         case__kind='project',
     )
 
@@ -212,7 +212,7 @@ def stuck_work(conversation, *, limit=15):
     )
     stuck_turns = list(
         AssistantTurn.objects.filter(conversation__case_id__in=case_ids)
-        .filter(Q(status='held') | Q(status__in=['queued', 'running'], created_at__lt=now - timedelta(minutes=3)))
+        .filter(_recoverable())
         .select_related('conversation__actor', 'conversation__case')
         .order_by('-created_at')[:limit]
     )
@@ -280,8 +280,11 @@ def permission_debug(conversation, *, user='', project=''):
     if user and user.strip():
         term = user.strip()
         User = get_user_model()
+        members = StaffMembership.objects.filter(case__in=cases).values('user_id')
+        grantees = Grant.objects.filter(case__in=cases, active=True).values('user_id')
+        classification = 'synthetic' if conversation.case.synthetic else 'operational'
         matched_users = list(
-            User.objects.filter(
+            User.objects.filter(Q(pk__in=members) | Q(pk__in=grantees)).filter(
                 Q(username__icontains=term)
                 | Q(email__icontains=term)
                 | Q(first_name__icontains=term)
@@ -296,6 +299,9 @@ def permission_debug(conversation, *, user='', project=''):
                 .order_by('-active', 'role')[:25]
             )
             auth = TenantAuthority.objects.filter(user=u, tenant=conversation.case.tenant).order_by('-version').first()
+            # Never fall back to a superseded authority for this classification.
+            if auth and auth.value.get('classification') != classification:
+                auth = None
             grants_count = Grant.objects.filter(user=u, case_id__in=case_ids, active=True).count()
             users_out.append({
                 'username': u.username,
@@ -367,17 +373,21 @@ def policy_overview(conversation, *, project=''):
         return {'error': 'No matching project found in your scope.'}
     rows = list(
         Configuration.objects.filter(case=target)
-        .order_by('component', '-version')
+        .order_by('component', '-revision')
         .distinct('component')[:60]
     )
+    components = []
+    for row in rows:
+        effective = policies.resolve(row.component, target)
+        components.append(dict(component=row.component, version=row.revision,
+                               state=row.states.order_by('-pk').values_list('state', flat=True).first(),
+                               status=effective.status,
+                               effective_version=effective.configuration.revision if effective.configuration else None))
     return {
         'workspace': workspace_name(target),
         'url': f'/projects/{target.pk}',
         'total_components': len(rows),
-        'components': [
-            {'component': r.component, 'version': r.version, 'status': r.status}
-            for r in rows
-        ],
+        'components': components,
     }
 
 
@@ -422,15 +432,23 @@ def domain_documents(conversation, *, limit=15):
     }
 
 
+def _recoverable():
+    from .assistant import CLAIM_TIMEOUT
+    return Q(status='held') | Q(status='running', started_at__lt=timezone.now() - CLAIM_TIMEOUT)
+
+
+def _claim_identity(turn):
+    return dict(status=turn.status, started_at=turn.started_at.isoformat() if turn.started_at else None)
+
+
 def propose_release_held_turn(conversation, *, turn_id, reason=''):
     cases = _require_admin(conversation)
     turn = AssistantTurn.objects.filter(
         pk=turn_id,
         conversation__case__in=cases,
-        status__in=['queued', 'running', 'held'],
-    ).select_related('conversation__actor', 'conversation__case').first()
-    if turn is None:
-        raise ValidationError('That assistant turn was not found or is already settled.')
+    ).filter(_recoverable()).select_related('conversation__actor', 'conversation__case').first()
+    if turn is None or (turn.operation or {}).get('dispatching'):
+        raise ValidationError('Only a held or expired turn without an unresolved action can be cleared.')
     clean_reason = (reason or '').strip()[:240]
     lines = [
         '## Admin Recovery Preview: Settle Stuck Assistant Turn',
@@ -454,6 +472,7 @@ def propose_release_held_turn(conversation, *, turn_id, reason=''):
             'stage': 'confirm',
             'action': 'release_turn',
             'turn_id': str(turn.pk),
+            'claim': _claim_identity(turn),
             'reason': clean_reason,
         },
         status='Check before I proceed',
@@ -469,11 +488,10 @@ def confirm_recovery(conversation, state):
     turn = AssistantTurn.objects.select_for_update().filter(
         pk=state['turn_id'],
         conversation__case__in=cases,
-        status__in=['queued', 'running', 'held'],
-    ).select_related('conversation__case', 'conversation__actor').first()
-    if turn is None:
+    ).filter(_recoverable()).select_related('conversation__case', 'conversation__actor').first()
+    if (turn is None or (turn.operation or {}).get('dispatching') or state.get('claim') != _claim_identity(turn)):
         return Reply(
-            'That turn is already settled — no change was needed.',
+            'That turn changed or is already settled — no change was needed.',
             title='Already settled',
             state={},
             status='No change needed',
@@ -484,12 +502,17 @@ def confirm_recovery(conversation, state):
     turn.status = 'answered'
     turn.answer = 'This stuck turn was cleared by an administrator. Please retry your question.'
     turn.finished_at = now
-    turn.save(update_fields=['status', 'answer', 'finished_at'])
+    # A recovered worker request is not an answered tool operation.
+    turn.operation = None
+    turn.sources = []
+    turn.context_hash = ''
+    turn.next_work = ''
+    turn.save(update_fields=['status', 'answer', 'finished_at', 'operation', 'sources', 'context_hash', 'next_work'])
     event(
         conversation.actor,
         turn.conversation.case,
         'ops.recovery_executed',
-        action='release_turn',
+        recovery_action='release_turn',
         turn_id=str(turn.pk),
         previous_status=old_status,
         affected_user=turn.conversation.actor_id,

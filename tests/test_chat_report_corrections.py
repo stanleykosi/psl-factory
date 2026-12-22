@@ -2,6 +2,7 @@
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 
 from adapters.quickbooks_reports import Unavailable
@@ -56,9 +57,9 @@ class SignedCorrections(TestCase):
         self.assertEqual(proposal.operation['state']['stage'], PROMPT)
         self.assertEqual(proposal.operation['result']['suggestions'], [VERIFY, 'Cancel'])
         key = uuid4()
-        turn = self.say(VERIFY, key=key)
+        turn = self.say(chat_operations.review_command(proposal), key=key)
         self.assertEqual(turn.operation['state']['stage'], PENDING)
-        self.assertEqual(self.say(VERIFY, key=key).pk, turn.pk)
+        self.assertEqual(self.say(chat_operations.review_command(proposal), key=key).pk, turn.pk)
         self.assertEqual(Audit.objects.filter(action='finance.preparation_correction_requested').count(), 1)
         return turn.operation['state']
 
@@ -108,13 +109,14 @@ class SignedCorrections(TestCase):
         self.unchanged()
 
     def test_generic_assent_wrong_version_interim_and_changed_read_do_not_authorise(self):
-        for q in (OPEN, 'Yes', 'Confirm', 'Go ahead', VERIFY.replace('v1', 'v2'), VERIFY + '?'):
-            turn = self.say(q)
-            self.assertEqual(turn.operation['state']['stage'], PROMPT, q)
+        turn = self.say(OPEN)
+        for q in ('Yes', 'Confirm', 'Go ahead', VERIFY.replace('v1', 'v2'), VERIFY + '?'):
+            with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+                self.say(q)
         self.assertFalse(ReportPreparation.objects.filter(state='queued').exists())
         self.snapshot(changed=True)
         self.assertFalse(chat_operations.verified(turn))
-        self.say(VERIFY)
+        self.say(chat_operations.review_command(turn))
         self.assertFalse(ReportPreparation.objects.filter(state='queued').exists())
         self.say('Recheck signed sources for management accounts as of 15 January 2026')
         self.assertFalse(ReportPreparation.objects.filter(state='queued').exists())
@@ -126,9 +128,10 @@ class SignedCorrections(TestCase):
         self.new_sales()
         choice = self.say(DRAFT + ' for January 2026 management accounts')
         self.assertIn(PREPARE, choice.operation['result']['suggestions'])
-        self.say('Yes')
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            self.say('Yes')
         self.assertFalse(ReportPreparation.objects.filter(state='queued').exists())
-        job = self.say(PREPARE)
+        job = self.say(chat_operations.review_command(choice))
         self.assertEqual(job.operation['state']['stage'], PENDING)
         self.assertTrue(preparation.process())
         updated = self.say('Check report status')

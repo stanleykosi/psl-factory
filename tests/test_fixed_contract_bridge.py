@@ -192,6 +192,24 @@ class FixedContractBridgeTests(FixedContractFixture,ContractCoverageTests):
         self.assertEqual(InvoiceIssue.objects.count(),0)
 
 
+    def test_chat_allocation_disappears_with_contract_access(self):
+        from apps.agents.department_context import registers
+        from apps.core.models import Case
+        from .settlement_helpers import receipt, assign, allocate
+        _, _, prep = self.prepared()
+        invoice, _ = self.issued(prep, identity=True)
+        proof = {kind: native_evidence(self.a, self.c, kind, 'Synthetic settlement proof')
+                 for kind in ('cash_correction', 'cash_allocation')}
+        payment, lot = receipt(self.a, self.c)
+        assign(self.a, self.c, payment, self.cov, proof)
+        allocate(self.a, self.c, lot, InvoiceIssue.objects.get(invoice=invoice), '10.00', proof)
+        def counts():
+            return {group.key: group.rows.count() for group in registers(
+                'chidi', Case.objects.filter(pk=self.c.pk), self.b) if group.key in ('invoice', 'allocation')}
+        self.assertEqual(counts(), {'invoice': 1, 'allocation': 1})
+        self.grant('contract', self.b, [])
+        self.assertEqual(counts(), {'invoice': 0, 'allocation': 0})
+
     def test_fixed_private_authority_is_current_and_generic_runs_do_not_leak(self):
         request,charge,prep=self.prepared()
         run=agents.investigate_charge(self.b,self.c.pk,charge.pk,rev(self.c))

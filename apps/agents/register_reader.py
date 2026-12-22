@@ -16,7 +16,8 @@ from http.client import HTTPException
 
 from django.core.exceptions import ValidationError
 
-from adapters import openrouter, upload_text
+from adapters import openrouter
+from . import document_parser
 
 TEXT_CHARS = 16000
 MAX_ROWS = 100
@@ -147,7 +148,7 @@ def text_of(name, data):
         if len(text) > TEXT_CHARS:
             raise ValidationError('The register is too long for Chidi to read at once. Split it into files of up to 100 assets.')
         return text
-    return upload_text.extract(name, data, text_limit=TEXT_CHARS)
+    return document_parser.extract(name, data, text_limit=TEXT_CHARS)
 
 
 def read(name, data):

@@ -469,14 +469,13 @@ class TolaDialogueTests(TestCase):
         self.assertEqual(switched.status, 'answered')
         self.assertEqual(switched.operation['tool'], 'guidance')
         self.assertIn('planning', switched.answer.lower())
-        # 3. Recall earlier turn from the dropped lines turn
+        # 3. Dropped forms are not conversational history.
         with patch('adapters.openrouter.chat_step', side_effect=[
                 call('recall', term='Zenith'),
-                answer('You mentioned Zenith Bank for the Core Banking upgrade bid.')]) as model:
+                answer('Please repeat the bank name.')]) as model:
             recalled = self._ask('Earlier in this chat, which bank did I mention for the bid?')
         self.assertEqual(recalled.status, 'answered')
-        self.assertIn('Zenith Bank', recalled.answer)
-        self.assertIn('Zenith Bank', str(model.call_args.args[1]))
+        self.assertNotIn('Zenith Bank', str(model.call_args.args[1]))
 
     def test_tola_prepare_work_resume_work_and_topic_clip(self):
         from apps.core.factory_api.agents import _topic_clip
@@ -543,7 +542,89 @@ class TolaDialogueTests(TestCase):
             handoff_turn.refresh_from_db()
             self.assertEqual(handoff_turn.transferred_to_id, transferred.pk)
 
-    def test_streaming_deltas_live_partial_turn_and_stop_generation(self):
+    def test_handoff_requires_origin_scope_at_discovery_display_transfer_and_replay(self):
+        from django.core.exceptions import PermissionDenied
+        from apps.agents import assistant, assistant_presentation
+        from apps.core.models import Case
+        outside = [Case.objects.create(tenant=tenant, synthetic=synthetic, kind='project', title='Other')
+                   for tenant, synthetic in [('other', True), (self.case.tenant, False)]]
+        native = assistant.open_cases
+        targets = Case.objects.filter(pk__in=[row.pk for row in outside])
+        def access(actor, persona):
+            return targets if persona == 'chidi' else native(actor, persona)
+        with patch.object(assistant, 'open_cases', side_effect=access):
+            self.assertFalse(chat_dialogue._other_agent(self.chat))
+            targets = targets | Case.objects.filter(pk=self.case.pk)
+            with patch('adapters.openrouter.chat_step', side_effect=[
+                    call('suggest_handoff', agent='chidi'), answer('Use Finance.')]):
+                row = self._ask('Has Ogun Fresh Farms paid their first invoice in QuickBooks?')
+            self.assertEqual(row.next_work, 'assistant:chidi')
+            destination = assistant.transfer(self.pmo_lead, row.pk, 'chidi')
+            self.assertEqual(destination.case_id, self.case.pk)
+            targets = targets.exclude(pk=self.case.pk)
+            with self.assertRaises(PermissionDenied):
+                assistant.transfer(self.pmo_lead, row.pk, 'chidi')
+            visible = assistant_presentation.current_turns(
+                self.pmo_lead, self.chat, [], [], False, turn_id=row.pk)[0]
+            self.assertFalse(getattr(visible, 'transfer_url', None))
+
+    def test_private_line_answers_are_absent_from_history_and_recall(self):
+        from uuid import uuid4
+        from apps.agents import chat_operations
+        from apps.agents.chat_types import Reply
+        secret = 'private-meeting-reference-842'
+        for disclosure in ('topic', 'private', None):
+            row = self.chat.turns.create(question=secret, operation={'tool': 'lines', 'disclosure': disclosure})
+            values = chat_operations._reply_data(row, Reply('Continue', state={'flow': 'start',
+                'line': 'pmo-meetings/v1', 'asking': 'purpose'}), 'lines')
+            self.chat.turns.filter(pk=row.pk).update(**values)
+        session = chat_dialogue.Session(self.chat, str(uuid4()), 'Recall')
+        for term in ('', 'prior-1', 'prior-2', 'prior-3', secret):
+            self.assertNotIn(secret, str(session.history(term)))
+
+    def test_revocation_during_generation_and_stop_after_source_change(self):
+        from uuid import uuid4
+        from apps.agents import assistant
+        from apps.core.factory_api.agents import _ask
+        from apps.core.models import Case
+        def change(*args, **kwargs):
+            Case.objects.filter(pk=self.case.pk).update(title='Changed during generation')
+            return answer('Unverified private information')
+        with patch('adapters.openrouter.chat_step') as step:
+            responses = iter([call('records', category='projects', topic=''), None])
+            step.side_effect = lambda *a, **kw: next(responses) or change()
+            held = self._ask('List our active projects')
+        self.assertEqual(held.status, 'held')
+        self.assertFalse(held.answer)
+        with patch('adapters.openrouter.chat_step', side_effect=[
+                call('records', category='projects', topic=''), answer('Private project list')]):
+            saved = self._ask('List our active projects again')
+        self.assertEqual(saved.status, 'answered')
+        Case.objects.filter(pk=self.case.pk).update(title='Changed after answer')
+        data = _ask(self.chat, self.pmo_lead, {'idempotency_key': uuid4()}, '/stop')['message']
+        self.assertEqual(data['status'], 'source_changed')
+        self.assertIsNone(data['answer'])
+
+    def test_incomplete_stream_never_enters_storage_or_recall(self):
+        from io import BytesIO
+        from uuid import uuid4
+        from apps.agents import assistant, chat_operations
+        from adapters import openrouter
+        question = 'Give me an overview of our current projects'
+        turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), question)
+        claimed = assistant.claim_turn(turn.pk)
+        partial = 'unverified financial conclusion ' * 4
+        event = json.dumps({'choices': [{'delta': {'content': partial}}]})
+        with patch.object(openrouter, 'open_completion', return_value=BytesIO(('data: ' + event + '\n').encode())):
+            assistant.answer_claim(claimed, 'mock/flash')
+        turn.refresh_from_db()
+        self.assertEqual(turn.status, 'held')
+        self.assertFalse(turn.answer)
+        self.assertNotIn(partial, str(turn.operation))
+        self.assertFalse(chat_operations.verified(turn))
+        self.assertFalse(chat_dialogue.Session(self.chat, str(uuid4()), 'Recall').history('unverified'))
+
+    def test_streaming_deltas_stay_private_and_stop_is_idempotent(self):
         import io
         from uuid import uuid4
         from adapters import openrouter
@@ -562,23 +643,32 @@ class TolaDialogueTests(TestCase):
         self.assertEqual(result['content'], 'Gross margin is NGN 7,100,000 (38.38%).')
         self.assertTrue(len(deltas) >= 1)
 
-        # 2. Verify running turn exposes partial streamed answer and /stop cancels it cleanly
+        # A legacy worker may already have written provisional text.
         turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), 'Check projects and summarize everything')
         claimed = assistant.claim_turn(turn.pk)
         claimed.answer = 'Working through your projects...'
         claimed.save(update_fields=['answer'])
         claimed.stale = False
-        self.assertEqual(_turn_data(claimed)['answer'], 'Working through your projects...')
+        self.assertIsNone(_turn_data(claimed)['answer'])
 
-        stopped = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), '/stop')
+        stop_key = uuid4()
+        stopped = assistant.reserve(self.pmo_lead, self.chat.pk, stop_key, '/stop')
         self.assertEqual(stopped.pk, claimed.pk)
         self.assertEqual(stopped.status, 'answered')
-        self.assertIn('Working through your projects...', stopped.answer)
+        self.assertNotIn('Working through your projects...', stopped.answer)
         self.assertIn('Stopped before finishing', stopped.answer)
-        self.assertTrue(chat_operations.verified(stopped))
+        self.assertFalse(chat_operations.verified(stopped))
+        self.assertFalse(assistant.answer_claim(claimed, 'mock/flash'))
+        self.assertFalse(chat_dialogue.Session(self.chat, str(uuid4()), 'Recall').history('prior-1'))
         # Composer is unlocked immediately for a follow-up turn
-        next_turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), 'What can I start?')
+        next_turn = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), 'Explain the project risks')
+        self.assertEqual(assistant.reserve(self.pmo_lead, self.chat.pk, stop_key, '/stop').pk, stopped.pk)
+        next_turn.refresh_from_db()
+        self.assertEqual(next_turn.status, 'queued')
         self.assertNotEqual(next_turn.pk, stopped.pk)
+        cancelled = assistant.reserve(self.pmo_lead, self.chat.pk, uuid4(), '/stop')
+        self.assertEqual(cancelled.pk, next_turn.pk)
+        self.assertIsNone(assistant.claim_turn(next_turn.pk))
 
 
 

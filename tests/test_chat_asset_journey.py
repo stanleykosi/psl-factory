@@ -47,14 +47,14 @@ class FinanceJourney:
                 break
             self.assertIn(field, answers, (message, field, turn.answer))
             turn = self.say(room, answers[field], tool)
-        self.assertIn(confirmation, turn.operation['result']['suggestions'], turn.answer)
+        self.assertEqual(turn.operation['result']['suggestions'][0], confirmation, turn.answer)
         return turn
 
     def start_line(self, message, definition, **answers):
         self.preparer = self.room('actor')
-        self.form(self.preparer, message, answers, 'Confirm start')
+        proposal = self.form(self.preparer, message, answers, 'Confirm start')
         self.assertFalse(FactoryWork.objects.filter(case=self.f['case'], definition=definition).exists())
-        started = self.say(self.preparer, 'Confirm start')
+        started = self.say(self.preparer, chat_operations.review_command(proposal))
         self.assertIsNotNone(started.started_work_id, started.answer)
         self.work = FactoryWork.objects.get(pk=started.started_work_id, case=self.f['case'], definition=definition)
         self.advance()
@@ -70,7 +70,7 @@ class FinanceJourney:
         proposal = self.station(action)
         self.assertIn('Confirm station record', proposal.operation['result']['suggestions'], proposal.answer)
         self.assertIsNone(finance_line_records.latest(self.work, station))
-        confirmed = self.station('Confirm station record')
+        confirmed = self.station(chat_operations.review_command(proposal))
         self.assertEqual(confirmed.operation['result']['status'], 'Recorded', confirmed.answer)
         self.assertEqual(finance_line_records.latest(self.work, station).actor_id, self.f['actor'].pk)
         return confirmed
@@ -84,12 +84,12 @@ class FinanceJourney:
         reviewer = self.room('reviewer')
         packet = self.preview(reviewer, label)
         self.assertIn('Approve', packet.operation['result']['suggestions'], packet.answer)
-        self.form(reviewer, 'Approve', {
+        proposal = self.form(reviewer, 'Approve', {
             'purpose': purpose, 'evidence_id': 'Option 1',
             'note': 'Checked this version against the source and scoped controls.',
         }, 'Confirm approval')
         self.assertNotEqual(self.work.status, 'verified')
-        saved = self.say(reviewer, 'Confirm approval')
+        saved = self.say(reviewer, chat_operations.review_command(proposal))
         self.assertEqual(saved.operation['result']['status'], 'Recorded', saved.answer)
         self.advance()
 
@@ -189,11 +189,11 @@ class ScheduleJourney(FinanceJourney, TestCase):
         proposed = self.form(self.exporter, command, {'evidence_id': 'Option 1'}, 'Confirm income export')
         self.assertIn('sales · 20', proposed.answer)
         self.assertFalse(schedule.scheduleadjustment_set.exists())
-        return schedule, command
+        return schedule, command, proposed
 
     def test_reviewed_income_to_adjustment_to_revised_mapping(self):
-        schedule, command = self.export_proposal()
-        exported = self.say(self.exporter, 'Confirm income export')
+        schedule, command, proposed = self.export_proposal()
+        exported = self.say(self.exporter, chat_operations.review_command(proposed))
         self.assertEqual(exported.operation['result']['status'], 'Recorded', exported.answer)
         adjustment = schedule.scheduleadjustment_set.get().adjustment
         self.assertFalse(adjustment.financereview_set.exists())
@@ -207,22 +207,24 @@ class ScheduleJourney(FinanceJourney, TestCase):
         reviewer = self.room('reviewer')
         review = f'Review reporting adjustment #{adjustment.pk}'
         self.assertIn(review, exported.operation['result']['suggestions'])
-        self.form(reviewer, review, {'verdict': 'Approve', 'evidence_id': 'Option 1',
-                  'note': 'Checked source and the separate sales item.'}, 'Confirm adjustment review', 'adjustments')
-        decision = self.say(reviewer, 'Confirm adjustment review', 'adjustments')
+        proposal = self.form(reviewer, review, {
+            'verdict': 'Approve', 'evidence_id': 'Option 1', 'note': 'Checked source and the separate sales item.',
+        }, 'Confirm adjustment review', 'adjustments')
+        decision = self.say(reviewer, chat_operations.review_command(proposal), 'adjustments')
         self.assertIn('Map the reviewed source', decision.operation['result']['suggestions'])
         self.assertEqual(adjustment.financereview_set.get().actor_id, reviewer.actor_id)
         preparer = self.room('actor')
-        self.form(preparer, 'Map the reviewed source', {'source_id': 'Option 1', 'adjustment_ids': 'Option 1'},
-                  'Confirm mapping', 'accounting')
-        note = self.say(preparer, 'Confirm mapping', 'accounting')
+        proposal = self.form(preparer, 'Map the reviewed source', {
+            'source_id': 'Option 1', 'adjustment_ids': 'Option 1',
+        }, 'Confirm mapping', 'accounting')
+        note = self.say(preparer, chat_operations.review_command(proposal), 'accounting')
         updated = FinanceRun.objects.get(pk=note.operation['state']['mapping_id'])
         self.assertEqual(updated.request['adjustment_ids'], [adjustment.pk])
         self.assertNotEqual(updated.pk, self.f['parent'].pk)
         self.assertFalse(updated.result['ledger_posted'])
 
     def test_revoked_export_access_cannot_reuse_confirmation(self):
-        schedule, _ = self.export_proposal()
+        schedule, _, proposed = self.export_proposal()
         Grant.objects.filter(case=self.f['case'], user=self.f['actor'], action='schedules.adjust').update(active=False)
-        self.say(self.exporter, 'Confirm income export')
+        self.say(self.exporter, chat_operations.review_command(proposed))
         self.assertFalse(schedule.scheduleadjustment_set.exists())

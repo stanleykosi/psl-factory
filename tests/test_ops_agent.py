@@ -5,14 +5,17 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.utils import timezone
+from datetime import timedelta
 from django.test import TestCase
 
 from adapters import openrouter
 from apps.agents import assistant, chat_operations, chat_ops
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.core.models import Audit, Case
-from apps.identity import staff
+from tests.process_role_helpers import role_accounts
+from apps.policy.models import Configuration, PolicyState
 from apps.identity.models import Grant
 
 
@@ -29,23 +32,75 @@ def _answer(text):
                          'OPENROUTER_API_KEY': 'fixture', 'PSL_OPS_REASONING': '1'})
 class OpsAgentTests(TestCase):
     def setUp(self):
-        User = get_user_model()
-        self.bootstrap = User.objects.create_user(username='ops.boot', email='ops.boot@psl.com', password='x', is_superuser=True)
-        self.case = Case.objects.create(tenant='psl', title='PSL · Organisation', kind='project', synthetic=False)
-        for action in ('case.read', 'staff.manage', 'policy.read'):
-            Grant.objects.create(case=self.case, user=self.bootstrap, action=action)
+        self.case = Case.objects.create(tenant='psl', title='PSL', kind='project', synthetic=True)
+        actors = role_accounts(self.case)
+        self.admin_user = actors['admin']
+        self.pmo_lead = actors['pmo_head']
+        self.fin_lead = actors['finance_head']
+        self.room = AssistantConversation.objects.create(
+            actor=self.admin_user, case=self.case, persona='ops', scope='department')
 
-        self.admin_user = User.objects.create_user(username='ops.admin', email='ops.admin@psl.com', password='x')
-        self.pmo_lead = User.objects.create_user(username='ops.pmo', email='ops.pmo@psl.com', password='x')
-        self.fin_lead = User.objects.create_user(username='ops.fin', email='ops.fin@psl.com', password='x')
+    def test_scoped_identity_search_and_native_policy_state(self):
+        users = get_user_model().objects
+        for tenant, synthetic in [('psl', True), ('psl', False), ('elsewhere', True)]:
+            case = Case.objects.create(tenant=tenant, synthetic=synthetic, kind='project', title='Team')
+            for active in (True, False):
+                user = users.create_user(f'match-{tenant}-{synthetic}-{active}', is_active=active)
+                Grant.objects.create(case=case, user=user, action='case.read')
+        result = chat_ops.permission_debug(self.room, user='match-')
+        self.assertEqual({row['username'] for row in result['users']},
+                         {'match-psl-True-True', 'match-psl-True-False'})
+        self.assertEqual(chat_ops.permission_debug(self.room, user='match-elsewhere'),
+                         chat_ops.permission_debug(self.room, user='absent'))
+        from apps.identity import intake
+        issuer = users.create_superuser('scope-test-issuer')
+        subject = users.get(username='match-psl-True-True')
+        for classification in ('synthetic', 'operational'):
+            intake.provision(issuer, subject, self.case.tenant, {
+                'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': False,
+                'kinds': ['project'], 'allowed_actions': ['case.read'], 'initial_actions': ['case.read'],
+                'classification': classification,
+            }, timezone.now() + timedelta(hours=1), True, 'Test scope change')
+            detail = chat_ops.permission_debug(self.room, user=subject.username)['users'][0]
+            self.assertEqual(detail['tenant_authority'] is None, classification == 'operational')
+        config = Configuration.objects.create(case=self.case, component='example', revision=2,
+                                              envelope={}, created_by=self.admin_user)
+        PolicyState.objects.create(configuration=config, state='draft', actor=self.admin_user)
+        row = chat_ops.policy_overview(self.room)['components'][0]
+        self.assertEqual((row['version'], row['state'], row['status']), (2, 'draft', 'MISSING'))
+        sources, choices = assistant.tool_context(self.room)
+        self.assertIn('Administrator', str(sources))
+        self.assertFalse(choices)
 
-        for user, role, mode in (
-            (self.admin_user, 'admin', 'administrator'),
-            (self.pmo_lead, 'pmo-lead', 'lead'),
-            (self.fin_lead, 'finance-lead', 'lead'),
-        ):
-            inv = staff.invite_person(self.bootstrap, self.case.pk, user.email, role, mode=mode)
-            staff.accept(user, inv.token)
+    def test_recovery_pins_claim_and_rolls_back_on_audit_failure(self):
+        turn = AssistantTurn.objects.create(conversation=self.room, question='stuck')
+        for status in ('queued', 'running'):
+            turn.status, turn.started_at = status, timezone.now()
+            turn.save()
+            with self.assertRaises(ValidationError):
+                chat_ops.propose_release_held_turn(self.room, turn_id=turn.pk)
+        turn.started_at -= timedelta(minutes=10)
+        turn.save()
+        preview = chat_ops.propose_release_held_turn(self.room, turn_id=turn.pk)
+        turn.started_at += timedelta(seconds=1)
+        turn.save()
+        self.assertEqual(chat_ops.confirm_recovery(self.room, preview.state).status, 'No change needed')
+        preview = chat_ops.propose_release_held_turn(self.room, turn_id=turn.pk)
+        with patch.object(chat_ops, 'event', side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            chat_ops.confirm_recovery(self.room, preview.state)
+        turn.refresh_from_db()
+        self.assertEqual(turn.status, 'running')
+
+    def test_dispatch_timeout_is_held_for_reconciliation(self):
+        turn = AssistantTurn.objects.create(conversation=self.room, question='Check dispatch', status='running',
+            started_at=timezone.now() - timedelta(minutes=6), operation={'tool': 'lines', 'dispatching': True})
+        self.assertIsNone(assistant.claim_turn(turn.pk))
+        stopped = assistant.reserve(self.admin_user, self.room.pk, uuid4(), '/stop')
+        self.assertEqual(stopped.status, 'held')
+        stopped.stale = False
+        self.assertIn('Reconcile', chat_operations.public_result(stopped)['status'])
+        with self.assertRaises(ValidationError):
+            chat_ops.propose_release_held_turn(self.room, turn_id=turn.pk)
 
     def _run_turn(self, actor, conversation, text):
         turn = assistant.reserve(actor, conversation.pk, uuid4(), text)
@@ -73,22 +128,20 @@ class OpsAgentTests(TestCase):
     def test_ops_diagnostics_and_explicit_admin_confirmed_recovery(self):
         # Seed a stuck held turn in a PMO Lead conversation.
         pmo_room = AssistantConversation.objects.create(
-            actor=self.pmo_lead, case=self.case, persona='tola', scope='department', title='PMO',
+            actor=self.pmo_lead, case=self.case, persona='tola', scope='department',
         )
         stuck = AssistantTurn.objects.create(
             conversation=pmo_room, question='Stuck test question', status='held',
         )
 
-        ops_room = AssistantConversation.objects.create(
-            actor=self.admin_user, case=self.case, persona='ops', scope='department', title='Ops',
-        )
+        ops_room = self.room
 
         # Turn 1: Ops runs system_health + audit_search + stuck_work + permission_debug.
         diag_calls = [
             _call('system_health'),
             _call('stuck_work'),
             _call('audit_search', days=7, limit=10),
-            _call('permission_debug', user='ops.pmo'),
+            _call('permission_debug', user=self.pmo_lead.username),
             _answer(f'Found 1 stuck held turn ({stuck.pk}) on ops.pmo.'),
         ]
         with patch.object(openrouter, 'chat_step', side_effect=diag_calls):
@@ -108,10 +161,12 @@ class OpsAgentTests(TestCase):
         self.assertEqual(stuck.status, 'held')
 
         # Turn 3: Admin confirms -> stuck turn settled + immutable ops.recovery_executed audit logged.
-        t3 = self._run_turn(self.admin_user, ops_room, 'Confirm recovery action')
+        with self.assertRaisesMessage(ValidationError, 'STALE_VERSION'):
+            self._run_turn(self.admin_user, ops_room, 'yesconfirm recovery')
+        t3 = self._run_turn(self.admin_user, ops_room, chat_operations.review_command(t2))
         self.assertEqual((t3.operation.get('result') or {}).get('status'), 'Recovery complete')
         stuck.refresh_from_db()
         self.assertEqual(stuck.status, 'answered')
         self.assertTrue(
-            Audit.objects.filter(case=self.case, action='ops.recovery_executed', data__turn_id=str(stuck.pk)).exists()
+            Audit.objects.filter(case=self.case, action='ops.recovery_executed', data__recovery_action='release_turn', data__turn_id=str(stuck.pk)).exists()
         )

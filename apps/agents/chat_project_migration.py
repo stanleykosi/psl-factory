@@ -3,6 +3,7 @@ import re
 
 from django.core.exceptions import PermissionDenied, ValidationError
 
+from apps.documents.contracts import digest
 from apps.agents.models import CaseUpload
 from apps.agents.upload_views import file_workspaces
 from apps.pmo import project_migration
@@ -30,19 +31,16 @@ def can_migrate(conversation):
 
 
 def thread_uploads(conversation, *, limit=12):
-    """Collect distinct private uploads attached across recent turns of this conversation."""
-    turns = conversation.turns.filter(status='answered', operation__isnull=False).order_by('-created_at', '-pk')[:20]
-    seen, ids = set(), []
-    for turn in turns:
-        op = turn.operation or {}
-        for pk in op.get('files') or []:
-            if isinstance(pk, int) and pk > 0 and pk not in seen:
-                seen.add(pk)
-                ids.append(pk)
-        for item in (op.get('state') or {}).get('uploaded_docs') or []:
-            pk = item.get('upload_id') if isinstance(item, dict) else None
-            if isinstance(pk, int) and pk > 0 and pk not in seen:
-                seen.add(pk)
+    """Only direct attachments to document turns, never model or copied form state."""
+    turns = conversation.turns.filter(
+        status__in=['answered', 'running'], operation__tool__in=['guidance', 'books', 'documents', 'migration'],
+    ).exclude(operation__files=[]).order_by('-created_at', '-pk')
+    ids = []
+    for op in turns.values_list('operation', flat=True)[:20]:
+        if op.get('state', {}).get('stopped') or op.get('result', {}).get('status') == 'Interrupted':
+            continue
+        for pk in op.get('files', []):
+            if type(pk) is int and pk > 0 and pk not in ids:
                 ids.append(pk)
         if len(ids) >= limit:
             break
@@ -57,6 +55,9 @@ def thread_uploads(conversation, *, limit=12):
     return [
         {
             'upload_id': found[pk].pk,
+            'handle': digest([str(conversation.pk), str(found[pk].case_id), pk, found[pk].sha256]),
+            'synthetic': conversation.case.synthetic,
+            'tenant': conversation.case.tenant,
             'case_id': str(found[pk].case_id),
             'name': found[pk].name,
             'size': found[pk].size,
@@ -66,18 +67,17 @@ def thread_uploads(conversation, *, limit=12):
     ]
 
 
-def guide_payload(conversation, current_uploads=()):
+def guide_payload(conversation):
     """Provide the native PSL Factory project slots, phase expectations, and accumulated files."""
     if not can_migrate(conversation):
         raise PermissionDenied('Only the PMO Lead can run a project migration.')
-    by_id = {u['upload_id']: u for u in thread_uploads(conversation)}
-    for u in current_uploads or ():
-        by_id[u['upload_id']] = u
     return {
         'slots': {k: {'label': v[0], 'description': v[1]} for k, v in project_migration.SLOTS.items()},
         'phases': project_migration.PHASES,
         'expected_by_phase': project_migration.EXPECTED_BY_PHASE,
-        'accumulated_uploads': list(by_id.values()),
+        'accumulated_uploads': [
+            {key: row[key] for key in ('handle', 'name', 'size')} for row in thread_uploads(conversation)
+        ],
     }
 
 
@@ -105,11 +105,11 @@ def propose_schema():
                         'items': {
                             'type': 'object',
                             'properties': {
-                                'upload_id': {'type': 'integer', 'minimum': 1},
+                                'handle': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
                                 'slot': {'type': 'string', 'enum': list(project_migration.SLOTS)},
                                 'note': {'type': 'string', 'maxLength': 240},
                             },
-                            'required': ['upload_id', 'slot'],
+                            'required': ['handle', 'slot'],
                             'additionalProperties': False,
                         },
                     },
@@ -157,33 +157,21 @@ def propose(conversation, *, project_name, current_phase, files, client_name='',
     if not files:
         raise ValidationError('Attach at least one project document before proposing a migration.')
 
-    readable = file_workspaces(conversation.actor).filter(
-        tenant=conversation.case.tenant, synthetic=conversation.case.synthetic,
-    )
+    available = {row['handle']: row for row in thread_uploads(conversation)}
+    if len(files) > 12:
+        raise ValidationError('Choose at most twelve files.')
     verified = []
-    seen = set()
-    for item in files[:12]:
-        uid = int(item['upload_id'])
-        slot = str(item['slot']).strip()
-        if slot not in project_migration.SLOTS:
-            raise ValidationError(f'Unknown factory slot: {slot}')
-        if uid in seen:
-            continue
-        seen.add(uid)
-        upload = CaseUpload.objects.filter(pk=uid, actor_id=conversation.actor_id, case__in=readable).first()
-        if upload is None:
-            raise ValidationError(f'Uploaded file #{uid} was not found in your accessible workspace.')
-        verified.append({
-            'upload_id': upload.pk,
-            'name': upload.name,
-            'size': upload.size,
-            'sha256': upload.sha256,
-            'slot': slot,
-            'slot_label': project_migration.SLOTS[slot][0],
-            'note': str(item.get('note') or '').strip()[:240],
-        })
-    if not verified:
-        raise ValidationError('Attach at least one valid project document.')
+    for item in files:
+        if not isinstance(item, dict) or set(item) - {'handle', 'slot', 'note'}:
+            raise ValidationError('Choose a file handle and classification from the migration guide.')
+        handle = item.get('handle')
+        if not isinstance(handle, str) or handle not in available:
+            raise ValidationError('Choose distinct files attached to this conversation.')
+        slot = item.get('slot')
+        if not isinstance(slot, str) or slot not in project_migration.SLOTS:
+            raise ValidationError('Choose a valid factory slot.')
+        verified.append(dict(available.pop(handle), slot=slot, slot_label=project_migration.SLOTS[slot][0],
+                             note=str(item.get('note') or '').strip()[:240]))
 
     clean_milestones = project_migration._clean_milestones(milestones)
     clean_missing = project_migration._clean_missing(missing_items)
@@ -208,6 +196,10 @@ def propose(conversation, *, project_name, current_phase, files, client_name='',
     for item in verified:
         lines.append(f"| `{item['name']}` | **{item['slot_label']}** | `{item['sha256'][:12]}…` |")
 
+    for item in verified:
+        if item['note']:
+            lines.append(f"\nClassification note for `{item['name']}`: {item['note']}")
+
     if clean_milestones:
         lines.extend([
             '',
@@ -218,6 +210,10 @@ def propose(conversation, *, project_name, current_phase, files, client_name='',
         for m in clean_milestones:
             status_label = m['status'].replace('_', ' ').title()
             lines.append(f"| {m['name']} | {status_label} | {m['target_date'] or 'Not stated'} |")
+
+        for milestone in clean_milestones:
+            if milestone['note']:
+                lines.append(f"\nMilestone note for {milestone['name']}: {milestone['note']}")
 
     if clean_missing:
         lines.extend(['', '### Open Gaps Recorded for Follow-Up'])
@@ -267,7 +263,14 @@ def current(conversation, state):
     if not state:
         return True
     if state.get('stage') == 'confirm':
-        return can_migrate(conversation)
+        available = {row['handle']: row for row in thread_uploads(conversation)}
+        if not can_migrate(conversation) or not 1 <= len(state.get('files', [])) <= 12:
+            return False
+        for item in state['files']:
+            row = available.pop(item.get('handle'), None)
+            if (not row or any(item.get(k) != v for k, v in row.items())
+                    or item.get('slot') not in project_migration.SLOTS):
+                return False
     return True
 
 
@@ -287,6 +290,8 @@ def handle(conversation, question, state, key, hint=None):
                 suggestions=['What do I have left to do?', 'What can I start?'],
             )
         if _CONFIRM_RE.match(q):
+            if not current(conversation, state):
+                raise ValidationError('The migration files changed. Review the attachments again.')
             result = project_migration.migrate_project(
                 conversation.actor,
                 tenant=conversation.case.tenant,
@@ -306,8 +311,7 @@ def handle(conversation, question, state, key, hint=None):
             )
             answer = (
                 f"## Project Migrated: {result['title']}\n\n"
-                f"Provisioned the project workspace with organisation rules, SOW templates, role assignments, "
-                f"and client signature rules applied.\n\n"
+                "The workspace was created. Check its rules, roles and templates before starting delivery.\n\n"
                 f"### Filed Factory Inputs\n"
                 f"{filed_lines}\n"
                 f"- Migration manifest recorded as **Evidence #{result['manifest_evidence_id']}**\n\n"

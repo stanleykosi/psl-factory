@@ -7,8 +7,10 @@ import re
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.http import Http404
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from apps.core.read_budget import ReadLimit
 from apps.core.services import event
@@ -406,7 +408,7 @@ def _report_handoff(conversation, prior, name, question):
     return selection
 
 
-def _state(conversation, last, name, files, question=''):
+def _state(conversation, last, name, files, question='', *, reviewed=False):
     prior = (last.operation or {}) if last and last.status == 'answered' else {}
     if (not files and name == prior.get('tool') and name in ('stations', 'station_records')
             and question.strip().lower().rstrip('?.') in ('check progress', 'cancel')):
@@ -424,6 +426,9 @@ def _state(conversation, last, name, files, question=''):
     if name != prior.get('tool'):
         prior = {}
     state = deepcopy(prior.get('state') or {})
+    # An edit may reuse form values but never the previous authorisation to commit.
+    if not reviewed and state.get('asking') == 'confirm':
+        state.pop('confirmation', None)
     # File IDs come from private, actor-owned uploads and are never provider arguments.
     if files:
         _file_scope(conversation, prior, files, freeform=name in ('guidance', 'documents'))
@@ -450,6 +455,10 @@ def _reply_data(turn, reply, name):
         raise ValidationError('I couldn’t verify that result. Please check the current record.')
     operation = {'tool': name, 'state': reply.state, 'files': (turn.operation or {}).get('files', []),
                  'result': reply.display(name, now.isoformat())}
+    disclosure = (turn.operation or {}).get('disclosure', 'restricted')
+    if name not in ('guidance', 'books', 'briefing', 'reports', 'lines') or reply.status == 'Interrupted':
+        disclosure = 'restricted'
+    operation['disclosure'] = disclosure
     if reply.work_id:
         operation['work'] = reply.work_id
     data = json.loads(json.dumps(dict(operation=operation, sources=reply.sources), cls=DjangoJSONEncoder, allow_nan=False))
@@ -457,6 +466,7 @@ def _reply_data(turn, reply, name):
                 started_work_id=reply.work_id, next_work=reply.next_work or '', finished_at=now)
 
 
+@transaction.atomic
 def _record(turn, reply, name, claim):
     # An invoice readiness question can lead to a native preparation proposal.
     # Only the existing line service can recheck it and accept the next confirmation.
@@ -503,9 +513,61 @@ def _switch_focus(question):
     return tail if len(tail) >= 3 else ''
 
 
+_REVIEW = re.compile(r'(.+) \[review ([a-f0-9]{24})\]', re.S)
+
+
+def _proposal_action(op):
+    """Only server-produced decision cards can issue a review reference."""
+    state, result = op.get('state', {}), op.get('result', {})
+    choices = result.get('suggestions', [])
+    if not choices:
+        return ''
+    if (any(state.get(k) == 'confirm' for k in ('asking', 'stage', 'step'))
+            or result.get('status') in ('Your confirmation', 'Awaiting your confirmation', 'Review action')
+            or state.get('stage') == 'signed_proposal'
+            or (op.get('tool') == 'register' and choices[0].startswith('I checked '))
+            or choices[0].startswith('Confirm ')):
+        return choices[0]
+    return ''
+
+
+def review_command(turn):
+    """The latest turn ID is the thread revision. Bind its saved facts, preview and exact command."""
+    action = _proposal_action(turn.operation or {})
+    if not action or turn.status != 'answered':
+        return ''
+    payload = digest([str(turn.conversation_id), str(turn.pk), turn.context_hash, turn.answer, action])
+    code = salted_hmac('assistant.review.v1', payload, algorithm='sha256').hexdigest()[:24]
+    return f'{action} [review {code}]'
+
+
+def _reviewed(last, question, files):
+    op = (last.operation or {}) if last and last.status == 'answered' else {}
+    action = _proposal_action(op)
+    if _REVIEW.fullmatch(question):
+        if (action and not files and constant_time_compare(question, review_command(last))
+                and digest(dict(operation=op, sources=last.sources)) == last.context_hash):
+            return action
+        raise ValidationError('STALE_VERSION: Review the current proposal before confirming.')
+    # The native forms accept additional spellings. Reject every one, including
+    # aliases on historical cards that never offered a review command.
+    name = op.get('tool')
+    if (name in ('documents', 'migration', 'ops') and op.get('state', {}).get('stage') == 'confirm'
+            and _tool(name)._CONFIRM_RE.fullmatch(question.strip().rstrip('.!?'))):
+        raise ValidationError('STALE_VERSION: Use the confirmation button on the current proposal.')
+    if action:
+        from .chat_line_tools import normal
+        q = normal(question)
+        if (q == normal(action) or q.startswith('confirm ')
+                or q in ('confirm', 'yes', 'yes please', 'go ahead', 'yes go ahead', 'start it', 'do it')):
+            raise ValidationError('STALE_VERSION: Use the confirmation button on the current proposal.')
+    return ''
+
+
 def reserve(conversation, key, question, files):
     """Called with the conversation already locked. A short direct request commits once with its turn."""
     last = _last(conversation)
+    reviewed = _reviewed(last, question, files)
     previous = (last.operation or {}) if last and last.status == 'answered' else {}
     active = previous.get('tool', '')
     switched = ''
@@ -514,7 +576,7 @@ def reserve(conversation, key, question, files):
         if switched:
             previous, active, last = {}, '', None
     # Exact process shortcuts may open a fresh form, never carry approval or field values.
-    route_q = switched or question
+    route_q = reviewed or switched or question
     intake = '' if files else _tool('processes').source_intake(conversation, route_q)
     if intake or (not files and conversation.persona == 'chidi'
                   and re.fullmatch(r'(?:start|run|open|launch|begin) f[0-9]{2}', route_q.strip(), re.I)):
@@ -547,17 +609,37 @@ def reserve(conversation, key, question, files):
     if line_request:
         active, last = '', None
     try:
-        state = _state(conversation, last, name, files, route_q)
+        state = _state(conversation, last, name, files, route_q, reviewed=bool(reviewed))
         if follow_up and not _tool('briefing').current(conversation, previous['state']):
             state = None
     except CHECK_ERRORS:
         if files:
             raise
         state = None
-    defer = state is not None and (name in ('books', 'guidance') or files or (
+    defer = state is not None and (name in ('books', 'guidance') or files
+        or (reviewed and name in ('documents', 'migration')) or (
         name in ('lines', 'reports', 'accounting', 'register', 'ledger_sales', 'usage')
         and engine.needs_worker(conversation, intake or follow_up or route_q, state)))
     operation = dict(tool=name, files=files, prior=str(last.pk) if last and (active == name or follow_up or state) else '')
+    # Classify the input before execution. Only an explicit conversational route
+    # can contribute verbatim text to a future provider request.
+    if reviewed:
+        if not last or name != active or operation['prior'] != str(last.pk):
+            raise ValidationError('STALE_VERSION: Review the current proposal before confirming.')
+        operation['reviewed'] = reviewed
+        operation['disclosure'] = 'decision'
+    elif files:
+        operation['disclosure'] = 'attachment'
+    elif name in ('guidance', 'books') and (
+            active in ('', 'guidance', 'books', 'briefing')
+            or active == 'reports' and previous['state'].get('stage') in ('gaps', 'ready', 'preview')):
+        operation['disclosure'] = 'conversation'
+    elif name in ('reports', 'briefing'):
+        operation['disclosure'] = 'report'
+    elif name == 'lines' and not previous.get('state', {}).get('asking'):
+        operation['disclosure'] = 'topic'
+    else:
+        operation['disclosure'] = 'private'
     if deliberate:
         operation['deliberate'] = True
     if follow_up:
@@ -597,8 +679,11 @@ def execute(turn, claim):
     if op.get('prior') and (not last or str(last.pk) != op['prior']):
         return _record(turn, _changed(), name, claim)
     try:
-        state = _state(conversation, last, name, op.get('files', []), turn.question)
-        prompt = turn.question
+        reviewed = _reviewed(last, turn.question, op.get('files', []))
+        if reviewed != op.get('reviewed', ''):
+            return _record(turn, _changed(), name, claim)
+        prompt = reviewed or turn.question
+        state = _state(conversation, last, name, op.get('files', []), prompt, reviewed=bool(reviewed))
         if not last and not op.get('files'):
             prompt = _tool('processes').source_intake(conversation, turn.question) or prompt
         if op.get('briefing_check'):
@@ -625,22 +710,45 @@ def execute(turn, claim):
             def report_progress(label):
                 if label:
                     claim.update(operation={**op, 'progress': label})
-            def report_delta(partial):
-                return bool(claim.update(answer=partial[:32000], operation={**op, 'progress': 'Writing reply'}))
+            def report_delta(_partial):
+                # Provisional text stays in the provider client until terminal validation.
+                return bool(claim.update(operation={**op, 'progress': 'Writing reply'}))
             name, reply = chat_dialogue.respond(turn, seed, on_progress=report_progress, on_delta=report_delta)
+    elif reviewed and name in ('documents', 'migration'):
+        from .chat_doc_intake import prepare_evidence
+        from .document_parser import prepared_documents
+        with prepared_documents():
+            prepare_evidence(conversation, state['files' if name == 'migration' else 'uploads'])
+            # Database-only changes and the receipt commit together. A stop during
+            # preflight wins before any business record can be written.
+            with transaction.atomic():
+                if not claim.select_for_update().first():
+                    return False
+                check(conversation.actor, conversation)
+                reply = engine.handle(conversation, prompt, state, str(turn.pk))
+                return _record(turn, reply, name, claim)
     else:
+        # This conditional update and /stop contend for the same turn row.
+        # Once dispatched, only the owning claim may publish the domain receipt.
+        if name not in ('books', 'guidance') and not claim.filter(operation=op).update(
+                operation={**op, 'dispatching': True, 'progress': 'Action started. Checking the outcome.'}):
+            return False
         reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
                               hint={'attached': True} if op.get('files') else None)
     check(conversation.actor, conversation)
     if not reply:
         reply = _changed()
+    if reply.status == 'Interrupted':
+        return bool(claim.update(status='held', answer='', finished_at=timezone.now()))
     return _record(turn, reply, name, claim)
 
 
 def verified(turn):
     from . import chat_dialogue
     op = turn.operation
-    return bool(op and op.get('tool') in PROGRESS and turn.status == 'answered'
+    return bool(op and not op.get('state', {}).get('stopped')
+                and op.get('result', {}).get('status') != 'Interrupted'
+                and op.get('tool') in PROGRESS and turn.status == 'answered'
                 and turn.context_hash == digest({'operation': op, 'sources': turn.sources})
                 and _tool(op['tool']).current(turn.conversation, op['state'])
                 and chat_dialogue.current(turn.conversation, op['state']))
@@ -650,6 +758,9 @@ def project(turn, *, latest):
     """Project a current display only. Refreshing does not execute any command or replace history."""
     try:
         if turn.status != 'answered':
+            return
+        if turn.operation.get('stopped'):
+            turn.answer = 'Stopped before finishing.'
             return
         if not verified(turn):
             turn.stale = True
@@ -667,11 +778,22 @@ def project(turn, *, latest):
 
 
 def public_result(turn):
+    if turn.status == 'running':
+        # Also suppress legacy partial rows during rolling upgrades.
+        turn.answer = ''
     if turn.stale:
         return None
     op = turn.operation or {}
+    if turn.status == 'held' and op.get('dispatching'):
+        return Reply('', title='Check the original action before retrying',
+                     status='Outcome uncertain. Reconcile the original action.').display(
+                         op['tool'], turn.created_at.isoformat())
     if turn.status == 'answered':
-        return op.get('result')
+        result = op.get('result')
+        command = review_command(turn)
+        if command:
+            return {**result, 'suggestions': [command, *result['suggestions'][1:]]}
+        return result
     if turn.status in ('queued', 'running') and op.get('tool') in PROGRESS:
         name = op['tool']
         label = op.get('progress') or PROGRESS[name]
