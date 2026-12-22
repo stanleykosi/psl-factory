@@ -2,7 +2,7 @@
 
 ## 22 December 2026 - PSL business decisions (H-01, M3, M4)
 
-Recorded formal management sign-off for `H-01` (Finance Lead self-review stays active until a secondary Finance reviewer joins). Implemented `M3` and `M4` synthetic/operational isolation on `fix/m3-m4-synthetic-separation` with appended PostgreSQL migrations `core.0010_client_workspace_link_synthetic` and `identity.0026_pmo_head_synthetic_scope`, runtime guards and regression tests.
+Recorded formal management sign-off for `H-01` (Finance Lead self-review stays active until a secondary Finance reviewer joins). Implemented `M3` and `M4` synthetic/operational isolation on `fix/m3-m4-synthetic-separation` with appended PostgreSQL migrations `core.0010_client_workspace_link_synthetic` and `identity.0026_pmo_head_synthetic_scope`, runtime guards and regression tests. Bumped `sqlparse` from `0.6.0` to `0.6.1` in `requirements.lock` for `CVE-2026-112307` caught by `pip-audit --strict`.
 
 ## 22 December 2026 - Enterprise audit closeout
 

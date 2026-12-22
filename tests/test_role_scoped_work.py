@@ -188,36 +188,6 @@ class RoleScopedWorkTests(TestCase):
         self.assertEqual(opened['scope'], 'department')
         self.assertEqual(opened['agent'], 'tola')
         self.assertEqual(opened['title'], 'All your projects')
-
-    def test_pmo_head_uniqueness_separates_synthetic_and_operational_workspaces(self):
-        from django.db import DatabaseError, transaction
-        from apps.core.models import Case
-        from apps.identity.team_models import StaffMembership
-
-        tenant = 'pmo-head-scope-split'
-        sample_case = Case.objects.create(tenant=tenant, kind='project', synthetic=True, title='Sample PMO home')
-        live_case = Case.objects.create(tenant=tenant, kind='project', synthetic=False, title='Live PMO home')
-        sample_team = teams.create_team(self.admin, sample_case.pk, 'pmo-lead', 'Sample PMO')
-        live_team = teams.create_team(self.admin, live_case.pk, 'pmo-lead', 'Live PMO')
-        users = get_user_model().objects
-        sample_head = users.create_user('sample-pmo-head-split')
-        live_head = users.create_user('live-pmo-head-split')
-        extra_head = users.create_user('extra-pmo-head-split')
-
-        sample_pin = {'role': 'pmo-lead', 'mode': 'lead', 'team_id': sample_team.pk}
-        live_pin = {'role': 'pmo-lead', 'mode': 'lead', 'team_id': live_team.pk}
-        teams.check_head_appointment(sample_case, sample_pin, sample_head.pk, lock=True)
-        StaffMembership.objects.create(case=sample_case, user=sample_head, role='pmo-lead', mode='lead', team=sample_team)
-        # Same tenant, different classification: allowed.
-        teams.check_head_appointment(live_case, live_pin, live_head.pk, lock=True)
-        StaffMembership.objects.create(case=live_case, user=live_head, role='pmo-lead', mode='lead', team=live_team)
-        # Same tenant and classification: blocked by both Python and PostgreSQL trigger.
-        with self.assertRaises(ValidationError):
-            teams.check_head_appointment(live_case, live_pin, extra_head.pk)
-        with self.assertRaises(DatabaseError), transaction.atomic():
-            StaffMembership.objects.create(case=live_case, user=extra_head, role='pmo-lead', mode='lead', team=live_team)
-        with self.assertRaises(DatabaseError), transaction.atomic():
-            Case.objects.filter(pk=sample_case.pk).update(synthetic=False)
         path = f"/assistant/conversations/{opened['conversation_id']}"
         self.assertIn(project, assistant.cases_for(person, 'tola'))
         sent = self.checked(self.api(path + '/messages', {
@@ -232,6 +202,44 @@ class RoleScopedWorkTests(TestCase):
         self.assertNotIn(self.case.title, message['answer'])
         self.assertNotIn(self.other.title, message['answer'])
         self.assertIsNone(message['started_work_id'])
+
+    def test_pmo_head_uniqueness_separates_synthetic_and_operational_workspaces(self):
+        from django.db import DatabaseError, transaction
+        from apps.core.models import Case
+        from apps.identity.team_models import StaffMembership
+
+        tenant = 'pmo-head-scope-split'
+        users = get_user_model().objects
+        sample_admin = users.create_user('sample-pmo-head-admin')
+        live_admin = users.create_user('live-pmo-head-admin')
+        intake.provision(self.root, sample_admin, tenant, {**self.delegation_value, 'classification': 'synthetic'},
+                         self.expiry, True, 'Sample scope delegation')
+        intake.provision(self.root, live_admin, tenant, {**self.delegation_value, 'classification': 'operational'},
+                         self.expiry, True, 'Operational scope delegation')
+        sample_case = intake.create_case(sample_admin, tenant, 'sample-pmo-home', 'Sample PMO home', 'project')
+        live_case = intake.create_case(live_admin, tenant, 'live-pmo-home', 'Live PMO home', 'project')
+        sample_team = teams.create_team(sample_admin, sample_case.pk, 'pmo-lead', 'Sample PMO')
+        live_team = teams.create_team(live_admin, live_case.pk, 'pmo-lead', 'Live PMO')
+
+        _, sample_tok = staff.invite_person(sample_admin, sample_case.pk, 'sample-pmo-head-split', 'Sample PMO Head',
+            'sample-head@example.test', rev(sample_case), role='pmo-lead', mode='lead', team_id=sample_team.pk)
+        staff.accept(sample_tok, PASSWORD)
+        # Same tenant, different classification: allowed.
+        _, live_tok = staff.invite_person(live_admin, live_case.pk, 'live-pmo-head-split', 'Live PMO Head',
+            'live-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
+        staff.accept(live_tok, PASSWORD)
+        # Same tenant and classification: blocked by both application check and PostgreSQL trigger.
+        with self.assertRaises(ValidationError):
+            staff.invite_person(live_admin, live_case.pk, 'extra-pmo-head-split', 'Extra PMO Head',
+                'extra-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
+        extra_user = users.create_user('extra-pmo-head-direct')
+        extra_inv, _ = staff.invite_person(live_admin, live_case.pk, 'extra-pmo-member-tmp', 'Extra Member',
+            'extra-tmp@example.test', rev(live_case), role='pmo-lead', mode='member', team_id=live_team.pk)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            StaffMembership.objects.create(case=live_case, user=extra_user, role='pmo-lead', mode='lead',
+                                           team=live_team, invitation=extra_inv)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Case.objects.filter(pk=sample_case.pk).update(synthetic=False)
 
     def api(self, path, data=None, *, client=None):
         client = client or self.client
