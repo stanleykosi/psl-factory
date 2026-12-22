@@ -15,7 +15,8 @@ from apps.agents.upload_views import upload_file
 from apps.core.models import ClientContactRevision
 from apps.core.read_budget import limit_queries
 from apps.core.services import lock_case
-from apps.identity.services import require, visible_cases
+from apps.identity.factory_access import readable_cases
+from apps.identity.services import require
 from apps.pmo import client_uat as domain
 from apps.pmo import client_testing_pack as testing_pack
 from apps.pmo.client_uat_models import ClientUATGateBinding
@@ -33,7 +34,7 @@ OUTCOME = choice(*contract.OUTCOMES)
 
 
 def scope(actor, case_id, dossier_id):
-    scope_case = get_object_or_404(visible_cases(actor), pk=case_id)
+    scope_case = get_object_or_404(readable_cases(actor), pk=case_id)
     domain.readable(actor, scope_case)
     return get_object_or_404(DeliveryDossier.objects.select_related('case', 'candidate'),
                              case=scope_case, pk=dossier_id)

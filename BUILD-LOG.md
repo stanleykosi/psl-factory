@@ -1,5 +1,9 @@
 # Build progress log
 
+## 22 December 2026 - Enterprise audit closeout
+
+Recorded merged enterprise audit PRs `#444`, `#446`–`#448`, `#450`–`#451` and `#453`–`#457`. On `fix/audit-final-closeout`, replaced the remaining `visible_cases` lookups in `apps/core/factory_api/commercial.py` (`project_cases` / `readable_cases`) and `apps/core/factory_api/client_uat.py` (`readable_cases`), bumped `cross-spawn` from `7.0.6` to `7.1.2` in `frontend/package-lock.json`, and enabled hard failure on high/critical findings in `.github/workflows/security-checks.yml` `npm-audit`. Preserved all existing authorization checks, business policies and 122 process IDs.
+
 ## 22 December 2026 - Enterprise audit Phase 2
 
 Implemented H-04 through H-06, M-02, M-04 through M-06 and M-08 plus readiness and log correlation. Updated both CI workflows, Railway startup and packaging paths, the worker supervisor and the Railway runbook. No business policy or database schema changes.

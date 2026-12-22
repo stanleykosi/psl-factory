@@ -1,3 +1,7 @@
+## 22 December 2026 - Enterprise audit closeout
+
+Enterprise audit remediation is closed out across PRs `#444`, `#446`–`#448`, `#450`–`#451`, `#453`–`#457` and `fix/audit-final-closeout`. Verify the closeout PR's GitHub Actions checks (including hard `npm-audit --audit-level=high`), squash-merge to `main`, and confirm all six Railway services deploy cleanly. Track these explicitly deferred items separately rather than forcing unapproved policy or breaking upgrades: `H-01` (Finance Lead direct confirmation / Option B), `M3`/`M4` (sample-vs-operational uniqueness boundaries), `M7` (optional `PolicyState` DB lifecycle constraint migration), `M-03` (cross-platform `--require-hashes` lockfile), `pillow==13.0.0` `CVE-2026-137940` (revisit once an upstream fix ships), and the dev-only moderate `minimatch` advisory under `@typescript-eslint/*`. Existing local trust-based dev Postgres clusters must be recreated once for `scram-sha-256`.
+
 ## 22 December 2026 - Enterprise audit Phase 2
 
 Run the full GitHub checks, including the six Linux worker process tests and the new mandatory PostgreSQL coverage. Review timings before changing suite weights. Verify the non-root runtime, existing volume permissions, advisory lock contention, worker restart policy, health response and request correlation on Railway using `docs/runbooks/railway.md`. No release or live verification has been performed.

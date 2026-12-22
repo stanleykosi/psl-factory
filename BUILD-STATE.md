@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 22 December 2026 - Enterprise audit closeout
+
+All enterprise codebase audit phases are merged on `main`: PMO/Workflows/BaaS (`#444`), Phase 0 (`#446`, `#447`, `#448`), Phase 1 (`#450`, `#451`), Phase 2 Enterprise Ops (`#453`) and Track 3 Medium/Low remediation (`#454`, `#455`, `#456`, `#457`). The final closeout branch `fix/audit-final-closeout` completes the remaining `M1` API scoping updates in `apps/core/factory_api/commercial.py` and `apps/core/factory_api/client_uat.py`, bumps `cross-spawn` to `7.1.2` in `frontend/package-lock.json`, and removes `continue-on-error: true` from `npm-audit` (`--audit-level=high`) in `.github/workflows/security-checks.yml`. Explicitly deferred non-code or upstream items: `H-01` (Finance Lead direct confirmation / Option B, PSL to confirm), `M3`/`M4` (sample-vs-operational uniqueness boundaries), `M7` (optional `PolicyState` DB lifecycle constraint migration), `M-03` (cross-platform `--require-hashes` lockfile; exact `==` pins enforced by `scripts/check_dependency_pins.py`), `pillow==13.0.0` `CVE-2026-137940` (no upstream fix available yet), and the dev-only moderate `minimatch` advisory under `@typescript-eslint/*`. All 122 process IDs across 13 families remain intact, with BaaS deferred.
+
 ## 22 December 2026 - Enterprise audit Phase 2
 
 Enterprise Ops remediation is implemented on `fix/audit-p2-ops`. Mandatory backend CI now selects 193 suites or individual checks. API and worker startup, migrations, worker monitoring, trial provisioning and request logging are hardened. Local checks are recorded in BUILD-TESTS.md. Linux, PostgreSQL and deployed runtime verification remain open. Finance Lead self-review and all 122 process IDs across 13 families are unchanged.
