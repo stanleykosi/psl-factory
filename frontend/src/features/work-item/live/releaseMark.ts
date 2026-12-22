@@ -64,7 +64,7 @@ export function heldMark(item: Pick<LiveWorkItem, 'id' | 'revision' | 'actions'>
 function storageChanged(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== window.localStorage) return;
   if (event.key === null) memory.clear();
-  else if (event.key.startsWith(PREFIX)) memory.delete(Number(event.key.slice(PREFIX.length)));
+  else if (event.key.startsWith(PREFIX)) memory.delete(parseInt(event.key.slice(PREFIX.length), 10));
   else return;
   listeners.forEach((listener) => listener());
 }

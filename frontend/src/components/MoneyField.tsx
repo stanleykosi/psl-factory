@@ -62,8 +62,10 @@ export function MoneyField({ label, optional, hint, error: externalError, value,
     const at = event.target.selectionStart ?? typed.length;
     // A keystroke can shift an existing thousands separator. Validate pasted separators as written.
     const { inputType, data } = event.nativeEvent as InputEvent;
-    const regroup = invalid === undefined && value !== null && group(value).includes(',') &&
-      (inputType?.startsWith('delete') || (inputType === 'insertText' && data !== null && /^\d$/.test(data)));
+    const previous = value === null ? '' : group(value);
+    const singleEdit = (inputType === undefined || inputType === '') && Math.abs(typed.length - previous.length) === 1 && /^[\d,.]*$/.test(typed);
+    const regroup = invalid === undefined && value !== null && previous.includes(',') &&
+      (inputType?.startsWith('delete') || (inputType === 'insertText' && data !== null && /^\d$/.test(data)) || singleEdit);
     const candidate = regroup ? typed.replaceAll(',', '') : typed;
     if (amountError(candidate, allowNegative)) {
       setInvalid(typed);
