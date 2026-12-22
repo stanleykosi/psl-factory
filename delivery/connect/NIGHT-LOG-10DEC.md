@@ -224,3 +224,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 21 Dec 19:26 Builder opened #445 (Schedules opens on the FL5 stations, plain holds linked to Setup, the confirm records the account maps review, Setup report checks left unset for PSL, P38 mapping view; API 1.153.0). Decided: merged main into it (only a BUILD-LOG conflict, kept both entries). Merge on green.
 - 21 Dec 19:36 Merged #445 on green (22/22).
 - 21 Dec 19:53 Production on 1.153.0 (#445). Decided: left the report checks unset (PSL business values). Decided: one builder for P40–P43 (P42 blocks clearing the maps review). Merge on green.
+- 22 Dec 15:28 The laptop slept overnight (woke 15:20). The P40–P43 builder's test run froze with 12 files changed and none committed. Told it to restart its tests and open the PR.
