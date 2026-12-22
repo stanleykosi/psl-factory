@@ -761,10 +761,10 @@ class FinanceRulesSetupTests(TestCase):
         self.assertEqual(out['status'], 'complete', out['findings'])
         by_line = {r['source_line']: r for r in out['rows']}
         # Other Staff Cost splits 20/10/30/40 by direct salary share
-        self.assertEqual(by_line['L5']['allocations'], {'baas': '200', 'core-banking': '400', 'it-services': '100', 'saas': '300'})
+        self.assertEqual(by_line['L5']['allocations'], {'baas': '200.00', 'core-banking': '400.00', 'it-services': '100.00', 'saas': '300.00'})
         self.assertEqual(by_line['L5']['basis']['method'], 'salary_weighted')
         # OPEX splits 50/5/15/30 by Victoria's fixed weights
-        self.assertEqual(by_line['L6']['allocations'], {'baas': '500', 'core-banking': '300', 'it-services': '50', 'saas': '150'})
+        self.assertEqual(by_line['L6']['allocations'], {'baas': '500.00', 'core-banking': '300.00', 'it-services': '50.00', 'saas': '150.00'})
         self.assertTrue(out['conservation']['staff_cost']['conserved'])
         self.assertTrue(out['conservation']['opex']['conserved'])
         # Without direct staff costs, salary_weighted holds cleanly instead of fabricating weights
