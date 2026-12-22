@@ -337,9 +337,8 @@ def sync_tenant(tenant, synthetic, *, first_case_id=None):
 
     if current_set(tenant, synthetic) is None:
         return {}
-    cases = list(Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('pk'))
-    if first_case_id is not None:
-        cases.sort(key=lambda item: (0 if item.pk == first_case_id else 1, item.pk))
+    # Keep first_case_id for existing callers. Every trigger must take project locks in the same order.
+    cases = Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('pk')
     results = {}
     for case in cases:
         config = sync_safely(case)
@@ -352,7 +351,7 @@ def membership_saved(sender, instance, **kwargs):
     if kwargs.get('raw'):
         return
     case = Case.objects.only('tenant', 'synthetic').get(pk=instance.case_id)
-    sync_tenant(case.tenant, case.synthetic, first_case_id=instance.case_id)
+    sync_tenant(case.tenant, case.synthetic)
 
 
 def staff_rows(case, values):

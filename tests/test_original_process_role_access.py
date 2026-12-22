@@ -409,6 +409,12 @@ class OriginalProcessRoleAccessTests(TestCase):
         milestone = f['handoff'].milestone
         for role in ('pmo_head', 'pmo_member'):
             self.client.force_login(roles[role])
+            options = self.client.get(f'/api/v1/projects/{work.case_id}/milestones/completions')
+            if role == 'pmo_head':
+                self.assertEqual(options.status_code, 200, options.content[:400])
+                self.assertTrue(options.json()['can_attach_pdf'])
+            else:
+                self.assertEqual(options.status_code, 403, options.content[:400])
             project = self.client.get(f'/api/v1/projects/{work.case_id}/milestones')
             self.assertEqual(project.status_code, 200, project.content[:400])
             completions = [row for section in project.json()['sections'] for row in section['items']]

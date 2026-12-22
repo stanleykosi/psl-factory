@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from adapters.quickbooks_online import MANAGED
+
 
 class NativeReadHelperTests(unittest.TestCase):
     def setUp(self):
@@ -20,7 +22,9 @@ class NativeReadHelperTests(unittest.TestCase):
         self.Evidence.objects.filter.return_value.first.return_value = self.evidence
         self.Audit.objects.filter.return_value.exists.return_value = True
         self.settings = SimpleNamespace(SECRET_KEY='synthetic-key', READINESS_SECRET_REFS={'secret:qbo':{'env':'SYNTHETIC_TEST_ONLY'}})
-        self.ns = dict(Evidence=self.Evidence, Audit=self.Audit, ValidationError=ValueError,
+        self.connection = Mock()
+        self.connection.ready.return_value = False
+        self.ns = dict(MANAGED=MANAGED, intuit_connection=self.connection, Evidence=self.Evidence, Audit=self.Audit, ValidationError=ValueError,
                        hashlib=hashlib,hmac=hmac,json=json,os=os,settings=self.settings,PREFIX='ledger.qbo.')
         exec(compile(ast.Module(body=functions,type_ignores=[]),str(path),'exec'), self.ns)
 
@@ -38,13 +42,19 @@ class NativeReadHelperTests(unittest.TestCase):
         self.Evidence.objects.filter.return_value.first.return_value = None
         with self.assertRaises(ValueError): self.ns['authentic']('case',3,'qbo_native_intent')
 
+    def test_managed_pin_uses_case_connection_generation(self):
+        value = {'credential_ref': MANAGED}
+        self.connection.managed_row.return_value = ({}, SimpleNamespace(generation=7))
+        self.assertEqual(self.ns['credential_pin']('case', value), '7')
+        self.connection.managed_row.assert_called_once_with('case', value)
+
     def test_keyed_rotation_and_missing_secret(self):
         value = {'credential_ref':'secret:qbo'}
         with patch.dict(os.environ, {'SYNTHETIC_TEST_ONLY':'synthetic-one'}):
-            first = self.ns['credential_pin'](value)
+            first = self.ns['credential_pin']('case', value)
         with patch.dict(os.environ, {'SYNTHETIC_TEST_ONLY':'synthetic-two'}):
-            second = self.ns['credential_pin'](value)
+            second = self.ns['credential_pin']('case', value)
         self.assertNotEqual(first, second)
         self.assertNotIn('synthetic', first)
         with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(ValueError): self.ns['credential_pin'](value)
+            with self.assertRaises(ValueError): self.ns['credential_pin']('case', value)

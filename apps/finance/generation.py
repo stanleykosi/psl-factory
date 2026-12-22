@@ -224,9 +224,9 @@ class Run:
         self.layout.set(sheet,addr,value/scale if value is not None else None)
 
     def check(self,title,left,right,action):
-        delta = money(left-right) if left is not None and right is not None else None
-        self.result['checks'].append(dict(label=title,difference=delta,
-            passed=delta is not None and not Decimal(delta),action=action))
+        delta = left - right if left is not None and right is not None else None
+        self.result['checks'].append(dict(label=title,difference=money(delta),
+            passed=delta == 0,action=action))
 
     def calculate(self):
         from .report_statements import statements

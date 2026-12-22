@@ -6,15 +6,17 @@ organisation's templates; a member cannot change them. PSL's office address is p
 `record_organisation_address` for one that exists.
 """
 import re
-from io import StringIO
+from io import BytesIO, StringIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from apps.core.models import Case
 from apps.core.services import add_evidence
@@ -32,6 +34,27 @@ def run(command, *args):
     out = StringIO()
     call_command(command, *args, stdout=out)
     return out.getvalue()
+
+
+class TemplateArchiveTests(SimpleTestCase):
+    def test_office_templates_enforce_member_and_size_budgets_and_rewind(self):
+        from apps.documents import template_uploads
+
+        for suffix, main in [('docx', 'word/document.xml'), ('xlsx', 'xl/workbook.xml')]:
+            stream = BytesIO()
+            with ZipFile(stream, 'w', ZIP_DEFLATED) as archive:
+                archive.writestr('[Content_Types].xml', b'a' * 1000)
+                archive.writestr(main, b'b' * 1000)
+            upload = SimpleUploadedFile('template.' + suffix, stream.getvalue())
+            self.assertEqual(len(template_uploads.fingerprint(upload)), 64)
+            for key, cap in [('MAX_MEMBERS', 1), ('MAX_MEMBER_BYTES', 999), ('MAX_EXPANDED_BYTES', 1999)]:
+                with patch.object(template_uploads, key, cap), self.assertRaises(ValidationError):
+                    template_uploads.fingerprint(upload)
+                self.assertEqual(upload.tell(), 0)
+            with ZipFile(stream, 'a') as archive, self.assertWarns(UserWarning):
+                archive.writestr(main, b'other')
+            with self.assertRaises(ValidationError):
+                template_uploads.fingerprint(SimpleUploadedFile(upload.name, stream.getvalue()))
 
 
 class OrganisationTemplatesTests(TestCase):
