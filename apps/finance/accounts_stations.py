@@ -116,7 +116,7 @@ def notes_of(run):
         groups.setdefault(line, []).append(row['amount'])
     notes = [{'name': name, 'accounts': len(values), 'total': total(values), 'unknown': sum(v is None for v in values)} for name, values in sorted(groups.items())]
     from . import month_books
-    read = month_books.read_of(run) if run else None
+    read = month_books.read_of(run) if getattr(run, 'source', None) else None
     if read is not None:
         profit = {month_books.account_key(a) for a in read.payload['accounts'] if a['type'] in month_books.PROFIT_TYPES}
         for note in notes:
