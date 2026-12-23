@@ -333,7 +333,7 @@ def month_activity(run, line):
         return None
     index = int(read.period[5:7]) - 1
     accounts = {account_key(a): a for a in read.payload['accounts']}
-    nothing = {a['id'] for a in no_postings(read.payload)}
+    nothing = no_postings(read.payload)
 
     def of(row):
         if row['origin'] != 'import':  # a reporting adjustment is already the month's own

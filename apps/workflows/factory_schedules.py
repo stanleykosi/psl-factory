@@ -369,7 +369,7 @@ def returned_income_review(schedule):
 
 @transaction.atomic
 def resubmit_returned_row(actor, work_id, expected, case_expected, target, return_id, row_key, relationship):
-    from .factory_execution import require_control
+    from .factory_execution import can_control, require_control
     from .factory_progress import set_progress
 
     if any(type(value) is not int or value < 1 for value in (work_id, expected, case_expected, target, return_id)):
@@ -422,6 +422,7 @@ def duplicate_rows(schedule):
 @transaction.atomic
 def resolve_duplicates(actor, work_id, expected, case_expected, target, choices, proof_id, reason):
     from .factory import access
+    from .factory_execution import can_control
     from .factory_progress import set_progress
 
     work = Work.objects.select_for_update(of=('self',)).select_related('case', 'actor', 'source_head').get(
