@@ -45,8 +45,12 @@ def build(data, view, *, review_sheets=None):
     headings = {}
     if view.get('not_in'):
         # The workbook opens with what is missing, before any figure.
-        layout.row(NOT_IN, 1, ['What is not in yet', 'What the report does instead', 'Who supplies it'], True)
-        for n, item in enumerate(view['not_in'], 2):
+        top = 1
+        if view.get('provisional'):
+            layout.row(NOT_IN, 1, ['Provisional: approved with the items below not in'], True)
+            top = 2
+        layout.row(NOT_IN, top, ['What is not in yet', 'What the report does instead', 'Who supplies it'], True)
+        for n, item in enumerate(view['not_in'], top+1):
             layout.row(NOT_IN, n, [item['what'], item['instead'], item['who']])
     for figure in view['figures']:
         sheet, address = figure['source'].rsplit('!', 1)
@@ -86,7 +90,7 @@ def build(data, view, *, review_sheets=None):
             layout.heading.add((sheet, 2))
 
     review = 'Finance review'
-    layout.row(review, 1, [review, view['period'], view['state'], 'Version '+str(view['version']),
+    layout.row(review, 1, [review, view['period'], view['state']+(', provisional' if view.get('provisional') else ''), 'Version '+str(view['version']),
                            view['sha256'], EXPORT_FORMAT], True)
     layout.row(review, 2, ['Source values', 'Reviewed amounts and generated totals', 'NGN', 'Private Finance copy'])
     layout.row(review, 3, ['Check','Description','Difference','Result','Follow-up'], True)

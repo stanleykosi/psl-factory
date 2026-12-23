@@ -56,6 +56,9 @@ export async function mappedAccounts(case_id: string, period: string | null, map
   expectResponse(total === null || rows.length === total);
   return rows;
 }
+/** The Finance Lead's one press: use the books' figures shown on the card (the pin says which) and prepare the draft. */
+export const draftWithBooks = (case_id: string, period: string, kind: Kind, pin: string) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/draft/{kind}', { params: { path: { case_id, period, kind }, ...csrfHeader }, body: { pin } }));
 export const hubRemind = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/remind', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 export type Report = Awaited<ReturnType<typeof report>>;

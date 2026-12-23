@@ -12,7 +12,7 @@ from django.db import transaction
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_inputs as inputs
-from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
+from .report_models import ReportEdition, ReportLedgerReading, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
 RULES = 'listed-gaps/v1'
@@ -23,6 +23,8 @@ TOTAL_NOTE = 'Total from QuickBooks, split not in yet'
 REGISTER_NOTE = 'Depreciation is what QuickBooks has recorded. The fixed asset register is not in yet.'
 MAPPED_NOTE = 'Only the accounts mapped to this unit. Amounts not given to a unit are listed apart.'
 UNSPLIT = 'Not split yet'
+# the ways a figure says it waits for a listed input; anything else beside a figure is a problem, not a gap
+WAITING = ('Not in yet · waiting for', 'Can’t be worked out yet · waiting for', 'Can’t be worked out yet · a month is missing a part')
 # (what is missing, who supplies it), in the order the list shows them
 WORDS = {
     'sales': ('Sales by customer and product', 'Finance'),
@@ -135,6 +137,16 @@ def arrived(case, row):
         if setup_split(case, [row.period]):
             have.add('split')
     return [key for key in waiting if key in have]
+
+
+def books_changed(row):
+    """Whether a later read of the month shows other accounts than the read this version took its books figures from."""
+    used = ReportLedgerSource.objects.filter(batch_id__in=row.result.get('input_ids', {}).values()).select_related('reading')
+    for source in used:
+        latest = ReportLedgerReading.objects.filter(case_id=row.case_id, period=row.period, lane=source.reading.lane).order_by('-pk').first()
+        if latest and latest.payload.get('accounts') != source.reading.payload.get('accounts'):
+            return True
+    return False
 
 
 def split_mark(case, period):

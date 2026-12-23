@@ -327,7 +327,9 @@ def _listing(conversation, request, question, key):
                  'Choose a number to retrieve the signed copy.']
     for i, row in enumerate(saved[:6], 1):
         status = reports.status(row)
-        lines.append(f'{i}. {TITLES[row.kind]} · {month_label(row.period)} · {_label(row.case)} · v{row.version} · {SAVED[status]}')
+        saved_as = SAVED[status] + (', provisional' if status == 'approved' and ReportAction.objects.filter(
+            edition_id=row.pk, action='approved', payload__provisional=True).exists() else '')
+        lines.append(f'{i}. {TITLES[row.kind]} · {month_label(row.period)} · {_label(row.case)} · v{row.version} · {saved_as}')
         options.append(dict(case_id=str(row.case_id), period=row.period, kind=row.kind, edition=row.pk, status=status))
     if len(saved) > 6:
         lines.append('I’m showing six. Ask for a specific month to narrow the list.')
@@ -777,11 +779,15 @@ def _findings(view, *, already_shown=''):
     return '\n'.join(issues)
 
 
+def _not_in(view):
+    return '; '.join(f"{item['what']} ({item['who']} supplies it)" for item in view['not_in'])
+
+
 def _edition(case, request, key, view, question='', previous=None, *, refreshing=False, message=''):
     kind = view['kind']
     state = _anchor(_context(request, key, 'edition'), view)
     title = f"{TITLES[kind]} · {month_label(view['period'])}"
-    status = SAVED[view['state']]
+    status = SAVED[view['state']] + (', provisional' if view.get('provisional') else '')
     if not view['current']:
         return Reply('A newer version is available. Ask for the latest figures before taking action.',
                      title=title, status='Superseded', suggestions=['Show my latest reports'])
@@ -825,7 +831,10 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
             if decision:
                 lines.append('Returned for changes · ' + decision['note'])
             suggest.append('Retry preparation')
-        if view['state'] == 'approved':
+        if view.get('provisional'):
+            lines.append('Finance approved this version as provisional. Not in it: ' + _not_in(view)
+                         + '. The download is that private copy.')
+        elif view['state'] == 'approved':
             lines.append('The download is the private copy Finance approved.')
         else:
             lines.append('The download is a working copy. Approval is still outstanding.')
@@ -986,7 +995,8 @@ def _changed():
 def _review_info(view):
     """Answer permission and status questions without collecting a note or initiating a decision."""
     if view['state'] == 'approved':
-        return 'Finance has already approved this version.'
+        return ('Finance has already approved this version as provisional. Not in it: ' + _not_in(view) + '.'
+                if view.get('provisional') else 'Finance has already approved this version.')
     allowed = set(view['allowed'])
     if 'approved' in allowed:
         return ('You can approve this version or return it for changes. I’ll ask for your reason and '
@@ -1059,14 +1069,18 @@ def _review(conversation, case, request, previous, key, question, view):
                      state=state, title=DECISIONS[action], status='Note needed', links=links,
                      sources=sources, suggestions=['Cancel'])
     state.update(stage='confirm', note=note)
+    as_provisional = action == 'approved' and view.get('approve_as') == 'provisional'
+    heading = 'Approve as provisional' if as_provisional else DECISIONS[action]
     metrics = [metric(label, report_answers.display(f['amount']), f['source'])
                for label, f in workbook.headlines(view['kind'], view['figures'])
                if f['amount'] is not None and not view['stale']][:3]
     phrase = language.CONFIRM[action]
     extra = '\nApproval will also save and verify a private Excel copy.' if action == 'approved' else ''
+    if as_provisional:
+        extra += '\nThis approves it as provisional. Not in yet: ' + _not_in(view) + '.'
     return Reply(f'{target}\n\n{_findings(view)}\n\nYour note · {note}{extra}\n\n'
                  f'Reply “{phrase}” to record this decision, or “Cancel” to leave the report unchanged.',
-                 state=state, title=DECISIONS[action], status='Your confirmation', links=links,
+                 state=state, title=heading, status='Your confirmation', links=links,
                  sources=sources, metrics=metrics, suggestions=[phrase, 'Cancel'])
 
 

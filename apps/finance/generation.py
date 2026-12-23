@@ -267,6 +267,8 @@ class Run:
                 self.check(inputs.SPECS[k][0],None,None,message)
         self.result['requirements'] = self.checklist()
         if self.kind in gaps_rules.KINDS:
+            # an input that is in but has something wrong with it is not a gap: it holds approval
+            self.result['problems'] = [inputs.SPECS[k][0] for k,items in self.missing.items() if items and self.batches.get(k)]
             keys = {s for s,messages in self.missing.items() if messages}
             if self.kind == 'accounts':
                 keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)

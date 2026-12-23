@@ -128,3 +128,37 @@ it.each([{ id: 41, period: '2025-12' }, { id: 42, period: '2026-01' }])('hides a
   await screen.findByText(/does not match the selected month/);
   expect(screen.queryByText(/Private figures|Update records or workbook|Download Finance copy/)).toBeNull();
 });
+
+it('opens a report with what is not in yet, and an empty figure says which kind of empty it is',async()=>{
+  const figure=(key:string,label:string,amount:string|null,gap='',note?:string)=>({key,section:'Income statement',label,amount,gap,sources:['books'],support:false,...(note?{note}:{})});
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state:'submitted',stale:false,current:true,pin:'p',pending:1,checks:[],allowed:['returned','approved'],approve_as:'provisional',actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,
+    hold:'',
+    not_in:[{key:'pay',what:'HR’s payroll',instead:'Staff costs are the total QuickBooks has recorded.',who:'HR'}],
+    figures:[figure('staff','Staff costs','-200','','Total from QuickBooks, split not in yet'),
+      figure('cash','Cash from operations',null,'Not in yet · waiting for the cash adjustments'),
+      figure('profit','Profit',null,'Can’t be worked out yet · waiting for HR’s payroll')]}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect(await screen.findByText('What’s not in yet')).toBeTruthy();
+  expect(screen.getByText('HR supplies it')).toBeTruthy();
+  const text=()=>document.body.textContent ?? '';
+  expect(text()).toContain('Total from QuickBooks, split not in yet');
+  expect(text()).toContain('Not in yet · waiting for the cash adjustments');
+  expect(screen.getByText('Not in yet')).toBeTruthy();
+  expect(screen.getByText('Can’t be worked out yet')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Approve as provisional'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Approve this version'})).toBeNull();
+  expect(text()).toContain('Approving signs this version as provisional');
+});
+
+it.each([[true,'Provisional'],[false,'Approved']])('calls an approved version provisional only when it was signed with gaps (%s)',async(gaps,word)=>{
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state:'approved',stale:false,current:true,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],reviews:[],versions:[],activity:null,preparation_steps:null,
+    not_in:gaps?[{key:'pay',what:'HR’s payroll',instead:'Total from the books.',who:'HR'}]:[],figures:[],
+    history:[{action:'approved',note:'Checked',at:'2026-12-23T10:00:00Z',key:'',actor:1}],...(gaps?{provisional:true}:{})}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  await screen.findByText('Review history');
+  expect(screen.getAllByText(word as string).length).toBeGreaterThan(0);
+  expect(screen.queryAllByText('Approved as provisional').length).toBe(gaps?1:0);
+  expect(screen.queryByText('What’s not in yet') !== null).toBe(gaps);
+});

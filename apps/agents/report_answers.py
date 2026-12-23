@@ -68,7 +68,7 @@ def reply(view,question,key=''):
         'accounts':('revenue','direct_cost','other_income','overhead','profit'),
         'units':('E4','J4','O4','T4','X14'),'receivables':('ledger','outstanding','due167'),
         'forecast':('B35','C35','D35','E35','F35')}[view['kind']]]
-    text = [f"{TITLES[view['kind']]} · {view['period']} · version {view['version']} · {view['state']}"]
+    text = [f"{TITLES[view['kind']]} · {view['period']} · version {view['version']} · {view['state']}{', provisional' if view.get('provisional') else ''}"]
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
     failed = [c for c in view['checks'] if not c['passed']]

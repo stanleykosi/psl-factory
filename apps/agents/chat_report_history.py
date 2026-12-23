@@ -135,7 +135,8 @@ def handle(conversation, case, request, key):
     file = link('Download signed copy · v' + str(number), f'/api/v1/assistant/turns/{key}/download', True)
     source = dict(label='Finance approval · v' + str(number), url=file['url'],
                   record={'field': 'finance_report_approval', 'pk': approval.pk})
-    return Reply(f'{workspace_name(case)} · {title} · v{number}\n\nFinance approved this workbook on {when}. '
+    return Reply(f'{workspace_name(case)} · {title} · v{number}\n\nFinance approved this workbook '
+                 f"{'as provisional, with some inputs not in, ' if approval.payload.get('provisional') else ''}on {when}. "
                  'I verified the saved copy against its approval record. It preserves the figures at sign-off. '
                  'Later records may differ.', state=target, title=title + ' · v' + str(number),
                  status='Historical signed copy', links=[file], sources=[source],

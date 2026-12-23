@@ -280,6 +280,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/draft/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use the books’ figures and prepare the management accounts or unit draft in one press as Finance Lead */
+        post: operations["finance_reports_draft_with_books"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/edition/{edition_id}": {
         parameters: {
             query?: never;
@@ -7231,6 +7248,7 @@ export interface operations {
                             /** Format: date-time */
                             created: string;
                             sha256: string;
+                            provisional?: boolean;
                         }[];
                         recent: {
                             id: number;
@@ -7243,6 +7261,7 @@ export interface operations {
                             /** Format: date-time */
                             created: string;
                             sha256: string;
+                            provisional?: boolean;
                         }[];
                         checks: {
                             label: string;
@@ -7287,6 +7306,7 @@ export interface operations {
                                 accounts?: number | null;
                                 entries?: number | null;
                                 complete?: boolean;
+                                can_read?: boolean;
                             } | null;
                             changes: {
                                 who: string;
@@ -7306,7 +7326,7 @@ export interface operations {
                                 kind: "input" | "report";
                                 title: string;
                                 /** @enum {string} */
-                                state: "ready" | "needs_you" | "attention" | "waiting_hr" | "with_other" | "in_progress" | "not_started" | "waiting_inputs" | "ready_to_start" | "ready_to_review" | "stopped" | "draft";
+                                state: "ready" | "needs_you" | "attention" | "waiting_hr" | "with_other" | "in_progress" | "not_started" | "waiting_inputs" | "ready_to_start" | "ready_to_review" | "stopped" | "draft" | "can_go_ahead" | "has_gaps";
                                 state_label: string;
                                 /** @enum {string} */
                                 tone: "positive" | "danger" | "warning" | "info" | "neutral";
@@ -7394,7 +7414,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm" | "draft" | "read";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7415,6 +7435,14 @@ export interface operations {
                                         reason: string;
                                     }[];
                                 } | null;
+                                missing?: {
+                                    key: string;
+                                    what: string;
+                                    instead: string;
+                                    who: string;
+                                }[];
+                                from_books?: string[];
+                                pin?: string | null;
                             }[];
                             reports: {
                                 /** @enum {string} */
@@ -7423,7 +7451,7 @@ export interface operations {
                                 kind: "input" | "report";
                                 title: string;
                                 /** @enum {string} */
-                                state: "ready" | "needs_you" | "attention" | "waiting_hr" | "with_other" | "in_progress" | "not_started" | "waiting_inputs" | "ready_to_start" | "ready_to_review" | "stopped" | "draft";
+                                state: "ready" | "needs_you" | "attention" | "waiting_hr" | "with_other" | "in_progress" | "not_started" | "waiting_inputs" | "ready_to_start" | "ready_to_review" | "stopped" | "draft" | "can_go_ahead" | "has_gaps";
                                 state_label: string;
                                 /** @enum {string} */
                                 tone: "positive" | "danger" | "warning" | "info" | "neutral";
@@ -7511,7 +7539,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm" | "draft" | "read";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7532,6 +7560,14 @@ export interface operations {
                                         reason: string;
                                     }[];
                                 } | null;
+                                missing?: {
+                                    key: string;
+                                    what: string;
+                                    instead: string;
+                                    who: string;
+                                }[];
+                                from_books?: string[];
+                                pin?: string | null;
                             }[];
                             ready: {
                                 inputs: number;
@@ -7603,6 +7639,7 @@ export interface operations {
                         /** Format: date-time */
                         created: string;
                         sha256: string;
+                        provisional?: boolean;
                         /** Format: uuid */
                         case_id: string;
                         current: boolean;
@@ -7617,6 +7654,7 @@ export interface operations {
                             trace: string[];
                             gap: string;
                             support: string;
+                            note?: string;
                         }[];
                         checks: {
                             label: string;
@@ -7642,6 +7680,15 @@ export interface operations {
                             step: "evidence" | "calculation";
                             records: string[];
                         }[];
+                        not_in?: {
+                            key: string;
+                            what: string;
+                            instead: string;
+                            who: string;
+                        }[];
+                        hold?: string;
+                        /** @enum {string} */
+                        approve_as?: "provisional";
                     };
                 };
             };
@@ -7686,7 +7733,7 @@ export interface operations {
                     /** Format: binary */
                     file: string;
                     /** @enum {string} */
-                    source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
+                    source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan" | "posted";
                     prior: string;
                     /** @enum {string} */
                     coverage: "complete-for-listed-periods";
@@ -8401,7 +8448,7 @@ export interface operations {
                         pin: string;
                         inputs: {
                             /** @enum {string} */
-                            source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
+                            source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan" | "posted";
                             title: string;
                             help: string;
                             columns: string[];
@@ -8554,6 +8601,7 @@ export interface operations {
                         /** Format: date-time */
                         created: string;
                         sha256: string;
+                        provisional?: boolean;
                         /** Format: uuid */
                         case_id: string;
                         current: boolean;
@@ -8568,6 +8616,7 @@ export interface operations {
                             trace: string[];
                             gap: string;
                             support: string;
+                            note?: string;
                         }[];
                         checks: {
                             label: string;
@@ -8593,6 +8642,15 @@ export interface operations {
                             step: "evidence" | "calculation";
                             records: string[];
                         }[];
+                        not_in?: {
+                            key: string;
+                            what: string;
+                            instead: string;
+                            who: string;
+                        }[];
+                        hold?: string;
+                        /** @enum {string} */
+                        approve_as?: "provisional";
                     };
                 };
             };
@@ -8730,6 +8788,120 @@ export interface operations {
             };
         };
     };
+    finance_reports_draft_with_books: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: number;
+                        /** @enum {string} */
+                        kind: "accounts" | "units" | "receivables" | "forecast";
+                        period: string;
+                        version: number;
+                        name: string;
+                        state: string;
+                        /** Format: date-time */
+                        created: string;
+                        sha256: string;
+                        provisional?: boolean;
+                        /** Format: uuid */
+                        case_id: string;
+                        current: boolean;
+                        stale: boolean;
+                        figures: {
+                            key: string;
+                            label: string;
+                            section: string;
+                            amount: string | null;
+                            basis: string;
+                            source: string;
+                            trace: string[];
+                            gap: string;
+                            support: string;
+                            note?: string;
+                        }[];
+                        checks: {
+                            label: string;
+                            difference: string | null;
+                            passed: boolean;
+                            action: string;
+                        }[];
+                        sheets: string[];
+                        activity: string | null;
+                        pending: number;
+                        allowed: string[];
+                        pin: string;
+                        history: {
+                            action: string;
+                            note: string;
+                            /** Format: date-time */
+                            at: string;
+                            key: string;
+                            actor: number;
+                        }[];
+                        preparation_steps?: {
+                            /** @enum {string} */
+                            step: "evidence" | "calculation";
+                            records: string[];
+                        }[];
+                        not_in?: {
+                            key: string;
+                            what: string;
+                            instead: string;
+                            who: string;
+                        }[];
+                        hold?: string;
+                        /** @enum {string} */
+                        approve_as?: "provisional";
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     finance_reports_report: {
         parameters: {
             query?: never;
@@ -8759,6 +8931,7 @@ export interface operations {
                         /** Format: date-time */
                         created: string;
                         sha256: string;
+                        provisional?: boolean;
                         /** Format: uuid */
                         case_id: string;
                         current: boolean;
@@ -8773,6 +8946,7 @@ export interface operations {
                             trace: string[];
                             gap: string;
                             support: string;
+                            note?: string;
                         }[];
                         checks: {
                             label: string;
@@ -8798,6 +8972,15 @@ export interface operations {
                             step: "evidence" | "calculation";
                             records: string[];
                         }[];
+                        not_in?: {
+                            key: string;
+                            what: string;
+                            instead: string;
+                            who: string;
+                        }[];
+                        hold?: string;
+                        /** @enum {string} */
+                        approve_as?: "provisional";
                     };
                 };
             };
@@ -8862,6 +9045,7 @@ export interface operations {
                         /** Format: date-time */
                         created: string;
                         sha256: string;
+                        provisional?: boolean;
                         /** Format: uuid */
                         case_id: string;
                         current: boolean;
@@ -8876,6 +9060,7 @@ export interface operations {
                             trace: string[];
                             gap: string;
                             support: string;
+                            note?: string;
                         }[];
                         checks: {
                             label: string;
@@ -8901,6 +9086,15 @@ export interface operations {
                             step: "evidence" | "calculation";
                             records: string[];
                         }[];
+                        not_in?: {
+                            key: string;
+                            what: string;
+                            instead: string;
+                            who: string;
+                        }[];
+                        hold?: string;
+                        /** @enum {string} */
+                        approve_as?: "provisional";
                     };
                 };
             };
@@ -9195,6 +9389,7 @@ export interface operations {
                                 name: string;
                                 amount: string;
                             }[];
+                            provisional?: boolean;
                         } | null;
                         generated: string | null;
                         accepted: string | null;

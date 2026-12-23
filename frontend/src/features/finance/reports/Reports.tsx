@@ -144,7 +144,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
       {!!board.recent.length && <Select label="Report history" placeholder="Choose a version" value={String(edition)} onChange={value=>{
         const r = board.recent.find(row => row.id===Number(value));
         setKind(null); if (r) changeMonth(r.period,r.id);
-      }} options={board.recent.map(r=>({value:String(r.id),label:r.period+' · '+names[r.kind]+' · version '+r.version+' · '+r.state}))} />}
+      }} options={board.recent.map(r=>({value:String(r.id),label:r.period+' · '+names[r.kind]+' · version '+r.version+' · '+r.state+(r.provisional ? ', provisional' : '')}))} />}
     </div>
     {kind && <section key={kind} className="fr-section">
       <h2 className="fr-title">{names[kind]}</h2>
