@@ -256,3 +256,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 23 Dec 21:53 Production is back (P64). Opened #472 so browsers that saved the bad redirect recover on refresh (P65); I merge it when green. Decided: leave the ₦0 button on work 51 until #469 is live, then ask the design engineer.
 - 23 Dec 22:07 Merged #472 (requests skip saved redirects, P65) on 13 green checks.
 - 23 Dec 22:15 Reviewed and merged #469 (Schedules finish: P51, P52, P54, P61; 12 green checks). Asked the reports build to prove or rule out P66 (year so far shown as the month).
+- 23 Dec 22:35 Reviewed and merged #471 (Fixed assets review step, P55; 16 green checks). Paused the rest of Fixed assets (P53) to ask the design engineer: build it from QuickBooks, as PSL's own report does, instead of from a register. Told the reports build to show year to date and month side by side, as PSL's report does.
