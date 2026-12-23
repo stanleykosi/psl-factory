@@ -19,6 +19,8 @@ from apps.identity.services import can
 WHY_LIMIT = 500
 NOT_SET = 'PSL to confirm who approves the forecast.'
 ITEM_KEYS = {'key', 'amount', 'expected_on', 'why'}
+ADDED_KEYS = {'key', 'direction', 'what', 'amount', 'expected_on', 'why'}
+ADDED_LIMIT, WHAT_LIMIT = 50, 160
 OPENING_KEYS = {'account', 'amount', 'why'}
 ROLL_KEYS = {'start', 'weeks', 'items'}
 ROLL_ITEM_KEYS = {'key', 'new_date', 'why'}
@@ -62,9 +64,18 @@ def scenario_of(work, actor):
 
 
 def inputs_payload(actor, work, given):
-    items = {i['key']: i for i in scenario_of(work, actor).payload['items']}
-    out, seen = [], set()
-    for row in _rows(given, 'changes', ITEM_KEYS):
+    """What Finance changed on the items, the rows Finance added (the whole list, when sent) and the dates given to items that had none
+    inside the forecast (those are calculated, `apps.finance.month_forecast.apply_inputs`)."""
+    from apps.finance import month_forecast
+
+    scenario = scenario_of(work, actor)
+    months = scenario.payload['months']
+    added = month_forecast.added_rows(scenario)
+    items = {i['key']: i for i in scenario.payload['items'] if i['key'] not in added}
+    if not isinstance(given, dict) or set(given) - {'changes', 'added'}:
+        raise ValidationError('Send the changes you made.')
+    out, seen, scheduled = [], set(), []
+    for row in _rows({k: v for k, v in given.items() if k == 'changes'}, 'changes', ITEM_KEYS):
         key = row.get('key')
         if key not in items or key in seen:
             raise ValidationError('Change each item of the forecast once.')
@@ -82,8 +93,47 @@ def inputs_payload(actor, work, given):
                 change['expected_on'] = on
         if set(change) == {'key', 'why'}:
             raise ValidationError('Each listed item must change its amount or its date.')
-        out.append(change)
-    return {'changes': out}
+        due = items[key]['original_due']
+        if 'expected_on' in change and (due is None or due[:7] not in months):
+            scheduled.append({'key': key, 'expected_on': change.pop('expected_on'), 'was': items[key]['expected_on'], 'why': change['why']})
+        if set(change) != {'key', 'why'}:
+            out.append(change)
+    saved = {'changes': out}
+    if scheduled:
+        saved['scheduled'] = scheduled
+    if 'added' in given:
+        saved['added'] = _added(given['added'], added, months)
+    return saved
+
+
+def _added(rows, current, months):
+    """The rows Finance adds: what it is, money in or out, the amount or not known yet, the date it is expected and why."""
+    if not isinstance(rows, list) or len(rows) > ADDED_LIMIT or any(not isinstance(r, dict) or set(r) - ADDED_KEYS for r in rows):
+        raise ValidationError(f'Add up to {ADDED_LIMIT} rows, each with its own fields.')
+    out, seen = [], set()
+    for row in rows:
+        key, what = row.get('key'), row.get('what')
+        if key is not None and (key not in current or key in seen):
+            raise ValidationError('A row you added earlier is listed once.')
+        seen.add(key)
+        if row.get('direction') not in ('in', 'out'):
+            raise ValidationError('Say whether each row is money in or money out.')
+        if not isinstance(what, str) or not what.strip() or len(what) > WHAT_LIMIT:
+            raise ValidationError(f'Say what each row is (up to {WHAT_LIMIT} characters).')
+        amount = None
+        if row.get('amount') is not None:
+            amount = _amount(row['amount'])
+        on = _day(row.get('expected_on'))
+        if on.isoformat()[:7] not in months:
+            raise ValidationError(f'Choose an expected date inside the forecast, from {_month(months[0])} to {_month(months[-1])}.')
+        kept = {'key': key} if key else {}
+        out.append({**kept, 'direction': row['direction'], 'what': what.strip(), 'amount': amount, 'expected_on': on.isoformat(),
+                    'why': _why(row)})
+    return out
+
+
+def _month(value):
+    return date(int(value[:4]), int(value[5:]), 1).strftime('%B %Y')
 
 
 def opening_payload(actor, work, given):
@@ -251,7 +301,10 @@ def weeks(result):
             rows = [i for i in result['items'] if i['expected_on'] and i['expected_on'][:7] in months
                     and (i['kind'] == 'outflow') == (direction == 'outflow')
                     and (first <= _day(i['expected_on']) <= last or (n == 0 and _day(i['expected_on']) < first))]
-            flow[direction] = Decimal(0) if not rows else total([i['residual'] for i in rows])
+            # a direction nothing is recorded for, and the coverage does not know, is unknown and not 0
+            unrecorded = result['coverage'][direction + 's'] == 'unknown' and not any(
+                (i['kind'] == 'outflow') == (direction == 'outflow') for i in result['items'])
+            flow[direction] = None if unrecorded else Decimal(0) if not rows else total([i['residual'] for i in rows])
         # once a week is unknown every later closing stands on it and stays unknown
         closing = None if closing is None or None in flow.values() else closing + flow['inflow'] - flow['outflow']
         out.append({'week': n + 1, 'from': first.isoformat(), 'to': min(last, end).isoformat(), 'inflow': number(flow['inflow']),

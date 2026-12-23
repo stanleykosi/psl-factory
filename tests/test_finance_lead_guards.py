@@ -25,6 +25,7 @@ from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
 LATEST = import_module('apps.workflows.migrations.0144_finance_lead_reviews_all')
+FORECAST = import_module('apps.workflows.migrations.0146_finance_lead_forecast')
 MONTH_FINISH = import_module('apps.workflows.migrations.0145_ledger_month_reading_finish')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 # Reinstalls the whole schedules guard as 0137 left it (invoice authority), whatever later migrations added.
@@ -57,7 +58,7 @@ def guard(name, case, user, actions):
 
 class FinanceLeadGuardListTests(TestCase):
     def test_the_migration_list_is_the_finance_lead_actions_the_guards_are_called_with(self):
-        self.assertTrue((LEAD_ACTIONS['finance-lead'] & called_actions()).issubset(set(LATEST.FINANCE_LEAD_ACTIONS)))
+        self.assertTrue((LEAD_ACTIONS['finance-lead'] & called_actions()).issubset(set(FORECAST.FINANCE_LEAD_ACTIONS)))
 
     def test_the_migration_reviews_are_the_finance_lead_reviews(self):
         self.assertEqual(set(LATEST.REVIEWS), set(FINANCE_LEAD_REVIEWS))
@@ -66,7 +67,7 @@ class FinanceLeadGuardListTests(TestCase):
         self.assertTrue({'ppe.review', 'finance.review'} <= set(LATEST.PPE_FINANCE_LEAD_ACTIONS))
 
     def test_the_list_holds_only_the_finance_reviews_and_current_policy_reads(self):
-        for action in LATEST.FINANCE_LEAD_ACTIONS:
+        for action in FORECAST.FINANCE_LEAD_ACTIONS:
             if action == 'policy.read' or action in INVOICE_ACTIONS or action in FINANCE_LEAD_REVIEWS:
                 continue
             self.assertNotRegex(action, r'review|policy|publish|approve|decide|accept|record|manage', action)

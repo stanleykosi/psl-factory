@@ -1,0 +1,257 @@
+"""Chidi drafts the month's cash forecast from the books and the issued invoices; Finance adds rows.
+
+Real services and PostgreSQL, the real organisation grant, invoice issue and forecast line. QuickBooks is never called: the month's read is
+stored as the report preparation stores it. Every name and amount is made up.
+"""
+import json
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from apps.core.models import Evidence
+from apps.finance import forecast, intuit_connection as oauth, month_forecast, report_ledger
+from apps.finance.models import FinanceMonthWork, ForecastRun, ForecastScenario
+from apps.finance.report_calculations import period_after, period_start
+from apps.finance.report_models import ReportLedgerReading
+from apps.identity.services import can
+from apps.policy import organisation_rules
+from apps.policy.operator_drafts import draft_operator_policy
+from apps.policy.services import register_reference, transition
+from apps.workflows import factory, factory_forecast
+from apps.workflows.models import FactoryWork
+
+from . import settlement_helpers as settlement
+from . import test_intuit_connection as grants
+from .billing_helpers import evidence, policy
+from .helpers import activate, admit_department, rev, setup_case
+from .obligation_helpers import issue_identified
+
+TODAY = timezone.localdate()
+PERIOD = period_after(TODAY.replace(day=1), -1)
+START = period_start(period_after(period_start(PERIOD), 1))
+CLOSED = START - timedelta(days=1)
+
+
+def account(key, number, name, kind, closing):
+    return dict(id=key, name=name, number=number, unique=True, type=kind, opening=None, closing=closing, monthly=[], journal=None)
+
+
+def books(*, complete=True, savings=None):
+    return dict(period=PERIOD, lane='company', start=PERIOD + '-01', through=(CLOSED if complete else CLOSED - timedelta(days=10)).isoformat(),
+                complete=complete, issues={}, counts=dict(trial=3, accounts=3), sales=[], accounts=[
+                    account('1', '1010', 'Sample operating account', 'Bank', '1000.00'),
+                    account('2', '1020', 'Sample savings account', 'Bank', savings),
+                    account('3', '4000', 'Sample sales', 'Income', '-900.00')])
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class MonthForecastTests(TestCase):
+    def setUp(self):
+        actor, project, coverage, prep, proof = settlement.fixture()
+        self.project, self.coverage = project, coverage
+        self.issue = issue_identified(actor, project, settlement.draft(actor, project, prep), proof)
+        self.admin, self.case = setup_case(username='forecast-owner')
+        self.lead, self.member = admit_department(self.admin, self.case, 'finance-lead', member=True)
+        self.enterContext(patch.dict('os.environ', dict(grants.CFG, PSL_QBO_TENANT=self.case.tenant)))
+        organisation_rules.register(self.admin, self.case, self.admin)
+        self.connection = oauth.IntuitConnection.objects.create(home=self.case, status='connected', configuration=oauth.fingerprint(oauth.options()),
+                                                                refresh_until=timezone.now() + timedelta(days=2))
+        self.configure()
+
+    # --- the rules PSL sets, on made-up terms -------------------------------------------------------------------------------------------
+
+    def configure(self):
+        a, c = self.admin, self.case
+        fixture = json.loads((settings.BASE_DIR / 'fixtures/finance-forecast.json').read_text(encoding='utf-8'))
+        owner = evidence(a, c, 'policy_decision', 'Synthetic explicit forecast policy decision')
+        role = register_reference(a, c.pk, 'forecast:finance-role', 'schema:psl/role-assignment/v1', {'role': 'Finance', 'user_id': self.lead.pk}, owner.pk)
+        activate(a, c, 'D05.role_principal_assignments', [role.ref], owner)
+        policy(a, c, 'D05.decision_action_matrix', {'finance': [
+            {'purpose': p, 'role': 'Finance', 'actions': ['approve', 'return', 'reject'], 'allow_preparer_review': False}
+            for p in ['forecast', 'forecast_rollover', 'forecast_priority']]})
+        oracle = evidence(a, c, 'forecast_oracle', json.dumps(fixture['method']['oracles']))
+        policy(a, c, 'D10.forecast_inclusion_rule_id', dict(fixture['method'], oracle_evidence_id=oracle.pk, opening_max_age_days=1))
+        value = json.loads((settings.BASE_DIR / 'fixtures/factory-forecast.json').read_text(encoding='utf-8'))
+        value.pop('classification')
+        value.update(provider='synthetic_factory_v1', preparer_id=self.lead.pk, executor_id=self.lead.pk)
+        profile = draft_operator_policy(a, c.pk, 'OPS.factory_forecast_execution', value, owner.pk, timezone.now() - timedelta(seconds=1))
+        transition(a, profile.pk, 'validated')
+        transition(a, profile.pk, 'active')
+
+    # --- helpers --------------------------------------------------------------------------------------------------------------------------
+
+    def read(self, data=None):
+        data = data or books()
+        tag = report_ledger.grant(self.lead, self.case)[2]
+        return ReportLedgerReading.objects.create(case=self.case, actor=self.lead, period=data['period'], lane='company', grant=tag, payload=data,
+                                                  fingerprint=report_ledger.fingerprint(self.case, data['period'], 'company', tag, data))
+
+    def card(self, user=None, period=PERIOD):
+        """The forecast card with the ledger checks done (the hub holds the report until then)."""
+        self.client.force_login(user or self.lead)
+        with patch('apps.finance.month_hub.SETTING', {**__import__('apps.finance.month_hub', fromlist=['x']).SETTING,
+                                                       'needs': {'accounts': [], 'units': [], 'receivables': [], 'forecast': []}}):
+            response = self.client.get(f'/api/v1/finance/reports/{self.case.pk}/month/{period}')
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        return next(r for r in response.json()['hub']['reports'] if r['key'] == 'forecast')
+
+    def start(self, user=None, period=PERIOD):
+        self.client.force_login(user or self.lead)
+        return self.client.post(f'/api/v1/finance/reports/{self.case.pk}/month/{period}/hub/forecast/start', {}, content_type='application/json')
+
+    def started(self):
+        response = self.start()
+        self.assertEqual(response.status_code, 200, response.content[:500])
+        return FactoryWork.objects.get(pk=response.json()['work_id'])
+
+    def stations(self, work, user=None):
+        self.client.force_login(user or self.lead)
+        response = self.client.get(f'/api/v1/work/{work.pk}/forecast-stations')
+        self.assertEqual(response.status_code, 200, response.content[:500])
+        return response.json()
+
+    def save_inputs(self, work, payload, user=None):
+        read = self.stations(work)
+        self.client.force_login(user or self.lead)
+        return self.client.post(f'/api/v1/work/{work.pk}/station-record', {'station': 'inputs', 'expected_revision': read['expected_revision'],
+                                'case_revision': read['case_revision'], 'payload': payload}, content_type='application/json')
+
+    def row(self, **changes):
+        return {'direction': 'out', 'what': 'Sample office rent', 'amount': '250', 'expected_on': (START + timedelta(days=9)).isoformat(),
+                'why': 'Due under the sample lease', **changes}
+
+    def run_of(self, work):
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        return ForecastRun.objects.filter(case=self.case).order_by('-pk').first()
+
+    # --- the draft --------------------------------------------------------------------------------------------------------------------------
+
+    def test_the_card_offers_the_start_and_the_draft_comes_from_the_read_and_the_invoices(self):
+        self.read()
+        before = Evidence.objects.count()
+        card = self.card()
+        self.assertEqual((card['state'], card['action']['kind'], card['action']['label']), ('ready_to_start', 'start', 'Start the forecast'))
+        self.assertEqual(card['text'], month_forecast.basis_line(START))
+        self.assertEqual(Evidence.objects.count(), before)   # opening the page writes nothing
+        work = self.started()
+        scenario = ForecastScenario.objects.get(case=self.case)
+        payload = scenario.payload
+        self.assertEqual((payload['as_of'], payload['months']), (START.isoformat(), month_forecast.months(PERIOD)))
+        self.assertEqual(len(payload['months']), 3)
+        self.assertEqual([(o['account'], o['amount'], o['observed_on']) for o in payload['openings']],
+                         [('1010', '1000.00', START.isoformat()), ('1020', None, START.isoformat())])   # no balance stays unknown
+        self.assertEqual((payload['coverage']['outflows'], payload['coverage']['inflows']), ('unknown', 'partial'))
+        self.assertIn(month_forecast.NO_PAYMENTS, payload['coverage']['omissions'])
+        # the project invoice is one item, other money in (a receivable must be on the forecast's own case)
+        refs = [(i['kind'], i['source_ref'], i['issue_id'], i['amount']) for i in payload['items']]
+        self.assertEqual(refs, [('other_inflow', f'invoice:{self.issue.pk}', None, refs[0][3])])
+        self.assertEqual(float(refs[0][3]), float(self.issue.invoice.amount))
+        self.assertEqual(FinanceMonthWork.objects.get(case=self.case, period=PERIOD, input='forecast').work_id, work.pk)
+        run = self.run_of(work)
+        self.assertIsNotNone(run, work.finding)
+        first = run.result['periods'][0]
+        self.assertEqual((first['opening'], first['outflow'], first['closing']), (None, None, None))
+        read = self.stations(work)
+        self.assertEqual(read['basis'], month_forecast.basis_line(START))
+        self.assertEqual([o['label'] for o in read['inputs']['openings']], ['Sample operating account', 'Sample savings account'])
+        self.assertTrue(read['inputs']['items'][0]['label'].startswith(f'Invoice {self.issue.number.number}'))
+        self.assertIsNone(read['inputs']['money_out_known'])
+        self.assertTrue(all(week['outflow'] is None for week in read['weeks']))
+
+    def test_pressing_twice_opens_the_same_work(self):
+        self.read()
+        first = self.start().json()
+        again = self.start().json()
+        self.assertEqual((again['work_id'], again['created']), (first['work_id'], False))
+        self.assertEqual((FactoryWork.objects.filter(definition=factory_forecast.DEFINITION).count(), ForecastScenario.objects.count()), (1, 1))
+        self.assertEqual(self.card()['action']['url'], f'/work/{first["work_id"]}')
+
+    def assert_nothing_recorded(self, response, words):
+        self.assertEqual(response.status_code, 422, response.content[:400])
+        self.assertIn(words, response.content.decode())
+        self.assertFalse(ForecastScenario.objects.exists() or FactoryWork.objects.filter(definition=factory_forecast.DEFINITION).exists())
+        self.assertFalse(Evidence.objects.filter(case=self.case, kind__in=['forecast_opening', 'forecast_input', 'forecast_receivables']).exists())
+
+    def test_a_start_still_in_the_future_is_refused_in_plain_words(self):
+        current = TODAY.strftime('%Y-%m')
+        data = dict(books(), period=current)
+        self.read(data)
+        card = self.card(period=current)
+        self.assertIsNone(card['action'])
+        self.assertIn('This forecast can start on', card['text'])
+        self.assert_nothing_recorded(self.start(period=current), 'This forecast can start on')
+
+    def test_without_a_usable_read_there_is_no_button_and_the_api_refuses(self):
+        card = self.card()
+        self.assertIsNone(card['action'])
+        self.assertIsNone(card['needs'])
+        self.assert_nothing_recorded(self.start(), 'has not read the books')
+        self.read()
+        self.connection.delete()   # QuickBooks switched off
+        self.assertIsNone(self.card()['action'])
+        self.assert_nothing_recorded(self.start(), 'has not read the books')
+
+    def test_a_read_made_before_the_month_closed_is_not_used(self):
+        self.read(books(complete=False))
+        card = self.card()
+        self.assertIsNone(card['action'])
+        self.assertIn('Read the books again', card['text'])
+        self.assert_nothing_recorded(self.start(), 'Read the books again')
+
+    # --- the rows Finance adds -----------------------------------------------------------------------------------------------------------
+
+    def test_added_rows_reach_the_calculation_and_the_earlier_version_stays(self):
+        self.read(books(savings='500.00'))
+        work = self.started()
+        self.run_of(work)
+        saved = self.save_inputs(work, {'changes': [], 'added': [self.row(), self.row(direction='in', what='Sample grant', amount=None)]})
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        self.assertEqual(list(ForecastScenario.objects.order_by('number').values_list('number', flat=True)), [1, 2])
+        run = self.run_of(work)
+        self.assertEqual(run.scenario.number, 2)
+        first = run.result['periods'][0]
+        self.assertEqual((first['opening'], first['outflow']), ('1500', '250'))
+        self.assertIsNone(first['inflow'])   # an added amount that is not known yet stays unknown
+        read = self.stations(work)
+        added = [i for i in read['inputs']['items'] if i['added']]
+        self.assertEqual([(i['label'], i['amount']) for i in added], [('Sample office rent', '250'), ('Sample grant', None)])
+        self.assertIsNotNone(read['inputs_saved'])
+        # sending the same rows again makes no new version; leaving one out removes it
+        keep = {'key': added[0]['key'], **self.row()}
+        both = [keep, {'key': added[1]['key'], **self.row(direction='in', what='Sample grant', amount=None)}]
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': both}).status_code, 200)
+        self.assertEqual(ForecastScenario.objects.count(), 2)
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [keep]}).status_code, 200)
+        self.assertEqual([i['label'] for i in self.stations(work)['inputs']['items'] if i['added']], ['Sample office rent'])
+        self.assertEqual(ForecastScenario.objects.count(), 3)
+
+    def test_an_added_row_outside_the_forecast_or_without_a_reason_is_refused(self):
+        self.read()
+        work = self.started()
+        self.run_of(work)
+        for row in (self.row(expected_on=CLOSED.isoformat()), self.row(why=' '), self.row(what=''), self.row(direction='sideways')):
+            self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [row]}).status_code, 422)
+        self.assertEqual(ForecastScenario.objects.count(), 1)
+
+    # --- who may -------------------------------------------------------------------------------------------------------------------------
+
+    def test_only_the_finance_lead_works_the_forecast_and_she_may_review_her_own(self):
+        for action in ['finance.forecast.capture', 'finance.forecast.calculate', 'finance.forecast.actual', 'finance.forecast.match']:
+            self.assertTrue(can(self.lead, self.case, action), action)
+            self.assertFalse(can(self.member, self.case, action), action)
+        self.assertFalse(can(self.lead, self.case, 'finance.publish'))
+        self.read(books(savings='500.00'))
+        self.assertEqual(self.start(self.member).status_code, 403)
+        self.assertFalse(ForecastScenario.objects.exists())
+        work = self.started()
+        run = self.run_of(work)
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': []}, self.member).status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            forecast.review(self.member, self.case.pk, run.pk, 'Finance', 'approve', None, 'Synthetic review', rev(self.case))
+        review = forecast.review(self.lead, self.case.pk, run.pk, 'Finance', 'approve', None, 'Synthetic review', rev(self.case))
+        self.assertTrue(review.authority['self_review'])

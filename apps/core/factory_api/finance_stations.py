@@ -6,13 +6,14 @@ with the line's exact decimals so the page never adds anything. Unknown stays nu
 disclosure commands are the lines' existing ones (assets, finance-schedule, forecast routes); the one new command is
 POST /work/{id}/station-record, which records that the person checked a station (apps/workflows/finance_line_records).
 """
+from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
-from apps.finance import finding_words, month_books, ppe
+from apps.finance import finding_words, month_books, month_forecast, ppe
 from apps.finance.models import ForecastReview
 from apps.finance.rules import number, total
 from apps.identity.services import can
@@ -386,7 +387,8 @@ def group_sum(items):
     return {'count': len(items), 'known': len(known), 'unknown': len(items) - len(known), 'known_total': dec_sum(known)}
 
 
-def inputs_summary(payload):
+def inputs_summary(payload, labels=None, accounts=None, added=(), own=False):
+    labels, accounts = labels or {}, accounts or {}
     items = payload['items']
     kinds = {'receivable': 'receivable', 'other_inflow': 'other_inflow', 'outflow': 'outflow'}
     groups = {k: group_sum([i for i in items if i['kind'] == k]) for k in kinds}
@@ -398,10 +400,11 @@ def inputs_summary(payload):
         'as_of': payload['as_of'], 'months': payload['months'], 'currency': payload['currency'], 'entity': payload['entity'],
         'receivable': groups['receivable'], 'other_inflow': groups['other_inflow'], 'outflow': groups['outflow'], 'commitments': commitments,
         'money_in_known': dec_sum(money_in), 'money_out_known': dec_sum(money_out), 'net_known': net,
-        'items': [{'key': i['key'], 'kind': i['kind'], 'owner': i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
+        'items': [{'key': i['key'], 'label': labels.get(i['key'], i['key']), 'added': i['key'] in added, 'kind': i['kind'],
+                   'owner': '' if own or i['key'] in added else i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
                    'commitment': i['commitment'], 'uncertainty': i.get('uncertainty'), 'changed': sorted(i.get('was', {})),
                    'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': i.get('why')} for i in items[:100]],
-        'openings': [{'account': o['account'], 'amount': o['amount'], 'observed_on': o['observed_on'], 'changed': 'was' in o,
+        'openings': [{'account': o['account'], 'label': accounts.get(o['account'], o['account']), 'amount': o['amount'], 'observed_on': o['observed_on'], 'changed': 'was' in o,
                       'was_amount': o.get('was', {}).get('amount'), 'why': o.get('why')} for o in payload['openings']],
         'opening_total': dec_sum([o['amount'] for o in payload['openings']]) if all(o['amount'] is not None for o in payload['openings']) else None,
         'accounts': payload['coverage']['accounts'], 'inflows': payload['coverage']['inflows'], 'outflows': payload['coverage']['outflows'],
@@ -413,18 +416,18 @@ GROUP = obj({'count': {'type': 'integer'}, 'known': {'type': 'integer'}, 'unknow
 INPUTS = obj({
     'as_of': TEXT, 'months': array(TEXT, limit=24), 'currency': TEXT, 'entity': TEXT, 'receivable': GROUP, 'other_inflow': GROUP, 'outflow': GROUP,
     'commitments': obj({'reported_commitment': GROUP, 'forecast_only': GROUP}), 'money_in_known': AMOUNT, 'money_out_known': AMOUNT, 'net_known': AMOUNT,
-    'items': array(obj({'key': TEXT, 'kind': TEXT, 'owner': TEXT, 'amount': AMOUNT, 'expected_on': nullable(TEXT), 'original_due': nullable(TEXT),
+    'items': array(obj({'key': TEXT, 'label': TEXT, 'added': BOOLEAN, 'kind': TEXT, 'owner': TEXT, 'amount': AMOUNT, 'expected_on': nullable(TEXT), 'original_due': nullable(TEXT),
                         'commitment': TEXT, 'uncertainty': nullable(TEXT), 'changed': array(TEXT, limit=2), 'was_amount': AMOUNT,
                         'was_expected_on': nullable(TEXT), 'why': nullable(TEXT)}), limit=100),
-    'openings': array(obj({'account': TEXT, 'amount': AMOUNT, 'observed_on': TEXT, 'changed': BOOLEAN, 'was_amount': AMOUNT, 'why': nullable(TEXT)}), limit=100),
+    'openings': array(obj({'account': TEXT, 'label': TEXT, 'amount': AMOUNT, 'observed_on': TEXT, 'changed': BOOLEAN, 'was_amount': AMOUNT, 'why': nullable(TEXT)}), limit=100),
     'opening_total': AMOUNT,
     'accounts': array(TEXT, limit=100), 'inflows': TEXT, 'outflows': TEXT, 'omissions': array(TEXT, limit=100)})
 FORECAST_DECISION = nullable(obj({'verdict': TEXT, 'role': TEXT, 'by': TEXT, 'at': DATETIME, 'note': NOTE}))
 
 
-def unsettled(result, work, carried):
+def unsettled(result, work, carried, labels):
     """Items with an amount still owed (or unknown) after the month's expected date: what a roll would carry, and what was chosen."""
-    return [{'key': i['key'], 'kind': i['kind'], 'residual': i['residual'], 'expected_on': i['expected_on'], 'owner': i['owner'],
+    return [{'key': i['key'], 'label': labels.get(i['key'], i['key']), 'kind': i['kind'], 'residual': i['residual'], 'expected_on': i['expected_on'], 'owner': i['owner'],
              'rolled': forecast_records.rolled_times(work, i['key']), 'carry': carried.get(i['key'])}
             for i in result['items'] if i['residual'] is None or Decimal(i['residual']) > 0]
 
@@ -442,7 +445,7 @@ ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'i
     'review': FORECAST_DECISION, 'method': CONFIRMED, 'lowest': nullable(obj({'month': TEXT, 'closing': AMOUNT})),
     'opening_cost': AMOUNT, 'closing': AMOUNT, 'weeks': array(WEEK, limit=13), 'lowest_week': nullable(obj({'week': {'type': 'integer'}, 'closing': AMOUNT})),
     'release': RELEASE, 'roll': ROLL, 'changes': {'type': 'integer'},
-    'unsettled': array(obj({'key': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT), 'owner': TEXT, 'rolled': {'type': 'integer'},
+    'basis': nullable(TEXT), 'unsettled': array(obj({'key': TEXT, 'label': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT), 'owner': TEXT, 'rolled': {'type': 'integer'},
                             'carry': nullable(CARRY)}), limit=200),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
     'recipients': array(TEXT, limit=100)}),
@@ -461,7 +464,11 @@ def forecast_read(request, work_id):
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
     saved_inputs, saved_opening = records.latest(work, 'inputs'), records.latest(work, 'opening')
     laid = forecast_records.overlaid(scenario.payload, saved_inputs and saved_inputs.data.get('payload'), saved_opening and saved_opening.data.get('payload'))
-    inputs = inputs_summary(laid) if permitted and panel['intake_current'] else None
+    # a forecast Chidi drafted shows the books' account names, invoice numbers and its start; a row Finance added shows Finance's words
+    drafted = month_forecast.drafted(scenario)
+    labels = month_forecast.item_labels(actor, scenario) if permitted else {}
+    added = month_forecast.added_rows(scenario)
+    inputs = inputs_summary(laid, labels, month_forecast.account_labels(scenario) if permitted else {}, added, drafted) if permitted and panel['intake_current'] else None
     result = run.result if permitted and run is not None and stage not in ('source', 'rework') else None
     review = ForecastReview.objects.filter(run=run).select_related('actor').order_by('-pk').first() if result else None
     periods = result['periods'] if result else []
@@ -491,7 +498,8 @@ def forecast_read(request, work_id):
             'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
             'investigated': investigated, 'texts': texts,
-            'header': header(work, scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
+            'basis': month_forecast.basis_line(date.fromisoformat(scenario.payload['as_of'])) if drafted else None,
+            'header': header(work, work.case.title if drafted else scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
             'inputs': inputs, 'inputs_saved': records.said(saved_inputs) and {k: v for k, v in records.said(saved_inputs).items() if k != 'payload'},
             'opening_saved': records.said(saved_opening) and {k: v for k, v in records.said(saved_opening).items() if k != 'payload'},
             'review': {'verdict': review.verdict, 'role': review.role, 'by': name(review.actor), 'at': review.created_at, 'note': review.reason} if review else None,
@@ -499,7 +507,7 @@ def forecast_read(request, work_id):
             'opening_cost': periods[0]['opening'] if periods else None, 'closing': periods[-1]['closing'] if periods else None,
             'weeks': weekly, 'lowest_week': {'week': low_week[0], 'closing': low_week[1]} if low_week else None, 'release': release, 'roll': roll,
             'changes': sum(len((r.data.get('payload') or {}).get('changes', [])) for r in (saved_inputs, saved_opening) if r),
-            'unsettled': unsettled(result, work, carried) if result else [], 'reviewers': [name(actor)] if panel['review_roles'] else [],
+            'unsettled': unsettled(result, work, carried, labels) if result else [], 'reviewers': [name(actor)] if panel['review_roles'] else [],
             'can_record': records.may_record(actor, work, 'inputs'), 'can_review': bool(panel['review_roles']),
             'can_actuals': can(actor, work.case, 'finance.forecast.actual'), 'receipts': sum(len(j.receipts) for j in docs), 'recipients': recipients}
 

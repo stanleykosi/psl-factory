@@ -277,7 +277,9 @@ def calculate(s):
             values={}
             for d in ['inflow','outflow']:
                 rows=[i for i in inputs if direction(i)==d and i['expected_on'] and i['expected_on'][:7]==month]
-                unknown=bool(invalid_actuals) or any(i['residual'] is None for i in rows) or any(direction(i)==d and i['key'] in unscheduled for i in inputs)
+                # No record at all of a direction the coverage does not know is unknown, never 0.
+                unrecorded=v['coverage'][d+'s']=='unknown' and not any(direction(i)==d for i in inputs)
+                unknown=unrecorded or bool(invalid_actuals) or any(i['residual'] is None for i in rows) or any(direction(i)==d and i['key'] in unscheduled for i in inputs)
                 values[d]=None if unknown else sum((decimal(i['residual']) for i in rows),Decimal(0))
             if m:
                 from apps.policy.forecast_validators import chain

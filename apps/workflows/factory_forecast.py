@@ -35,12 +35,14 @@ def source(work, actor=None, current=True):
         value = json.loads(e.body)
     except (TypeError, ValueError):
         raise ValidationError('Typed forecast intake required') from None
-    audit = Audit.objects.filter(case=work.case, actor_id=e.created_by_id, action__in=['factory.forecast_intake', 'factory.forecast_source'], data={'evidence_id':e.pk, 'sha256':e.sha256}).first()
+    audit = Audit.objects.filter(case=work.case, actor_id=e.created_by_id, action__in=['factory.forecast_intake', 'factory.forecast_source', 'factory.forecast_rows'], data={'evidence_id':e.pk, 'sha256':e.sha256}).first()
     scenario, rows = sources.selection(actor, work.case, value, current=current)
     if not audit or scenario.reference != work.request['scenario_reference']:
         raise ValidationError('Exact native scenario intake provenance required')
     if current:
-        for action in ['case.read', 'finance.read', 'evidence.add', 'factory.start' if audit.action == 'factory.forecast_intake' else 'factory.manage']:
+        # who may have written this intake: the starter, the person who corrects sources, or Finance adding rows on the forecast page
+        wrote = {'factory.forecast_intake': 'factory.start', 'factory.forecast_rows': 'finance.forecast.capture'}.get(audit.action, 'factory.manage')
+        for action in ['case.read', 'finance.read', 'evidence.add', wrote]:
             require(e.created_by, work.case, action)
     return scenario, value
 
