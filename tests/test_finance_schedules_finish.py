@@ -16,6 +16,7 @@ from apps.workflows.models import FactoryWork
 from . import test_finance_schedules_holds as holds
 from . import test_intuit_connection as grants
 from .test_finance_month_books import PERIOD, item
+from .test_finance_rules_setup import chart
 
 Base = holds.SchedulesLineTests
 
@@ -46,11 +47,18 @@ class SchedulesFinishTests(TestCase):
                           bu_tolerance=None)
         self.assertEqual(saved.status_code, 201, saved.content[:400])
 
+    def set_all_maps(self):
+        """The maps with every account placed: a schedule is compared only with a complete mapping."""
+        self.read(chart())
+        version = self.page()['maps']['version']
+        saved = self.save(rule='maps', version=version, period=PERIOD, rows=self.map_rows(self.draft(PERIOD)))
+        self.assertEqual(saved.status_code, 201, saved.content[:600])
+
     def started(self, data):
         """As production: the maps and the source-total check set, the month read, the mapping confirmed and the schedules started."""
         self.unset_controls()
         self.review_rules(self.lead)
-        self.set_maps()
+        self.set_all_maps()
         self.set_check()
         self.read(data)
         saved = self.save(rule='income', version=self.page()['income']['version'], report_line='revenue')
