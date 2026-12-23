@@ -196,6 +196,43 @@ def drafted(scenario):
     return month_books.made_by_chidi(scenario.evidence)
 
 
+# --- months nothing is recorded for -------------------------------------------------------------------------------------------------------
+
+def unrecorded(payload):
+    """{'inflow': [months], 'outflow': [months]}: the months with no row in that direction while its coverage is not complete.
+
+    Such a month is unknown, not 0 (a drafted forecast only: what a supplied file calculates is unchanged). Finance settles it with a row,
+    of ₦0 when she expects nothing."""
+    out = {}
+    for direction in ('inflow', 'outflow'):
+        dated = {i['expected_on'][:7] for i in payload['items']
+                 if (i['kind'] == 'outflow') == (direction == 'outflow') and i['expected_on']}
+        out[direction] = [] if payload['coverage'][direction + 's'] == 'complete' else [m for m in payload['months'] if m not in dated]
+    return out
+
+
+def _listed(values):
+    names = [f'{period_start(value):%B %Y}' for value in values]
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+
+
+def asks(payload, labels):
+    """What Finance still has to say before every month can be known, in plain words."""
+    out = []
+    for item in payload['items']:
+        on = item['expected_on']
+        if on and on < payload['as_of'] and on[:7] not in payload['months']:
+            out.append(f'{labels.get(item["key"], item["key"])} was due on {_day(date.fromisoformat(on))}, before this forecast starts. '
+                       'Give it a new expected date.')
+    missing = unrecorded(payload)
+    for direction, words, row in (('inflow', 'money in', 'a receipt'), ('outflow', 'money out', 'a payment')):
+        if missing[direction]:
+            several = len(missing[direction]) > 1
+            out.append(f'No {words} recorded for {_listed(missing[direction])}. Add {row}{" for each" if several else ""}, or add ₦0 '
+                       f'{"where" if several else "if"} you expect none.')
+    return out
+
+
 # --- the names the pages show -------------------------------------------------------------------------------------------------------------
 
 def added_rows(scenario):

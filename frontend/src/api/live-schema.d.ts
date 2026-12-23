@@ -23421,6 +23421,7 @@ export interface operations {
                         };
                         changes: number;
                         basis: string | null;
+                        asks: string[];
                         unsettled: {
                             key: string;
                             label: string;

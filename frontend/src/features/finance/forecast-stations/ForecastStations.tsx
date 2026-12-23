@@ -177,6 +177,9 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                     rows={groups.map(([name, g]) => [name, g.count, g.unknown, naira(g.total)])}
                   />
                   {live.outflow.count === 0 && inp.outflows === 'unknown' && <Fact tone="held" lead={<strong>{NO_PAYMENTS}</strong>} />}
+                  {st.asks.map((ask) => (
+                    <Fact key={ask} tone="held" lead={<strong>{ask}</strong>} mark="!" />
+                  ))}
                   <ColHead title="Items" note="Change anything · each change needs a reason" />
                   {rows.map((x) => {
                     const { i } = x;
@@ -492,6 +495,9 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
               </>
             )}
             <Figures label="The months" head={['Month', 'Opening', 'In', 'Out', 'Closing']} rows={months.map((m) => [monthWord(m.month), naira(m.opening), naira(m.inflow), naira(m.outflow), naira(m.closing)])} />
+            {st.asks.map((ask) => (
+              <Fact key={ask} tone="held" lead={<strong>{ask}</strong>} mark="!" />
+            ))}
             <FieldRow label="Lowest week" agent="Chidi" whyHeading="why this week." why="The week with the smallest closing cash among the weeks that have a known closing figure.">
               <RowText label="Lowest week">
                 <strong>{st.lowest_week ? `Week ${st.lowest_week.week}` : UNKNOWN}</strong> <span className="fls-aside">{st.lowest_week ? `Closing ${naira(st.lowest_week.closing)}` : ''}</span>

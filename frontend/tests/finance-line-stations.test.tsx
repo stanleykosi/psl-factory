@@ -2,7 +2,7 @@
 // The three Finance lines on the FL4, FL5 and FL8 boards (14 Dec 2026): Fixed assets, Schedules and Cash forecast. The fetch stand-in serves the work
 // item and its tracking (from the work mock's templates) and each line's own read in its live shape, and records the writes. The page draws what the
 // read says and sends what the person pressed; the server checks every press again.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -142,6 +142,7 @@ const LINES: Record<string, Line> = {
         omissions: [],
       },
       basis: null,
+      asks: [],
       inputs_saved: null,
       opening_saved: null,
       review: null,
@@ -499,5 +500,26 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove added row 1' }));
     expect(screen.queryByLabelText('added row 1, what it is')).toBeNull();
     expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('FL8 Cash forecast, months nothing is recorded for', () => {
+  const ask = 'No money out recorded for February 2027. Add a payment, or add ₦0 if you expect none.';
+  const months = [['2026-12', '900', '100'], ['2027-01', null, null], ['2027-02', null, null]].map(([month, closing, outflow]) => ({ month, opening: null, inflow: null, outflow, closing }));
+  it('shows Unknown in the month table with what Finance has to say, never ₦0', async () => {
+    current = { ...LINES.forecast, current: 'review', read: { ...LINES.forecast.read, stage: 'review', inputs_saved: { by: 'A', at: '2026-12-01T09:00:00Z', note: '' }, opening_saved: { by: 'A', at: '2026-12-01T09:00:00Z', note: '' }, asks: [ask] } };
+    const forecast = { work_id: ID, review_roles: [], audience: 'internal', result: { periods: months }, actuals: [], jobs: [], disclosure: null };
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
+    render(
+      <ToastProvider>
+        <LiveWorkItemView id={String(ID)} tab="overview" />
+      </ToastProvider>,
+    );
+    expect((await screen.findAllByText(ask)).length).toBeGreaterThan(0);
+    const table = screen.getByRole('table', { name: 'The months' });
+    const january = within(table).getByRole('row', { name: /Jan 2027/ });
+    expect(within(january).getAllByText('Unknown').length).toBe(4);
+    expect(within(table).queryByText('₦0')).toBeNull();
   });
 });

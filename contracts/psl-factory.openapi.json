@@ -60668,6 +60668,14 @@
                         }
                       ]
                     },
+                    "asks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 200
+                    },
                     "unsettled": {
                       "type": "array",
                       "items": {
@@ -60804,6 +60812,7 @@
                     "roll",
                     "changes",
                     "basis",
+                    "asks",
                     "unsettled",
                     "reviewers",
                     "can_record",

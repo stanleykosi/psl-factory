@@ -5,6 +5,7 @@ stored as the report preparation stores it. Every name and amount is made up.
 """
 import json
 from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.conf import settings
@@ -218,7 +219,8 @@ class MonthForecastTests(TestCase):
         run = self.run_of(work)
         self.assertEqual(run.scenario.number, 2)
         first = run.result['periods'][0]
-        self.assertEqual((first['opening'], first['outflow']), ('1500', '250'))
+        self.assertEqual((Decimal(first['opening']), Decimal(first['outflow'])), (1500, 250))
+        self.assertEqual([p['outflow'] for p in run.result['periods'][1:]], [None, None])
         self.assertIsNone(first['inflow'])   # an added amount that is not known yet stays unknown
         read = self.stations(work)
         added = [i for i in read['inputs']['items'] if i['added']]
@@ -240,6 +242,61 @@ class MonthForecastTests(TestCase):
         for row in (self.row(expected_on=CLOSED.isoformat()), self.row(why=' '), self.row(what=''), self.row(direction='sideways')):
             self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [row]}).status_code, 422)
         self.assertEqual(ForecastScenario.objects.count(), 1)
+
+    # --- months nothing is recorded for -----------------------------------------------------------------------------------------------
+
+    def in_month(self, n):
+        return (period_start(month_forecast.months(PERIOD)[n]) + timedelta(days=9)).isoformat()
+
+    def flows(self, work, key):
+        return [p[key] for p in self.run_of(work).result['periods']]
+
+    def test_one_payment_in_the_first_month_leaves_the_others_unknown_and_nil_settles_one(self):
+        self.read(books(savings='500.00'))
+        with patch('apps.finance.signed_billing.due', return_value=START + timedelta(days=4)):
+            work = self.started()
+        invoice = float(self.issue.invoice.amount)
+        # the invoice falls in the first month: the later months have no money in on record, so they are unknown
+        first_in, *later_in = self.flows(work, 'inflow')
+        self.assertEqual((float(first_in), later_in), (invoice, [None, None]))
+        rent = self.row()
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [rent]}).status_code, 200)
+        self.assertEqual(self.flows(work, 'outflow'), ['250', None, None])
+        closing = self.flows(work, 'closing')
+        self.assertEqual((float(closing[0]), closing[1:]), (1500 + invoice - 250, [None, None]))
+        asks = self.stations(work)['asks']
+        names = [f'{period_start(m):%B %Y}' for m in month_forecast.months(PERIOD)[1:]]
+        self.assertIn(f'No money out recorded for {names[0]} and {names[1]}. Add a payment for each, or add ₦0 where you expect none.', asks)
+        # nothing expected in the second month, both ways: that month is 0 and its closing known; the third stays unknown
+        nil = [self.row(what=f'Sample nil {d}', direction=d, amount='0', expected_on=self.in_month(1), why='None expected') for d in ('in', 'out')]
+        saved = self.save_inputs(work, {'changes': [], 'added': [{'key': 'added-1', **rent}, *nil]})
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        self.assertEqual((self.flows(work, 'inflow')[1:], self.flows(work, 'outflow')[1:]), (['0', None], ['0', None]))
+        closing = self.flows(work, 'closing')
+        self.assertEqual((Decimal(closing[1]), closing[2]), (Decimal(closing[0]), None))
+        self.assertIn(f'No money out recorded for {names[1]}. Add a payment, or add ₦0 if you expect none.', self.stations(work)['asks'])
+
+    def test_an_invoice_overdue_before_the_start_asks_for_a_date_and_is_never_nothing(self):
+        self.read(books(savings='500.00'))
+        overdue = CLOSED - timedelta(days=5)
+        with patch('apps.finance.signed_billing.due', return_value=overdue):
+            work = self.started()
+        item = ForecastScenario.objects.get().payload['items'][0]
+        self.assertEqual((item['expected_on'], float(item['amount'])), (overdue.isoformat(), float(self.issue.invoice.amount)))
+        run = self.run_of(work)
+        self.assertEqual([(p['inflow'], p['closing']) for p in run.result['periods']], [(None, None)] * 3)
+        self.assertEqual([i['key'] for i in run.result['items']], [item['key']])
+        read = self.stations(work)
+        self.assertTrue(any('before this forecast starts. Give it a new expected date.' in ask for ask in read['asks']), read['asks'])
+        self.assertTrue(all(week['inflow'] is None for week in read['weeks']))
+        # the new date is calculated
+        change = {'key': item['key'], 'expected_on': self.in_month(0), 'why': 'Customer promised the new date'}
+        self.assertEqual(self.save_inputs(work, {'changes': [change]}).status_code, 200)
+        self.assertEqual(float(self.flows(work, 'inflow')[0]), float(self.issue.invoice.amount))
+
+    def test_a_supplied_forecast_with_complete_coverage_keeps_its_zero_months(self):
+        payload = {'months': ['2027-01', '2027-02'], 'items': [], 'coverage': {'inflows': 'complete', 'outflows': 'partial'}}
+        self.assertEqual(month_forecast.unrecorded(payload), {'inflow': [], 'outflow': ['2027-01', '2027-02']})
 
     # --- who may -------------------------------------------------------------------------------------------------------------------------
 

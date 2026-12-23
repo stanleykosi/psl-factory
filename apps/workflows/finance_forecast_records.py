@@ -301,10 +301,9 @@ def weeks(result):
             rows = [i for i in result['items'] if i['expected_on'] and i['expected_on'][:7] in months
                     and (i['kind'] == 'outflow') == (direction == 'outflow')
                     and (first <= _day(i['expected_on']) <= last or (n == 0 and _day(i['expected_on']) < first))]
-            # a direction nothing is recorded for, and the coverage does not know, is unknown and not 0
-            unrecorded = (result.get('coverage') or {}).get(direction + 's') == 'unknown' and not any(
-                (i['kind'] == 'outflow') == (direction == 'outflow') for i in result['items'])
-            flow[direction] = None if unrecorded else Decimal(0) if not rows else total([i['residual'] for i in rows])
+            # a week touching a month nothing is recorded for in this direction is unknown (only drafted forecasts carry the list)
+            silent = {first.isoformat()[:7], min(last, end).isoformat()[:7]} & set((result.get('unrecorded') or {}).get(direction, ()))
+            flow[direction] = None if silent else Decimal(0) if not rows else total([i['residual'] for i in rows])
         # once a week is unknown every later closing stands on it and stays unknown
         closing = None if closing is None or None in flow.values() else closing + flow['inflow'] - flow['outflow']
         out.append({'week': n + 1, 'from': first.isoformat(), 'to': min(last, end).isoformat(), 'inflow': number(flow['inflow']),

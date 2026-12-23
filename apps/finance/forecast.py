@@ -220,6 +220,7 @@ def record_support(actor,case_id,scenario_id,item_key,previous_id,evidence_id,mo
 
 @observed_fact
 def calculate(s):
+    from . import month_forecast
     case=s.case;v=s.payload;findings=[]
     r=resolve(METHOD,case);c=r.configuration;m=reference_values(c)[0] if r.status=='ACTIVE' else None
     provenance=item_provenance(s)
@@ -272,14 +273,14 @@ def calculate(s):
             # expected and unverified movements in addition to recorded actuals.
             opening = None
             findings.append('Opening for a later forecast month requires reconciliation from the scenario cut-off')
+        # A drafted forecast's month with nothing recorded in a direction is unknown; supplied files calculate as before.
+        silent=month_forecast.unrecorded(v) if month_forecast.drafted(s) else {}
         periods=[]
         for month in v['months']:
             values={}
             for d in ['inflow','outflow']:
                 rows=[i for i in inputs if direction(i)==d and i['expected_on'] and i['expected_on'][:7]==month]
-                # No record at all of a direction the coverage does not know is unknown, never 0.
-                unrecorded=v['coverage'][d+'s']=='unknown' and not any(direction(i)==d for i in inputs)
-                unknown=unrecorded or bool(invalid_actuals) or any(i['residual'] is None for i in rows) or any(direction(i)==d and i['key'] in unscheduled for i in inputs)
+                unknown=month in silent.get(d,()) or bool(invalid_actuals) or any(i['residual'] is None for i in rows) or any(direction(i)==d and i['key'] in unscheduled for i in inputs)
                 values[d]=None if unknown else sum((decimal(i['residual']) for i in rows),Decimal(0))
             if m:
                 from apps.policy.forecast_validators import chain
@@ -299,6 +300,7 @@ def calculate(s):
         'coverage':v['coverage'],'scope':'captured_case_and_explicit_account_inventory_only','full_business_cash_forecast':False,'periods':periods,'items':inputs,'omitted_receivables':omitted,'queues':queues,'findings':findings,
         'actuals':[{'id':a.pk,'direction':a.payload['direction'],'amount':a.payload['amount'],'verified':actual_available(a),'unmatched':unmatched_actual(a,links)} for a in actuals],
         'rollover':v['rollover'],'execution_authorized':False}
+    if silent:result['unrecorded']=silent
     opening_sources=opening_provenance(s)
     if opening_sources is not None:
         manifest['opening_contract']=OPENING_CONTRACT;manifest['opening_provenance']=opening_sources
