@@ -75,7 +75,7 @@ class AssistantSafetyTests(TestCase):
         result.stale = False
         row = _turn_data(result)
         self.assertIs(row['reconciliation_required'], True)
-        self.assertIn(str(turn.pk), row['reconciliation_url'])
+        self.assertIsNone(row['reconciliation_url'])
         self.assertIn('Reconcile', row['reconciliation_summary'])
         result.reconciliation_work_id = 123
         self.assertEqual(_turn_data(result)['reconciliation_url'], '/work/123')

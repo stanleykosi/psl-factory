@@ -1,4 +1,5 @@
 {
+  "regressions_20261223": {"completed": "Fixed the nine reported regressions and added forecast receipt recovery to mandatory CI.", "next": "Verify the locked frontend checks in CI. See BUILD-TESTS.md for local coverage."},
   "final_rescan_20261223": {"completed": "Implemented the 22 final verification fixes on fix/final-rescan-polish. See BUILD-TESTS.md for evidence.", "next": "Run the full locked frontend checks and verify trusted ingress in the target environment."},
   "enterprise_ops_20261222": {"completed": "Phase 2 CI, migration serialization, worker monitoring, runtime hardening and request observability on fix/audit-p2-ops.", "next": "Verify the Linux and PostgreSQL CI matrix, image builds and Railway runtime. See BUILD-TESTS.md and docs/runbooks/railway.md."},
   "pmo_workflows_audit_20261221": {"completed": "H01-H10 on fix/audit-pmo-p0. See BUILD-TESTS.md for targeted evidence.", "next": "Run the full release suite and review any historical unlinked messages on merged Support cases."},

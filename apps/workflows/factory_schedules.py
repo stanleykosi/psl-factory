@@ -1,6 +1,7 @@
 """Selected F12/F13 native preparation. Finance owns treatment, inclusion and reviews."""
 import hashlib,json,re
 from datetime import timedelta
+from decimal import Decimal
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Q
@@ -38,6 +39,7 @@ HOLD_WORDS = {
     'parent_line_missing': 'The accounting note has no line for this report line.',
     'income_rule_unconfigured': 'The income schedule rule is not set up yet. PSL to confirm.',
     'inventory_rule_unconfigured': 'The schedule inventory rule is not set up yet. PSL to confirm.',
+    'month_amount_unknown': 'QuickBooks has no profit and loss figure for the month on an account in this line, so the month\'s income is not known.',
     'native_workbook_missing': 'The workbook is not attached.',
     'workbook_coverage_partial': 'The workbook does not claim to cover every schedule.',
 }
@@ -48,7 +50,12 @@ def finding_words(result):
     words=[]
     for code in result['findings']:
         key,_,k=code.partition(':')
-        if key=='child_parent_difference':
+        if key=='child_parent_difference' and result.get('parent_basis'):
+            child,parent=result.get('child_total'),result.get('converted_parent')
+            # Sales are credit entries; said as money earned.
+            money=lambda v:('-' if Decimal(v)>0 else '')+'₦'+format(abs(Decimal(v)),',.2f')
+            words.append('The breakdown rows add up to '+money(child)+' but '+result['parent_label'][0].lower()+result['parent_label'][1:]+' is '+money(parent)+', a difference of ₦'+format(abs(Decimal(child)-Decimal(parent)),',.2f')+', more than is allowed. Correct the breakdown amounts or the treatment of a row so they add up.' if None not in (child,parent) else 'The breakdown rows cannot be compared because the income for the month is not known.')
+        elif key=='child_parent_difference':
             child,parent,gap=result.get('child_total'),result.get('converted_parent'),result.get('child_residual')
             known=None not in (child,parent,gap)
             words.append('The breakdown rows add up to '+child+unit+' but the parent is '+parent+unit+', a difference of '+gap+unit+', more than is allowed. Correct the breakdown amounts or the treatment of a row so they add up to the parent.' if known else 'The breakdown rows cannot be added up to the parent because an amount is not known.')
@@ -202,11 +209,56 @@ def settled(w):
     p=pending(w)
     if p and not has_receipt(p):raise ValidationError('Reconcile original planning response first')
 
+def corrector(actor,case,definition,action):
+    """Who may replace a line's source (P61). Someone who controls factory work corrects it as before (False). Otherwise only a person who
+    could have started this line on this project and holds its preparing action, recorded as an intake of their own (True)."""
+    from apps.core.factory_api.intake import start_projects
+    from apps.identity.services import can
+    from .factory import access
+    if can(actor,case,'factory.manage'):
+        access(actor,case,'factory.manage',definition);return False
+    access(actor,case,'factory.start',definition);require(actor,case,action)
+    if not start_projects(actor,definition).filter(pk=case.pk).exists():raise PermissionDenied('You cannot change this work.')
+    return True
+
+
+def may_correct(actor,case,definition,action):
+    try:corrector(actor,case,definition,action);return True
+    except (ValidationError,PermissionDenied):return False
+
+
+def newer_source(work,actor):
+    """What a held schedule can be drawn again from: the latest confirmed mapping and the latest records of its month, or the same ones
+    when it was compared with the year so far. None when there is nothing to change. Nothing anyone recorded is altered."""
+    from apps.finance import month_books
+    data,e,parent,_=source(work,actor,False)
+    s=schedule(work)
+    if s is not None and s.result['status']=='ready':return None
+    parent_id=data['parent_id']
+    if parent is not None:
+        latest=month_books.latest_mapping(work.case,parent.result['period'])
+        if latest and month_books.is_current(latest) and not month_books.unconfirmed(work.case,latest):parent_id=latest.pk
+    period=e_period(e) or (parent.result['period'] if parent else None)
+    evidence_id=e.pk
+    for row in work.case.evidence.filter(kind=e.kind,pk__gt=e.pk).order_by('-pk')[:20]:
+        if e_period(row)==period and not restricted(row):evidence_id=row.pk;break
+    changed=(parent_id,evidence_id)!=(data['parent_id'],data['evidence_id'])
+    if not changed and not native.stale_comparison(s):return None
+    month=month_books.month_label(period) if period else 'the month'
+    return {'label':'Use the newer records' if changed else f'Compare {month} again',
+            'source':{'kind':data['kind'],'parent_id':parent_id,'evidence_id':evidence_id,'payload':data['payload'] if evidence_id==e.pk else None}}
+
+
+def e_period(evidence):
+    try:return str(json.loads(evidence.body).get('period') or '')[:7] or None
+    except (ValueError,TypeError,AttributeError):return None
+
+
 @transaction.atomic
 def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payload,reason):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
-    access(actor,w.case,'factory.manage',DEFINITION);c=lock_case(actor,w.case_id,'evidence.add',case_expected);w.case=c
+    own=corrector(actor,w.case,DEFINITION,'schedules.prepare');c=lock_case(actor,w.case_id,'evidence.add',case_expected);w.case=c
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active schedule work')
     settled(w);analysis.note(reason);old=source(w,actor,False)[0];new=inputs(actor,c,kind,parent_id,evidence_id,payload)[0]
     if kind!=w.request['kind']:raise ValidationError('Correction must retain native work kind')
@@ -216,12 +268,24 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
             if not s:raise ValidationError('No prepared output')
             native.current(s)
         except (ValidationError,PermissionDenied):pass
-        else:raise ValidationError('Current target awaits human review or has already been reviewed; do not rebuild that wait')
-    before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.schedules_source');w.status='ready';w.finding='';w.revision+=1;w.save()
+        else:
+            if not native.stale_comparison(s):raise ValidationError('Current target awaits human review or has already been reviewed; do not rebuild that wait')
+    before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.schedules_intake' if own else 'factory.schedules_source');w.status='ready';w.finding='';w.revision+=1;w.save()
     event(actor,c,'factory.schedules_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason)
     from .factory_progress import wake_waiting
     wake_waiting(w.pk)
     return w
+
+
+def redraw_before_confirming(actor, work_id):
+    """Kept even when the confirmation that follows is refused: where the rules now give other figures, the page needs the new draft."""
+    from apps.finance import month_books
+    from .factory import access
+    w=Work.objects.select_related('case','source_head','actor').filter(pk=work_id,definition=DEFINITION).first()
+    if not w:return
+    access(actor,w.case,'factory.start',DEFINITION)
+    data,_,parent,_=source(w,actor,False)
+    if data['kind']=='income' and parent:month_books.redraw_if_changed(actor,w.case,parent.result['period'])
 
 
 @transaction.atomic
@@ -253,8 +317,8 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
                               'again, then confirm.')
     keys=month_books.countable(parent,read) if fingerprint else []
     # Counting adopts the month's newest draft, so it pins the mapping on the page; confirming alone also needs that to be the newest.
-    current = parent if keys else FinanceRun.objects.filter(case=w.case, kind='mapping', result__period=parent.result['period']).order_by('-pk').first()
-    if not current or current.pk != parent.pk or reviewed != month_books.mapping_review(current):
+    current = parent if keys else month_books.latest_mapping(w.case, parent.result['period'])
+    if not current or reviewed != month_books.mapping_review(current):
         raise ValidationError(stale)
     target=parent
     if keys:
@@ -268,7 +332,7 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
                                   'Check the month on the monthly reports page.')
         w.case.refresh_from_db(fields=['revision'])
     elif fingerprint:raise ValidationError('These accounts are already counted. Refresh the schedule.')
-    elif not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):
+    elif current.pk==parent.pk and not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):
         raise ValidationError('The account maps are already confirmed.')
     try:made=month_books.confirm(actor,w.case,parent.result['period'],month_books.mapping_review(target) if keys else reviewed)
     except month_books.MappingChanged:
@@ -305,7 +369,7 @@ def returned_income_review(schedule):
 
 @transaction.atomic
 def resubmit_returned_row(actor, work_id, expected, case_expected, target, return_id, row_key, relationship):
-    from .factory_execution import require_control
+    from .factory_execution import can_control, require_control
     from .factory_progress import set_progress
 
     if any(type(value) is not int or value < 1 for value in (work_id, expected, case_expected, target, return_id)):
@@ -317,7 +381,8 @@ def resubmit_returned_row(actor, work_id, expected, case_expected, target, retur
     require_control(actor, work)
     case = native.locked(actor, work.case_id, 'schedules.prepare', case_expected)
     work.case = case
-    for action in ('factory.manage', 'schedules.report', 'evidence.add'):
+    corrector(actor, case, DEFINITION, 'schedules.prepare')
+    for action in ('schedules.report', 'evidence.add'):
         require(actor, case, action)
     if work.revision != expected or work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
         raise ValidationError('Open the current returned schedule before submitting a correction.')
@@ -341,7 +406,8 @@ def resubmit_returned_row(actor, work_id, expected, case_expected, target, retur
     event(actor, case, 'finance.schedule_returned_row_corrected', work=work.pk, previous_schedule=current.pk,
           return_review=returned.pk, row=row_key, previous_relationship=selected['relationship'],
           relationship=relationship, current_source=revised.source_head_id)
-    set_progress(actor, revised.pk, revised.revision, True)
+    if can_control(actor, revised):
+        set_progress(actor, revised.pk, revised.revision, True)
     return revised
 
 
@@ -356,11 +422,12 @@ def duplicate_rows(schedule):
 @transaction.atomic
 def resolve_duplicates(actor, work_id, expected, case_expected, target, choices, proof_id, reason):
     from .factory import access
+    from .factory_execution import can_control
     from .factory_progress import set_progress
 
     work = Work.objects.select_for_update(of=('self',)).select_related('case', 'actor', 'source_head').get(
         pk=work_id, definition=DEFINITION)
-    access(actor, work.case, 'factory.manage', DEFINITION)
+    corrector(actor, work.case, DEFINITION, 'schedules.prepare')
     case = lock_case(actor, work.case_id, 'schedules.prepare', case_expected)
     require(actor, case, 'schedules.report')
     work.case = case
@@ -389,7 +456,8 @@ def resolve_duplicates(actor, work_id, expected, case_expected, target, choices,
                       dict(body, rows=updated_rows), reason)
     event(actor, case, 'finance.schedule_duplicates_resolved', work=work.pk, previous_schedule=target,
           current_source=revised.source_head_id, evidence=proof.pk, choices=choices)
-    set_progress(actor, revised.pk, revised.revision, True)
+    if can_control(actor, revised):
+        set_progress(actor, revised.pk, revised.revision, True)
     return revised
 
 

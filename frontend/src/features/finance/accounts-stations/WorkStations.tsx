@@ -326,7 +326,7 @@ export function Budget({ s, commands, send, phone, references, problem }: Props)
       work={
         <>
           <p className="st-line" style={{ minHeight: 0 }}>
-            Add the budget file and the approval behind it. Chidi checks the file’s rows and compares them with the notes by name. A line with no matching note has no actual and is never shown as 0. Differences are in naira.
+            Add the budget file and the approval behind it. Chidi checks the file’s rows and compares them with the notes by name, using the month’s own income and costs. A line with no matching note has no actual and is never shown as 0. Differences are in naira.
           </p>
           <ColHead title="The budget" note={rec ? saved(rec) : 'Read from the file'} />
           <FieldRow label="Budget file" why={<p>A CSV with the columns entity, period, scope, bu, metric, amount, currency and unit. The original file is kept as it came.</p>}>

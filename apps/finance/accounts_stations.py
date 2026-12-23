@@ -136,15 +136,32 @@ def balance_of(data):
     return {**parts, 'liabilities_and_equity': other, 'difference': gap}
 
 
-def budget_of(record, notes, period):
-    """The saved budget against the notes by name; a line with no matching note has no actual, never 0."""
+def month_actuals(run, notes):
+    """What each report line added in the month. A mapping drafted from the books carries the trial balance's amounts, which for income and
+    costs are the year so far, so those lines take the month's own activity from the same read. Balance sheet lines, and a mapping a person
+    supplied, keep their note's amount."""
+    from . import month_books
+    actual = {n['name']: n['total'] for n in notes}
+    read = month_books.read_of(run) if run else None
+    if read is None:
+        return actual
+    profit = {month_books.account_key(a) for a in read.payload['accounts'] if a['type'] in month_books.PROFIT_TYPES}
+    for name in actual:
+        accounts = [r['account'] for r in run.result['rows'] if r['origin'] == 'import' and r.get('report_line') == name]
+        if accounts and all(a in profit for a in accounts):
+            actual[name] = month_books.month_activity(run, name)['amount']
+    return actual
+
+
+def budget_of(record, run, notes, period):
+    """The month's budget against the month's actual, by name; a line with no matching note has no actual, never 0."""
     if record is None:
         return None
     budget = FinanceBudget.objects.filter(pk=record.data['budget']).first()
     if budget is None:
         return None
     rows = []
-    actual = {n['name']: n['total'] for n in notes}
+    actual = month_actuals(run, notes)
     for row in budget.rows:
         if row.get('scope') != 'company' or row.get('period') != period:
             continue
@@ -242,7 +259,7 @@ def read(actor, work, observed=None):
         'notes': notes, 'adjustments': adjustments_of(work, source, ids) if source else [],
         'available_adjustments': list(FinanceAdjustment.objects.filter(source=source).order_by('pk').values_list('pk', flat=True)) if source else [],
         'balance': balance_of(balance) if balance else None,
-        'budget': budget_of(records['budget'], notes, period), 'breakdown': breakdown_of(breakdown) if breakdown else None,
+        'budget': budget_of(records['budget'], run, notes, period), 'breakdown': breakdown_of(breakdown) if breakdown else None,
         'publish_ready': why is None, 'publish_why_not': why,
     }
 

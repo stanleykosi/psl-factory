@@ -2,7 +2,7 @@
 // The three Finance lines on the FL4, FL5 and FL8 boards (14 Dec 2026): Fixed assets, Schedules and Cash forecast. The fetch stand-in serves the work
 // item and its tracking (from the work mock's templates) and each line's own read in its live shape, and records the writes. The page draws what the
 // read says and sends what the person pressed; the server checks every press again.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -82,6 +82,7 @@ const LINES: Record<string, Line> = {
       no_postings_total: 0,
       no_postings_words: 'No postings in QuickBooks this month',
       confirm: null,
+      correction: null,
       stage: 'preparation',
       investigated: true,
       texts: {},
@@ -133,17 +134,19 @@ const LINES: Record<string, Line> = {
         money_out_known: '30500000.00',
         net_known: '12500000.00',
         items: [
-          { key: 'INV-0042', kind: 'receivable', owner: 'Harbourline Fresh Foods Ltd', amount: null, expected_on: '2026-12-18', original_due: '2026-12-10', commitment: 'none', uncertainty: null, ...NOT_CHANGED },
-          { key: 'INV-0043', kind: 'receivable', owner: 'Kora Logistics', amount: '41000000.00', expected_on: '2026-12-20', original_due: '2026-12-15', commitment: 'none', uncertainty: null, ...NOT_CHANGED },
-          { key: 'RENT-JAN', kind: 'outflow', owner: 'Landlord', amount: '30500000.00', expected_on: '2026-12-28', original_due: '2026-12-28', commitment: 'reported_commitment', uncertainty: null, ...NOT_CHANGED },
+          { key: 'INV-0042', label: 'INV-0042', added: false, kind: 'receivable', owner: 'Harbourline Fresh Foods Ltd', amount: null, expected_on: '2026-12-18', original_due: '2026-12-10', commitment: 'none', uncertainty: null, ...NOT_CHANGED },
+          { key: 'INV-0043', label: 'INV-0043', added: false, kind: 'receivable', owner: 'Kora Logistics', amount: '41000000.00', expected_on: '2026-12-20', original_due: '2026-12-15', commitment: 'none', uncertainty: null, ...NOT_CHANGED },
+          { key: 'RENT-JAN', label: 'RENT-JAN', added: false, kind: 'outflow', owner: 'Landlord', amount: '30500000.00', expected_on: '2026-12-28', original_due: '2026-12-28', commitment: 'reported_commitment', uncertainty: null, ...NOT_CHANGED },
         ],
-        openings: [{ account: 'GTBank operating', amount: '18000000.00', observed_on: '2026-12-07', changed: false, was_amount: null, why: null }],
+        openings: [{ account: 'GTBank operating', label: 'GTBank operating', amount: '18000000.00', observed_on: '2026-12-07', changed: false, was_amount: null, why: null }],
         opening_total: '18000000.00',
         accounts: ['GTBank operating'],
         inflows: 'complete',
         outflows: 'complete',
         omissions: [],
       },
+      basis: null,
+      asks: [],
       inputs_saved: null,
       opening_saved: null,
       review: null,
@@ -256,7 +259,7 @@ describe('FL4 Fixed assets, a schedule held for want of an accounting note', () 
   const HELD = {
     stage: 'calculation',
     hold: 'The schedule has to be compared with an accounting note, and none is chosen yet. Choose the accounting note to use.',
-    correction: { register_id: 7, prior_id: null, notes: [{ id: 31, label: 'Mapping notes for PSL Group, 3 Nov 2026' }] },
+    correction: { register_id: 7, prior_id: null, ledger_id: null, newer_version: null, notes: [{ id: 31, label: 'Mapping notes for PSL Group, 3 Nov 2026' }] },
   };
   it('says why in plain words and lets the person choose the note, with a reason, as a correction', async () => {
     await open('ppe', /The schedule is held/, HELD, 'prepare');
@@ -329,7 +332,7 @@ describe('FL5 Schedules, an income schedule that is held before it is prepared',
 
 describe('FL5 Schedules, holds you can act on', () => {
   const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
-  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null };
+  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null, said: null };
   it('confirms the account maps from the held line and posts to the confirmation', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'From QuickBooks', period: 'November 2026' }, holds: [], fixes: [], confirm, schedules: [] });
     expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);
@@ -469,7 +472,7 @@ describe('FL8 Cash forecast', () => {
   });
   it('rolls forward the items the person carries, each with its new date and reason', async () => {
     const roll = { done: null, start: null, weeks: null, can_roll: true, new_version: null, carried: 0 };
-    const unsettled = [{ key: 'INV-0043', kind: 'receivable', residual: '4100000', expected_on: '2026-12-20', owner: 'Kora Logistics', rolled: 2, carry: null }];
+    const unsettled = [{ key: 'INV-0043', label: 'INV-0043', added: false, kind: 'receivable', residual: '4100000', expected_on: '2026-12-20', owner: 'Kora Logistics', rolled: 2, carry: null }];
     await open('forecast', /Roll to the next period|The roll to the next period/, { stage: 'complete', roll, unsettled, weeks: [{ week: 1, from: '2026-12-07', to: '2026-12-13', inflow: '0', outflow: '0', closing: '1' }] }, 'roll');
     fireEvent.click(screen.getByLabelText(/Carry forward/));
     fireEvent.change(screen.getByLabelText('INV-0043, new date'), { target: { value: '2027-01-29' } });
@@ -483,5 +486,63 @@ describe('FL8 Cash forecast', () => {
     await open('forecast', /Chidi’s opening cash/, { inputs_saved: { by: 'Bisi Ade', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');
     expect(screen.getAllByText('PSL to confirm').length).toBeGreaterThan(0);
     expect(screen.getAllByText('₦18,000,000').length).toBeGreaterThan(0);
+  });
+});
+
+describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
+  const inputs = () => LINES.forecast.read.inputs as Record<string, unknown>;
+  const drafted = {
+    basis: 'From 1 December 2026, using the balances at 30 November.',
+    inputs: { ...inputs(), as_of: '2026-12-01', months: ['2026-12', '2027-01', '2027-02'], items: [], outflows: 'unknown', money_out_known: null },
+  };
+  it('says when it starts and that no planned payments are recorded, never ₦0', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, drafted);
+    expect(screen.getAllByText(/From 1 December 2026, using the balances at 30 November/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Chidi has no record of planned payments yet').length).toBeGreaterThan(0);
+    expect(screen.queryByText('₦0')).toBeNull();
+  });
+  it('adds a money-out row with an amount not known yet, holds until it is complete, and removes it', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, drafted);
+    const save = () => screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Add a money in or money out row' }));
+    expect(save().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('added row 1, what it is'), { target: { value: 'Sample office rent' } });
+    fireEvent.click(screen.getByLabelText('Not known yet'));
+    const date = screen.getByLabelText('Sample office rent, expected date');
+    fireEvent.change(date, { target: { value: '10 Dec 2026' } });
+    fireEvent.blur(date);
+    expect(screen.getAllByText('Give a reason for Sample office rent.').length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Sample office rent, why'), { target: { value: 'Due under the lease' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toMatchObject({ station: 'inputs', payload: { changes: [], added: [{ direction: 'out', what: 'Sample office rent', amount: null, expected_on: '2026-12-10', why: 'Due under the lease' }] } });
+  });
+  it('takes a row back out before saving', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, drafted);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a money in or money out row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove added row 1' }));
+    expect(screen.queryByLabelText('added row 1, what it is')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('FL8 Cash forecast, months nothing is recorded for', () => {
+  const ask = 'No money out recorded for February 2027. Add a payment, or add ₦0 if you expect none.';
+  const months = [['2026-12', '900', '100'], ['2027-01', null, null], ['2027-02', null, null]].map(([month, closing, outflow]) => ({ month, opening: null, inflow: null, outflow, closing }));
+  it('shows Unknown in the month table with what Finance has to say, never ₦0', async () => {
+    current = { ...LINES.forecast, current: 'review', read: { ...LINES.forecast.read, stage: 'review', inputs_saved: { by: 'A', at: '2026-12-01T09:00:00Z', note: '' }, opening_saved: { by: 'A', at: '2026-12-01T09:00:00Z', note: '' }, asks: [ask] } };
+    const forecast = { work_id: ID, review_roles: [], audience: 'internal', result: { periods: months }, actuals: [], jobs: [], disclosure: null };
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
+    render(
+      <ToastProvider>
+        <LiveWorkItemView id={String(ID)} tab="overview" />
+      </ToastProvider>,
+    );
+    expect((await screen.findAllByText(ask)).length).toBeGreaterThan(0);
+    const table = screen.getByRole('table', { name: 'The months' });
+    const january = within(table).getByRole('row', { name: /Jan 2027/ });
+    expect(within(january).getAllByText('Unknown').length).toBe(4);
+    expect(within(table).queryByText('₦0')).toBeNull();
   });
 });

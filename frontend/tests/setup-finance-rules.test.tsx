@@ -37,7 +37,10 @@ const LINES = [{ key: 'revenue', label: 'Revenue', needs_unit: true }, { key: 'o
   { key: 'staff_cost', label: 'Staff costs', needs_unit: true }, { key: 'other', label: 'Other income and expenses', needs_unit: true },
   { key: 'asset', label: 'Assets', needs_unit: false }];
 const POOLS = [{ key: 'shared-costs', label: 'Shared costs' }, { key: 'staff-costs', label: 'Staff costs' }];
+const reviewers = { title: 'Who reviews Finance work', anchor: 'finance-reviewers', lead: ['Funke Adebayo'], can_set: false, note: null,
+  rows: [{ key: 'ledger', label: 'Ledger sources', set: true, who: ['Funke Adebayo'] }] };
 const unset = {
+  reviewers,
   organisation: 'psl', can_set: true, set_note: null, connection: { provider: 'QuickBooks' },
   ledger: { ...stamp('Ledger sources', 'ledger-sources'), posted_by: 'All postings in PSL’s QuickBooks', treatment: null, max_age_seconds: null,
     suggested_max_age_seconds: 2678400, ages: [{ seconds: 3600, label: '1 hour' }, { seconds: 86400, label: '1 day' }, { seconds: 2678400, label: '31 days' }],
@@ -308,6 +311,16 @@ describe('Setup › Finance rules', () => {
     expect(screen.queryByRole('button', { name: /^Use these maps/ })).toBeNull();
     expect(screen.getByText('All postings in PSL’s QuickBooks')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/quickbooks-company-all|quickbooks-\d|PSL Group Ltd|Company(?!-wide| level)/);
+  });
+
+  it('lets the Admin name the Finance Lead for every review with no rule, after a second press', async () => {
+    current = { ...set, reviewers: { ...reviewers, can_set: true, rows: [...reviewers.rows, { key: 'schedules', label: 'Schedules', set: false, who: [] }] } };
+    open();
+    const section = await screen.findByRole('region', { name: /^Who reviews Finance work/ });
+    fireEvent.click(within(section).getByRole('button', { name: 'Name the Finance Lead for all missing' }));
+    expect(sent).toEqual([]);
+    fireEvent.click(within(section).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(sent).toEqual([{ rule: 'reviewers', missing: ['schedules'] }]));
   });
 
   it('keeps the treatment already chosen when the rules are saved again', async () => {

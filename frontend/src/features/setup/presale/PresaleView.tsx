@@ -22,10 +22,11 @@ import { readPresale, sendPresale, type PresaleCommand, type PresaleRead, type P
 import './presale.css';
 
 function rolloutWarning(result: PresaleResult) {
-  const { rollout_error, projects_refused } = result;
+  const { rollout_error, projects_given, projects_refused } = result;
   if (!rollout_error && !projects_refused) return null;
+  const applied = `${projects_given} existing project${projects_given === 1 ? '' : 's'} received the update.`;
   const refused = projects_refused ? `${projects_refused} project${projects_refused === 1 ? '' : 's'} refused the update.` : '';
-  return ['Check the pre-sale rollout.', rollout_error, refused].filter(Boolean).join(' ');
+  return ['Check the pre-sale rollout.', applied, rollout_error, refused].filter(Boolean).join(' ');
 }
 
 /** The versions come with this page's own read, whose review buttons follow the shared permission check. */
@@ -36,7 +37,7 @@ const versionSource = (caseId: string, report: (warning: string | null) => void)
   },
   review: async (id, body) => {
     const result = await sendPresale(caseId, { action: 'review', revision: body.case_revision, configuration_id: id, state_id: body.state_id, transition: body.transition });
-    report(rolloutWarning(result));
+    if (body.transition === 'active') report(rolloutWarning(result));
     return result;
   },
 });
@@ -66,7 +67,8 @@ const isSet = (read: PresaleRead) => Boolean(read.in_force && read.in_force.assi
 
 export function stepStatus(read: PresaleRead): { tone: TagTone; label: string } {
   if (!isSet(read)) return { tone: 'waiting', label: 'Not set' };
-  if (read.publication === 'current') return { tone: 'done', label: 'Used for every project' };
+  // Publication confirms the default for new projects, even if some existing projects refused it.
+  if (read.publication === 'current') return { tone: 'done', label: 'Used for new projects' };
   return { tone: 'person', label: 'Not yet used by projects' };
 }
 
@@ -78,13 +80,13 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
     setMessage(text);
     void refresh();
   };
-  const status = stepStatus(read);
+  const status = warning ? { tone: 'waiting' as const, label: 'Rollout incomplete' } : stepStatus(read);
   const set = isSet(read);
   return (
     <div className="setup-page presale-page">
       <h2 className="people-title">Pre-sale decisions</h2>
       {warning && <OutcomeNotice notice={{ tone: 'warning', text: warning }} />}
-      <p className="setup-help">Who hands a received bid to a project manager, and who records whether the bid was won or lost. Set once for the organisation: when a version is put in force, every project uses it, existing and new.</p>
+      <p className="setup-help">Choose who assigns received bids and who records whether a bid was won or lost. Existing projects with their own decisions keep them.</p>
       <Panel head={<span className="presale-head"><span>1. In force</span><Tag tone={status.tone}>{status.label}</Tag></span>} headingLevel={2} className="presale-step">
         <dl className="presale-facts">
           <div><dt>{ASSIGN}</dt><dd>{set ? read.in_force!.assignment_roles.join(', ') : 'Not set'}</dd></div>
@@ -97,7 +99,7 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
       {read.can.draft && (
         <Panel head={<span className="presale-head"><span>2. New version</span></span>} headingLevel={2} className="presale-step">
           <DraftForm caseId={caseId} read={read} onDone={done} />
-          <p className="setup-help">A saved draft changes nothing until it is marked reviewed and put in force. Putting it in force gives it to every project.</p>
+          <p className="setup-help">A saved draft changes nothing until it is marked reviewed and put in force.</p>
           <VersionList
             key={read.revision}
             caseId={caseId}

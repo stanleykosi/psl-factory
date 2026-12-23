@@ -116,12 +116,27 @@ def current(case, period):
             .order_by('source','-version').distinct('source')}
 
 
+MAX_RECORDS = 10_000
+
+
+def row_limit(source):
+    # Include the header and room for one possible settlement declaration.
+    return MAX_RECORDS + (2 if source == 'settlements' else 1)
+
+
+def within_record_limit(source, records):
+    return len(records) <= MAX_RECORDS or (
+        source == 'settlements' and len(records) == MAX_RECORDS + 1
+        and any(row.get('population_complete') for row in records))
+
+
 def read_rows(source, file, raw, *, headings=None):
     headings = headings or columns(source)
     if file.name.lower().endswith('.csv'):
         try:
             rows = []
-            remaining = min(120_000, 10_001 * len(headings))
+            max_rows = row_limit(source)
+            remaining = min(120_000, max_rows * len(headings))
             # A row of millions of commas can exhaust memory inside csv.reader
             # before it yields even one list. Bound the encoded record first.
             record_size = 0
@@ -136,7 +151,7 @@ def read_rows(source, file, raw, *, headings=None):
             for row in csv.reader(lines(), strict=True):
                 record_size = 0
                 remaining -= len(row)
-                if len(row) > len(headings) or remaining < 0 or len(rows) >= 10_001:
+                if len(row) > len(headings) or remaining < 0 or len(rows) >= max_rows:
                     raise ValidationError('Check the column count and the 10,000-record CSV limit.')
                 rows.append(row)
             return rows
@@ -182,7 +197,7 @@ def parse(source,period,file,raw):
     headings = [v.strip().lower() for v in records[0]] if records else []
     # A blank trailing workbook cell and a short CSV header both occur in the original sales template.
     legacy = source=='sales' and headings in (header[:-1],header[:-1]+[''])
-    if (not legacy and headings!=header) or not 2<=len(records)<=10001:
+    if (not legacy and headings!=header) or not 2 <= len(records) <= row_limit(source):
         raise ValidationError('Use the exact headings and 1 to 10,000 rows. For no activity use a dated none record.')
     seen = set()
     parsed = []
@@ -220,9 +235,11 @@ def parse(source,period,file,raw):
         else:
             require(month<=period and (day.year==start.year or source in ('bills','settlements')),
                     'This item is outside the period.')
-        marker = d['reference'].lower() in markers
-        if marker and d['reference'].lower() == 'complete':
-            require(d['date'] == end and not any(row[2:]), 'Confirm coverage with just the month-end date and complete.')
+        reference = d['reference'].lower()
+        declaration = source == 'settlements' and reference == 'complete' and not any(row[2:])
+        marker = reference == 'none' or declaration
+        if declaration:
+            require(d['date'] == end, 'Confirm coverage with just the month-end date and complete.')
             d['reference'] = 'complete'
             d['population_complete'] = True
         elif marker:
@@ -279,6 +296,8 @@ def parse(source,period,file,raw):
                         or (not d['invoice'] and not d['customer'] and d['amount']),
                         'Link a customer and invoice or supply a planned amount, never both.')
         parsed.append(d)
+    if not within_record_limit(source, parsed):
+        raise ValidationError('Use up to 10,000 records for one Finance source.')
     months = {r['date'][:7] for r in parsed if r['reference']=='none'}
     if any(r['date'][:7] in months and r['reference']!='none' for r in parsed):
         raise ValidationError('Remove the none marker from months with records.')
@@ -320,7 +339,7 @@ def replace(actor,case_id,period,source,file,prior,*,new_provenance=False):
 
 def save_batch(actor,case,period,source,before,raw,records):
     """Store an already validated batch under the caller's locked Finance scope."""
-    if not records or len(records) > 10000 or not raw or len(raw) > case_uploads.LIMIT:
+    if not records or not within_record_limit(source, records) or not raw or len(raw) > case_uploads.LIMIT:
         raise ValidationError('Use up to 10,000 records and 5 MB for one Finance source.')
     sha = hashlib.sha256(raw).hexdigest()
     key = digest(['finance-input/v1',str(case.pk),source,period,sha])

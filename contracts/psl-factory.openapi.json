@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.156.0",
+    "version": "1.158.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -58472,6 +58472,17 @@
                                 }
                               ]
                             },
+                            "parent_label": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "additive_total": {
                               "anyOf": [
                                 {
@@ -59537,6 +59548,28 @@
                                 }
                               ]
                             },
+                            "ledger_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "newer_version": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "notes": {
                               "type": "array",
                               "items": {
@@ -59564,6 +59597,8 @@
                           "required": [
                             "register_id",
                             "prior_id",
+                            "ledger_id",
+                            "newer_version",
                             "notes"
                           ],
                           "additionalProperties": false
@@ -59879,6 +59914,210 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "correction": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "source": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "income",
+                                    "inventory"
+                                  ]
+                                },
+                                "parent_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9223372036854775807
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "evidence_id": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9223372036854775807
+                                },
+                                "payload": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "entity": {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                        },
+                                        "period": {
+                                          "type": "string",
+                                          "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                                        },
+                                        "currency": {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                        },
+                                        "report_line": {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                        },
+                                        "source_unit": {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                        },
+                                        "target_unit": {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                        },
+                                        "rows": {
+                                          "type": "array",
+                                          "minItems": 1,
+                                          "maxItems": 100,
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string",
+                                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                              },
+                                              "relationship": {
+                                                "enum": [
+                                                  "disaggregation",
+                                                  "reclassification",
+                                                  "additive"
+                                                ]
+                                              },
+                                              "amount": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string",
+                                                    "maxLength": 64
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "unit": {
+                                                "type": "string",
+                                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                              },
+                                              "source_accounts": {
+                                                "type": "array",
+                                                "maxItems": 100,
+                                                "uniqueItems": true,
+                                                "items": {
+                                                  "type": "string",
+                                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                                }
+                                              },
+                                              "evidence_id": {
+                                                "type": "integer",
+                                                "minimum": 1
+                                              },
+                                              "duplicate_state": {
+                                                "enum": [
+                                                  "not_assessed",
+                                                  "already_represented",
+                                                  "separately_justified"
+                                                ]
+                                              },
+                                              "duplicate_resolution_evidence_id": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": 1
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "adjustment_lines": {
+                                                "type": "array",
+                                                "maxItems": 100,
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$"
+                                                    },
+                                                    "amount": {
+                                                      "type": "string",
+                                                      "maxLength": 64
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "amount"
+                                                  ],
+                                                  "additionalProperties": false
+                                                }
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "relationship",
+                                              "amount",
+                                              "unit",
+                                              "source_accounts",
+                                              "evidence_id",
+                                              "duplicate_state",
+                                              "duplicate_resolution_evidence_id",
+                                              "adjustment_lines"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "entity",
+                                        "period",
+                                        "currency",
+                                        "report_line",
+                                        "source_unit",
+                                        "target_unit",
+                                        "rows"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "parent_id",
+                                "evidence_id",
+                                "payload"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "confirm": {
                       "anyOf": [
                         {
@@ -59914,6 +60153,17 @@
                               "type": "boolean"
                             },
                             "fingerprint": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "said": {
                               "anyOf": [
                                 {
                                   "type": "string",
@@ -59976,6 +60226,7 @@
                             "accounts",
                             "covers_maps",
                             "fingerprint",
+                            "said",
                             "review"
                           ],
                           "additionalProperties": false
@@ -60384,6 +60635,7 @@
                     "no_postings",
                     "no_postings_total",
                     "no_postings_words",
+                    "correction",
                     "confirm",
                     "schedules",
                     "people",
@@ -60793,6 +61045,13 @@
                                     "type": "string",
                                     "minLength": 1
                                   },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "added": {
+                                    "type": "boolean"
+                                  },
                                   "kind": {
                                     "type": "string",
                                     "minLength": 1
@@ -60891,6 +61150,8 @@
                                 },
                                 "required": [
                                   "key",
+                                  "label",
+                                  "added",
                                   "kind",
                                   "owner",
                                   "amount",
@@ -60913,6 +61174,10 @@
                                 "type": "object",
                                 "properties": {
                                   "account": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
                                     "type": "string",
                                     "minLength": 1
                                   },
@@ -60957,6 +61222,7 @@
                                 },
                                 "required": [
                                   "account",
+                                  "label",
                                   "amount",
                                   "observed_on",
                                   "changed",
@@ -61437,12 +61703,35 @@
                     "changes": {
                       "type": "integer"
                     },
+                    "basis": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "asks": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "maxItems": 200
+                    },
                     "unsettled": {
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
                             "type": "string",
                             "minLength": 1
                           },
@@ -61506,6 +61795,7 @@
                         },
                         "required": [
                           "key",
+                          "label",
                           "kind",
                           "residual",
                           "expected_on",
@@ -61567,6 +61857,8 @@
                     "release",
                     "roll",
                     "changes",
+                    "basis",
+                    "asks",
                     "unsettled",
                     "reviewers",
                     "can_record",
@@ -143927,6 +144219,86 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "reviewers": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "lead": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 20
+                        },
+                        "can_set": {
+                          "type": "boolean"
+                        },
+                        "note": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "set": {
+                                "type": "boolean"
+                              },
+                              "who": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "maxItems": 50
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "set",
+                              "who"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 10
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "anchor",
+                        "lead",
+                        "can_set",
+                        "note",
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    },
                     "organisation": {
                       "type": "string",
                       "minLength": 1
@@ -144778,6 +145150,7 @@
                     }
                   },
                   "required": [
+                    "reviewers",
                     "organisation",
                     "can_set",
                     "set_note",
@@ -144862,6 +145235,86 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "reviewers": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "lead": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 20
+                        },
+                        "can_set": {
+                          "type": "boolean"
+                        },
+                        "note": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "set": {
+                                "type": "boolean"
+                              },
+                              "who": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "maxItems": 50
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "set",
+                              "who"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 10
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "anchor",
+                        "lead",
+                        "can_set",
+                        "note",
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    },
                     "organisation": {
                       "type": "string",
                       "minLength": 1
@@ -145713,6 +146166,7 @@
                     }
                   },
                   "required": [
+                    "reviewers",
                     "organisation",
                     "can_set",
                     "set_note",
@@ -145780,6 +146234,29 @@
             "application/json": {
               "schema": {
                 "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rule": {
+                        "const": "reviewers"
+                      },
+                      "missing": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "maxItems": 10,
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "rule",
+                      "missing"
+                    ],
+                    "additionalProperties": false
+                  },
                   {
                     "type": "object",
                     "properties": {

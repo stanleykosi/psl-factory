@@ -22,6 +22,8 @@ MAP_LINE = obj({'key': KEYED, 'label': TEXT, 'needs_unit': BOOLEAN})
 TREATMENT = choice('company', 'direct', 'pool')
 RECORD = obj({'id': ID, 'title': {'type': 'string'}, 'at': DATETIME, 'by': nullable(TEXT)})
 READ = obj({
+    'reviewers': obj({'title': TEXT, 'anchor': TEXT, 'lead': array(TEXT, limit=20), 'can_set': BOOLEAN, 'note': nullable(TEXT),
+                      'rows': array(obj({'key': KEYED, 'label': TEXT, 'set': BOOLEAN, 'who': array(TEXT, limit=50)}), limit=10)}),
     'organisation': TEXT, 'can_set': BOOLEAN, 'set_note': nullable(TEXT),
     'connection': nullable(obj({'provider': TEXT})),
     'ledger': obj({**STAMP, 'posted_by': nullable(TEXT), 'treatment': nullable(obj({'id': ID, 'title': {'type': 'string'}})),
@@ -46,6 +48,7 @@ VERSION = nullable(REVISION)
 ROW = obj({'account': {**TEXT, 'maxLength': 160}, 'line': nullable(KEYED), 'treatment': nullable(TREATMENT), 'unit': nullable({**TEXT, 'maxLength': 40}),
            'pool': nullable(KEYED)}, optional=('pool',))
 SAVE = {'oneOf': [
+    obj({'rule': {'const': 'reviewers'}, 'missing': {**array(KEYED, limit=10), 'minItems': 1}}),
     obj({'rule': {'const': 'ledger'}, 'version': VERSION, 'treatment': nullable(ID),
          'treatment_text': nullable({'type': 'string', 'maxLength': 4000}),
          'max_age_seconds': {'type': 'integer', 'enum': [seconds for seconds, _ in rules.AGES]}}),

@@ -36,6 +36,15 @@ async function getMeError() {
   throw new Error('expected an ApiError');
 }
 
+describe('saved answers', () => {
+  it('no request uses an answer or a redirect the browser saved', async () => {
+    fetchStub.mockImplementation(async () => json(200, meBody));
+    await client.call(client.api.GET('/api/v1/me'));
+    await client.call(client.liveApi.GET('/api/v1/notifications', {}));
+    expect(fetchStub.mock.calls.map(([request]) => request.cache)).toEqual(['no-store', 'no-store']);
+  });
+});
+
 describe('error mapping', () => {
   it.each([
     [401, 'unauthenticated'],

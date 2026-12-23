@@ -1,5 +1,11 @@
 # Actual test execution ledger
 
+## 23 December 2026 - Regression hotfix
+
+Local PostgreSQL 16.15 used a restored test snapshot upgraded from 530 to 536 migrations. The first Django run passed 52 of 54 tests. Both errors were stale forecast fixture revisions after review. All seven forecast recovery tests passed after refreshing the fixture, giving 54 distinct passes across runs. The selection covered chat count recovery, Finance generation, forecast receipt recovery, authoritative forecast absence, assistant safety and pre-sale decisions. QuickBooks used local HTTP socket pairs and synthetic responses. Seven CI planner tests passed. The OpenAPI export matched byte for byte, ten Python files compiled and `git diff --check` passed.
+
+The sandbox denied registry access and npm install approval failed. An isolated copy with byte-identical changed files ran 29 selected tests successfully across four files (180 filtered out) using Vitest 5.1.2, jsdom 16.6.0, Next.js stand-ins and throwing stubs for unused contract mocks. The offline project typecheck exited 2 with 377 diagnostics. The focused typecheck exited 2 with 35 missing Next.js declarations, one missing CSS declaration and three implicit parameters. All eight files parsed and passed limited ESLint 3 checks on transpiled code. The locked Vitest, TypeScript and ESLint checks still require CI.
+
 ## 23 December 2026 - Final verification polish
 
 All 156 distinct targeted backend tests passed across runs. The 60 unit tests passed. Of the first 72 Django tests, three hit a Windows date-format error. After the portability fix all three passed in a 31-test PostgreSQL follow-up, and a final three-test rerun passed. The database runs covered 96 distinct tests on local PostgreSQL with all 536 migrations applied. Provider responses and failures were synthetic. No live provider or Railway verification ran.

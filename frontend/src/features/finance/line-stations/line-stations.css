@@ -74,3 +74,7 @@
   .fls-inline > * { min-width: 100%; }
   .fls-chart { height: 130px; }
 }
+.fls-add { padding: 12px 16px; }
+.fls-added { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--rule-soft); }
+.fls-added__part { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fls-added__part > * { max-width: 100%; }

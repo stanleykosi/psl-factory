@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from apps.core.factory_api.finance_stations import maps_to_confirm
 from apps.core.models import Evidence
-from apps.finance import analysis, books_rules, finding_words, month_books
+from apps.finance import accounts_stations, analysis, books_rules, finding_words, month_books
 from apps.finance.models import FinanceReview, FinanceRun
 from apps.policy.services import reference_values, resolve, transition
 from apps.policy.operator_drafts import draft_operator_policy
@@ -407,3 +407,35 @@ class IncomeAmountWords(SimpleTestCase):
         self.assertEqual(income_amount('1200', 'CHF'), 'CHF 1,200')
         self.assertEqual(income_amount(None, 'NGN'), 'Amount not available')
         self.assertEqual(income_amount('abc', 'NGN'), 'Amount not available')
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class YearSoFarTests(TestCase):
+    """23 Dec 2026: a trial balance gives income and costs for the year so far. Income of 5,000 for the year, 1,000 of it in October; the
+    same for a cost."""
+    base, line = SchedulesLineTests.base, SchedulesLineTests
+    read, url, hub, post, review_rules = line.read, line.url, line.hub, line.post, line.review_rules
+    page, save, draft, map_rows, set_maps, api, read_later = line.page, line.save, line.draft, line.map_rows, line.set_maps, line.api, line.read_later
+    setUp, unset_controls, prepared = line.setUp, line.unset_controls, line.prepared
+
+    def year_books(self):
+        data = setup_tests.chart()
+        for row in data['accounts']:
+            if row['type'] in month_books.PROFIT_TYPES:
+                year = {'1': -5000, '7': 5000}.get(row['id'], 0)
+                row.update(closing=f'{year}.00', monthly=[f'{year * 4 / 45:.2f}'] * 9 + [f'{year / 5:.2f}'])
+        return data
+
+    def test_the_budget_compares_the_month_with_the_month_and_leaves_the_stored_amounts(self):
+        run = FinanceRun.objects.get(pk=self.prepared(data=self.year_books()).pk)
+        by_account = {a['id']: month_books.account_key(a) for a in self.year_books()['accounts']}
+        line = {r['account']: r['report_line'] for r in run.result['rows']}
+        income, cost = line[by_account['1']], line[by_account['7']]
+        notes = accounts_stations.notes_of(run)[0]
+        totals = {n['name']: Decimal(n['total']) for n in notes if n['total'] is not None}
+        self.assertEqual(totals[income], -5000)   # the notes and the stored mapping are the trial balance: the year so far
+        actual = accounts_stations.month_actuals(run, notes)
+        self.assertEqual(Decimal(actual[income]), -1000)
+        self.assertEqual((totals[cost], Decimal(actual[cost])), (5000, 1000))
+        stored = {n['name']: n['total'] for n in notes}
+        self.assertEqual(actual['asset'], stored['asset'])   # a balance sheet line keeps its closing balance (unknown stays unknown)
+        self.assertEqual(run.result, FinanceRun.objects.get(pk=run.pk).result)

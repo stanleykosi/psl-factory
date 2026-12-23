@@ -8,7 +8,7 @@
 .mh .mh-cell h3,.mh .mh-needs strong {margin:4px 0 0;font-size:19px;font-weight:650;letter-spacing:-.02em}
 .mh .mh-cell p,.mh .mh-cell small {margin:0;font-size:14px;color:var(--ink-muted);line-height:1.4}
 .mh .mh-cell .mh-ask {color:var(--ink)}
-.mh-cell>a,.mh-cell>button {margin-top:auto;width:100%;box-sizing:border-box;text-align:center;justify-content:center;min-height:44px}
+.mh-cell>a,.mh-cell>button {margin-top:auto;width:100%;max-width:100%;box-sizing:border-box;text-align:center;justify-content:center;min-height:44px;height:auto;white-space:normal;overflow-wrap:anywhere;padding-block:8px}
 .mh-cell>h3~:is(a,button):not(:last-child) {margin-top:0}
 .mh-progress {display:flex;gap:6px;width:100%;margin-top:4px}
 .mh-progress i {flex:1;height:8px;background:var(--rule-soft)}

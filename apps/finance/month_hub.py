@@ -25,7 +25,8 @@ from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
 
-from . import month_books, register_file, report_gaps, report_inputs, report_ledger, revenue
+from . import reviewers as reviewers_rules
+from . import month_books, month_forecast, register_file, report_gaps, report_inputs, report_ledger, revenue
 from .reports import provisional, read as read_edition, status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
                      PayrollRun, ScheduleReview, ScheduleWork)
@@ -143,8 +144,8 @@ def _discovered(case, period, key):
                 if str(row.payload.get('period_end', ''))[:7] == period]
         field = 'register_reference'
     elif key == 'forecast':
-        refs = [row.reference for row in ForecastScenario.objects.filter(case=case).only('reference', 'payload')
-                if (row.payload.get('months') or [''])[0] == period]
+        refs = [row.reference for row in ForecastScenario.objects.filter(case=case).select_related('evidence').only('reference', 'payload', 'evidence__source')
+                if month_forecast.period_of(row) == period]
         field = 'scenario_reference'
     else:
         return None
@@ -199,6 +200,8 @@ def _chidi(ref, row, inputs):
     return {'ref': ref, 'title': month_books.label(row), 'at': month_books.checked_at(row), 'by': 'Chidi', 'inputs': inputs}
 
 
+# The line's review and the rule that names who does it (apps/finance/reviewers.py).
+REVIEW_RULES = {'ledger': 'ledger', 'schedules': 'schedules', 'ppe': 'assets', 'accounts': 'accounts', 'bu': 'bu'}
 UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
 # 18 Dec 2026: the register is read from an ordinary file; the structured (.json) records stay for engineers.
 ACCEPT = {'ledger': ['.json'], 'ppe': [*register_file.FILES, '.json'], 'schedules': ['.json']}
@@ -263,13 +266,13 @@ def candidates(case, period, key):
         from apps.finance.forecast_workbook import source_ids
         from apps.workflows.factory_forecast_sources import PROTOCOL as FORECAST
         seen = set()
-        for row in ForecastScenario.objects.filter(case=case).select_related('actor').order_by('-number', '-pk')[:30]:
-            if row.reference in seen or (row.payload.get('months') or [''])[0] != period:
+        for row in ForecastScenario.objects.filter(case=case).select_related('actor', 'evidence').order_by('-number', '-pk')[:30]:
+            if row.reference in seen or month_forecast.period_of(row) != period:
                 continue
             seen.add(row.reference)
             payload = row.payload
             ids = sorted({row.evidence_id, *source_ids(row), *(i['evidence_id'] for i in payload['openings'] + payload['items'])})
-            found.append(_choice(f'f{row.pk}', f'Forecast scenario starting {label}, version {row.number}', row.created_at, row.actor,
+            found.append(_choice(f'f{row.pk}', f'Forecast scenario starting {month_label(payload["months"][0])}, version {row.number}', row.created_at, row.actor,
                                  {'value': {'protocol': FORECAST, 'scenario_id': row.pk, 'as_of': payload['as_of'], 'months': payload['months'],
                                             'source_ids': ids, 'template_id': None, 'audience': 'internal'}}))
     elif key == 'units':
@@ -449,7 +452,12 @@ def _review_item(actor, case, key, item, work, row, prepared):
               'message': '', 'reviewer_names': [name(u) for u in team]}
     item['review'] = review
     where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station {station["index"]} of {station["count"]}, {station["name"]}' if station else '')
-    if mine and not own:
+    unnamed = REVIEW_RULES.get(key)
+    if unnamed and reviewers_rules.missing(case, unnamed):
+        review['message'] = 'No one is named to review this yet. ' + reviewers_rules.ASK
+        _set(item, 'attention', 'No reviewer set', review['message'])
+        item['action'] = _action('setup', 'Setup → Finance rules', url=reviewers_rules.URL)
+    elif mine and not own:
         review['message'] = (f'You prepared this on {work.created_at.strftime("%d %b").lstrip("0")}, so you can’t review it.'
                              + (f' {", ".join(reviewers)} can review it.' if reviewers else ''))
         _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'Needs a reviewer', f'Prepared by {prepared}. Needs the review of someone else.')
@@ -625,7 +633,8 @@ def _confirming(actor, case, period, item, run, stations):
     label = month_label(period)
     first = month_books.unconfirmed(case, run)
     need = _need(f'Confirm the account mapping for {label}',
-                 (f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
+                 ((again + ' Check the mapping first.') if (again := month_books.why_again(case, run)) else
+                  f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
                   if first else f'The review of the account maps is not recorded for {label}. Check the mapping, then confirm it so the schedules can start.')
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
                  [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
@@ -798,6 +807,8 @@ def report_item(actor, case, period, key, ready, editions, preparations):
         item['action'] = _action('report', START_WORDS[key], report=0)
         return item
     inputs_for, need = source_for(case, period, key)
+    if inputs_for is None and key == 'forecast' and not need['choices']:
+        return _drafting(actor, case, period, item)
     if inputs_for is None:
         _set(item, 'ready_to_start' if key == 'forecast' else 'not_started', text=need['text'])
         _needing(case, item, need)
@@ -807,6 +818,20 @@ def report_item(actor, case, period, key, ready, editions, preparations):
         item['text'] = 'Starts from the checked ledger balances.'
     item['action'] = _action('start', START_WORDS[key], **({} if may_start(actor, LINE[key]) else
                              {'enabled': False, 'why': 'Your role does not start this. Ask your Lead if you need it.'}))
+    return item
+
+
+def _drafting(actor, case, period, item):
+    """No supplied forecast: Chidi drafts one from the books it read. Without a usable read there is nothing to press."""
+    offered = month_forecast.offer(actor, case, period)
+    if offered is None:
+        _set(item, 'not_started', text=f'Chidi starts this from the books for {month_label(period)}, once it has read them.')
+    elif not offered['ready']:
+        _set(item, 'not_started', text=offered['text'])
+    else:
+        _set(item, 'ready_to_start', text=offered['text'])
+        item['action'] = _action('start', START_WORDS['forecast'], **({} if may_start(actor, LINE['forecast']) else
+                                 {'enabled': False, 'why': NOT_YOURS}))
     return item
 
 
@@ -878,7 +903,19 @@ def start(actor, case_id, period, key, chosen=None):
         books = month_books.offer(actor, case, period, key)
         if books and books['ready']:
             month_books.prepare(actor, case, period, key)
-    inputs, need = source_for(case, period, key, chosen)
+    drafts = key == 'forecast' and chosen is None and not candidates(case, period, key)
+    with transaction.atomic():
+        work = _begin(actor, case, period, key, line, chosen, drafts)
+    intake.progress_result(actor, work, True)
+    return work, True
+
+
+def _begin(actor, case, period, key, line, chosen, drafts):
+    from apps.core.factory_api import intake
+    if drafts:
+        inputs, need = month_forecast.selection_of(month_forecast.prepare(actor, case, period)), None
+    else:
+        inputs, need = source_for(case, period, key, chosen)
     if inputs is None:
         raise ValidationError(need['text'])
     if key == 'schedules' and inputs.get('kind') == 'income' and month_books.needs_confirming(actor, case, FinanceRun.objects.get(pk=inputs['parent_id'])):
@@ -892,11 +929,9 @@ def start(actor, case_id, period, key, chosen=None):
         kwargs['reference'] = intake.derived_reference(case, line, kwargs, handle)
     if line == 'finance-accounts/v1':
         kwargs['stations'] = True
-    with transaction.atomic():
-        work = intake.STARTS[line][0](actor, case_id=case.pk, key=handle, expected=case.revision, **kwargs)
-        _remember(actor, case, period, key, work)
-    intake.progress_result(actor, work, True)
-    return work, True
+    work = intake.STARTS[line][0](actor, case_id=case.pk, key=handle, expected=case.revision, **kwargs)
+    _remember(actor, case, period, key, work)
+    return work
 
 
 def prepare(actor, case_id, period, key):
@@ -919,6 +954,7 @@ def confirm(actor, case_id, period, key, reviewed):
     if key != 'schedules':
         raise ValidationError('Only the account mapping is confirmed here.')
     case = _case(actor, case_id)
+    month_books.redraw_if_changed(actor, case, period)
     return month_books.confirm(actor, case, period, reviewed)
 
 

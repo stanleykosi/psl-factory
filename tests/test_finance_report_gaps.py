@@ -54,6 +54,8 @@ def shared_split(period=PERIOD):
 
 @override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
 class GapCase(LedgerReportCase):
+    period = PERIOD
+
     def setUp(self):
         super().setUp()
         self.rules = {'D06.account_bu_maps': maps_rule(), 'D07.allocation_pool_rules': []}
@@ -79,7 +81,7 @@ class GapCase(LedgerReportCase):
 
     def card(self, key, actor=None):
         self.client.force_login(actor or self.lead)
-        response = self.client.get(f'{self.base}/month/{PERIOD}')
+        response = self.client.get(f'{self.base}/month/{self.period}')
         self.assertEqual(response.status_code, 200, response.content[:300])
         return next(r for r in response.json()['hub']['reports'] if r['key'] == key)
 
@@ -87,7 +89,7 @@ class GapCase(LedgerReportCase):
         self.client.force_login(actor or self.lead)
         pin = pin or self.card(kind)['pin']
         self.client.force_login(actor or self.lead)
-        return self.post(f'{self.base}/month/{PERIOD}/draft/{kind}', pin=pin or 'none')
+        return self.post(f'{self.base}/month/{self.period}/draft/{kind}', pin=pin or 'none')
 
     def draft(self, kind):
         response = self.press(kind)
@@ -235,7 +237,7 @@ class AccountsFromBooks(GapCase):
         card = self.card('accounts')
         self.assertEqual((card['state_label'], card['tone'], [m['key'] for m in card['missing']]),
                          ('Provisional', 'warning', [m['key'] for m in row['not_in']]))
-        history = self.client.get(f'{self.base}/month/{PERIOD}').json()['recent']
+        history = self.client.get(f'{self.base}/month/{self.period}').json()['recent']
         self.assertTrue(next(r for r in history if r['id'] == row['id'])['provisional'])
         response = self.client.get(f"{self.base}/edition/{row['id']}/file")
         self.assertIn('-approved-provisional.xlsx', response['Content-Disposition'])
@@ -322,7 +324,7 @@ class AccountsFromBooks(GapCase):
         card = self.card('accounts')
         self.assertEqual((card['state_label'], card['action']['kind']), ('Waiting on inputs', 'read'))
         self.assertIn('a complete read of January 2026', card['text'])
-        books = self.client.get(f'{self.base}/month/{PERIOD}').json()['hub']['books']
+        books = self.client.get(f'{self.base}/month/{self.period}').json()['hub']['books']
         self.assertTrue(books['can_read'])
         self.read_books()
         pin = self.card('accounts')['pin']
@@ -383,3 +385,43 @@ class UnitsFromBooks(GapCase):
         self.supply('split', '2026-01-01,W,@shared,BaaS,1')
         row = self.draft('units')
         self.assertEqual([self.amount(row, k) for k in ('E11', 'J11')], [50, 0])
+
+
+class TheMonthIsNotTheYearSoFar(GapCase):
+    """Income 5,000 for the year with 1,000 in February, and costs the same; a smaller income makes the profit not zero."""
+    period = '2026-02'
+
+    def setUp(self):
+        super().setUp()
+        self.rules['D06.account_bu_maps'] = maps_rule(self.period)
+
+    def year_books(self):
+        figures = {'301': ('500.00', []), '401': ('-5000.00', ['-4000.00', '-1000.00']), '402': ('-500.00', ['-300.00', '-200.00']),
+                   '501': ('5000.00', ['4000.00', '1000.00']), '502': ('0.00', ['0.00', '0.00']), '503': ('0.00', ['0.00', '0.00']),
+                   '504': ('0.00', ['0.00', '0.00'])}
+        accounts = [account(n, CHART[n][0], closing, '0.00' if n == '301' else None, months=months) for n, (closing, months) in figures.items()]
+        return dict(made_up_books(), period=self.period, through='2026-02-28', accounts=accounts)
+
+    def assert_passing(self, row):
+        self.assertTrue(all(c['passed'] for c in row['checks'] if c['difference'] is not None), row['checks'])
+
+    def test_management_accounts_show_the_month_and_the_year_to_date_apart(self):
+        self.read_books(self.year_books())
+        row = self.draft('accounts')
+        figures = self.figures(row)
+        for key, month, year, previous in [('revenue', 1200, 5500, 4300), ('direct_cost', -1000, -5000, -4000), ('profit', 200, 500, 300)]:
+            self.assertEqual((self.amount(row, key), self.amount(row, 'ytd_' + key), self.amount(row, 'previous_' + key)),
+                             (month, year, previous), key)
+        self.assertEqual((figures['revenue']['section'], figures['ytd_revenue']['section']), ('Month', 'Year to date'))
+        # the balance sheet holds the year's profit, not February's, and balances
+        self.assertEqual(self.amount(row, 'cash48'), 500)
+        self.assert_passing(row)
+
+    def test_the_business_unit_report_shows_the_month_and_the_year_to_date_apart(self):
+        self.read_books(self.year_books())
+        row = self.draft('units')
+        figures = self.figures(row)
+        for key, month, year in [('4', 1200, 5500), ('5', 1000, 5000), ('6', 200, 500), ('14', 200, 500)]:
+            self.assertEqual((self.amount(row, 'X' + key), self.amount(row, 'units_ytd_' + key)), (month, year), key)
+        self.assertEqual(figures['units_ytd_4']['section'], 'Year to date')
+        self.assert_passing(row)

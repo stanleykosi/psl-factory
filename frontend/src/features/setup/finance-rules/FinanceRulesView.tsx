@@ -77,6 +77,7 @@ function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; 
         Every value the Finance lines need before Chidi can start them from the books. Each is PSL’s decision; Chidi never guesses one. Saving makes a new version and keeps the earlier ones.
       </p>
       {read.set_note && <Callout kind="info">{read.set_note}</Callout>}
+      <ReviewersSection caseId={caseId} read={read} done={done} />
       <LedgerSection caseId={caseId} read={read} done={done} />
       <MapsSection caseId={caseId} read={read} done={done} />
       <IncomeSection caseId={caseId} read={read} done={done} />
@@ -96,6 +97,32 @@ function Section({ stamp, children }: { stamp: Stamp; children: ReactNode }) {
       <p className="setup-help">
         {stamp.version !== null ? `Version ${stamp.version}${stamp.set_by ? ` · set by ${stamp.set_by}` : ''}${stamp.set_at ? ` on ${formatDayTime(stamp.set_at)}` : ''}.` : 'Not set yet.'}
       </p>
+    </Panel>
+  );
+}
+
+/** Who reviews each piece of Finance work. The Admin names the Finance Lead for every review with no rule in one press; rules in force are
+ * never changed here. */
+function ReviewersSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+  const who = read.reviewers;
+  const missing = who.rows.filter((r) => !r.set).map((r) => r.key);
+  const [confirming, setConfirming] = useState(false);
+  const { busy, notice, send } = useSave(caseId, done);
+  const lead = who.lead.join(', ');
+  return (
+    <Panel id={who.anchor} headingLevel={2} className="fr-section" bodyClassName="fr-body"
+      head={<span className="fr-head"><span>{who.title}</span><Tag tone={missing.length ? 'neutral' : 'done'}>{missing.length ? 'Not set' : 'Set'}</Tag></span>}>
+      <Facts rows={who.rows.map((r) => [r.label, r.set ? r.who.join(', ') : <span key={r.key} className="fr-notset">No one is named</span>])} />
+      {who.note && <p className="setup-help">{who.note}</p>}
+      {who.can_set && !confirming && <Button onClick={() => setConfirming(true)}>Name the Finance Lead for all missing</Button>}
+      {who.can_set && confirming && (
+        <div className="fr-form fr-inline">
+          <p className="setup-help">{lead} will review {missing.length === 1 ? 'this' : `these ${missing.length}`}, their own work included.</p>
+          <Button busy={busy} onClick={() => void send({ rule: 'reviewers', missing }, 'Reviewers set.')}>Confirm</Button>
+          <Button kind="secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+        </div>
+      )}
+      {notice && <OutcomeNotice notice={notice} />}
     </Panel>
   );
 }

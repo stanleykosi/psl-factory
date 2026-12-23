@@ -12,6 +12,8 @@ import { recordCommand } from '../line-stations/record';
 type Get<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { 'application/json': infer B } } } } } ? B : never;
 export type ForecastRead = Get<'/api/v1/work/{work_id}/forecast-stations'>;
 export type Readback = { st: ForecastRead; forecast: LiveForecast | null };
+/** A row Finance added: `key` is null until it has been saved. */
+export type AddedRow = { id: string; key: string | null; direction: 'in' | 'out'; what: string; amount: string; unknown: boolean; expected_on: string; why: string };
 export type FcStation = 'inputs' | 'opening' | 'review' | 'versions' | 'actuals' | 'roll';
 export const STATIONS: FcStation[] = ['inputs', 'opening', 'review', 'versions', 'actuals', 'roll'];
 export const SAVE_INPUTS = 'forecast-stations.inputs';

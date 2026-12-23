@@ -1,9 +1,10 @@
 """QuickBooks count batches. Synthetic HTTP responses only, including the recovery attempt."""
 from collections import Counter
 from email.message import Message
+from http.client import HTTPResponse
 from io import BytesIO
 import json
-from socket import EAI_AGAIN, EAI_NONAME, gaierror
+from socket import EAI_AGAIN, EAI_NONAME, gaierror, socketpair
 from threading import Event
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -41,6 +42,22 @@ def count(index, value):
 
 
 class BatchBoundaries(SimpleTestCase):
+    def test_http_response_finishes_after_socket_ownership_passes_to_reader(self):
+        request = qb.Request(qb._company_url(COMPANY, 'temporary-auth') + 'query')
+        for framing, body in ((b'Content-Length: 7', b'{"n":1}'),
+                              (b'Transfer-Encoding: chunked', b'4\r\n{"n"\r\n3\r\n:1}\r\n0\r\n\r\n')):
+            for budget in (None, 2):
+                with self.subTest(framing=framing, budget=budget):
+                    reader, writer = socketpair()
+                    with reader, writer, HTTPResponse(reader) as reply, patch.object(qb, 'build_opener') as opener:
+                        writer.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n' + framing + b'\r\n\r\n' + body)
+                        reply.begin()
+                        reader.close()  # urllib releases its socket before returning the response.
+                        opener.return_value.open.return_value = reply
+                        deadline = qb.monotonic() + budget if budget else None
+                        self.assertEqual(qb._json_response(request, deadline=deadline), {'n': 1})
+                        self.assertTrue(reply.isclosed())
+
     def read(self, *responses, single=None):
         names = NAMES if single is None else ('row',)
         codes = Counter()
