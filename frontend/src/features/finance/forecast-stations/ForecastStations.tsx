@@ -199,9 +199,9 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                     );
                   })}
                   <AddedRows rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
-                  {inp.omissions.length > 0 && (
+                  {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
-                      <span className="fls-aside">{inp.omissions.join(' ')}</span>
+                      <span className="fls-aside">{inp.omissions.filter((o) => !o.startsWith(NO_PAYMENTS)).join(' ')}</span>
                     </Fact>
                   )}
                   <Foot>Chidi reads and places; you change what is wrong, with a reason. The source stays as given and your change is kept beside it.</Foot>

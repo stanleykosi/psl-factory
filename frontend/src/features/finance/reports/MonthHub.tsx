@@ -159,7 +159,8 @@ function Glance({ hub, shown, busy, onAct }: { hub: Hub; shown: (HubItem | undef
     } else {
       const blocking = item.holds.find(title => hub.inputs.some(i => i.title === title && i.needs));
       if (blocking) return `Held by the ${blocking.toLowerCase()}`;
-      if (item.state === 'ready' || item.state === 'ready_to_start') return held.length ? 'Not affected' : (item.state === 'ready' ? 'Open the report' : 'Not started');
+      // a forecast still to start says which days it covers
+      if (item.key !== 'forecast' && (item.state === 'ready' || item.state === 'ready_to_start') || (item.key === 'forecast' && item.state === 'ready')) return held.length ? 'Not affected' : (item.state === 'ready' ? 'Open the report' : 'Not started');
     }
     return (item.text.split('. ')[0] ?? '').replace(/\.$/, '');
   };

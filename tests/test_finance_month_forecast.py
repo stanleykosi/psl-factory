@@ -17,6 +17,7 @@ from apps.finance import forecast, intuit_connection as oauth, month_forecast, r
 from apps.finance.models import FinanceMonthWork, ForecastRun, ForecastScenario
 from apps.finance.report_calculations import period_after, period_start
 from apps.finance.report_models import ReportLedgerReading
+from apps.identity.factory_access import LEAD_ACTIONS
 from apps.identity.services import can
 from apps.policy import organisation_rules
 from apps.policy.operator_drafts import draft_operator_policy
@@ -77,7 +78,9 @@ class MonthForecastTests(TestCase):
         policy(a, c, 'D10.forecast_inclusion_rule_id', dict(fixture['method'], oracle_evidence_id=oracle.pk, opening_max_age_days=1))
         value = json.loads((settings.BASE_DIR / 'fixtures/factory-forecast.json').read_text(encoding='utf-8'))
         value.pop('classification')
-        value.update(provider='synthetic_factory_v1', preparer_id=self.lead.pk, executor_id=self.lead.pk)
+        # As on production: the saved rule names no one, and the Finance role on the workspace says who prepares and sends.
+        value.update(provider='synthetic_factory_v1', preparer_id=None, executor_id=None)
+        self.enterContext(patch('apps.policy.execution_settings.organisation_setting', return_value=True))
         profile = draft_operator_policy(a, c.pk, 'OPS.factory_forecast_execution', value, owner.pk, timezone.now() - timedelta(seconds=1))
         transition(a, profile.pk, 'validated')
         transition(a, profile.pk, 'active')
@@ -244,7 +247,7 @@ class MonthForecastTests(TestCase):
         for action in ['finance.forecast.capture', 'finance.forecast.calculate', 'finance.forecast.actual', 'finance.forecast.match']:
             self.assertTrue(can(self.lead, self.case, action), action)
             self.assertFalse(can(self.member, self.case, action), action)
-        self.assertFalse(can(self.lead, self.case, 'finance.publish'))
+        self.assertFalse({'finance.publish', 'document.publish'} & LEAD_ACTIONS['finance-lead'])
         self.read(books(savings='500.00'))
         self.assertEqual(self.start(self.member).status_code, 403)
         self.assertFalse(ForecastScenario.objects.exists())

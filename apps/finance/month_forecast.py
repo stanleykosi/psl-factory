@@ -25,7 +25,6 @@ from . import cash, month_books, report_register, signed_billing
 from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
 from .report_calculations import period_after, period_start
 from .report_models import ReportLedgerReading
-from .rules import number
 
 MONTHS = 3
 LIMIT = 100                      # the forecast's own limit on items and on opening accounts
@@ -34,6 +33,11 @@ INPUT_KIND = 'forecast_input'
 NO_PAYMENTS = 'Chidi has no record of planned payments yet.'
 ONLY_INVOICES = 'Money in covers issued invoices only; other expected money is not included.'
 DIRECTIONS = {'in': 'other_inflow', 'out': 'outflow'}
+
+
+def number(value):
+    """An amount without trailing zeros: the forecast keeps the text, and the page shows it in its input."""
+    return f'{value.normalize():f}'
 
 
 def reference(period):
