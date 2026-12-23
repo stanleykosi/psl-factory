@@ -2873,7 +2873,7 @@ From the dry run on AMG, then the design engineer's revision: plain refusal for 
 
 18 December 2026 (API 1.144.0, same branch). Hub gaps closed. A line starts from a month's source only when exactly one record matches that month (ledger reading, fixed asset register, income detail, accounting source, forecast scenario, published payroll costs); several matches show a pick list with plain names, dates and who added each, and the person picks; none shows the missing record and, for the ledger reading, register and income detail, a file upload in the panel (`POST .../hub/{key}/source`, through `add_evidence` and `ppe.capture`; a file for another month is refused). Start takes an optional `source` chosen from that list. Board 4 "What just changed" lists the last five events (started, finished, reviewed, reminded) from the month links, finished lines and the reminder audit. HR's Start work tile for Payroll shows "{month} · Finance is waiting for this" once Finance has reminded that HR person and nothing is published (HR still needs to be named in the payroll access rule to be offered the line). Boards 2 and 3 show the month as a glance with the item's panel below; board 1 and 4 the full hub.
 
-## 23 December 2026 · Finance starts the month's cash forecast from the books (API 1.155.0, migration `workflows.0147`)
+## 23 December 2026 · Finance starts the month's cash forecast from the books (API 1.156.0, migration `workflows.0147`)
 
 Branch `feature/forecast-start`. The forecast's six stations existed but nothing made a forecast; the hub card led to a page with nowhere to add one.
 
@@ -2881,5 +2881,6 @@ Branch `feature/forecast-start`. The forecast's six stations existed but nothing
 - Station 1: Finance adds and removes money-in and money-out rows. They go into a new version of the scenario (the database requires a calculation's items to equal its scenario's), so earlier versions stay.
 - In a forecast Chidi drafted, a month with nothing recorded in a direction (coverage not complete) is unknown, not 0, and so is every closing from then on; the page says which months and that a ₦0 row settles one. An invoice overdue before the start asks for a new date. Supplied files calculate as before.
 - The Finance Lead role gains `finance.forecast.capture`, `.calculate`, `.actual` and `.match`. No other role changes. `finance.publish`, `document.draft` and `document.publish` are not added.
-- Open: a forecast started on month M's hub has months[0] = M+1, and the hub identifies a supplied forecast by months[0], so month M+1's hub also shows it. Needs a decision before merge.
 - Still PSL's to set on production before a forecast calculates and is released: the factory execution rule for the line, the calculation method, the Finance role assignment and decision matrix, and who approves release.
+- A forecast Chidi drafted belongs to the month before its first month (`month_forecast.period_of`), so the next month offers its own start; supplied forecasts belong to their first month as before.
+- CI now also runs the factory forecast, forecast sources, forecast, month hub and factory schedules tests.
