@@ -36,6 +36,9 @@ class SchedulesFinishTests(TestCase):
                 row.update(closing='-5000.00', monthly=[None] * 9 + ['-1000.00'])
             if row['number'] == 'saas':
                 row['monthly'] = []
+        # a trial balance that adds up to zero, so the source-total check the maps require is met
+        others = sum(Decimal(r['closing'] or 0) for r in data['accounts'] if r['number'] != 'bank')
+        next(r for r in data['accounts'] if r['number'] == 'bank')['closing'] = str(-others)
         return data
 
     def set_check(self, tolerance='0'):
@@ -62,7 +65,7 @@ class SchedulesFinishTests(TestCase):
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         drawn = factory_schedules.schedule(work)
-        self.assertIsNotNone(drawn, work.finding)
+        self.assertIsNotNone(drawn, (work.finding, factory_schedules.report(work, self.lead)['fixes']))
         return drawn
 
     def test_the_month_is_compared_with_the_month_after_counting_accounts_as_nothing(self):
