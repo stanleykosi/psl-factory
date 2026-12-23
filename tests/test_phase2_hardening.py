@@ -56,6 +56,7 @@ class Phase2DatabaseIndexTests(TestCase):
             pk=999,
             case_id=uuid.uuid4(),
             case=SimpleNamespace(synthetic=False),
+            definition='commercial/v1',
             revision=1,
             lease_until=None,
         )

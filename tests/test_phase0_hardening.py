@@ -300,8 +300,11 @@ class Phase0OperationalGatesAndOutboxTests(TestCase):
         self.assertEqual(seen_as_of, [date(2026, 12, 6)])
 
     def test_factory_reconcile_dispatches_escalation_and_accounting(self):
-        # Verify factory.reconcile no longer raises NameError on pmo-escalation/v1 and routes finance-accounts/v1.
+        # Verify factory.reconcile no longer raises NameError on pmo-escalation/v1 and routes via PUBLICATION_MODULES.
         import inspect
+        from apps.workflows.factory_publications import PUBLICATION_MODULES
         src = inspect.getsource(factory.reconcile)
         self.assertNotIn('escalation_reconcile(actor,work_id,expected,adapter)', src)
-        self.assertIn("definition='finance-accounts/v1'", src)
+        self.assertIn('PUBLICATION_MODULES', src)
+        self.assertEqual(PUBLICATION_MODULES.get('pmo-escalation/v1'), '.factory_escalation')
+        self.assertEqual(PUBLICATION_MODULES.get('finance-accounts/v1'), '.factory_accounting')
