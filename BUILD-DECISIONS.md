@@ -1,5 +1,9 @@
 # Build decisions
 
+## 23 December 2026 - Regression hotfix
+
+A settlement declaration has no payment fields and consumes no transaction slot. A held forecast job requires an inbox-absence audit entry for its current fence to block work. Pre-sale publication establishes the default for new projects. Existing project results come from the rollout receipt.
+
 ## 23 December 2026 - Final verification polish
 
 For settlement uploads with activity, a month-end `YYYY-MM-DD,complete` row declares full coverage. A dated `none` row still declares no activity. Transactions alone leave the total unknown. Only the native inbox with recorded dispatch evidence can establish absence. Accounting can reuse standalone receipts only for the current source, policy and exact reviewed document.

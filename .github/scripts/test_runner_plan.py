@@ -59,7 +59,7 @@ class PlannerTests(unittest.TestCase):
         check_required_suites(labels)
         for name in ("client_workspace_link", "audit_p1b", "identity_policy_audit",
                      "private_file_concurrency", "migration_concurrency", "factory_execution_concurrency",
-                     "finance_acceptance_concurrency"):
+                     "finance_acceptance_concurrency", "forecast_receipt_recovery"):
             module = "tests.test_" + name
             with self.subTest(module=module), self.assertRaisesRegex(ValueError, module):
                 check_required_suites([label for label in labels if label != module] + [module + ".SomeClass"])

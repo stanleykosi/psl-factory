@@ -1,5 +1,9 @@
 # Build progress log
 
+## 23 December 2026 - Regression hotfix
+
+Fixed QuickBooks end-of-body reads, settlement limits and references, forecast contention and test callbacks, payroll denial refreshes, assistant reconciliation links, pre-sale counts and eight-decimal payment summaries. Added mandatory forecast recovery coverage.
+
 ## 22 December 2026 · No postings this month count as ₦0, labelled, P45 (API 1.155.0)
 
 Branch `fix/no-postings-zero`. An income or cost account with nothing posted was listed under "Accounts held" as "The amount is not known" and held the account mapping.

@@ -1,3 +1,7 @@
+## 23 December 2026 - Regression hotfix
+
+Run the locked frontend checks in CI for `fix/codex-final-regressions`. Local npm access was blocked. See BUILD-TESTS.md for the offline test setup and PostgreSQL results.
+
 ## 23 December 2026 - Final verification polish
 
 Final rescan changes are in the worktree. Run the frontend typecheck, zero-warning lint and Vitest suite including live schema drift where locked dependencies are available. Verify trusted ingress in Railway before deployment. See BUILD-TESTS.md for local evidence.

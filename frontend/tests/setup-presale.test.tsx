@@ -85,10 +85,10 @@ describe('the pre-sale decisions', () => {
     expect(screen.queryByRole('button', { name: 'Use for every project' })).toBeNull();
   });
 
-  it('has no workspace to choose and shows a version used for every project without the catch-up step', async () => {
+  it('shows the published default without assuming every existing project received it', async () => {
     current = { ...read, publication: 'current', can: { draft: true, share: false } };
     open();
-    expect(await screen.findByText('Used for every project')).toBeTruthy();
+    expect(await screen.findByText('Used for new projects')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Use for every project' })).toBeNull();
     expect(screen.queryByText('Workspace')).toBeNull();
   });
@@ -104,12 +104,27 @@ describe('the pre-sale decisions', () => {
   });
 
   it('reports a partial rollout without claiming every project received it', async () => {
-    rollout = { projects_refused: 2, rollout_error: 'Check permissions.' };
+    rollout = { projects_given: 3, projects_refused: 2, rollout_error: 'Check permissions.' };
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Use for every project' }));
+    current = { ...read, revision: 6, publication: 'current', can: { draft: true, share: false } };
     fireEvent.click((await screen.findAllByRole('button', { name: 'Use for every project' }))[1]);
-    await screen.findByText(/Check permissions.*2 projects refused/);
+    await screen.findByText(/3 existing projects received the update.*Check permissions.*2 projects refused/);
+    expect(screen.getByText('Rollout incomplete')).toBeTruthy();
+    expect(screen.queryByText('Used for every project')).toBeNull();
     expect(screen.queryByText(/New projects in PSL Nigeria now start/)).toBeNull();
+  });
+
+  it('keeps the successful count when activation also has refusals', async () => {
+    current = { ...read, versions: [{ ...read.versions[0], state: 'validated', actions: ['active'] }] };
+    rollout = { projects_given: 1, projects_refused: 1, rollout_error: null };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Put in force' }));
+    current = { ...read, revision: 6, publication: 'current', can: { draft: true, share: false } };
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Put in force' }))[1]);
+    await screen.findByText(/1 existing project received the update.*1 project refused/);
+    expect(screen.getByText('Rollout incomplete')).toBeTruthy();
+    expect(screen.queryByText('Used for every project')).toBeNull();
   });
 
   it('uses the version in force for every project after asking, and says the outcome in a toast', async () => {

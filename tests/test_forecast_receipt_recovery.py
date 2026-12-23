@@ -33,6 +33,7 @@ class ForecastReceiptRecoveryTests(TestCase):
         review(self.actor, self.case, factory_forecast.calculation(self.work, self.actor))
         self.progress = None
         if pause:
+            self.work.refresh_from_db()
             factory_progress.set_progress(self.actor, self.work.pk, self.work.revision, True)
             self.progress = factory_progress.set_progress(self.actor, self.work.pk, self.work.revision, False)
         adapter = AcceptedWithDelayedReceipt() if accepted else original.PublicationTimeoutBeforeAcceptance()
@@ -147,8 +148,8 @@ class ForecastReceiptRecoveryTests(TestCase):
         self.waiting_delivery()
         saved_revision = self.work.revision
 
-        def worker_claim(adapter, *, case_id, job_id, lookup_only):
-            self.assertEqual((case_id, job_id, lookup_only), (self.case.pk, self.job.pk, True))
+        def worker_claim(adapter, *, case_id, job_id, lookup_only, reconcile_internal):
+            self.assertEqual((case_id, job_id, lookup_only, reconcile_internal), (self.case.pk, self.job.pk, True, True))
             self.assertIsNotNone(delivery.claim_publication(case_id=case_id, job_id=job_id))
             return False
 
@@ -158,7 +159,8 @@ class ForecastReceiptRecoveryTests(TestCase):
         self.assertEqual((self.work.status, self.job.status, self.work.revision), ('waiting_effect', 'leased', saved_revision))
         delivery.finish_publication(self.job.pk, self.job.fence, 'unknown')
 
-        def worker_held(adapter, *, case_id, job_id, lookup_only):
+        def worker_held(adapter, *, case_id, job_id, lookup_only, reconcile_internal):
+            self.assertTrue(lookup_only and reconcile_internal)
             _, fence = delivery.claim_publication(case_id=case_id, job_id=job_id)
             delivery.finish_publication(job_id, fence, 'held', 'Synthetic competing worker held the operation')
             return True
@@ -193,8 +195,9 @@ class ForecastReceiptRecoveryTests(TestCase):
         revision = self.work.revision
         native_lookup = delivery.run_publication_once
 
-        def cancel_after_lookup(adapter, *, case_id, job_id, lookup_only):
-            self.assertTrue(native_lookup(adapter, case_id=case_id, job_id=job_id, lookup_only=lookup_only))
+        def cancel_after_lookup(adapter, *, case_id, job_id, lookup_only, reconcile_internal):
+            self.assertTrue(native_lookup(adapter, case_id=case_id, job_id=job_id, lookup_only=lookup_only,
+                                          reconcile_internal=reconcile_internal))
             factory_forecast.cancel(self.actor, self.work.pk, revision)
             return True
 

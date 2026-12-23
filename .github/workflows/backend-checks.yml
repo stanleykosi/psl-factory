@@ -148,6 +148,9 @@ jobs:
               tests.test_finance_rules_setup tests.test_payments tests.test_payment_concurrency
               tests.test_settlement_workers tests.test_payroll_concurrency tests.test_ledger_concurrency
               tests.test_approvals tests.test_factory_receipt_recovery_concurrency tests.test_billing_concurrency
+              tests.test_forecast_receipt_recovery
+              tests.test_factory_forecast.ForecastFactoryTests.test_authoritative_forecast_inbox_absence_blocks_without_redelivery
+              tests.test_assistant_safety.AssistantSafetyTests.test_reconciliation_projection_and_dispatch_fence
               tests.test_chat_line_bid_reader tests.test_chat_line_notes
               tests.test_chat_billing tests.test_chat_client_payments
               tests.test_chat_asset_journey

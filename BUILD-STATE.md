@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 23 December 2026 - Regression hotfix
+
+The QuickBooks, settlement, forecast recovery, payroll, assistant, pre-sale and payment display fixes are on `fix/codex-final-regressions`. The API contract is unchanged. Locked frontend verification is outstanding.
+
 ## 23 December 2026 - Final verification polish
 
 The 22 rescan items are implemented on `fix/final-rescan-polish`. Coverage declarations, delivery recovery, worker expiry, assistant actions and Finance review now have focused regressions. The only wire-format addition is the required nullable business unit on paginated account rows. H-01 and the 122-process inventory are unchanged.

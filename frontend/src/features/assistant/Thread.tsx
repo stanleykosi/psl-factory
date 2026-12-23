@@ -167,7 +167,10 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
           && message.result.refresh && message.id !== conversation.messages.at(-1)?.id;
         const work = message.started_work_id != null ? workHref(message.started_work_id) : undefined;
         const reconcile = state.kind === 'reconciliation_required';
-        const original = reconcile ? destination(message.reconciliation_url, 'web') ?? work ?? message.result?.links?.map(link => internalHref(link.url)).find(Boolean) : undefined;
+        const target = reconcile ? destination(message.reconciliation_url, 'web') : null;
+        const self = target?.split(/[?#]/, 1)[0].replace(/\/$/, '') === `/assistant/${conversation.conversation_id}`
+          || target === `#as-turn-${message.id}`;
+        const original = (self ? null : target) ?? work ?? message.result?.links?.map(link => internalHref(link.url)).find(Boolean);
         const docs = message.file_upload_ids?.length ?? 0;
         const note = [message.image_upload_ids.length ? imagesAttached(message.image_upload_ids.length) : '', docs ? docs + (docs === 1 ? ' document attached' : ' documents attached') : ''].filter(Boolean).join(' · ');
         return (

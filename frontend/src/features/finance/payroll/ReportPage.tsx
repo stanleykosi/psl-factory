@@ -3,7 +3,7 @@
 // SCR-18, Finance's view (/projects/<case_id>/payroll/reports/<publication_id>): staff cost by business unit, the eligible total and
 // the questions to HR. It reads the report and the questions only: never rows, name checks or HR snapshots. A business unit the API
 // did not list is not drawn; an amount that is not a number reads "Unknown". There is no staff count and no name.
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 
 import { ApiError } from '@/api/errors';
 import type { PayrollReport } from '@/api/types';
@@ -26,6 +26,14 @@ function PrivateReport({ caseId, publicationSegment }: { caseId: string; publica
   const writes = usePayrollWrites(`${caseId}:report:${id}`, reload, denyWrite);
   useToastWhen(writes.notice?.kind === 'success' ? writes.notice.text : null);
   const report = state.status === 'ready' ? state.data : null;
+  const revision = report?.revision;
+  const checkedRevision = useRef<PayrollReport['revision'] | undefined>(undefined);
+  const onQuestionsDenied = useCallback((error: ApiError) => {
+    // Recheck aggregate access once. Questions can stay restricted after a successful report read.
+    if (error.status !== 401 && checkedRevision.current === revision) return;
+    checkedRevision.current = revision;
+    denyWrite(error);
+  }, [denyWrite, revision]);
   const view = report ? reportView(report) : null;
 
   async function acknowledge() {
@@ -64,7 +72,7 @@ function PrivateReport({ caseId, publicationSegment }: { caseId: string; publica
             </Panel>
           </div>
           <div className="pr-aside">
-            <Questions onDenied={denyWrite} caseId={caseId} reportId={id} />
+            <Questions onDenied={onQuestionsDenied} caseId={caseId} reportId={id} />
           </div>
         </div>
       )}
