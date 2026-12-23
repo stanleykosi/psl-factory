@@ -283,10 +283,10 @@ class AccountsFromBooks(GapCase):
         with patch.object(report_gaps, 'lines_in', return_value=['register', 'schedules']):
             report = self.generate('accounts')
             self.assertEqual(report['not_in'], [])
-            approved = self.review(report)
-            self.assertEqual(approved['state'], 'approved')
+            self.review(report)
             self.client.force_login(self.lead)
             row = self.client.get(f"{self.base}/edition/{report['id']}").json()
+        self.assertEqual(row['state'], 'approved')
         self.assertNotIn('provisional', row)
         self.assertNotIn('approve_as', row)
         self.assertNotIn('provisional', ReportEdition.objects.get(pk=row['id']).actions.get(action='approved').payload)
