@@ -9,6 +9,7 @@ import re
 
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -18,7 +19,7 @@ from django.utils import timezone
 from apps.core.factory_api.finance_stations import maps_to_confirm
 from apps.core.models import Evidence
 from apps.finance import accounts_stations, analysis, books_rules, finding_words, month_books
-from apps.finance.models import FinanceReview, FinanceRun
+from apps.finance.models import FinanceBudget, FinanceReview, FinanceRun
 from apps.policy.services import reference_values, resolve, transition
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.workflows import factory_schedules, line_stations
@@ -433,9 +434,14 @@ class YearSoFarTests(TestCase):
         notes = accounts_stations.notes_of(run)[0]
         totals = {n['name']: Decimal(n['total']) for n in notes if n['total'] is not None}
         self.assertEqual(totals[income], -5000)   # the notes and the stored mapping are the trial balance: the year so far
-        actual = accounts_stations.month_actuals(run, notes)
-        self.assertEqual(Decimal(actual[income]), -1000)
-        self.assertEqual((totals[cost], Decimal(actual[cost])), (5000, 1000))
-        stored = {n['name']: n['total'] for n in notes}
-        self.assertEqual(actual['asset'], stored['asset'])   # a balance sheet line keeps its closing balance (unknown stays unknown)
+        by_name = {n['name']: n for n in notes}
+        self.assertEqual((Decimal(by_name[income]['month']), Decimal(by_name[cost]['month'])), (-1000, 1000))
+        self.assertEqual(totals[cost], 5000)
+        self.assertNotIn('month', by_name['asset'])   # a balance sheet line is its closing balance, with no month beside it
+        read = month_books.read_of(run)
+        budget = FinanceBudget(pk=0, reference='B', number=1, findings=[], rows=[dict(scope='company', period=PERIOD, metric=income, amount='-900')])
+        with patch.object(accounts_stations.FinanceBudget.objects, 'filter') as found:
+            found.return_value.first.return_value = budget
+            compared = accounts_stations.budget_of(SimpleNamespace(data={'budget': 0}), notes, read.period)['rows']
+        self.assertEqual((Decimal(compared[0]['actual']), Decimal(compared[0]['difference'])), (-1000, -100))
         self.assertEqual(run.result, FinanceRun.objects.get(pk=run.pk).result)
