@@ -139,7 +139,10 @@ def deliver(job_id,fence):
  from apps.workflows.readiness import gate
  gate(b.handoff.case,'publication',source_job=job_id)
  if (policies,users,retention,r.pk)!=(p.policies,p.recipient_ids,p.retention_days,p.review_id):raise ValidationError('Publication snapshot changed')
- for user in users:PublicationReceipt.objects.create(publication=p,recipient_id=user,operation_key=f'{p.operation_key}:user:{user}',payload=b.version.payload,payload_sha256=b.version.payload_sha256)
+ for user in users:
+  check_fence(job,fence)
+  PublicationReceipt.objects.create(publication=p,recipient_id=user,operation_key=f'{p.operation_key}:user:{user}',payload=b.version.payload,payload_sha256=b.version.payload_sha256)
+ check_fence(job,fence)
  return str(p.pk)
 
 def recipient_access(a,receipt):

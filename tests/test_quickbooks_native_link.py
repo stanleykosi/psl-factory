@@ -136,6 +136,16 @@ class NativeQBOReadTests(QBOFixtureMixin, TransactionTestCase):
         self.assertFalse(public_evidence(self.f['case'].evidence.all()).filter(pk__in=[intent.pk,result.pk]).exists())
         self.assertFalse(public_timeline(self.f['case']).filter(action__startswith=service.PREFIX).exists())
 
+    def test_unavailable_provider_defers_the_next_company_read(self):
+        intent = self.reserve()
+        with patch.object(adapter.urllib.request, 'build_opener') as opener:
+            opener.return_value.open.side_effect = adapter.urllib.error.HTTPError(
+                'https://example.invalid', 503, 'private', {'Retry-After': '137'}, None)
+            saved = service.execute(self.f['actor'], self.f['case'].pk, intent.pk)
+        self.assertEqual(json.loads(saved.body)['observation']['retry_after_seconds'], 137)
+        with self.assertRaisesMessage(ValidationError, 'throttled'):
+            self.execute(self.reserve())
+
     def test_throttle_prevents_immediate_repeat_read(self):
         self.execute(self.reserve(), status=429)
         later = self.reserve()

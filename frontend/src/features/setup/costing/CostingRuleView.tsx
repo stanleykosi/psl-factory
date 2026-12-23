@@ -662,7 +662,15 @@ function Actions({ caseId, read, refresh, phone = false }: { caseId: string; rea
       setNotice(failureNotice(result.error));
       return;
     }
+    const { projects = [], rollout_error } = result.value;
+    const refused = projects.filter(project => project.status === 'refused').length;
+    const missing = projects.filter(project => project.status === 'needs_values').length;
     const next = await refresh();
+    if (rollout_error || refused || missing) {
+      const details = [rollout_error, refused && `${refused} refused`, missing && `${missing} need values`].filter(Boolean);
+      toast.show(`Costing rule saved. Check the project rollout. ${details.join(' / ')}`, { kind: 'problem' });
+      return;
+    }
     // said only once the re-read shows it
     if (next && typeof next === 'object' && 'rule' in next) toast.show('PSL now uses this costing rule.');
   };

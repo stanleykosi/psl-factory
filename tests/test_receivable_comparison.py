@@ -194,7 +194,7 @@ class DebtComparison(reports.LedgerReportCase):
         self.supply('bills','2025-12-30,O,Example,Old,2026-01-05,opening,50,0\n'
                     '2026-01-03,A,Example,I1,2026-01-21,invoice,400,0\n'
                     '2026-01-03,B,Example,I2,2026-01-23,invoice,400,0')
-        self.supply('settlements','2026-01-07,P,Example,I1,receipt,200')
+        self.supply('settlements','2026-01-07,P,Example,I1,receipt,200\n2026-01-31,complete')
         self.movements([('2026-01-03','400','450'),('2026-01-04','400','850'),
                         ('2026-01-08','-200','650')],initial='50')
         self.select()

@@ -66,6 +66,16 @@ class GrantFixture:
 
 
 class ConsentTests(GrantFixture, TestCase):
+    @override_settings(ENVIRONMENT='production', DEBUG=False)
+    def test_production_app_requires_a_vault_key_even_for_sandbox_consent(self):
+        with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='', PSL_QBO_TOKEN_KEY_FALLBACKS=''):
+            self.assertFalse(oauth.ready(oauth.options()))
+            with self.assertRaises(ValidationError):
+                oauth.seal(IntuitConnection(), ['synthetic'])
+            with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='independent-key-'*3):
+                self.assertTrue(oauth.ready(oauth.options()))
+                self.assertTrue(oauth.seal(IntuitConnection(), ['synthetic']).startswith('v2.'))
+
     def test_vault_legacy_migration_and_key_rotation_preserve_grant(self):
         with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='', PSL_QBO_TOKEN_KEY_FALLBACKS=''):
             self.connect()

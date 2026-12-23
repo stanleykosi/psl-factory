@@ -24,6 +24,15 @@ def issue(ref, owner='Engineer', category='indeterminate'):
 
 
 class TrackerReaderTests(SimpleTestCase):
+    def test_connection_uses_remaining_time_after_opener_setup(self):
+        from io import BytesIO
+        with patch.dict('os.environ', PSL_PMO_FEED_AUTH_EXAMPLE='Bearer example'), patch.object(
+                pmo_trackers, 'build_opener') as opener, patch.object(
+                pmo_trackers, 'monotonic', side_effect=[1, 3, 3, 3, 3, 3]):
+            opener.return_value.open.return_value = BytesIO(b'{}')
+            pmo_trackers.read_json('https://example.test', 'PSL_PMO_FEED_AUTH_EXAMPLE', timeout=3)
+            self.assertEqual(opener.return_value.open.call_args.kwargs['timeout'], 1)
+
     def test_jira_total_bytes_and_slow_reader(self):
         from io import BytesIO
         from types import SimpleNamespace

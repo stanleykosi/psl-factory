@@ -37,11 +37,13 @@ const read = {
 type Sent = { method: string; path: string; body: unknown };
 let sent: Sent[];
 let current: unknown;
+let rollout: Record<string, unknown>;
 
 beforeEach(() => {
   setCsrfToken('token');
   sent = [];
   current = read;
+  rollout = {};
   vi.stubGlobal('fetch', vi.fn(async (request: Request) => {
     if (isBellFeed(request)) return bellFeed();
     if (isRoleDashboard(request)) return roleDashboard();
@@ -51,7 +53,7 @@ beforeEach(() => {
     sent.push({ method: request.method, path: url.pathname, body: text ? JSON.parse(text) : undefined });
     if (url.pathname === '/api/v1/setup/scopes') return json(200, scopes);
     if (url.pathname === `/api/v1/setup/${CASE}/pre-sale-decisions`) {
-      return request.method === 'POST' ? json(201, { id: 40, revision: 6, projects_given: 1, projects_refused: 0 }) : json(200, current);
+      return request.method === 'POST' ? json(201, { id: 40, revision: 6, projects_given: 1, projects_refused: 0, ...rollout }) : json(200, current);
     }
     return problem(404, 'not_found', 'Not found.');
   }));
@@ -99,6 +101,15 @@ describe('the pre-sale decisions', () => {
     expect(await screen.findByText('Choose at least one role.')).toBeTruthy();
     expect(screen.getByText('Choose a proof.')).toBeTruthy();
     expect(posts()).toEqual([]);
+  });
+
+  it('reports a partial rollout without claiming every project received it', async () => {
+    rollout = { projects_refused: 2, rollout_error: 'Check permissions.' };
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Use for every project' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Use for every project' }))[1]);
+    await screen.findByText(/Check permissions.*2 projects refused/);
+    expect(screen.queryByText(/New projects in PSL Nigeria now start/)).toBeNull();
   });
 
   it('uses the version in force for every project after asking, and says the outcome in a toast', async () => {

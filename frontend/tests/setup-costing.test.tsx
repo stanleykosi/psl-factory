@@ -196,6 +196,17 @@ describe('the costing rule page', () => {
     expect((posts()[0] as { card: typeof card }).card.roles[3]).toEqual({ key: 'data_engineer', name: 'Data Engineer', daily_rate: '90000' });
   });
 
+  it('warns about refused and incomplete project rollouts', async () => {
+    current = asFinance;
+    answer = () => json(201, { id: 7, revision: 5, rollout_error: 'Review the rollout.', projects: [
+      { status: 'refused' }, { status: 'needs_values' }, { status: 'needs_values' },
+    ] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve and use' }));
+    await screen.findByText(/Review the rollout.*1 refused.*2 need values/);
+    expect(screen.queryByText('PSL now uses this costing rule.')).toBeNull();
+  });
+
   it('removes a role at once', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Remove PM/BA' }));

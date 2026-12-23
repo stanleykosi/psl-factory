@@ -225,7 +225,7 @@ def _rows(case, values, added=None):
 
 
 @transaction.atomic
-def sync(case):
+def sync(case, *, failures=None):
     """Bring this project's D05 in line with the organisation's staff roles. Returns the new configuration or None."""
     from .organisation_rules import _grant, current_set
     from .role_assignments import draft
@@ -233,10 +233,14 @@ def sync(case):
 
     rule_set = current_set(case.tenant, case.synthetic)
     if rule_set is None or case.kind != 'project' or not rule_set.applier.is_active:
+        if failures is not None:
+            failures.add(case.pk)
         return None
     case = Case.objects.select_for_update().get(pk=case.pk)
     state = _current(case)
     if state is None:
+        if failures is not None:
+            failures.add(case.pk)
         event(rule_set.applier, case, FAILED, reason='Who does what is in a state a sync does not overwrite.')
         return None
     config, values = state
@@ -336,17 +340,19 @@ def _failure(case, exc):
         _warning(case, category, 'record_failed')
 
 
-def sync_safely(case):
+def sync_safely(case, *, failures=None):
     """A failed sync cannot restore the membership or grant a departed lead authority."""
     try:
         with transaction.atomic():
-            return sync(case)
+            return sync(case, failures=failures)
     except SYNC_ERRORS as exc:
+        if failures is not None:
+            failures.add(case.pk)
         _failure(case, exc)
         return None
 
 
-def sync_tenant(tenant, synthetic, *, first_case_id=None):
+def sync_tenant(tenant, synthetic, *, first_case_id=None, failures=None):
     """Sync every project case of the organisation (and classification). Returns {case id: configuration id or None}."""
     from .organisation_rules import current_set
 
@@ -356,7 +362,7 @@ def sync_tenant(tenant, synthetic, *, first_case_id=None):
     cases = Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').order_by('pk')
     results = {}
     for case in cases:
-        config = sync_safely(case)
+        config = sync_safely(case, failures=failures)
         results[case.pk] = config.pk if config else None
     return results
 
@@ -365,9 +371,10 @@ def _retry_tenant(origin, pending_id):
     from .organisation_rules import current_set
 
     try:
-        sync_tenant(origin.tenant, origin.synthetic)
+        failures = set()
+        sync_tenant(origin.tenant, origin.synthetic, failures=failures)
         rule_set = current_set(origin.tenant, origin.synthetic)
-        if rule_set:
+        if rule_set and not failures:
             event(rule_set.applier, origin, 'policy.staff_roles_retry_processed', request=pending_id)
     except SYNC_ERRORS as exc:
         _failure(origin, exc)

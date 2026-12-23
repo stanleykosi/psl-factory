@@ -962,7 +962,7 @@ class Session:
             if all((args['view'], a, b) in self.coverage for a, b in periods):
                 return {'already_read': True, 'instruction': 'Use the existing statement controls for those dates.'}
             return self.read_books(qb._summarise(self.c, self.key, args['view'], periods, '',
-                                                 args.get('fresh', False), False))
+                                                 args.get('fresh', False), False, deadline=self.deadline))
         if name == 'workflow':
             from . import chat_processes
             catalogue = chat_processes.catalogue(self.c.persona)

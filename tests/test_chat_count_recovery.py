@@ -59,6 +59,34 @@ class BatchBoundaries(SimpleTestCase):
         self.assertEqual(tuple(result), names)
         return result, codes
 
+    def test_dialogue_deadline_reaches_the_book_read_and_refresh(self):
+        from adapters import intuit_oauth
+        from apps.agents.chat_dialogue import Session
+        session = Session(None, 'test', 'Check the statement')
+        with patch.object(chat_books, 'can_read', return_value=True), patch.object(
+                books, 'observe', side_effect=TimeoutError) as observe, self.assertRaises(TimeoutError):
+            session.invoke('books', dict(view='BalanceSheet', start='2025-01-01', end='2025-01-31'))
+        self.assertEqual(observe.call_args.kwargs['deadline'], session.deadline)
+        with patch.object(intuit_oauth, 'monotonic', return_value=10), patch.object(
+                intuit_oauth, 'build_opener') as opener:
+            with self.assertRaises(TimeoutError):
+                intuit_oauth.tokens('synthetic', 'synthetic', {}, deadline=9)
+            opener.return_value.open.assert_not_called()
+
+    def test_dialogue_deadline_bounds_open_and_prevents_late_retries(self):
+        with patch.object(books, 'monotonic', return_value=10), patch.object(
+                qb, 'monotonic', return_value=10), patch.object(qb, 'build_opener') as opener, patch.object(books, 'sleep') as sleep:
+            transport = opener.return_value.open
+            transport.side_effect = failure(503)
+            _, retried = books._read_group(COMPANY, 'temporary-auth', NAMES, None, deadline=10.125)
+            self.assertFalse(retried)
+            self.assertEqual(transport.call_args.kwargs['timeout'], 0.125)
+            sleep.assert_not_called()
+            with self.assertRaises(TimeoutError):
+                books._read_group(COMPANY, 'temporary-auth', NAMES, None, deadline=10)
+            self.assertEqual(transport.call_count, 1)
+            self.assertIsNone(qb.read_deadline.get())
+
     def test_transient_whole_batch_only_once_with_order_and_real_zero(self):
         for error, code in [(failure(500), 'http_500'), (URLError(gaierror(EAI_AGAIN, 'private')), 'temporary_dns')]:
             with self.subTest(code=code):

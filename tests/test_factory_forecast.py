@@ -202,6 +202,20 @@ class ForecastFactoryTests(TestCase):
         self.assertEqual(job.status,'confirmed');self.assertEqual(self.work.status,'followup_needed')
         self.assertEqual(Publication.objects.filter(factory_work=self.work).count(),1)
 
+    def test_authoritative_forecast_inbox_absence_blocks_without_redelivery(self):
+        from unittest.mock import patch
+        self.start()
+        self.advance()
+        review(self.actor, self.case, service.calculation(self.work, self.actor))
+        with patch.object(InternalPublicationAdapter, 'deliver', side_effect=TimeoutError) as send:
+            self.advance()
+            service.reconcile(self.actor, self.work.pk, self.work.revision)
+            send.assert_called_once()
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.status, 'blocked')
+        self.assertEqual(PublicationJob.objects.get(publication__factory_work=self.work).status, 'held')
+        self.assertFalse(PublicationReceipt.objects.filter(publication__factory_work=self.work).exists())
+
     def test_unconfirmed_delivery_without_background_request_never_resends(self):
         from apps.documents.delivery import run_publication_once
         from apps.workflows.models import FactoryProgress

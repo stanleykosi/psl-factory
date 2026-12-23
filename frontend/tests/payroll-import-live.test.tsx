@@ -415,6 +415,17 @@ describe('the report and the questions (Finance)', () => {
     expect(urls().some((u) => /working-rows|name-checks|hr-disclosures/.test(u))).toBe(false);
   });
 
+  it('clears the report when the verification read after a question is denied', async () => {
+    await report();
+    await screen.findByText('Questions to HR');
+    const send = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(request => request.method === 'GET'
+      ? Promise.resolve(json(403, { code: 'denied', message: 'Unavailable' })) : send(request));
+    fireEvent.click(button('Send to HR'));
+    await waitFor(() => expect(screen.queryByText('Total (eligible)')).toBeNull());
+    expect(screen.queryByText('44,100,000.00')).toBeNull();
+  });
+
   it.each([401, 403, 404])('clears costs and questions after a denied write (%i)', async status => {
     await report();
     await screen.findByText('Questions to HR');

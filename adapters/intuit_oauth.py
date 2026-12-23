@@ -3,6 +3,7 @@ import base64
 import json
 from datetime import timedelta
 from http.client import HTTPException
+from time import monotonic
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
@@ -27,7 +28,7 @@ def authorize(client, redirect, state):
                                            scope=SCOPE, response_type='code'))
 
 
-def fetch(request):
+def fetch(request, *, deadline=None):
     handlers = [ProxyHandler({}), NoRedirect()]
     if request.get_method() == 'GET':
         for environment, origin in ORIGINS.items():
@@ -36,8 +37,11 @@ def fetch(request):
                 handlers.append(CompanyBudget((environment, realm), lambda delay: ProviderError('rate_limit')))
                 break
     opener = build_opener(*handlers)
+    timeout = min(8, deadline - monotonic()) if deadline is not None else 8
+    if timeout <= 0:
+        raise TimeoutError('QuickBooks read deadline expired')
     try:
-        with opener.open(request, timeout=8) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read(65537)
             if len(raw) > 65536:
                 raise ProviderError()
@@ -56,17 +60,18 @@ def fetch(request):
         raise ProviderError() from None
 
 
-def post(url, client, secret, fields, *, json_body=False):
+def post(url, client, secret, fields, *, json_body=False, deadline=None):
     auth = base64.b64encode(f'{client}:{secret}'.encode()).decode('ascii')
     content = json.dumps(fields) if json_body else urlencode(fields)
-    return fetch(Request(url, data=content.encode(), method='POST', headers={
+    request = Request(url, data=content.encode(), method='POST', headers={
         'Authorization': 'Basic ' + auth, 'Accept': 'application/json',
         'Content-Type': 'application/json' if json_body else 'application/x-www-form-urlencoded',
-    }))
+    })
+    return fetch(request) if deadline is None else fetch(request, deadline=deadline)
 
 
-def tokens(client, secret, grant):
-    data = post(TOKEN, client, secret, grant)
+def tokens(client, secret, grant, *, deadline=None):
+    data = post(TOKEN, client, secret, grant, deadline=deadline)
     if not isinstance(data, dict) or str(data.get('token_type')).lower() != 'bearer':
         raise ProviderError()
     for key in ('access_token', 'refresh_token'):

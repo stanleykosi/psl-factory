@@ -77,6 +77,25 @@ class AssistantSafetyTests(TestCase):
         self.assertIs(row['reconciliation_required'], True)
         self.assertIn(str(turn.pk), row['reconciliation_url'])
         self.assertIn('Reconcile', row['reconciliation_summary'])
+        result.reconciliation_work_id = 123
+        self.assertEqual(_turn_data(result)['reconciliation_url'], '/work/123')
+
+    def test_worker_cleanup_records_the_expired_claim_and_clears_partial_text(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from config import worker
+
+        turn = assistant.claim_turn(self.queued().pk)
+        AssistantTurn.objects.filter(pk=turn.pk).update(
+            started_at=timezone.now() - assistant.CLAIM_TIMEOUT - timedelta(seconds=1), answer='unfinished')
+        with patch.object(worker, 'Event') as stop, patch.object(worker.signal, 'signal'), patch(
+                'django.db.connections.close_all'), patch('django.db.close_old_connections'):
+            stop.return_value.is_set.side_effect = [False, True]
+            worker.consumer('work_assistant')
+        turn.refresh_from_db()
+        self.assertEqual((turn.status, turn.answer), ('held', ''))
+        self.assertTrue(AssistantExecution.objects.filter(turn=turn, failure_category='lease_expired').exists())
+        self.assertTrue(Audit.objects.filter(action='assistant.held', data__turn=str(turn.pk)).exists())
 
     def test_fair_claim_rotates_organisation_then_actor(self):
         first = self.queued()

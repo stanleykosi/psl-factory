@@ -96,7 +96,7 @@ function PaymentForm({ invoice, receipt, stage, busy, issue, onSave }: FormProps
           )}
           {stage !== 'verify' && (
             <>
-              <MoneyField currency={invoice.currency} label={stage === 'allocate' ? 'Amount to apply' : 'Amount received'} value={amount} onChange={value => setAmount(value ?? '')}
+              <MoneyField maxDecimals={8} currency={invoice.currency} label={stage === 'allocate' ? 'Amount to apply' : 'Amount received'} value={amount} onChange={value => setAmount(value ?? '')}
                 hint={`${invoice.currency} · ${basis[invoice.basis]}`} />
               {/* eslint-disable-next-line no-restricted-syntax -- carries the typed amount into the form data the save reads */}
               <input type="hidden" name="amount" value={amount} />

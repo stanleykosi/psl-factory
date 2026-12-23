@@ -31,8 +31,8 @@ const WORK = {
 const MAPPING = {
   id: 3, source_id: 21, entity: 'PSL Group', period: '2026-11', currency: 'NGN', unit: 'major_currency', status: 'accepted', findings: [], finding_details: [], has_more_rows: false, ledger_posted: false,
   rows: [
-    { account: 'Bank charges', amount: '310000', source_line: 4, source_evidence_id: 1, report_line: 'Bank charges', origin: 'mapping' },
-    { account: 'Staff loans', amount: '1240000', source_line: 7, source_evidence_id: 1, report_line: null, origin: 'mapping' },
+    { account: 'Bank charges', amount: '310000', source_line: 4, source_evidence_id: 1, report_line: 'Bank charges', unit: null, origin: 'mapping' },
+    { account: 'Staff loans', amount: '1240000', source_line: 7, source_evidence_id: 1, report_line: null, unit: null, origin: 'mapping' },
   ],
 } as MappingRead;
 const STATIONS = (patch: Partial<StationsRead> = {}): StationsRead => ({

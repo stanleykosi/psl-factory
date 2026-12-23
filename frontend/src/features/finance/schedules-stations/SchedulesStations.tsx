@@ -35,7 +35,9 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const station: SchedStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
   const [pressed, setPressed] = useState('');
   const byId = (id: string) => commands.find((c) => c.id === id);
-  useToastWhen(send.notice?.kind === 'success' ? (send.notice.commandId === CONFIRM_MAPS ? 'Account maps confirmed.' : 'Recorded.') : null);
+  // whether the last press counted accounts as ₦0, for the words said afterwards
+  const [counted, setCounted] = useState(false);
+  useToastWhen(send.notice?.kind === 'success' ? (send.notice.commandId === CONFIRM_MAPS ? (counted ? 'Counted as ₦0 and confirmed.' : 'Account maps confirmed.') : 'Recorded.') : null);
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
 
@@ -72,7 +74,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
         {st.kind === 'income' && !['review', 'verify', 'export'].includes(station) && (
-          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} scope={ctx.caseId} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
+          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} scope={ctx.caseId} onPress={setCounted} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
         )}
         {st.kind === 'inventory' && station === 'inventory' && (
           <StationLayout
@@ -253,7 +255,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
 type Send = ReturnType<typeof useWorkCommand>;
 
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
-function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, scope }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; scope: string }) {
+function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, scope, onPress }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; scope: string; onPress: (counting: boolean) => void }) {
   const held = st.holds.length > 0 || st.fixes.length > 0;
   return (
     <StationLayout
@@ -269,9 +271,12 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
             </Fact>
           ))}
           {st.confirm && (
-            <Fact tone="held" lead={<strong>The account maps are waiting for Finance to confirm them.</strong>} mark="!">
+            <Fact tone="held" lead={<strong>{st.confirm.accounts.length ? 'Some accounts had nothing posted, so their amount can be ₦0.' : 'The account maps are waiting for Finance to confirm them.'}</strong>} mark="!">
+              {st.confirm.accounts.map((name, i) => (
+                <span key={`${name}-${i}`} className="fls-aside">{name} · {st.no_postings_words}<br /></span>
+              ))}
               {confirmMaps ? (
-                <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} />
+                <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} onPress={onPress} />
               ) : (
                 <span className="fls-aside">{st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}</span>
               )}
@@ -291,6 +296,19 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
           {st.holds.map((h) => (
             <Fact key={h} tone="held" lead={<strong>{h}</strong>} mark="!" />
           ))}
+          {st.no_postings.length > 0 && (
+            <>
+              <ColHead title="Counted as ₦0" note={`${st.no_postings.length}${st.no_postings_total > st.no_postings.length ? ` of ${st.no_postings_total}` : ''}`} />
+              {st.no_postings.map((a) => (
+                <FieldRow key={a.account} label={a.account} bare>
+                  <RowText label={a.account}>
+                    <strong>{a.account}</strong>
+                    <span className="fls-aside"> · ₦0 · {st.no_postings_words}</span>
+                  </RowText>
+                </FieldRow>
+              ))}
+            </>
+          )}
           <ColHead title="Rows" note={`${st.schedules.length} · from the schedule`} />
           {st.schedules.map((row) => (
             <FieldRow key={row.key} label={row.key} bare>
@@ -368,8 +386,8 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
   );
 }
 
-function MapConfirmation({ scope, st, send, command }: {
-  scope: string; st: Readback['st']; send: Send; command: LineActionsProps<Readback>['commands'][number];
+function MapConfirmation({ scope, st, send, command, onPress }: {
+  scope: string; st: Readback['st']; send: Send; command: LineActionsProps<Readback>['commands'][number]; onPress: (counting: boolean) => void;
 }) {
   const [reviewed, setReviewed] = useState<ScheduleReview>();
   const current = scheduleReview(st);
@@ -378,6 +396,6 @@ function MapConfirmation({ scope, st, send, command }: {
   return <>
     <MappingView scope={scope} period={null} mapping={current} onReviewed={() => setReviewed(current)} />
     <Button kind="primary" busy={send.busy} busyLabel="Confirming…" disabled={!matches || !!send.lockedReason(command.id)}
-      onClick={() => { if (matches) void send.run(command, { ...reviewed }); }}>{command.label}</Button>
+      onClick={() => { if (matches) { onPress(!!st.confirm?.accounts.length); void send.run(command, { ...reviewed }); } }}>{command.label}</Button>
   </>;
 }

@@ -11,7 +11,8 @@ service:
 
 Every record names its origin ("Read from QuickBooks by Chidi", the read's id and when it was checked) in its evidence source. One read makes
 one record of each kind; a newer read makes a new version. A value the read does not give stays unknown (null, or an empty amount the import
-marks "Unknown amount; not zero"), never 0. Values the read cannot give (which company the rules name, whose postings are checked and the Finance
+marks "Unknown amount; not zero"), never 0; the one exception is an income or cost account with no postings in a complete read of the
+month, which is ₦0 and labelled so (`no_postings`). Values the read cannot give (which company the rules name, whose postings are checked and the Finance
 treatment of the ledger checks, the income report line and units) come only from PSL's own active rules; when a rule is missing or does not
 name one value, the record is not made and the hub says what to set. Nothing is written to QuickBooks.
 """
@@ -35,6 +36,7 @@ from apps.policy.services import reference_values, resolve
 
 from . import report_ledger
 from .models import FinanceRun, FinancialImport
+from .report_models import ReportLedgerReading
 
 ORIGIN = 'chidi:quickbooks-read:'
 READ_KIND = 'qbo_month_read'
@@ -104,7 +106,7 @@ def checked_at(evidence):
 
 
 def label(evidence):
-    return 'Read from QuickBooks by Chidi, ' + timezone.localtime(checked_at(evidence)).strftime('%-d %b %H:%M')
+    return 'Read from QuickBooks by Chidi, ' + timezone.localtime(checked_at(evidence)).strftime('%d %b %H:%M').lstrip('0')
 
 
 def _made(case, kind, read):
@@ -267,13 +269,128 @@ def ledger_source(actor, case, cfg, read):
     return add_evidence(actor, case.pk, 'ledger_source', json.dumps(body, sort_keys=True), origin(read))
 
 
+NO_POSTINGS = 'no_postings'
+NO_POSTINGS_WORDS = 'No postings in QuickBooks this month'
+PROFIT_TYPES = {'Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense'}
+
+
+def no_postings(data):
+    """The ids of the income and cost accounts with no posting in the read's month: their month is ₦0 activity, not unknown (design
+    engineer, 22 Dec 2026). Only a complete company read whose trial balance and month-by-month profit and loss came back, and reach the
+    month, says so; then an account the profit and loss leaves out or leaves blank had nothing posted (the read reconciles that to the
+    ledger). Balance-sheet accounts and every other read stay unknown."""
+    if (data.get('lane') != 'company' or not data.get('complete') or {'chart', 'closing', 'income'} & set(data.get('issues') or ())
+            or not (data.get('counts') or {}).get('profit')):
+        return set()
+    index = int(data['period'][5:7]) - 1
+    if not any(a['type'] in PROFIT_TYPES and len(a.get('monthly') or []) > index for a in data['accounts']):
+        return set()
+    return {a['id'] for a in data['accounts'] if a['type'] in PROFIT_TYPES
+            and (len(a.get('monthly') or []) <= index or a['monthly'][index] is None)}
+
+
+def counted_as_nothing(data):
+    """The accounts among them with no balance in the trial balance and no figure in any month: the mapping counts these as 0."""
+    empty = no_postings(data)
+    return {a['id'] for a in data['accounts'] if a['id'] in empty and a['closing'] is None
+            and all(v is None for v in a.get('monthly') or [])}
+
+
+def read_of(run):
+    """The stored read a mapping was drawn from (named by its own source context), or None for one that did not come from the books."""
+    source = run.source.evidence.source
+    if not source.startswith(ORIGIN):
+        return None
+    return ReportLedgerReading.objects.filter(case=run.case, pk=source[len(ORIGIN):].split(':', 1)[0]).first()
+
+
+def _counted_keys(read):
+    empty = counted_as_nothing(read.payload)
+    return {account_key(a) for a in read.payload['accounts'] if a['id'] in empty}
+
+
+def mapped_without_postings(run):
+    """The account keys this mapping counts as ₦0 because QuickBooks has no postings for them, so a page can say so beside the figure (a
+    zero QuickBooks or a person gave carries no such label, and a mapping drafted before the rule still has no figure, so none)."""
+    read = read_of(run)
+    if read is None:
+        return set()
+    keys = _counted_keys(read)
+    return {r['account'] for r in run.result['rows']
+            if r['origin'] == 'import' and r['account'] in keys and r['amount'] is not None and Decimal(r['amount']) == 0}
+
+
+def countable(run, read):
+    """The account keys a mapping drawn from the books still has no figure for although `read` shows no postings for them."""
+    if run.kind != 'mapping' or read_of(run) is None or read is None or read.period != run.result['period']:
+        return []
+    counted = _counted_keys(read)
+    return sorted({r['account'] for r in run.result['rows']
+                   if r['origin'] == 'import' and r['amount'] is None and r['account'] in counted})
+
+
+def current_read(actor, case, run):
+    """The month's current read for this person, or None: QuickBooks is not connected, the month is not read since it was connected, or
+    they may not read it."""
+    try:
+        found = current(actor, case, run.result['period'])
+    except (PermissionDenied, ValidationError):
+        return None
+    return found[1] if found else None
+
+
+def only_counted(old, new, keys):
+    """Whether the new draft differs from the old one only in the accounts `keys` going from no figure to 0."""
+    unknown = 'Unknown or invalid exact source amount; not zero'
+    # Line numbers and evidence ids are the new input version's own.
+    def row(r, *also):
+        return {k: v for k, v in r.items() if k not in ('source_line', 'source_evidence', *also)}
+    before = {(r['origin'], r['account'], r['source_line'] is None): r for r in old.result['rows']}
+    after = {(r['origin'], r['account'], r['source_line'] is None): r for r in new.result['rows']}
+    if (len(before) != len(old.result['rows']) or len(after) != len(new.result['rows']) or before.keys() != after.keys()
+            or any(old.result[k] != new.result[k] for k in ('entity', 'period', 'currency', 'sign_convention', 'reporting_adjustment_ids'))):
+        return False
+    for key, was in before.items():
+        now = after[key]
+        if key[0] == 'import' and key[1] in keys:
+            if (was['amount'] is not None or now['amount'] is None or Decimal(now['amount']) != 0
+                    or now['findings'] != [f for f in was['findings'] if f != unknown]
+                    or row(was, 'amount', 'raw_amount', 'findings') != row(now, 'amount', 'raw_amount', 'findings')):
+                return False
+        elif row(was) != row(now):
+            return False
+    return True
+
+
+def can_count(actor, case, run):
+    """Whether this person may draw the mapping again and confirm it: the drawing is their own, so the source review's own authority
+    check is asked with them as the preparer."""
+    from . import analysis
+    from apps.identity.services import can
+    if not can_confirm(actor, case) or not all(can(actor, case, a) for a in ('finance.import', 'finance.source', 'finance.calculate')):
+        return False
+    try:
+        with _scope(actor, case, run):
+            analysis.review_authority(actor, case, 'source', 'Finance', 'approve', actor.pk, source=run.source)
+    except PermissionDenied:
+        return False
+    return True
+
+
+def counted_fingerprint(run, read, keys):
+    """Binds a press to what the page listed."""
+    return digest({'mapping': run.pk, 'read': read.pk, 'accounts': keys})
+
+
 def trial_balance_csv(read):
     out = io.StringIO()
     writer = csv.writer(out, lineterminator='\n')
     writer.writerow(['account', 'amount', 'currency', 'period'])
+    nothing = counted_as_nothing(read.payload)
     for account in read.payload['accounts']:
-        # An account QuickBooks gives no closing balance for is left empty: the import records it as an unknown amount, not zero.
-        writer.writerow([account_key(account), account['closing'] or '', 'NGN', read.period])
+        # An account QuickBooks gives no closing balance for is left empty (the import records it as an unknown amount, not zero), except
+        # an income or cost account with no postings at all, which is 0.
+        writer.writerow([account_key(account), account['closing'] or ('0' if account['id'] in nothing else ''), 'NGN', read.period])
     return out.getvalue()
 
 

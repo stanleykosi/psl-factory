@@ -472,6 +472,34 @@ describe('reading a thread', () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it.each(['running', 'queued'])('stops only the displayed %s claim', async status => {
+    const started = status === 'running' ? '2026-11-26T09:00:00.123456Z' : null;
+    override = (request, url) => {
+      if (request.method === 'POST') return json(409, { code: 'stale', message: 'Reload.' });
+      if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
+      const base = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      return json(200, { ...base, messages: [{ ...base.messages[0], id: id(9), status, started_at: started, answer: null, result: null }] });
+    };
+    thread(id(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(await writes()[0][0].clone().json()).toMatchObject({ text: '/stop', turn_id: id(9), expected_claim: started });
+  });
+
+  it.each(['/work/456', 'javascript:alert(1)'])('uses only a safe reconciliation target from %s', async url => {
+    override = (_request, route) => {
+      if (route.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
+      const base = assistantLive({ method: 'get', url: route, persona: 'pm' })[1];
+      return json(200, { ...base, messages: [{ ...base.messages[0], status: 'held', result: null, started_work_id: null,
+        reconciliation_required: true, reconciliation_url: url, reconciliation_summary: 'Check this dispatch receipt.' }] });
+    };
+    thread(id(1));
+    await screen.findByText('Check this dispatch receipt.');
+    const link = screen.queryByRole('link', { name: 'Check the original action' });
+    expect(link?.getAttribute('href')).toBe(url.startsWith('/') ? url : undefined);
+    expect(writes()).toHaveLength(0);
+  });
+
   it('suppresses legacy partial text on running turns', async () => {
     override = (_request, url) => {
       if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;

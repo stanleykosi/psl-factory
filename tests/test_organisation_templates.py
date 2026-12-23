@@ -69,6 +69,38 @@ def run(command, *args):
 
 
 class TemplateArchiveTests(SimpleTestCase):
+    def test_shared_cells_require_a_real_table_entry(self):
+        from xml.etree import ElementTree as ET
+        from apps.documents.template_uploads import EXCEL, MIME, OFFICE, PACKAGE, fingerprint
+        for index, table in [('0', False), ('1', True), ('-1', True), ('0', True)]:
+            out = BytesIO()
+            with ZipFile(BytesIO(office_template('xlsx'))) as source, ZipFile(out, 'w') as target:
+                for name in source.namelist():
+                    root = ET.fromstring(source.read(name))
+                    if name == 'xl/worksheets/sheet1.xml':
+                        cell = next(root.iter(EXCEL+'c'))
+                        cell.clear()
+                        cell.set('t', 's')
+                        ET.SubElement(cell, EXCEL+'v').text = index
+                    if table and name == '[Content_Types].xml':
+                        ET.SubElement(root, '{'+PACKAGE+'content-types}Override', PartName='/xl/sharedStrings.xml',
+                                      ContentType=MIME+'spreadsheetml.sharedStrings+xml')
+                    if table and name == 'xl/_rels/workbook.xml.rels':
+                        ET.SubElement(root, '{'+PACKAGE+'relationships}Relationship', Id='strings',
+                                      Type=OFFICE+'/sharedStrings', Target='sharedStrings.xml')
+                    target.writestr(name, ET.tostring(root))
+                if table:
+                    strings = ET.Element(EXCEL+'sst')
+                    ET.SubElement(ET.SubElement(strings, EXCEL+'si'), EXCEL+'t').text = 'Title'
+                    target.writestr('xl/sharedStrings.xml', ET.tostring(strings))
+            upload = SimpleUploadedFile('template.xlsx', out.getvalue())
+            if table and index == '0':
+                self.assertEqual(len(fingerprint(upload)), 64)
+            else:
+                with self.assertRaises(ValidationError):
+                    fingerprint(upload)
+            self.assertEqual(upload.tell(), 0)
+
     def test_readable_pdf_and_passive_workbook_only(self):
         from apps.documents.template_uploads import fingerprint
         data = office_template('xlsx')

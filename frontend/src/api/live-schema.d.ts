@@ -2635,7 +2635,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them */
+        /** Finance confirms the account maps (or counts accounts with no postings as ₦0 and confirms the mapping) where the schedules hold is, then the schedule is drawn again on them */
         post: operations["finance_stations_schedule_confirm_maps"];
         delete?: never;
         options?: never;
@@ -23144,10 +23144,20 @@ export interface operations {
                             where: string;
                         }[];
                         accounts_total: number;
+                        no_postings: {
+                            account: string;
+                            /** @enum {string} */
+                            basis: "no_postings";
+                        }[];
+                        no_postings_total: number;
+                        no_postings_words: string;
                         confirm: {
                             label: string;
                             can: boolean;
                             why: string | null;
+                            accounts: string[];
+                            covers_maps: boolean;
+                            fingerprint: string | null;
                             review: {
                                 work_revision: number;
                                 case_revision: number;
@@ -23602,6 +23612,7 @@ export interface operations {
                     mapping_id: number;
                     source_version: number;
                     review_fingerprint: string;
+                    fingerprint?: string;
                 };
             };
         };
@@ -25006,6 +25017,7 @@ export interface operations {
                             source_line: number | string | null;
                             source_evidence_id: number;
                             report_line: string | null;
+                            unit: string | null;
                             origin: string;
                         }[];
                         has_more_rows: boolean;

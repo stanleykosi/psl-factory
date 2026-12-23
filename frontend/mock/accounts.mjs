@@ -74,11 +74,11 @@ const nextId = (book) => Math.max(9004, ...book.submissions.map((x) => x.id)) + 
 const intakeOf = (no) => (intakes[no] ??= { revision: 7, submissions: no === 7450 ? SUBMISSIONS() : [], recorded: [] });
 
 const MAP_ROWS_1 = [
-  { account: '4100 Service revenue', amount: '1250000.00', source_line: 12, source_evidence_id: 301, report_line: 'Revenue', origin: 'source' },
-  { account: '4105 Rent income', amount: null, source_line: 13, source_evidence_id: 301, report_line: null, origin: 'source' },
-  { account: '5200 Salaries', amount: '-800000.00', source_line: 14, source_evidence_id: 301, report_line: 'Staff costs', origin: 'source' },
+  { account: '4100 Service revenue', amount: '1250000.00', source_line: 12, source_evidence_id: 301, report_line: 'Revenue', unit: null, origin: 'source' },
+  { account: '4105 Rent income', amount: null, source_line: 13, source_evidence_id: 301, report_line: null, unit: null, origin: 'source' },
+  { account: '5200 Salaries', amount: '-800000.00', source_line: 14, source_evidence_id: 301, report_line: 'Staff costs', unit: null, origin: 'source' },
 ];
-const MAP_ROWS_2 = [{ account: '6100 Office costs', amount: '45000.00', source_line: 15, source_evidence_id: 301, report_line: 'Admin', origin: 'source' }];
+const MAP_ROWS_2 = [{ account: '6100 Office costs', amount: '45000.00', source_line: 15, source_evidence_id: 301, report_line: 'Admin', unit: null, origin: 'source' }];
 const mapping = (after) => ({
   id: 61,
   source_id: 501,

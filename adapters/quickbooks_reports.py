@@ -97,9 +97,22 @@ def _retry_after(headers):
 
 # Worker-local socket timeout. Ordinary accounting reads retain the full budget.
 read_timeout = ContextVar('quickbooks_read_timeout', default=8)
+read_deadline = ContextVar('quickbooks_read_deadline', default=None)
 
 
-def _json_response(request):
+def _remaining(deadline):
+    timeout = read_timeout.get()
+    if deadline is None:
+        return timeout
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise Unavailable('timeout')
+    return min(timeout, remaining)
+
+
+def _json_response(request, *, deadline=None):
+    if deadline is None:
+        deadline = read_deadline.get()
     # All requests originate from _company_url, including count batches.
     match = re.match(r'https://(sandbox-)?quickbooks\.api\.intuit\.com/v3/company/([0-9]{1,40})/', request.full_url)
     if not match:
@@ -108,13 +121,18 @@ def _json_response(request):
     deferred = False
     try:
         with build_opener(ProxyHandler({}), NoRedirect(), CompanyBudget(company,
-                lambda delay: Unavailable('rate_limit', retry_after_seconds=delay))).open(request, timeout=read_timeout.get()) as response:
+                lambda delay: Unavailable('rate_limit', retry_after_seconds=delay))).open(request, timeout=_remaining(deadline)) as response:
             deferred = _retry_after(response.headers)
             if response.status != 200 or response.headers.get_content_type() != 'application/json':
                 raise Unavailable('unexpected_reply')
             blob = bytearray()
-            deadline = monotonic() + 10
+            body_limit = monotonic() + 10
+            deadline = min(deadline, body_limit) if deadline is not None else body_limit
+            sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
             while len(blob) <= MAX_BYTES:
+                timeout = _remaining(deadline)
+                if sock is not None:
+                    sock.settimeout(timeout)
                 chunk = response.read1(65536)
                 if monotonic() >= deadline:
                     raise Unavailable('retry_after' if deferred else 'timeout')
