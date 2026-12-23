@@ -259,3 +259,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 23 Dec 22:35 Reviewed and merged #471 (Fixed assets review step, P55; 16 green checks). Paused the rest of Fixed assets (P53) to ask the design engineer: build it from QuickBooks, as PSL's own report does, instead of from a register. Told the reports build to show year to date and month side by side, as PSL's report does.
 - 23 Dec 22:46 #469 live. Work 51 checked, nothing pressed. Fixing the ₦0 row's layout (P67). Found the 24-hour record limit on every line (P69) and a missing reviewer for the account mapping (P68).
 - 23 Dec 23:00 Merged #474 (₦0 row layout, P67; 16 green checks). #471 passed main's checks. Reports has a draft PR (#473). Waiting for the design engineer on: the 31-day record limit (P69), Fixed assets from QuickBooks, the November forecast test.
+- 23 Dec 23:24 #471 and #474 live on production (deployed 23:00). Work 51 looked at again; nothing pressed.
