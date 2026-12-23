@@ -128,6 +128,7 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
     // One /me call per page load; the effect only starts the request.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { requests.current++; unbindViewer(); };
   }, [load]);
 
