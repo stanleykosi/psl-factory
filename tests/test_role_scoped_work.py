@@ -203,6 +203,44 @@ class RoleScopedWorkTests(TestCase):
         self.assertNotIn(self.other.title, message['answer'])
         self.assertIsNone(message['started_work_id'])
 
+    def test_pmo_head_uniqueness_separates_synthetic_and_operational_workspaces(self):
+        from django.db import DatabaseError, transaction
+        from apps.core.models import Case
+        from apps.identity.team_models import StaffMembership
+
+        tenant = 'pmo-head-scope-split'
+        users = get_user_model().objects
+        sample_admin = users.create_user('sample-pmo-head-admin')
+        live_admin = users.create_user('live-pmo-head-admin')
+        intake.provision(self.root, sample_admin, tenant, {**self.delegation_value, 'classification': 'synthetic'},
+                         self.expiry, True, 'Sample scope delegation')
+        intake.provision(self.root, live_admin, tenant, {**self.delegation_value, 'classification': 'operational'},
+                         self.expiry, True, 'Operational scope delegation')
+        sample_case = intake.create_case(sample_admin, tenant, 'sample-pmo-home', 'Sample PMO home', 'project')
+        live_case = intake.create_case(live_admin, tenant, 'live-pmo-home', 'Live PMO home', 'project')
+        sample_team = teams.create_team(sample_admin, sample_case.pk, 'pmo-lead', 'Sample PMO')
+        live_team = teams.create_team(live_admin, live_case.pk, 'pmo-lead', 'Live PMO')
+
+        _, sample_tok = staff.invite_person(sample_admin, sample_case.pk, 'sample-pmo-head-split', 'Sample PMO Head',
+            'sample-head@example.test', rev(sample_case), role='pmo-lead', mode='lead', team_id=sample_team.pk)
+        staff.accept(sample_tok, PASSWORD)
+        # Same tenant, different classification: allowed.
+        _, live_tok = staff.invite_person(live_admin, live_case.pk, 'live-pmo-head-split', 'Live PMO Head',
+            'live-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
+        live_head = staff.accept(live_tok, PASSWORD)
+        # Same tenant and classification: blocked by both application check and PostgreSQL trigger.
+        with self.assertRaises(ValidationError):
+            staff.invite_person(live_admin, live_case.pk, 'extra-pmo-head-split', 'Extra PMO Head',
+                'extra-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
+        extra_user = users.create_user('extra-pmo-head-direct')
+        extra_inv, _ = staff.invite_person(live_head, live_case.pk, 'extra-pmo-member-tmp', 'Extra Member',
+            'extra-tmp@example.test', rev(live_case), role='pmo-lead', mode='member', team_id=live_team.pk)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            StaffMembership.objects.create(case=live_case, user=extra_user, role='pmo-lead', mode='lead',
+                                           team=live_team, invitation=extra_inv)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Case.objects.filter(pk=sample_case.pk).update(synthetic=False)
+
     def api(self, path, data=None, *, client=None):
         client = client or self.client
         return client.get('/api/v1'+path) if data is None else client.post('/api/v1'+path, data, content_type='application/json')

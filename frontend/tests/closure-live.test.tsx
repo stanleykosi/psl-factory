@@ -296,7 +296,7 @@ describe('close or return', () => {
     expect(document.body.textContent).not.toMatch(/Only the Head of PMO can do this/);
     expect(writes()).toHaveLength(1);
   });
-  it('422 shows the server\'s message and the first field message; 429 and 503 say try again shortly; each is one request and the note stays', async () => {
+  it('422 shows the server\'s message and the first field message; 429 asks to wait and 503 is uncertain; each is one request and the note stays', async () => {
     await open(6204);
     pick();
     type(DECIDE_NOTE, 'Keep me');
@@ -309,7 +309,8 @@ describe('close or return', () => {
     await screen.findByText('Try again shortly.');
     scenario = 'w503';
     fireEvent.click(button('Close the project'));
-    await waitFor(() => expect(writes()).toHaveLength(3));
+    await screen.findByText(/We couldn’t confirm that this happened/);
+    expect(writes()).toHaveLength(3);
     expect((screen.getByLabelText(DECIDE_NOTE) as HTMLTextAreaElement).value).toBe('Keep me');
   });
   it('a lost answer says so, locks both buttons and never sends again on its own', async () => {

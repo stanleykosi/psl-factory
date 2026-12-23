@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { InvoiceSourceReview } from '@/features/work-item/live/InvoiceSourceReview';
 import { needsPolling } from '@/features/work-item/live/model';
-import { readMark, resetReleaseMarks } from '@/features/work-item/live/releaseMark';
+import { readMark, resetReleaseMarks, useReleaseMark, writeMark } from '@/features/work-item/live/releaseMark';
 
 // @ts-expect-error plain ESM module without type declarations
 import { invoiceReleaseLive, invoiceReleaseLog, resetInvoiceRelease } from '../mock/invoice-release-live.mjs';
@@ -324,6 +324,29 @@ describe('after a 202 the server has not caught up (4141)', () => {
 });
 
 describe('an unknown result locks the release and nothing sends it again', () => {
+  it('observes another tab setting and clearing a mark after local writes', () => {
+    const key = 'psl.release-invoice.4140';
+    const mark = { revision: 9, kind: 'uncertain' } as const;
+    // Exercise the in-memory null left by an unavailable local store.
+    const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+    writeMark(4140, null);
+    remove.mockRestore();
+    const { result } = renderHook(() => useReleaseMark(4140));
+    act(() => {
+      localStorage.setItem(key, JSON.stringify(mark));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    });
+    expect(result.current).toEqual(mark);
+    act(() => {
+      const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+      writeMark(4140, mark);
+      save.mockRestore();
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    });
+    expect(result.current).toBeNull();
+  });
+
   it.each([
     ['a dropped connection', 'wdrop'],
     ['a 500', 'w500'],
@@ -333,7 +356,7 @@ describe('an unknown result locks the release and nothing sends it again', () =>
     scenario = name;
     open(4140);
     await confirm(4140);
-    if (name !== 'w503') expect(await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.')).toBeTruthy();
+    expect(await screen.findByText('We couldn’t confirm that this happened. Check the page before trying again.')).toBeTruthy();
     const button = await findRelease();
     expect(button.disabled).toBe(true);
     expect(screen.getByText('Check the page before trying again.')).toBeTruthy();

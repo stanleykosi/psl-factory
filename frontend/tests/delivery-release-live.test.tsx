@@ -363,7 +363,7 @@ describe('errors say what happened and never retry by themselves (AC13, AC24)', 
   it('409: the change notice, and the page re-read', () => fail('w409', /This changed while you were working/));
   it('422: the server message and the first field message', () => fail('w422', /The request was not accepted\. A note is needed to return a release\./));
   it('429: "Try again shortly."', () => fail('w429', 'Try again shortly.'));
-  it('503: "Try again shortly."', () => fail('w503', 'Try again shortly.'));
+  it('503 leaves the result uncertain', () => fail('w503', /We couldn’t confirm that this happened\./));
   it('500: "We couldn’t confirm…" and the buttons stay locked', () => fail('w500', /We couldn’t confirm that this happened\. Check the page before trying again\./, () => expect(button('Ready to release').disabled).toBe(true)));
   it('a lost answer after the write ran: the re-read shows the decision, no second write', async () => {
     await open(4801);

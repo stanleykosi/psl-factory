@@ -286,6 +286,7 @@ def domain_documents(conversation, *, query='', limit=8):
     rows = list(qs[:max(1, min(limit, 12))])
     return {
         'domain': label,
+        'workspace_id': str(home.pk),
         'workspace': workspace_name(home),
         'workspace_url': f'/projects/{home.pk}',
         'count': len(rows),

@@ -167,6 +167,26 @@ class ArchiveFileTests(TestCase):
             f.e['requirements'].pk, 'Support received corrected documents', rev(f.case))
         self.assertEqual(handover.snapshot['file_archive']['plan_id'], successor.pk)
 
+    def test_copy_finishing_at_expiry_waits_for_fenced_lookup(self):
+        plan = reserve(self.f)
+        job = ArchiveCopyJob.objects.get(file=plan.files.order_by('pk').first())
+
+        class SlowStore(SyntheticObjectArchive):
+            def copy(self, file, data):
+                receipt = super().copy(file, data)
+                now.return_value = ArchiveCopyJob.objects.get(pk=job.pk).lease_until
+                return receipt
+
+        with patch.object(timezone, 'now', return_value=timezone.now()) as now:
+            self.assertFalse(archive_transfer.run_once(job.pk, adapter=SlowStore()))
+            job.refresh_from_db()
+            self.assertEqual(job.status, 'leased')
+            self.assertFalse(job.attempts.exists())
+            self.assertFalse(ArchiveCopyReceipt.objects.filter(file=job.file).exists())
+            self.assertTrue(archive_transfer.run_once(job.pk))
+        self.assertEqual(job.attempts.get().operation, 'lookup')
+        self.assertTrue(ArchiveCopyReceipt.objects.filter(file=job.file).exists())
+
     def test_interrupted_copy_recovers_original_receipt_without_another_copy(self):
         f = self.f
         plan = reserve(f)

@@ -54,6 +54,12 @@ def run_once(transport=None):
     with transaction.atomic():
         j=Job.objects.select_for_update(skip_locked=True).filter(Q(status__in=['pending','unknown'])|Q(status='leased',lease_until__lt=timezone.now())).order_by('pk').first()
         if not j:return False
+        # An explicit operator retry may still reconcile an original receipt.
+        # Exhausted automatic attempts (including abandoned leases) must yield.
+        if j.status != 'pending' and j.attempts >= j.intent['rules']['max_attempts']:
+            j.status, j.error = 'held', 'source_intake_reconciliation_required'
+            j.save(update_fields=['status', 'error'])
+            return True
         j.status,j.fence,j.attempts='leased',j.fence+1,j.attempts+1;j.lease_until=timezone.now()+timedelta(seconds=j.intent['rules']['lease_seconds'])
         j.save(update_fields=['status','fence','attempts','lease_until']);pk,fence=j.pk,j.fence
     with transaction.atomic():
@@ -69,7 +75,9 @@ def run_once(transport=None):
             if j.lease_until<=timezone.now():raise ConnectionError('Transport fence expired; reconcile original acknowledgement')
             wire.result(receipt,j.intent['envelope'])
             j.status,j.receipt,j.error='confirmed',receipt,''
-        except (ConnectionError,TimeoutError,OSError):j.status,j.error='unknown','source_intake_outcome_unresolved'
+        except (ConnectionError,TimeoutError,OSError):
+            j.status = 'held' if j.attempts >= j.intent['rules']['max_attempts'] else 'unknown'
+            j.error = 'source_intake_outcome_unresolved'
         except (ValidationError,PermissionDenied,ValueError):j.status,j.error='held','source_intake_controls_held'
         j.save(update_fields=['status','receipt','error'])
     return True

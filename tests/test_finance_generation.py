@@ -1,7 +1,7 @@
 """Full Finance run, using synthetic source rows only and real PostgreSQL services."""
 from decimal import Decimal
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from apps.finance import report_inputs, revenue
 from apps.finance.report_books import Book
@@ -32,6 +32,21 @@ def with_zero_inventory(source, lines):
         stamp = date if source=='position' else month+'-01'
         rows.extend(f'{stamp},ZERO-{date}-{i},{entry}' for i,entry in enumerate(entries))
     return '\n'.join(rows)
+
+
+class ReportComparisonTests(SimpleTestCase):
+    def test_workbook_and_generated_checks_use_exact_amounts_before_display(self):
+        from apps.finance.generation import Run
+        from apps.finance.report_calculations import Calculation
+
+        workbook = Calculation(None, '2026-01')
+        generated = Run.__new__(Run)
+        generated.result = {'checks': []}
+        for amount, passed, shown in ((Decimal('10.004'), False, '0.004'), (Decimal('9.996'), False, '-0.004'),
+                                      (Decimal('10.00'), True, '0.00'), (None, False, None)):
+            for run, checks in ((workbook, workbook.checks), (generated, generated.result['checks'])):
+                run.check('Control', amount, Decimal('10.00'), 'Review')
+                self.assertEqual((checks[-1]['passed'], checks[-1]['difference']), (passed, shown))
 
 
 class GenerationTests(TestCase):

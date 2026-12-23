@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils.dateparse import parse_datetime
 
 from apps.core.services import bump, lock_case
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, require
 from apps.policy import impact
 from apps.policy.bu_drafts import draft_bu_policy
 from apps.policy.bu_validators import SCHEMAS as BU_RULES
@@ -15,7 +15,7 @@ from apps.policy.hrfinance_drafts import draft_disclosure_fields, disclosure_fie
 from apps.policy.hrfinance_validators import DISCLOSURE, EXTENDED_FIELD_LIST, FIELDS
 from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.ledger_validators import SCHEMAS as LEDGER_RULES
-from apps.policy.models import Configuration
+from apps.policy.models import Configuration, RegisteredReference
 from apps.policy.payroll_drafts import draft_payroll_policy
 from apps.policy.payroll_validators import SCHEMAS as PAYROLL_RULES, SUCCESSOR_SCHEMAS
 from apps.policy.ppe_drafts import draft_ppe_policy
@@ -49,7 +49,6 @@ def visibility(request, case_id):
     policy = resolve(DISCLOSURE, case)
     config = value = latest = None
     status = policy.status
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
     if policy.status == 'ACTIVE':
         try:
             config = impact.configuration(actor, case.pk, policy.configuration.pk)
@@ -68,7 +67,7 @@ def visibility(request, case_id):
             pass
         else:
             draft = {'id': latest.pk, 'version': latest.revision, 'state': latest.current_state}
-    can_propose = value is not None and 'policy.configure' in grants
+    can_propose = value is not None and can(actor, case, 'policy.configure')
     evidence = policy_decisions(case).only('id', 'kind', 'version').order_by('-pk')
     return {'case_revision': case.revision, 'base_id': config.pk if config else None,
             'latest_version': latest.revision if latest else None, 'status': status, 'draft': draft,
@@ -160,6 +159,11 @@ def register_policy_reference(request, case_id, *, body):
     require(actor, case, 'policy.read')
     if not policy_decisions(case).filter(pk=body['evidence_id']).exists():
         raise Problem(422, 'invalid_input', 'Choose an available owner decision from this project.')
+    # Preserve the published request schema while enforcing the narrower storage limits.
+    for field in ('ref', 'schema_ref'):
+        limit = RegisteredReference._meta.get_field(field).max_length
+        if len(body[field]) > limit:
+            raise Problem(422, 'invalid_input', f'{field} must be at most {limit} characters.')
     reference = register_reference(actor, case.pk, body['ref'], body['schema_ref'], body['content'], body['evidence_id'])
     bump(case)
     return {key: getattr(reference, key) for key in REFERENCE['properties']}

@@ -62,7 +62,7 @@ class InvoiceTransactionComponentTests(unittest.TestCase):
             def deliver(self,*args):canonical(*args)
         adapter=Internal();job=SimpleNamespace(attempts=1,intent={'identity':{'max_attempts':3}},invoice=SimpleNamespace(case=SimpleNamespace(synthetic=True)))
         manager=Mock();manager.select_related.return_value.get.return_value=job
-        scope={'connection':SimpleNamespace(in_atomic_block=True),'claim':Mock(return_value=(1,2)),
+        scope={'connection':SimpleNamespace(in_atomic_block=True),'claim':Mock(return_value=(1,2,'pending')),
             'InvoiceJob':SimpleNamespace(objects=manager),'dispatch_context':Mock(),'finish':Mock(),
             'ValidationError':ValidationError,'PermissionDenied':RuntimeError}
         scope.update(_LOCAL_ADAPTER=Internal,_LOCAL_LOOKUP=Internal.lookup,_LOCAL_DELIVER=Internal.deliver)
@@ -105,7 +105,7 @@ class InvoiceTransactionComponentTests(unittest.TestCase):
             def deliver(self,*args):pass
         adapter=Internal();hostile=Mock();delivery=Mock()
         scope={'_LOCAL_ADAPTER':Internal,'_LOCAL_LOOKUP':Internal.lookup,'_LOCAL_DELIVER':Internal.deliver,
-            'connection':SimpleNamespace(in_atomic_block=False,get_autocommit=lambda:True),'claim':Mock(return_value=(1,2)),
+            'connection':SimpleNamespace(in_atomic_block=False,get_autocommit=lambda:True),'claim':Mock(return_value=(1,2,'pending')),
             'ValidationError':ValidationError,'PermissionDenied':RuntimeError,'dispatch_context':Mock(),'finish':Mock()}
         def mutate(job):adapter.deliver=hostile;return None
         Internal.lookup=Mock(side_effect=mutate);Internal.deliver=delivery

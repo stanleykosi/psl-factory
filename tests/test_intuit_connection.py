@@ -66,6 +66,26 @@ class GrantFixture:
 
 
 class ConsentTests(GrantFixture, TestCase):
+    def test_vault_legacy_migration_and_key_rotation_preserve_grant(self):
+        with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='', PSL_QBO_TOKEN_KEY_FALLBACKS=''):
+            self.connect()
+        row = IntuitConnection.objects.get()
+        expires = (row.access_until, row.refresh_until, row.generation)
+        self.assertEqual(oauth.describe(self.admin, include_refresh=True)['refresh_until'], row.refresh_until)
+        with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='dedicated-first-key'*3):
+            self.assertEqual(oauth.unseal(row)[0],'sample-access')
+            oauth.reencrypt_connection(row.pk)
+            row.refresh_from_db()
+            self.assertTrue(row.sealed_tokens.startswith('v2.'))
+        with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='dedicated-second-key'*3,
+                        PSL_QBO_TOKEN_KEY_FALLBACKS='dedicated-first-key'*3):
+            oauth.reencrypt_connection(row.pk)
+            row.refresh_from_db()
+        with patch.dict('os.environ', PSL_QBO_TOKEN_KEY='dedicated-second-key'*3, PSL_QBO_TOKEN_KEY_FALLBACKS=''):
+            self.assertEqual(oauth.unseal(row)[1],'sample-refresh')
+            self.assertEqual(expires,(row.access_until,row.refresh_until,row.generation))
+            self.assertFalse(oauth.ready(dict(oauth.options(),environment='production',synthetic=False)))
+
     def test_admin_role_and_session_csrf_required(self):
         outsider = Client(enforce_csrf_checks=True)
         self.assertEqual(outsider.get(BASE).status_code, 401)
@@ -87,7 +107,12 @@ class ConsentTests(GrantFixture, TestCase):
         self.connect()
         status = self.client.get(BASE).json()
         self.assertEqual((status['company_name'], status['connected_by']), ('Sample', self.admin.get_full_name() or self.admin.username))
-        self.assertTrue(status['access_until'])
+        connection = IntuitConnection.objects.get()
+        self.assertEqual(oauth.describe(self.admin)['access_until'], connection.access_until)
+        self.assertEqual(connection.refresh_until - connection.access_until, timedelta(seconds=8640000 - 3600))
+        self.assertNotIn('refresh_until', status)
+        self.assertEqual(timezone.datetime.fromisoformat(status['access_until']).replace(microsecond=0),
+                         connection.access_until.replace(microsecond=0))
         self.assertTrue(status['connected_at'])
         self.assertFalse(status['waiting_at_intuit'])
         self.assertEqual(status['reads'], {'invoices': None, 'company': None, 'receivables': None})

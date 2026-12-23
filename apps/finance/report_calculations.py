@@ -1,13 +1,18 @@
 """PSL's four workbook layouts, revision one. Amounts are signed NGN, never binary floats."""
 import re
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import Decimal, localcontext
 
 from django.core.exceptions import ValidationError
 
 from .report_books import Book
+from .rules import amount_text as money
 
-WORKBOOK_RULES = 'finance-workbook/v2'
+POSITION_SUMS = {16:range(8,15), 23:[20,21], 33:range(26,32), 35:[23,33]}
+CASH_SUMS = {8:[6,7],16:[8,11,12,13,14],21:[16,18,19],25:[21,23],34:[28,29,30,31,32],41:[37,38,39],
+             43:[25,34,41],45:[43,44],51:[48,49]}
+
+WORKBOOK_RULES = 'finance-workbook/v3'
 TITLES = {'accounts': 'Management accounts', 'units': 'Business-unit financials',
           'receivables': 'Receivables', 'forecast': 'Cash forecast'}
 PL = 'Income statement'
@@ -17,10 +22,6 @@ THOUSAND = Decimal(1000)
 # PSL's BU sheet heads the core-banking unit "Bank"; people see it as Core Banking (design engineer, 18 Dec 2026). The sheet label is still
 # checked as "Bank".
 SHOWN_UNITS = {'Bank': 'Core Banking'}
-
-
-def money(number):
-    return None if number is None else format(number.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP), 'f')
 
 
 def add(values):
@@ -51,6 +52,7 @@ class Calculation:
         self.checks = []
         self.values = {}
         self.generated = {}
+        self.unresolved = set()
 
     def require_label(self, sheet, cell, text):
         if text.casefold() not in self.book.label(sheet, cell).casefold():
@@ -58,11 +60,13 @@ class Calculation:
 
     def value(self, sheet, cell, scale=1):
         v = self.book.value(sheet, cell)
+        if self.book.unresolved(sheet, cell):
+            self.unresolved.add((sheet, cell))
         return v*scale if isinstance(v, Decimal) else None
 
     def check(self, label, a, b, action):
-        delta = money(a-b) if a is not None and b is not None else None
-        self.checks.append(dict(label=label, difference=delta, passed=delta is not None and Decimal(delta)==0,
+        delta = a - b if a is not None and b is not None else None
+        self.checks.append(dict(label=label, difference=money(delta), passed=delta == 0,
                                 action=action))
 
     def line(self, key, name, sheet, cell, scale=1, *, components=(), gap='', section='', expected=None):
@@ -74,7 +78,7 @@ class Calculation:
             labels = {f['key']:f['label'] for f in self.figures}
             trace.insert(0, 'Calculation in naira ' + ' '.join(
                 ('+' if sign>0 else '−') + ' ' + labels[k] for k,sign in components))
-        if expected is not None and self.book.value(sheet, cell) is None:
+        if expected is not None and self.book.blank(sheet, cell):
             # Only fill absent outputs with complete operands. Never overwrite a supplied total.
             v = expected
             basis = 'generated'
@@ -85,6 +89,8 @@ class Calculation:
                 basis = 'recalculated'
         if v is None:
             basis = 'missing'
+            if self.book.unresolved(sheet, cell):
+                gap = f'{sheet}!{cell} has a formula without a saved numeric result. Supply a checked value.'
             gap = gap or 'Supply the amount or confirm why this row does not apply.'
         if scale != 1:
             trace.insert(0, f'Workbook in thousands. Multiply by {scale} for naira.')
@@ -140,13 +146,18 @@ class Calculation:
                   expected=add([self.values['driver'+str(n)] for n in range(3,15)]))
         self.check('Products less company revenue', self.values['products'], self.values['revenue'],
                    'Check the BaaS breakdown and the price or adjustment behind the difference.')
-        for tab, rows, group in [('BalanceSheet',[8,9,10,11,12,13,14,16,20,21,23,26,27,28,29,30,31,33,35],'Financial position'),
-                                 ('Statement of Cashflows',[43,44,45,48,49,50,51],'Historical cash')]:
+        for tab, group, prefix, rules in [
+                ('BalanceSheet', 'Financial position', 'balance', POSITION_SUMS),
+                ('Statement of Cashflows', 'Historical cash', 'cash', CASH_SUMS)]:
+            rows = sorted(set(rules).union(*rules.values()))
             for r in rows:
-                self.line(('balance' if tab=='BalanceSheet' else 'cash')+str(r),
-                          self.book.label(tab,'A'+str(r)) or self.book.label(tab,'B'+str(r)) or f'{group} row {r}',
-                          tab,'C'+str(r),THOUSAND,section=group)
+                name = self.book.label(tab,'A'+str(r)) or self.book.label(tab,'B'+str(r)) or f'{group} row {r}'
+                self.line(prefix+str(r), name, tab, 'C'+str(r), THOUSAND, section=group,
+                          components=[(prefix+str(k), 1) for k in rules.get(r, ())])
         for label,a,b,action in [
+                ('Closing cash against financial position','cash45','balance8','Check bank balances and placements.'),
+                ('Cash flow earnings against income','cash6','ytd_after_tax','Check after-tax earnings.'),
+                ('Cash flow earnings before tax','cash8','ytd_profit','Check the tax adjustment.'),
                 ('Assets less liabilities and equity','balance16','balance35','Check balance sheet accounts.'),
                 ('Historical closing cash less components','cash45','cash51','Reconcile bank and cash balances and check the period.'),
                 ('Cumulative profit comparison','balance29','ytd_after_tax','Check opening equity and prior period entries.')]:
@@ -223,12 +234,12 @@ class Calculation:
             last = add([last,self.value('GL','C'+str(r))])
             saved = self.value('GL','D'+str(r))
             if (last is None or (saved is None and r!=220) or
-                    (saved is not None and Decimal(money(last-saved)) != 0)):
+                    (saved is not None and last != saved)):
                 self.check(f'Ledger row {r}',last,saved,'Check this entry and the previous running balance.')
                 # Continue checking dates even if an earlier running total was wrong.
         if last_date and last_date.month != self.start.month:
             raise ValidationError('The ledger does not reach the chosen month.')
-        if any(re.fullmatch('C[0-9]+', a) and int(a[1:])>220 and self.value('GL',a) is not None for a in self.book.read('GL')):
+        if any(re.fullmatch('C[0-9]+', a) and int(a[1:])>220 and not self.book.blank('GL',a) for a in self.book.read('GL')):
             raise ValidationError('The ledger has additional rows. Check the end of this schedule before importing.')
         self.line('ledger','Ledger closing balance','GL','D220',expected=last,section='Ledger')
         self.figures[-1]['trace'].insert(0, 'Opening debt GL!D3 plus signed transactions GL!C4:C220.')
@@ -250,7 +261,7 @@ class Calculation:
             self.require_label(tab,'H1','gross')
             for key, col, title in [('invoice_net','F','Charges before tax'),('invoice_tax','G','Tax'),
                                     ('invoice_gross','H','Total including tax')]:
-                values = [self.value(tab,col+str(r)) for r in range(2,130) if self.book.value(tab,col+str(r)) is not None]
+                values = [self.value(tab,col+str(r)) for r in range(2,130) if not self.book.blank(tab,col+str(r))]
                 self.line(key,title,tab,col+'130',expected=add(values),section='Usage invoice working',
                           gap='Confirm the billing month and customer batch. This sheet is separate from the amount entered on the summary.')
             self.check('Usage charges and tax against gross',add([self.values['invoice_net'],self.values['invoice_tax']]),
@@ -258,9 +269,11 @@ class Calculation:
             priced, unresolved = [], []
             for r in range(2,130):
                 calls, price, fee = (self.value(tab,col+str(r)) for col in 'DEF')
-                if calls is None and fee is None:
+                if all(self.book.blank(tab,col+str(r)) for col in 'DEF'):
                     continue
-                if calls is None or price is None or fee is None or Decimal(money(calls*price-fee))!=0:
+                if calls is None or price is None or fee is None or calls*price != fee:
+                    self.check(f'Usage charge row {r}', None if calls is None or price is None else calls*price,
+                               fee, 'Check calls, price and charge against the invoice batch.')
                     unresolved.append(str(r))
                 else:
                     priced.append(r)
@@ -281,7 +294,7 @@ class Calculation:
             for r in [*range(3,16),*range(17,36)]:
                 key = c+str(r)
                 v = self.book.value(PLAN,key)
-                if v is None and r not in (15,33,34,35):
+                if self.book.blank(PLAN,key) and r not in (15,33,34,35):
                     continue
                 gap = ''
                 if r==34 and i==0 and self.value(PLAN,'L24') is None:
@@ -312,8 +325,12 @@ def calculate(data, kind, period):
     if kind not in TITLES:
         raise ValidationError('Choose a report format.')
     with localcontext() as ctx:
-        ctx.prec = 42
+        ctx.prec = 256
         run = Calculation(Book(data),period)
         getattr(run,kind)()
+        traced = {f['source'] for f in run.figures}
+        for sheet, cell in sorted(run.unresolved):
+            if f'{sheet}!{cell}' not in traced:
+                run.line(f'unresolved_{len(run.figures)}', 'Unresolved formula', sheet, cell, section='Source checks')
         return dict(figures=run.figures, checks=run.checks, sheets=list(run.book.paths), generated=run.generated,
                     workbook_rules=WORKBOOK_RULES)

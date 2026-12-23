@@ -131,7 +131,7 @@ describe('useWorkCommand', () => {
     const hook = useSender(4121);
     hook.reload.mockResolvedValue(null);
     await press(hook, 'work.resume');
-    expect(hook.result.current.notice?.text).toBe('Sent. We couldn’t reload the item; reload the page to see its state.');
+    expect(hook.result.current.notice?.text).toContain('Submitted, verification pending');
     expect(hook.result.current.busy).toBe(true);
     await press(hook, 'work.cancel');
     expect(posts()).toHaveLength(1);
@@ -191,9 +191,9 @@ describe('useWorkCommand', () => {
     expect(hook.reload).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['w429', 'w503'])('%s says try again shortly and nothing is sent by itself over 30 s', async (name) => {
+  it('429 says try again shortly and nothing is sent by itself over 30 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    scenario = name;
+    scenario = 'w429';
     const hook = useSender(4121);
     await press(hook, 'work.resume');
     expect(hook.result.current.notice?.text).toBe('Try again shortly.');
@@ -204,7 +204,7 @@ describe('useWorkCommand', () => {
     expect(hook.result.current.busy).toBe(false);
   });
 
-  it.each(['w500', 'wdrop'])('%s on cancel is uncertain: re-read, locked with its sentence, nothing sent for 60 s, unlocked only by a new revision', async (name) => {
+  it.each(['w500', 'w503', 'wdrop'])('%s on cancel is uncertain: re-read, locked with its sentence, nothing sent for 60 s, unlocked only by a new revision', async (name) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     scenario = name;
     const hook = useSender(4121);
@@ -281,7 +281,7 @@ describe('useWorkCommand', () => {
       release(json(200, { work_id: 4121, state: 'ready', revision: 4 }));
       await first;
     });
-    expect(hook.result.current.notice).toMatchObject({ kind: 'error', text: 'Sent. We couldn’t reload the item; reload the page to see its state.' });
+    expect(hook.result.current.notice).toMatchObject({ kind: 'error', text: expect.stringContaining('Submitted, verification pending') });
     expect(hook.result.current.busy).toBe(true);
   });
 
@@ -551,6 +551,25 @@ describe('the line write-form slot (Actions)', () => {
     await act(async () => {
       await expect(props.reload()).resolves.toMatchObject({ id: 4121 });
     });
+  });
+
+  it('does not confirm a submitted command when only the item refreshes', async () => {
+    let available = true;
+    function Form({ commands, reload, ctx }: LineActionsProps) {
+      const send = useWorkCommand({ item: ctx, reload });
+      return <button type="button" onClick={() => void send.run(commands[0])}>{send.notice?.text ?? 'Submit change'}</button>;
+    }
+    registerLineAdapter({ ...adapter(false), read: async () => {
+      if (!available) throw new Error('Panel unavailable');
+      return { n: 1 };
+    }, Actions: Form } as LineAdapter);
+    withPanel(4121);
+    render(<LiveWorkItemView id="4121" tab="overview" />);
+    const button = await screen.findByRole('button', { name: 'Submit change' });
+    available = false;
+    fireEvent.click(button);
+    await screen.findByText(/Submitted, verification pending/);
+    expect(screen.queryByText(/Done\. This item/)).toBeNull();
   });
 
   it('a line command that timed out stays locked when the panel re-read fails and Try again is pressed (no second send)', async () => {

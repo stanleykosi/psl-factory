@@ -1,12 +1,22 @@
 """Read project-scoped Jira Cloud tasks and a named Excel table. No provider writes."""
+from contextvars import ContextVar
 from datetime import date
 import json
 import os
 import re
+from time import monotonic
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.core.exceptions import ValidationError
+
+
+MAX_JIRA_BYTES = 32_000_000
+_import_budget = ContextVar('jira_import_budget', default=None)
+MAX_JIRA_PAGES = 100
+MAX_JIRA_ROWS = 10_000
+JIRA_TIMEOUT_SECONDS = 60
+REQUEST_TIMEOUT_SECONDS = 15
 
 
 class TrackerAccessWithdrawn(ValidationError):
@@ -18,18 +28,39 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read_json(url, auth_variable):
+def read_json(url, auth_variable, *, timeout=REQUEST_TIMEOUT_SECONDS):
     if not re.fullmatch(r'PSL_PMO_FEED_AUTH_[A-Z0-9_]+', auth_variable or ''):
         raise ValidationError('Configure a tracker credential reference.')
     auth = os.environ.get(auth_variable, '')
     if not auth.startswith(('Bearer ', 'Basic ')) or '\r' in auth or '\n' in auth:
         raise TrackerAccessWithdrawn('The tracker credential is unavailable.')
     request = Request(url, headers={'Authorization': auth, 'Accept': 'application/json'})
-    with build_opener(NoRedirect()).open(request, timeout=15) as response:
-        data = response.read(4_000_001)
-    if len(data) > 4_000_000:
-        raise ValidationError('Tracker response exceeds the import limit.')
-    return json.loads(data)
+    budget = _import_budget.get()
+    deadline = budget['deadline'] if budget else monotonic() + timeout
+    data = bytearray()
+    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+        sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
+        while True:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise ValidationError('Tracker exceeded the import time limit.')
+            if sock is not None:
+                sock.settimeout(min(timeout, remaining))
+            cap = min(4_000_000 - len(data), budget['bytes'] if budget else 4_000_000)
+            block = response.read1(min(65536, cap+1))
+            if monotonic() >= deadline:
+                raise ValidationError('Tracker exceeded the import time limit.')
+            if not block:
+                break
+            if len(block) > cap:
+                raise ValidationError('Tracker response exceeds the import limit.')
+            if budget:
+                budget['bytes'] -= len(block)
+            data.extend(block)
+    try:
+        return json.loads(data)
+    except (ValueError, RecursionError) as exc:
+        raise ValidationError('Invalid tracker response.') from exc
 
 
 def text(value, limit):
@@ -49,7 +80,17 @@ def jira_project(site, identifier, auth_env):
 
 
 def jira(config, get=None):
-    get = get or read_json
+    budget = {'deadline': monotonic() + JIRA_TIMEOUT_SECONDS, 'bytes': MAX_JIRA_BYTES}
+    token = _import_budget.set(budget)
+    try:
+        return _jira(config, get, budget)
+    except (ValueError, KeyError, AttributeError, TypeError, OverflowError) as exc:
+        raise ValidationError('Jira returned an invalid project page.') from exc
+    finally:
+        _import_budget.reset(token)
+
+
+def _jira(config, get, budget):
     site = config['site']
     project = str(config['project_id'])
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}', site) or not re.fullmatch(r'[1-9][0-9]{0,18}', project):
@@ -57,10 +98,32 @@ def jira(config, get=None):
     base = f'https://{site}.atlassian.net/rest/api/3/search/jql?'
     params = {'jql': f'project = {project} AND level IS EMPTY ORDER BY key', 'fields': 'project,summary,status,assignee,issuetype,priority,duedate,updated,security', 'maxResults': 100}
     rows, tokens = [], set()
-    while True:
-        page = get(base + urlencode(params), config['auth_env'])
-        if not isinstance(page.get('issues'), list):
+    deadline = budget['deadline']
+    received = 0
+
+    def time_left():
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise ValidationError('Jira exceeded the project import time limit.')
+        return remaining
+
+    for _ in range(MAX_JIRA_PAGES):
+        url = base + urlencode(params)
+        remaining = time_left()
+        if get is None and remaining < REQUEST_TIMEOUT_SECONDS:
+            page = read_json(url, config['auth_env'], timeout=remaining)
+        else:
+            page = (get or read_json)(url, config['auth_env'])
+        time_left()
+        if get is not None:
+            budget['bytes'] -= len(json.dumps(page, ensure_ascii=False).encode())
+            if budget['bytes'] < 0:
+                raise ValidationError('Tracker response exceeds the import limit.')
+        if not isinstance(page, dict) or not isinstance(page.get('issues'), list):
             raise ValidationError('Missing Jira issue page.')
+        received += len(page['issues'])  # Restricted issues also consume the worker's budget.
+        if received > MAX_JIRA_ROWS:
+            raise ValidationError('Jira exceeded the project issue limit.')
         for issue in page['issues']:
             fields = issue['fields']
             if str(fields['project']['id']) != project:
@@ -80,10 +143,11 @@ def jira(config, get=None):
                          'issue_type': text(fields['issuetype']['name'], 120),
                          'priority': text(fields['priority']['name'], 120) if fields.get('priority') else None,
                          'due': due, 'updated': text(fields['updated'], 64)})
+        time_left()
         token = page.get('nextPageToken')
         if not token and page.get('isLast') is True:
             return rows
-        if not isinstance(token, str) or not token or token in tokens:
+        if not isinstance(token, str) or not token or len(token) > 4096 or token in tokens:
             break
         tokens.add(token)
         params['nextPageToken'] = token

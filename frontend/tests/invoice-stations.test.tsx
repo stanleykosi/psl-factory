@@ -399,6 +399,14 @@ describe('Send', () => {
 });
 
 describe('Paid', () => {
+  it('shows an unavailable paid amount without assuming zero', async () => {
+    const read = sent('sent');
+    read.paid.state!.paid = null;
+    await open(read, /Sent, not paid/);
+    expect(within(receipt()).getByText('Unavailable')).toBeTruthy();
+    expect(within(receipt()).queryByText(/^₦0(?:\.00)?$/)).toBeNull();
+  });
+
   it('sent, not paid: Mark as paid opens the payment and Record payment sends it with the optional proof', async () => {
     await open(sent('sent'), /Sent, not paid/);
     expect(within(bar()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['01PrepareDone', '02SendSent 15 Apr', '03PaidDue 16 Apr']);

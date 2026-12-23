@@ -26,6 +26,68 @@ def response(finish, **fields):
 
 @patch.dict(os.environ, OPENROUTER_API_KEY='test-key')
 class OpenRouterToolTests(TestCase):
+    def test_stream_bounds_each_line_even_without_a_newline(self):
+        class CheckedStream(BytesIO):
+            def read1(self, size=-1):
+                if not 0 < size <= openrouter.MAX_STREAM_LINE_BYTES + 1:
+                    raise AssertionError('Unbounded stream read')
+                return super().read1(size)
+
+        stream = CheckedStream(b':' + b'x' * openrouter.MAX_STREAM_LINE_BYTES)
+        with patch.object(openrouter, 'open_completion', return_value=stream):
+            with self.assertRaisesRegex(ValueError, 'maximum size'):
+                openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda _: True)
+
+    def test_stream_deadline_includes_heartbeats_and_time_inside_a_read(self):
+        clock = [0]
+
+        class Drip(BytesIO):
+            def read1(self, size=-1):
+                clock[0] += 1
+                return super().readline(size)
+
+        with patch.object(openrouter, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                openrouter, 'open_completion', return_value=Drip(b': heartbeat\ndata: [DONE]\n')):
+            with self.assertRaises(TimeoutError):
+                openrouter.chat_step('sample', MESSAGES, TOOLS, timeout=2, on_delta=lambda _: True)
+
+    def test_fragmented_line_shrinks_the_socket_timeout_on_each_read(self):
+        from types import SimpleNamespace
+
+        clock, timeouts = [0], []
+        sock = SimpleNamespace(settimeout=timeouts.append)
+
+        class Drip(BytesIO):
+            fp = SimpleNamespace(raw=SimpleNamespace(_sock=sock))
+
+            def read1(self, size):
+                clock[0] += 1
+                return super().read1(min(size, 1))
+
+        with patch.object(openrouter, 'monotonic', side_effect=lambda: clock[0]):
+            with self.assertRaises(TimeoutError):
+                list(openrouter._stream_lines(Drip(b': trickle without newline'), 3))
+        self.assertEqual(timeouts, [3, 2, 1])
+
+    def test_material_delta_cannot_disappear(self):
+        for invalid in [{'content': ['not ']}, {'tool_calls': [False]}, {'tool_calls': {}},
+                        {'tool_calls': [{'index': 0, 'function': {'arguments': []}}]}, []]:
+            frames = [({'content': 'Payment is '}, None), (invalid, None), ({'content': 'confirmed'}, 'stop')]
+            raw = ''.join('data: '+json.dumps({'choices':[dict(delta=d,finish_reason=f)]})+'\n' for d,f in frames)
+            with patch.object(openrouter, 'open_completion', return_value=BytesIO((raw+'data: [DONE]\n').encode())):
+                with self.assertRaises(openrouter.IncompleteResponse):
+                    openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda text: True)
+
+    def test_valid_stream_still_flushes_the_last_delta(self):
+        delta = dict(content='Ready')
+        data = json.dumps(dict(choices=[dict(delta=delta, finish_reason='stop')]))
+        stream = BytesIO(f': hello\ndata: {data}\n\ndata: [DONE]\n'.encode())
+        received = []
+        with patch.object(openrouter, 'open_completion', return_value=stream):
+            result = openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=received.append)
+        self.assertEqual(result['content'], 'Ready')
+        self.assertEqual(received, ['Ready'])
+
     def test_stream_requires_finish_and_done_before_accepting_text_or_tools(self):
         for delta, finish, done in [
             ({'content': 'Incomplete'}, None, True),
@@ -101,3 +163,4 @@ class OpenRouterToolTests(TestCase):
         send.return_value = response('stop', content='{"answer":"ok"}')
         self.assertEqual(openrouter.completion('sample', 'system', 'user', with_receipt=True),
                          ({'answer': 'ok'}, 'test-generation', 'sample'))
+        self.assertEqual(json.loads(send.call_args.args[0].data)['max_tokens'], 16384)

@@ -428,6 +428,20 @@ class MonthBooksTests(TestCase):
         month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
         self.assertEqual(FinanceRun.objects.filter(case=self.case, kind='mapping', source__batch__evidence__source__startswith=month_books.ORIGIN).count(), runs)
 
+    def test_identical_trial_balance_does_not_reuse_a_partial_read_for_a_closed_month(self):
+        self.ledger_rules()
+        self.read(books(complete=False) | {'through': '2026-10-25'})
+        first = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        latest = self.read()
+        second = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        self.assertEqual(first.source.batch_id, second.source.batch_id)
+        self.assertNotEqual(first.source_id, second.source_id)
+        self.assertEqual(first.source.unit_state['status'], 'declared_major_currency')
+        self.assertEqual((first.source.completeness, second.source.completeness), ('partial', 'complete'))
+        self.assertEqual(second.source.evidence.source, month_books.origin(latest))
+        self.assertEqual(json.loads(second.source.evidence.body)['through'], '2026-10-31')
+        self.assertEqual(month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping'].pk, second.pk)
+
     def test_unknown_amounts_stay_unknown(self):
         self.ledger_rules()
         self.read(books(complete=False))

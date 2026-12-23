@@ -2,6 +2,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+from .delivery_lease import LeaseLost, check_lease as fence, finish_if_current
 from django.core.exceptions import ValidationError,PermissionDenied
 from apps.core.models import Case
 from apps.core.services import event
@@ -16,8 +17,6 @@ def claim(case_id):
  if not j:return
  j.status='leased';j.fence+=1;j.attempts+=1;j.lease_until=now+timedelta(seconds=j.intent['lease_seconds']);j.save(update_fields=['status','fence','attempts','lease_until']);return j.pk,j.fence
 
-def fence(j,f):
- if j.status!='leased' or j.fence!=f or j.lease_until<=timezone.now():raise ValidationError('Expired channel-check fence')
 @transaction.atomic
 def finish(pk,f,status):
  initial=d.Job.objects.get(pk=pk);Case.objects.select_for_update().get(pk=initial.claim.case_id);j=d.Job.objects.select_for_update().get(pk=pk);fence(j,f);j.status=status;j.save(update_fields=['status']);event(j.actor,j.claim.case,'agent.data.support_channel_check_'+status,job=j.pk)
@@ -32,18 +31,29 @@ def execute(pk,f,adapter):
  value=adapter.verify(j);_,v=d.rules(c);d.validate_result(j.claim,value,v);fence(j,f)
  return d.Receipt.objects.create(job=j,payload=value,sha256=digest(value),binding=j.intent['binding'])
 
-def run_once(case_id,adapter=None):
- adapter=adapter or SupportChannelAdapter();lease=claim(case_id)
- if not lease:return False
- pk,f=lease;j=d.Job.objects.select_related('claim__case').get(pk=pk)
- if type(adapter) is not SupportChannelAdapter and not j.claim.case.synthetic:finish(pk,f,'held');return True
- try:
-  # Read-only GET has no remote business effect. Reconcile a committed local observation before re-querying.
-  if not SupportChannelAdapter().lookup(j):execute(pk,f,adapter)
- except (ConnectionError,TimeoutError,UnicodeError):finish(pk,f,'unknown')
- except (ValidationError,PermissionDenied,ValueError,TypeError):finish(pk,f,'held')
- else:finish(pk,f,'confirmed')
- return True
+def run_once(case_id, adapter=None):
+    adapter = adapter or SupportChannelAdapter()
+    lease = claim(case_id)
+    if not lease:
+        return False
+    pk, token = lease
+    job = d.Job.objects.select_related('claim__case').get(pk=pk)
+    if type(adapter) is not SupportChannelAdapter and not job.claim.case.synthetic:
+        return finish_if_current(job, token, finish, 'held')
+    try:
+        fence(job, token)
+        # Reconcile a committed local observation before another read-only GET.
+        if not SupportChannelAdapter().lookup(job):
+            execute(pk, token, adapter)
+    except LeaseLost:
+        return True
+    except (ConnectionError, TimeoutError, UnicodeError):
+        status = 'unknown'
+    except (ValidationError, PermissionDenied, ValueError, TypeError):
+        status = 'held'
+    else:
+        status = 'confirmed'
+    return finish_if_current(job, token, finish, status)
 
 @transaction.atomic
 def operate(a,case_id,pk,action,reason,expected=None):

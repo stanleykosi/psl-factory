@@ -8,6 +8,15 @@ Branch `fix/no-postings-zero`. An income or cost account with nothing posted was
 - A mapping already drafted from a stored read is kept as it was: the next read of the books draws the new one.
 - Tests: `tests/test_finance_month_books.py`, `tests/test_finance_schedules_holds.py`, `frontend/tests/finance-line-stations.test.tsx`.
 
+## 22 December 2026 - PSL business decisions (H-01, M3, M4)
+
+Recorded formal management sign-off for `H-01` (Finance Lead self-review stays active until a secondary Finance reviewer joins). Implemented `M3` and `M4` synthetic/operational isolation on `fix/m3-m4-synthetic-separation` with appended PostgreSQL migrations `core.0010_client_workspace_link_synthetic` and `identity.0026_pmo_head_synthetic_scope`, runtime guards and regression tests. Bumped `sqlparse` from `0.6.0` to `0.6.1` in `requirements.lock` for `CVE-2026-112307` caught by `pip-audit --strict`.
+
+## 22 December 2026 - Enterprise audit closeout
+
+Recorded merged enterprise audit PRs `#444`, `#446`–`#448`, `#450`–`#451` and `#453`–`#457`. On `fix/audit-final-closeout`, replaced the remaining `visible_cases` lookups in `apps/core/factory_api/commercial.py` (`project_cases` / `readable_cases`) and `apps/core/factory_api/client_uat.py` (`readable_cases`), bumped `cross-spawn` from `7.0.6` to `7.1.2` in `frontend/package-lock.json`, and enabled hard failure on high/critical findings in `.github/workflows/security-checks.yml` `npm-audit`. Preserved all existing authorization checks, business policies and 122 process IDs.
+
+
 ## 22 December 2026 - Enterprise audit Phase 2
 
 Implemented H-04 through H-06, M-02, M-04 through M-06 and M-08 plus readiness and log correlation. Updated both CI workflows, Railway startup and packaging paths, the worker supervisor and the Railway runbook. No business policy or database schema changes.

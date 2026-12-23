@@ -86,7 +86,7 @@ def build_sample_tracker_xlsx(*, include_issue_id=False, include_project=False, 
     stream = BytesIO()
     with zipfile.ZipFile(stream, 'w', compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr('xl/workbook.xml', f'<workbook xmlns="{ns}" xmlns:r="{rel}"><sheets><sheet name="General" sheetId="1" r:id="rId1"/><sheet name="Joint Account" sheetId="2" r:id="rId2"/></sheets></workbook>')
-        z.writestr('xl/_rels/workbook.xml.rels', f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>')
+        z.writestr('xl/_rels/workbook.xml.rels', f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{rel}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>')
         z.writestr('xl/worksheets/sheet1.xml', f'<worksheet xmlns="{ns}"><sheetData>{"".join(sheet1_rows)}</sheetData></worksheet>')
         z.writestr('xl/worksheets/sheet2.xml', f'<worksheet xmlns="{ns}"><sheetData>{"".join(sheet2_rows)}</sheetData></worksheet>')
         z.writestr('xl/metadata.xml', f'<metadata xmlns="{ns}" xmlns:xlrd="{rich}"><futureMetadata name="XLRICHVALUE" count="1"><bk><extLst><ext uri="x"><xlrd:rvb i="0"/></ext></extLst></bk></futureMetadata><valueMetadata count="1"><bk><rc t="1" v="0"/></bk></valueMetadata></metadata>')
@@ -99,6 +99,35 @@ def build_sample_tracker_xlsx(*, include_issue_id=False, include_project=False, 
 
 
 class IssueWorkbookUnitTests(SimpleTestCase):
+    def test_invalid_coordinates_metadata_and_wrong_relationship_fail_closed(self):
+        with zipfile.ZipFile(BytesIO(build_sample_tracker_xlsx())) as original:
+            parts = {n:original.read(n) for n in original.namelist()}
+        for before, after in [(b'r="A1"',b'r="ZZZ1"'),(b'r="A1"',b'r="A200"'),
+                              (b'vm="1"',b'vm="bad"'),(b'/worksheet"',b'/externalLink"')]:
+            data = BytesIO()
+            with zipfile.ZipFile(data,'w') as archive:
+                for name, raw in parts.items():
+                    archive.writestr(name,raw.replace(before,after))
+            with self.assertRaises(ValidationError):
+                template.parse_xlsx(data.getvalue())
+
+    def test_xml_rejects_dtd_and_entities_and_counts_all_expanded_parts(self):
+        original = template.build_blank_template()
+        with zipfile.ZipFile(BytesIO(original)) as archive:
+            parts = {name: archive.read(name) for name in archive.namelist()}
+        for dtd in (b'<!DOCTYPE workbook>', b'<!DOCTYPE workbook [<!ENTITY x "hidden">]>'):
+            stream = BytesIO()
+            with zipfile.ZipFile(stream, 'w') as archive:
+                for name, payload in parts.items():
+                    if name == 'xl/workbook.xml':
+                        payload = payload.replace(b'<workbook ', dtd + b'<workbook ', 1)
+                    archive.writestr(name, payload)
+            with self.assertRaisesMessage(ValidationError, 'workbook XML'):
+                template.parse_xlsx(stream.getvalue())
+        with patch.object(template, 'MAX_EXPANDED_BYTES', sum(map(len, parts.values())) - 1):
+            with self.assertRaisesMessage(ValidationError, 'safe size limit'):
+                template.parse_xlsx(original)
+
     def test_blank_template_is_clean_with_fixed_dropdowns_and_zero_rows(self):
         raw = template.build_blank_template()
         parsed = template.parse_xlsx(raw)

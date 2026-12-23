@@ -698,13 +698,13 @@ function PaidStation({ r, phone, reference, send, cmdOf, action, caseId }: Commo
     shown.kind === 'overdue'
       ? [
           { key: 'overdue', label: <ReceiptLabel text="Overdue" sub={`Due ${shortDay(inv.due_date)}.${r.paid.alerted_on ? ` Overdue since ${shortDay(r.paid.alerted_on)}.` : ''}`} />, value: <strong className="inv-big inv-red">{days(daysLate)}</strong> },
-          { key: 'owed', label: <ReceiptLabel text="Still owed" sub="Nothing recorded as received" />, value: naira(owed, inv.currency) },
+          { key: 'owed', label: <ReceiptLabel text="Still owed" sub={state.paid === null ? 'Received amount unavailable' : 'Nothing recorded as received'} />, value: naira(owed, inv.currency) },
           ...(sent ? [{ key: 'sent', label: <ReceiptLabel text="Sent" sub={sendHow(sent)} />, value: shortDay(sent.sent_on) }] : []),
           ...contract,
         ]
       : [
           { key: 'invoice', label: <ReceiptLabel text="Invoice" sub={`${inv.number ?? 'Draft'} · ${inv.stage?.name ?? ''}`} />, value: naira(inv.amount, inv.currency) },
-          { key: 'received', label: <ReceiptLabel text="Received" sub={lastPayment ? `${shortDay(lastPayment.received_on)} · ${(lastPayment.how ?? '').toLowerCase()}` : 'Nothing recorded yet'} />, value: naira(state.paid ?? '0', inv.currency) },
+          { key: 'received', label: <ReceiptLabel text="Received" sub={lastPayment ? `${shortDay(lastPayment.received_on)} · ${(lastPayment.how ?? '').toLowerCase()}` : state.paid === null ? undefined : 'Nothing recorded yet'} />, value: state.paid === null ? 'Unavailable' : naira(state.paid, inv.currency) },
           {
             key: 'owed',
             label: <ReceiptLabel text="Still owed" sub={shown.kind === 'paid' ? 'Received matches the invoice' : inv.due_date ? `Due ${shortDay(inv.due_date)}` : undefined} />,
@@ -914,7 +914,7 @@ function SentRows({ r, inv }: { r: Readback; inv: Invoice }) {
       </FieldRow>
       <FieldRow label="Received">
         <RowText label="Received">
-          <strong>{state.paid && Number(state.paid) > 0 ? naira(state.paid, inv.currency) : 'Nothing recorded yet'}</strong>
+          <strong>{state.paid === null ? 'Unavailable' : Number(state.paid) > 0 ? naira(state.paid, inv.currency) : 'Nothing recorded yet'}</strong>
         </RowText>
       </FieldRow>
     </>

@@ -53,11 +53,42 @@ class FinancialCorrectionTests(TransactionTestCase):
         n=note(self.a,self.c,self.iss,self.e);review(self.a,self.c,n,self.e);j=corrections.reserve(self.a,self.c.pk,n.pk,'adjust','Finance',rev(self.c))
         invoice_delivery.run_once(BeforeAcceptance());j.refresh_from_db();self.assertEqual(j.status,'unknown')
         s=receivables.snapshot(self.a,self.c.pk,timezone.localdate(),rev(self.c));self.assertEqual(Decimal(s.result['groups'][0]['receivable']),Decimal('32.25'));self.assertEqual(len(s.result['uncertain_corrections']),1)
+        with self.assertRaises(ValidationError):
+            financial_reviews.review(self.a,self.c.pk,'invoice',n.pk,'Finance','reject',self.e['review'].pk,
+                                     'Attempted rejection while effect is uncertain',rev(self.c))
         replacement=note(self.a,self.c,self.iss,self.e)
         _,result=receivables.calculate(self.c,timezone.localdate())
         self.assertEqual([v['correction'] for v in result['pending_corrections']],[replacement.pk])
         self.assertEqual(result['uncertain_corrections'][0]['correction'],n.pk)
         with self.assertRaises(ValidationError):invoice_delivery.operate(self.a,self.c.pk,j.pk,'cancel','Cannot assume no effect',rev(self.c))
+    def test_receivables_query_count_does_not_grow_per_lot_or_allocation(self):
+        from django.test.utils import CaptureQueriesContext
+        def measure():
+            with CaptureQueriesContext(connection) as queries:
+                _, result = receivables.calculate(self.c,timezone.localdate())
+            return len(queries), result
+        initial, _ = measure()
+        r,l = receipt(self.a,self.c)
+        assign(self.a,self.c,r,self.cov,self.e)
+        allocate(self.a,self.c,l,self.iss,'10',self.e)
+        count, result = measure()
+        self.assertLessEqual(count,initial)
+        self.assertEqual(Decimal(result['invoices'][0]['allocated']),Decimal('10'))
+
+    def test_reject_unknown_correction_and_unreversed_successor(self):
+        n = note(self.a,self.c,self.iss,self.e,amount=None,reference='UNKNOWN')
+        _, lot = receipt(self.a,self.c)
+        s = successor(self.a,self.c,lot,self.e,None)
+        for kind, request in [('invoice',n),('cash',s)]:
+            with self.assertRaises(ValidationError):
+                financial_reviews.snapshot(request)
+            decision = financial_reviews.review(self.a,self.c.pk,kind,request.pk,'Finance','reject',
+                self.e['review'].pk,'Invalid request, withdraw from queue',rev(self.c))
+            self.assertEqual(decision.snapshot['request'], request.pk)
+        _, result = receivables.calculate(self.c,timezone.localdate())
+        self.assertFalse(result['pending_corrections'] or result['pending_cash_successors'])
+        self.assertEqual(corrections.adjusted_face(self.iss), Decimal('32.25'))
+
     def test_rejected_request_leaves_queue_but_returned_work_stays_pending(self):
         n=note(self.a,self.c,self.iss,self.e)
         for verdict, pending in [('return',True),('reject',False)]:

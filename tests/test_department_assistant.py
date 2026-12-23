@@ -77,6 +77,7 @@ class DepartmentAssistantTests(TestCase):
         return turn, options
 
     def test_all_staff_agents_leave_generation_length_unset_and_return_long_cited_answers_in_full(self):
+        """Keep the existing test selector. AG-15 now caps generation while preserving complete cited answers."""
         self.client.force_login(self.actor)
         answer = 'This recorded project update is ready for the team to review. ' * 120
         payload = {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(
@@ -91,7 +92,8 @@ class DepartmentAssistantTests(TestCase):
                 with patch('adapters.openrouter.urlopen', return_value=BytesIO(json.dumps(payload).encode())) as request:
                     self.assertTrue(assistant.worker_once())
                 body = json.loads(request.call_args.args[0].data)
-                self.assertFalse({'max_tokens', 'max_completion_tokens', 'max_output_tokens'} & body.keys())
+                self.assertEqual(body['max_tokens'], 16384)
+                self.assertFalse({'max_completion_tokens', 'max_output_tokens'} & body.keys())
                 turn = self.client.get(url).json()['messages'][0]
                 self.assertEqual((turn['status'], turn['answer']), ('answered', answer.strip()))
                 self.assertEqual(len(turn['sources']), 1)

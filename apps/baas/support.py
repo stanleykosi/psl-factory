@@ -110,9 +110,11 @@ def now_at(value,prior=None):
  return at
 def save_event(a,c,action,state,person,e,at,payload):
  last=head(c);r=SupportEvent.objects.create(case=c,version=last.version+1 if last else 1,action=action,state=state,owner=person,actor=a,evidence=e,occurred_at=at,snapshot={'flow_review':approved_flow(c).pk,**flow_snapshot(c)},payload=payload)
- s=SupportCase.objects.get(case=c);_,v=config(c,FLOW);m=meaning(v,state);s.status='resolved' if m in ['resolved','cancelled','merged'] else 'open'
- if m=='resolved':s.resolution=e;s.resolved_at=at
- elif m not in ['cancelled','merged']:s.resolved_at=None
+ s=SupportCase.objects.get(case=c);_,v=config(c,FLOW);m=meaning(v,state)
+ if action not in ('adopt','adopt_flow'):
+  if m=='resolved' and s.status!='resolved':s.resolution=e;s.resolved_at=at
+  elif m not in ['resolved','cancelled','merged']:s.resolved_at=None
+ s.status='resolved' if m in ['resolved','cancelled','merged'] else 'open'
  if action=='respond' and payload.get('response_kind')=='human':s.first_response_at=s.first_response_at or at
  s.save();event(a,c,'support.flow_event',event=r.pk,state=state,transition=action,owner=person.pk);bump(c);return r
 @transaction.atomic

@@ -1,7 +1,6 @@
-from io import BytesIO
+from tests.test_organisation_templates import office_template, template_pdf
 from unittest.mock import patch
 from uuid import uuid4
-from zipfile import ZipFile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -63,7 +62,7 @@ class ClientAndTemplateDesignTests(TestCase):
         url = catalogue + '/replacements'
         self.assertTrue(self.client.get(catalogue).json()['can_upload'])
         data = {'previous': self.base.pk, 'proof': self.proof.pk, 'request_key': uuid4(), 'revision': rev(self.case)}
-        body = b'%PDF-1.4\nSynthetic template\n%%EOF\n'
+        body = template_pdf('Synthetic template')
         with patch('adapters.case_uploads.put') as put:
             rejected = self.client.post(url, dict(data, file=SimpleUploadedFile('spoof.pdf', b'not a pdf')))
             self.assertEqual(rejected.status_code, 422)
@@ -96,14 +95,10 @@ class ClientAndTemplateDesignTests(TestCase):
         url = f'/api/v1/projects/{self.case.pk}/templates' + '/replacements'
         previous = self.base
         with patch('adapters.case_uploads.put'):
-            for extension, member in [('docx', 'word/document.xml'), ('xlsx', 'xl/workbook.xml')]:
-                package = BytesIO()
-                with ZipFile(package, 'w') as archive:
-                    archive.writestr('[Content_Types].xml', '<Types/>')
-                    archive.writestr(member, '<fixture/>')
+            for extension in ('docx', 'xlsx'):
                 response = self.client.post(url, {'previous': previous.pk, 'proof': self.proof.pk,
                     'request_key': uuid4(), 'revision': rev(self.case),
-                    'file': SimpleUploadedFile('fixture.' + extension, package.getvalue())})
+                    'file': SimpleUploadedFile('fixture.' + extension, office_template(extension))})
                 self.assertEqual(response.status_code, 200)
                 previous = Template.objects.filter(case=self.case).latest('version')
         self.assertEqual(previous.version, 3)
@@ -112,7 +107,7 @@ class ClientAndTemplateDesignTests(TestCase):
         self.client.force_login(self.actor)
         url = f'/api/v1/projects/{self.case.pk}/templates'
         self.assertTrue(self.client.get(url).json()['can_upload'])
-        body = b'%PDF-1.4\nSynthetic first version\n%%EOF\n'
+        body = template_pdf('Synthetic first version')
         data = {'name': 'Project checkpoint', 'document_type': 'status_report',
                 'required': ['executive_summary'], 'proof': self.proof.pk, 'request_key': uuid4(), 'revision': rev(self.case)}
 
@@ -137,7 +132,7 @@ class ClientAndTemplateDesignTests(TestCase):
         url = f'/api/v1/projects/{self.case.pk}/templates'
         catalogue = self.client.get(url).json()
         self.assertTrue(catalogue['can_upload'])
-        file = b'%PDF-1.4\nSynthetic API template\n%%EOF\n'
+        file = template_pdf('Synthetic API template')
         fields = {'name': 'Synthetic API layout', 'document_type': 'status_report',
                   'required': ['executive_summary'], 'internal': ['executive_summary', 'status'],
                   'proof': self.proof.pk, 'request_key': uuid4(), 'revision': catalogue['revision']}
@@ -151,7 +146,7 @@ class ClientAndTemplateDesignTests(TestCase):
             self.assertEqual(b''.join(response.streaming_content), file)
             replacement = self.client.post(url + '/replacements', {
                 'previous': item['id'], 'proof': self.proof.pk, 'request_key': uuid4(), 'revision': rev(self.case),
-                'file': SimpleUploadedFile('sample-v2.pdf', b'%PDF-1.4\nSAMPLE revised layout\n%%EOF\n'),
+                'file': SimpleUploadedFile('sample-v2.pdf', template_pdf('SAMPLE revised layout')),
             })
             self.assertEqual(replacement.status_code, 200, replacement.content)
             self.assertEqual(replacement.json()['version'], 2)

@@ -356,6 +356,12 @@ def save_draft(actor, case_id, envelope):
     return config
 
 
+def require_effective_replacement(config):
+    # Activation supersedes the predecessor immediately. Scheduling an initial version is safe.
+    if datetime.fromisoformat(config.envelope['effective_from']) > timezone.now():
+        raise ValidationError('Wait until the new policy takes effect before replacing the active version.')
+
+
 @transaction.atomic
 def transition(actor, config_id, state):
     config = Configuration.objects.get(pk=config_id)
@@ -379,6 +385,7 @@ def transition(actor, config_id, state):
             raise ValidationError('Stale policy draft')
         for other in Configuration.objects.filter(case=case, component=config.component).exclude(pk=config.pk):
             if other.states.order_by('-pk').first().state == 'active':
+                require_effective_replacement(config)
                 PolicyState.objects.create(configuration=other, state='superseded', actor=actor)
     PolicyState.objects.create(configuration=config, state=state, actor=actor)
     event(actor, case, 'policy.' + state, configuration=config.pk)

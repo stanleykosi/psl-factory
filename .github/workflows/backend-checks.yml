@@ -24,7 +24,7 @@ jobs:
       full: ${{ steps.changed.outputs.full }}
       parent: ${{ steps.key.outputs.parent }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
           # Fetch migration inputs together so git archive needn't fetch missing blobs.
@@ -196,7 +196,7 @@ jobs:
       matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
         env:
           POSTGRES_USER: psl
           POSTGRES_PASSWORD: psl
@@ -217,7 +217,7 @@ jobs:
       PSL_ENV: development
       PSL_OPENROUTER_COORDINATION: '0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           # Exclude historical evidence and design originals only. Keep the
@@ -229,7 +229,7 @@ jobs:
             !/design/mascots/**/*.png
             !/docs/test-evidence/*-preservation*-before.json
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
           cache: pip
@@ -257,13 +257,13 @@ jobs:
       - name: Restore empty PostgreSQL schema
         if: needs.scope.outputs.parent == ''
         id: schema
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/clean.dump
           key: pg16-py313-v1-${{ hashFiles('apps/**/migrations/**/*.py', 'requirements.lock', 'requirements.deploy.txt', 'config/settings.py') }}
       - name: Restore migration baseline
         if: needs.scope.outputs.parent != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: previous
         with:
           path: ${{ runner.temp }}/clean.dump
@@ -307,7 +307,7 @@ jobs:
           exit "$result"
       - name: Save verified pristine database
         if: matrix.verify && (needs.scope.outputs.parent != '' || steps.schema.outputs.cache-hit != 'true')
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/clean.dump
           key: pg16-py313-v1-${{ hashFiles('apps/**/migrations/**/*.py', 'requirements.lock', 'requirements.deploy.txt', 'config/settings.py') }}

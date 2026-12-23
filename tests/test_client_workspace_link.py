@@ -127,3 +127,39 @@ class ClientWorkspaceLinkTests(TestCase):
         self.assertEqual((removed.previous_id, removed.number, removed.coverage_id), (current.pk, 3, None))
         self.assertEqual(self.client.get(group).status_code, 404)
         self.assertEqual(ClientWorkspaceLink.objects.get(pk=first.pk).coverage_id, self.first_scope.pk)
+
+    def test_synthetic_and_operational_client_groups_stay_separate(self):
+        real = Case.objects.create(tenant='scope-one', kind='project', synthetic=False, title='Live client engagement')
+        Grant.objects.bulk_create([
+            *[Grant(user=self.maker, case=real, action=action) for action in
+              ('case.read', 'finance.read', 'finance.billing.register', 'evidence.add', 'policy.activate')],
+            *[Grant(user=self.reviewer, case=real, action=action) for action in
+              ('case.read', 'finance.read', 'policy.activate')],
+            *[Grant(user=self.reader, case=real, action=action) for action in ('case.read', 'finance.read')],
+        ])
+        real_scope = coverage(self.maker, real, customer='C1', reference='billing')
+        sample_proof = self.proposal(self.first, self.first_scope)
+        real_proof = self.proposal(real, real_scope)
+        sample_link = links.confirm(self.reviewer, self.first, rev(self.first), sample_proof.pk)
+        real_link = links.confirm(self.reviewer, real, rev(real), real_proof.pk)
+        self.assertNotEqual(sample_link.group_key, real_link.group_key)
+        self.assertEqual(real_link.group_key, links.group_key('scope-one', 'sample.customer.register', 'SAMPLE-MASTER-001'))
+        self.assertEqual(sample_link.group_key, links.group_key('scope-one', 'sample.customer.register', 'SAMPLE-MASTER-001', synthetic=True))
+
+        self.client.force_login(self.reader)
+        listing = self.client.get('/api/v1/clients', {'q': 'Sample shared display name'}).json()['groups']
+        counts = {row['key']: row['project_count'] for row in listing}
+        self.assertEqual(counts[sample_link.group_key], 1)
+        self.assertEqual(counts[real_link.group_key], 1)
+        self.assertEqual([r['case_id'] for r in self.client.get(f'/api/v1/clients/groups/{real_link.group_key}').json()['projects']], [str(real.pk)])
+        self.assertEqual([r['case_id'] for r in self.client.get(f'/api/v1/clients/groups/{sample_link.group_key}').json()['projects']], [str(self.first.pk)])
+
+        bad_proof = self.proposal(self.second, self.second_scope)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            ClientWorkspaceLink.objects.create(
+                case=self.second, tenant=self.second.tenant, coverage=self.second_scope, number=1,
+                previous=None, group_key=real_link.group_key, client_label='Sample shared display name',
+                evidence=bad_proof, reviewer=self.reviewer,
+            )
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Case.objects.filter(pk=self.first.pk).update(synthetic=False)

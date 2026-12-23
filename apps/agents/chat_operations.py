@@ -13,7 +13,6 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
 from apps.core.read_budget import ReadLimit
-from apps.core.services import event
 from apps.documents.contracts import digest
 from apps.identity.factory_access import role_managed
 from apps.identity.services import require
@@ -466,8 +465,8 @@ def _reply_data(turn, reply, name):
                 started_work_id=reply.work_id, next_work=reply.next_work or '', finished_at=now)
 
 
-@transaction.atomic
 def _record(turn, reply, name, claim):
+    from .assistant import record_answer
     # An invoice readiness question can lead to a native preparation proposal.
     # Only the existing line service can recheck it and accept the next confirmation.
     if (name == 'briefing' and turn.conversation.persona == 'chidi' and reply.state.get('invoice_ready')
@@ -475,11 +474,7 @@ def _record(turn, reply, name, claim):
             and reply.state.get('line') == 'pmo-finance/v1'):
         name = 'lines'
     values = _reply_data(turn, reply, name)
-    if claim.update(**values):
-        event(turn.conversation.actor, turn.conversation.case, 'assistant.operation',
-              turn=str(turn.pk), tool=name, work=reply.work_id)
-        return True
-    return False
+    return record_answer(turn, claim, values, tool=name, work=reply.work_id)
 
 
 def _changed():
@@ -659,7 +654,8 @@ def reserve(conversation, key, question, files):
                 conversation, intake or follow_up or line_request or route_q, state, str(key))
         if reply is None:
             reply = Reply('What would you like to check first?', suggestions=starters(conversation))
-        _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued'))
+        if not _record(turn, reply, name, AssistantTurn.objects.filter(pk=turn.pk, status='queued')):
+            raise ValidationError('STALE_VERSION: the Assistant turn changed before the reply was saved.')
         turn.refresh_from_db()
         turn._fresh_result = True
     conversation.save(update_fields=['updated_at'])
@@ -739,7 +735,7 @@ def execute(turn, claim):
     if not reply:
         reply = _changed()
     if reply.status == 'Interrupted':
-        return bool(claim.update(status='held', answer='', finished_at=timezone.now()))
+        return claim.update(status='held', answer='', finished_at=timezone.now()) == 1
     return _record(turn, reply, name, claim)
 
 

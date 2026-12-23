@@ -7,6 +7,8 @@ project, keeps the project's PM and any exception rows, and removes a lead's row
 import json
 from datetime import timedelta
 from io import StringIO
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -67,6 +69,15 @@ class StaffRoleSyncTests(CostingSetupThroughTeamRolesTests):
         self.assertEqual(members[self.fin.pk]['invitation_id'], fin.invitation_id)
         self.assertEqual(members[self.fin.pk]['decided_by'], self.ada.pk)
         self.assertEqual(members[self.pat.pk]['roles'], ['Head of PMO', 'PMO Lead'])
+
+    def test_membership_trigger_does_not_reorder_project_locks(self):
+        other = intake.create_case(self.ada, 'acme', 'ACME-P4', 'Another project', 'project')
+        trigger = max(self.home.pk, other.pk)
+        with patch.object(role_sync, 'sync_safely', wraps=role_sync.sync_safely) as sync:
+            role_sync.membership_saved(None, SimpleNamespace(case_id=trigger))
+        seen = [call.args[0].pk for call in sync.call_args_list]
+        self.assertIn(trigger, seen)
+        self.assertEqual(seen, sorted(seen))
 
     def test_a_sync_with_nothing_to_change_writes_nothing(self):
         config, _ = in_force(self.home)

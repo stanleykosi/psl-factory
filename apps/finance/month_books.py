@@ -325,7 +325,13 @@ def _source_units(actor, case, batch):
     from .source_units import evidence_identity
     body = {'schema': 'finance-source-unit-assertion/v1', 'batch_id': batch.pk, 'source_sha256': batch.source_sha256,
             'input_key': INPUT_KEY, 'feed': FEED, 'unit': MAJOR}
-    proof = add_evidence(actor, case.pk, 'finance_source_unit', json.dumps(body, sort_keys=True), evidence_identity(batch.pk, INPUT_KEY, FEED))
+    identity = evidence_identity(batch.pk, INPUT_KEY, FEED)
+    assertion = json.dumps(body, sort_keys=True)
+    # Reuse the current, identical unit assertion for shared bytes. Reissuing it
+    # would invalidate the unit evidence pinned to earlier source contexts.
+    proof = case.evidence.filter(kind='finance_source_unit', source=identity).order_by('-version').first()
+    if proof is None or proof.body != assertion:
+        proof = add_evidence(actor, case.pk, 'finance_source_unit', assertion, identity)
     return {'schema': 'finance-source-units/v1', 'batch': {'id': batch.pk, 'sha256': batch.source_sha256}, 'input_key': INPUT_KEY,
             'declarations': [{'feed': FEED, 'unit': MAJOR, 'evidence': {'id': proof.pk, 'version': proof.version, 'sha256': proof.sha256}}]}
 
@@ -335,16 +341,21 @@ def mapping(actor, case, read):
     from . import analysis
     from .services import capture_import
     period = read.period
-    runs = FinanceRun.objects.filter(case=case, kind='mapping', source__batch__evidence__source=origin(read)).order_by('-pk')
-    if runs.exists():
-        return runs.first()
     entity, _ = mapping_settings(case, period)
     text = trial_balance_csv(read)
+    completeness = 'complete' if read.payload['complete'] else 'partial'
+    context_body = json.dumps({
+        'protocol': PROTOCOL, 'reading_id': read.pk, 'checked_at': read.created_at.isoformat(), 'through': read.payload['through'],
+        'basis': 'accrual', 'statement': 'QuickBooks trial balance, accrual basis, in naira'}, sort_keys=True)
+    # The import is content-addressed. Its source context and review belong to a particular reading.
     batch = FinancialImport.objects.filter(case=case, evidence__kind='financial_input', evidence__source__startswith=ORIGIN,
                                            source_sha256=hashlib.sha256(text.encode()).hexdigest()).first()
     if batch is not None:
-        # The same trial balance read again: the mapping already drafted from it stands.
-        run = FinanceRun.objects.filter(case=case, kind='mapping', source__batch=batch).order_by('-pk').first()
+        run = FinanceRun.objects.filter(
+            case=case, kind='mapping', source__batch=batch, source__entity=entity, source__accounting_basis='accrual',
+            source__extracted_at=read.created_at, source__completeness=completeness,
+            source__evidence__source=origin(read), source__evidence__body=context_body,
+        ).order_by('-pk').first()
         if run is not None:
             return run
     else:
@@ -352,13 +363,11 @@ def mapping(actor, case, read):
         case.refresh_from_db(fields=['revision'])
         batch = capture_import(actor, case.pk, raw.pk, case.revision)
     units = _source_units(actor, case, batch)
-    context = add_evidence(actor, case.pk, 'finance_source', json.dumps({
-        'protocol': PROTOCOL, 'reading_id': read.pk, 'checked_at': read.created_at.isoformat(), 'through': read.payload['through'],
-        'basis': 'accrual', 'statement': 'QuickBooks trial balance, accrual basis, in naira'}, sort_keys=True), origin(read))
+    context = add_evidence(actor, case.pk, 'finance_source', context_body, origin(read))
     case.refresh_from_db(fields=['revision'])
     # The adapter accepts a trial balance only when its debit and credit totals agree, so the signed closing amounts add up to exactly 0.
     source = analysis.capture_source(actor, case.pk, batch.pk, entity, 'accrual', read.created_at,
-                                     'complete' if read.payload['complete'] else 'partial', '0', context.pk, case.revision, unit_declaration=units)
+                                     completeness, '0', context.pk, case.revision, unit_declaration=units)
     case.refresh_from_db(fields=['revision'])
     return analysis.map_source(actor, case.pk, source.pk, [], case.revision)
 

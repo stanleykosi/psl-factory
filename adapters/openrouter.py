@@ -9,6 +9,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 URL = 'https://openrouter.ai/api/v1/chat/completions'
 MAX_RESPONSE_BYTES = 1024 * 1024
+MAX_STREAM_LINE_BYTES = 64 * 1024
+MAX_COMPLETION_TOKENS = 16384
 _RECEIPT = ContextVar('openrouter_receipt', default=None)
 
 
@@ -169,10 +171,9 @@ def open_completion(request, timeout):
 
 def completion(model, instructions, data, *, timeout=150, plugins=None, with_receipt=False,
                response_schema=None, temperature=None, on_truncation=None, prefer_latency=False):
-    # Leave generation length to the model. Structure and validate the answer
-    # per task, and account for actual usage from the provider's receipt.
     body = {
         'model': model,
+        'max_tokens': MAX_COMPLETION_TOKENS,
         'provider': {'data_collection': 'deny'},
         'reasoning': {'enabled': False},
         'response_format': {'type': 'json_object'},
@@ -192,8 +193,13 @@ def completion(model, instructions, data, *, timeout=150, plugins=None, with_rec
         body['temperature'] = 0 if temperature is None else temperature
     payload, choice = _request(body, timeout, response_schema)
     details = _RECEIPT.get()
-    message = choice.get('message') or {}
+    message = choice.get('message')
+    if (not isinstance(message, dict) or message.get('refusal') or message.get('tool_calls')
+            or message.get('function_call') or choice.get('error')):
+        raise IncompleteResponse('Invalid structured response')
     content = message.get('content')
+    if content is not None and not isinstance(content, str):
+        raise IncompleteResponse('Invalid structured content')
     if choice.get('finish_reason') == 'length':
         from jsonschema import Draft202012Validator
         result = None
@@ -214,8 +220,11 @@ def completion(model, instructions, data, *, timeout=150, plugins=None, with_rec
             details['finding_source'] = source
     else:
         if not isinstance(content, str) or not content.strip():
-            raise ValueError('OpenRouter returned empty message content')
-        result = json.loads(content)
+            raise IncompleteResponse('OpenRouter returned empty message content')
+        try:
+            result = json.loads(content, object_pairs_hook=_unique_fields)
+        except (ValueError, RecursionError) as exc:
+            raise IncompleteResponse('Invalid structured content') from exc
     if with_receipt:
         generation, actual_model = payload.get('id'), payload.get('model')
         if not isinstance(generation, str) or not 1 <= len(generation) <= 240 or not isinstance(actual_model, str) or not 1 <= len(actual_model) <= 240:
@@ -238,14 +247,14 @@ def _request(body, timeout, response_schema=None):
     if len(raw_body) > MAX_RESPONSE_BYTES:
         raise ValueError('OpenRouter response exceeded maximum size')
     try:
-        payload = json.loads(raw_body)
-    except RecursionError as exc:
-        raise ValueError('Excessive OpenRouter response depth') from exc
-    if not isinstance(payload, dict) or payload.get('error'):
-        raise ValueError('OpenRouter returned an error payload')
+        payload = json.loads(raw_body, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError) as exc:
+        raise IncompleteResponse('Invalid OpenRouter response') from exc
+    if not isinstance(payload, dict) or payload.get('error') is not None:
+        raise IncompleteResponse('OpenRouter returned an error payload')
     choices = payload.get('choices')
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ValueError('OpenRouter returned no completion choices')
+    if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+        raise IncompleteResponse('OpenRouter returned no completion choices')
     choice = choices[0]
     usage = payload.get('usage') or {}
     if not isinstance(usage, dict):
@@ -271,6 +280,90 @@ def _unique_fields(pairs):
     return value
 
 
+def _stream_lines(response, deadline):
+    """Read at most one buffered chunk at a time, even on an unterminated line."""
+    # urllib's timeout is normally renewed on every recv inside readline().
+    # Use read1 and shrink the socket timeout as the absolute budget is spent.
+    sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
+    read = getattr(response, 'read1', None) or response.readline
+    total = 0
+    line = bytearray()
+    while True:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError('OpenRouter stream deadline expired')
+        if sock is not None:
+            sock.settimeout(remaining)
+        size = min(8192, MAX_STREAM_LINE_BYTES - len(line) + 1, MAX_RESPONSE_BYTES - total + 1)
+        chunk = read(size)
+        if monotonic() >= deadline:
+            raise TimeoutError('OpenRouter stream deadline expired')
+        if not chunk:
+            if line:
+                yield bytes(line)
+            return
+        total += len(chunk)
+        if total > MAX_RESPONSE_BYTES:
+            raise ValueError('OpenRouter response exceeded maximum size')
+        start = 0
+        while start < len(chunk):
+            end = chunk.find(b'\n', start)
+            line.extend(chunk[start:] if end < 0 else chunk[start:end + 1])
+            if len(line) > MAX_STREAM_LINE_BYTES:
+                raise ValueError('OpenRouter stream exceeded maximum size')
+            if end < 0:
+                break
+            if monotonic() >= deadline:
+                raise TimeoutError('OpenRouter stream deadline expired')
+            yield bytes(line)
+            line.clear()
+            start = end + 1
+
+
+def _stream_event(line):
+    try:
+        line = line.decode('utf-8').strip()
+        if not line or line.startswith((':', 'id:', 'retry:', 'event:')):
+            return None
+        if not line.startswith('data:'):
+            raise IncompleteResponse('Invalid stream framing')
+        data = line[5:].strip()
+        if data == '[DONE]':
+            return data
+        event = json.loads(data, object_pairs_hook=_unique_fields)
+        if not isinstance(event, dict) or event.get('error') is not None:
+            raise IncompleteResponse('Invalid stream payload')
+        return event
+    except (ValueError, RecursionError) as exc:
+        raise IncompleteResponse('Invalid stream event') from exc
+
+
+def _merge_calls(calls, fragments):
+    if fragments is None:
+        return
+    if not isinstance(fragments, list) or len(fragments) > 8:
+        raise IncompleteResponse('Invalid tool delta')
+    for part in fragments:
+        if not isinstance(part, dict) or set(part) - {'index', 'id', 'type', 'function'}:
+            raise IncompleteResponse('Invalid tool fragment')
+        index = part.get('index')
+        fn = part.get('function', {})
+        if (type(index) is not int or not 0 <= index < 8 or part.get('type', 'function') != 'function'
+                or not isinstance(fn, dict) or set(fn) - {'name', 'arguments'}
+                or not all(isinstance(v, str) for v in fn.values())
+                or not isinstance(part.get('id', ''), str) or not (fn or part.get('id'))):
+            raise IncompleteResponse('Invalid tool fields')
+        slot = calls.setdefault(index, {'id': '', 'type': 'function', 'function': {'name': '', 'arguments': ''}})
+        if 'id' in part:
+            if not part['id'] or slot['id'] and slot['id'] != part['id']:
+                raise IncompleteResponse('Changed tool identity')
+            slot['id'] = part['id']
+        for key, value in fn.items():
+            slot['function'][key] += value
+            if len(slot['function'][key]) > 16384:
+                raise IncompleteResponse('Oversized tool fragment')
+
+
 def _request_stream(body, timeout, on_delta):
     """Stream an OpenRouter chat completion over SSE, flushing text deltas to on_delta."""
     if body['model'] == 'deepseek/deepseek-v4.1-flash-1017':
@@ -290,62 +383,49 @@ def _request_stream(body, timeout, on_delta):
     gen_id, actual_model, provider_name, usage = None, None, None, {}
     last_flush = started
     flushed_len = 0
-    total_bytes = 0
+    deadline = started + timeout
     with open_completion(request, timeout) as response:
-        for raw_line in response:
-            total_bytes += len(raw_line)
-            if total_bytes > MAX_RESPONSE_BYTES:
-                raise ValueError('OpenRouter response exceeded maximum size')
-            line = raw_line.decode('utf-8').strip()
-            if not line or line.startswith(':') or not line.startswith('data:'):
+        for raw_line in _stream_lines(response, deadline):
+            chunk = _stream_event(raw_line)
+            if chunk is None:
                 continue
-            data_str = line[5:].strip()
-            if data_str == '[DONE]':
+            if chunk == '[DONE]':
                 done = True
                 break
-            chunk = json.loads(data_str)
-            if not isinstance(chunk, dict):
-                raise IncompleteResponse('Invalid stream event')
-            if chunk.get('error'):
-                raise ValueError('OpenRouter returned an error payload')
             gen_id = gen_id or chunk.get('id')
             actual_model = actual_model or chunk.get('model')
             provider_name = provider_name or chunk.get('provider')
             if isinstance(chunk.get('usage'), dict):
                 usage = chunk['usage']
-            choices = chunk.get('choices') or []
-            if not choices and 'usage' in chunk:
+            choices = chunk.get('choices', [])
+            if any(key in chunk for key in ('content','tool_calls','delta','message')):
+                raise IncompleteResponse('Unexpected content outside stream choices')
+            if choices == [] and isinstance(chunk.get('usage'), dict):
                 continue
             if (not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict)
                     or finish_reason is not None or choices[0].get('error')):
                 raise IncompleteResponse('Invalid stream choice')
             c0 = choices[0]
-            if c0.get('finish_reason'):
-                finish_reason = c0['finish_reason']
-            delta = c0.get('delta') or {}
-            if not isinstance(delta, dict):
+            finish_reason = c0.get('finish_reason')
+            delta = c0.get('delta')
+            if (not isinstance(delta, dict) or delta.get('role', 'assistant') != 'assistant'
+                    or set(delta) - {'role', 'content', 'tool_calls', 'reasoning', 'reasoning_content',
+                                     'reasoning_details', 'refusal', 'function_call', 'annotations'}
+                    or delta.get('refusal') or delta.get('function_call') is not None
+                    or c0.get('index', 0) != 0 or 'message' in c0 or 'text' in c0
+                    or finish_reason not in (None, 'stop', 'tool_calls')):
                 raise IncompleteResponse('Invalid stream delta')
-            if delta.get('refusal'):
-                raise ValueError('Unexpected assistant refusal')
-            if isinstance(delta.get('reasoning_details'), list):
-                reasoning_details.extend(d for d in delta['reasoning_details'] if isinstance(d, dict))
-            if isinstance(delta.get('tool_calls'), list):
-                for tc in delta['tool_calls']:
-                    if not isinstance(tc, dict):
-                        continue
-                    idx = tc.get('index', len(tool_calls))
-                    slot = tool_calls.setdefault(idx, {'id': '', 'type': 'function', 'function': {'name': '', 'arguments': ''}})
-                    if tc.get('id'):
-                        slot['id'] = tc['id']
-                    if tc.get('type'):
-                        slot['type'] = tc['type']
-                    fn = tc.get('function') or {}
-                    if isinstance(fn, dict):
-                        if fn.get('name'):
-                            slot['function']['name'] += fn['name']
-                        if fn.get('arguments'):
-                            slot['function']['arguments'] += fn['arguments']
+            details = delta.get('reasoning_details')
+            if details is not None:
+                if not isinstance(details, list) or not all(isinstance(d, dict) for d in details):
+                    raise IncompleteResponse('Invalid reasoning delta')
+                if len(reasoning_details) + len(details) > 64:
+                    raise IncompleteResponse('Excess reasoning metadata')
+                reasoning_details.extend(details)
+            _merge_calls(tool_calls, delta.get('tool_calls'))
             text = delta.get('content')
+            if text is not None and not isinstance(text, str):
+                raise IncompleteResponse('Invalid content delta')
             if isinstance(text, str) and text:
                 content_parts.append(text)
                 if not tool_calls and on_delta is not None:
@@ -356,6 +436,8 @@ def _request_stream(body, timeout, on_delta):
                         last_flush = now
                         if on_delta(''.join(content_parts)) is False:
                             raise ValueError('Generation stopped by user')
+    if sorted(tool_calls) != list(range(len(tool_calls))):
+        raise IncompleteResponse('Missing tool fragments')
     if not done or finish_reason != ('tool_calls' if tool_calls else 'stop'):
         raise IncompleteResponse('Incomplete model stream')
     content = ''.join(content_parts) if content_parts else None
@@ -401,30 +483,34 @@ def chat_step(model, messages, tools, *, timeout=35, on_delta=None):
     message = choice.get('message')
     if (choice.get('error') or not isinstance(message, dict) or message.get('role') != 'assistant'
             or message.get('refusal') or message.get('function_call')):
-        raise ValueError('Unexpected assistant message')
+        raise IncompleteResponse('Unexpected assistant message')
     content = message.get('content')
     if content is not None and (not isinstance(content, str) or len(content) > 32768):
-        raise ValueError('Invalid assistant message content')
+        raise IncompleteResponse('Invalid assistant message content')
     result = {'role': 'assistant', 'content': content}
     calls = message.get('tool_calls')
     if calls is None or calls == []:
         if finish != 'stop' or not content or not content.strip():
-            raise ValueError('Missing complete assistant answer')
+            raise IncompleteResponse('Missing complete assistant answer')
         return result
     if finish != 'tool_calls' or not schemas or not isinstance(calls, list) or len(calls) > 8:
-        raise ValueError('Unexpected tool calls')
+        raise IncompleteResponse('Unexpected tool calls')
     ids = set()
     result['tool_calls'] = []
-    for call in calls:
+    for index, call in enumerate(calls):
         if not isinstance(call, dict) or call.get('type') != 'function' or not isinstance(call.get('function'), dict):
-            raise ValueError('Malformed function call')
+            raise IncompleteResponse('Malformed function call')
+        if ('index' in call and (type(call['index']) is not int or call['index'] != index)
+                or set(call) - {'type','id','function','index'}
+                or set(call['function']) != {'name','arguments'}):
+            raise IncompleteResponse('Unsupported function fields')
         key = call.get('id')
         name = call['function'].get('name')
         args = call['function'].get('arguments')
         if (not isinstance(key, str) or not key.strip() or len(key) > 256 or key in ids
                 or not isinstance(name, str) or name not in schemas
                 or not isinstance(args, str) or len(args) > 16384):
-            raise ValueError('Unexpected function or call identifier')
+            raise IncompleteResponse('Unexpected function or call identifier')
         ids.add(key)
         try:
             parsed = json.loads(args, object_pairs_hook=_unique_fields)
@@ -432,12 +518,12 @@ def chat_step(model, messages, tools, *, timeout=35, on_delta=None):
             if not isinstance(parsed, dict) or not Draft202012Validator(schemas[name]).is_valid(parsed):
                 raise ValueError('Arguments outside tool schema')
         except (ValueError, RecursionError) as exc:
-            raise ValueError('Invalid tool arguments') from exc
+            raise IncompleteResponse('Invalid tool arguments') from exc
         result['tool_calls'].append({'id': key, 'type': 'function', 'function': {'name': name, 'arguments': args}})
     # Replay provider signatures only on the next tool turn, never in a final answer.
     details = message.get('reasoning_details')
     if details is not None:
         if not isinstance(details, list) or len(details) > 64 or not all(isinstance(d, dict) for d in details):
-            raise ValueError('Invalid reasoning metadata')
+            raise IncompleteResponse('Invalid reasoning metadata')
         result['reasoning_details'] = details
     return result

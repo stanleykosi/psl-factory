@@ -30,6 +30,41 @@ class ControlledDocumentTests(TestCase):
     def setUpTestData(cls):
         cls.actor,cls.case,cls.owner,cls.source,cls.template,cls.recipient,cls.recipients,cls.storage=publication_fixture()
 
+    def test_cancelled_standalone_report_requires_new_review_and_recipients(self):
+        from apps.documents.design_review import revise_report
+        old = reserved(self.actor,self.case,self.template,self.source)
+        job = old.job
+        with self.assertRaises(ValidationError):
+            revise_report(self.actor,self.case,old.version,rev(self.case),{'status':'Revised'})
+        operate_publication(self.actor,self.case.pk,job.pk,'cancel','No receipt, replace this edition',rev(self.case))
+        new = revise_report(self.actor,self.case,old.version,rev(self.case),{'status':'Revised'})
+        self.assertEqual(new.number,old.version.number+1)
+        with self.assertRaises(ValidationError):
+            reserve_publication(self.actor,self.case.pk,new.pk,rev(self.case))
+        request_review(self.actor,self.case.pk,new.pk,rev(self.case))
+        review_version(self.actor,self.case.pk,new.pk,'approve','Checked revised edition',rev(self.case))
+        from apps.documents.controlled import guard_reserve_publication
+        guard_reserve_publication(self.actor,self.case,new.pk)
+        release = reserve_publication(self.actor,self.case.pk,new.pk,rev(self.case))
+        self.assertNotEqual(release.review_id,old.review_id)
+        self.assertEqual(release.recipient_ids,[self.recipient.pk])
+        job.refresh_from_db()
+        self.assertEqual(job.status,'cancelled')
+
+    def test_draft_citation_query_count_is_bounded(self):
+        from django.test.utils import CaptureQueriesContext
+        extra = [add_evidence(self.actor,self.case.pk,'completion',f'Progress {i}',f'fixture:{i}') for i in range(12)]
+        def measure(sources):
+            body = fields(self.source)
+            body['status']['evidence_ids'] = [e.pk for e in sources]
+            revision = rev(self.case)
+            with CaptureQueriesContext(connection) as queries:
+                version = create_version(self.actor,self.case.pk,self.template.pk,'Report','client',body,revision)
+            self.assertEqual(len(version.source_manifest),len(sources)+1)
+            return len(queries)
+        original = measure(extra[:1])
+        self.assertLessEqual(measure(extra),original)
+
     def action_matrix(self,actions):
         return artifact(self.actor,self.case,'D05.decision_action_matrix','schema:psl/decision-actions/v1',{'rules':[{'role':'PMO Lead','actions':actions},{'role':'PM','actions':['withdraw']}]},self.owner)
 

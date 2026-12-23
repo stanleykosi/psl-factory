@@ -32,8 +32,8 @@ type Props = {
   scope: string; period: string; hub: Hub; monthName: string;
   onReport: (kind: HubItem['key'], edition: number) => void;
   onBooks: () => void; reload: () => void;
-  /** What changed since this browser last read the month (seen.ts), and the signed-in person's name. */
-  changes?: Change[]; you?: string;
+  /** Only the verified viewer's comparison for this workspace and month (seen.ts). */
+  changes?: readonly Change[]; you?: string;
 };
 
 // What each report is built from, as the server's finance-month-hub/v1 setting names it; only to say which inputs are ready.

@@ -18,16 +18,16 @@ from .fixed_charge import preparation_access
 KINDS={'credit':'invoice_credit_note','debit':'invoice_debit_note','void':'invoice_void_note'}
 
 def accepted(issue):return InvoiceCorrectionAcceptance.objects.filter(correction__issue=issue).select_related('correction').order_by('pk')
-def adjusted_face(issue):
+def adjusted_face(issue, applied=None):
     with localcontext() as ctx:
         ctx.prec=512;n=issue.invoice.amount
-        for a in accepted(issue):n+=Decimal(a.payload['signed_delta'])
+        for a in (accepted(issue) if applied is None else applied):n+=Decimal(a.payload['signed_delta'])
         return n
 
 def state(issue):
     applied=list(accepted(issue))
     return {'issue':issue.pk,'obligation':issue.obligation_key,'invoice_hash':issue.sha256,'applied':[[a.pk,a.sha256] for a in applied],
-        'face':number(adjusted_face(issue)),'voided':any(a.correction.kind=='void' for a in applied),
+        'face':number(adjusted_face(issue, applied)),'voided':any(a.correction.kind=='void' for a in applied),
         'allocations':[[a.pk,number(a.amount)] for a in cash.allocations(issue=issue).order_by('pk')]}
 
 def unresolved(issue,exclude=None):
@@ -67,6 +67,18 @@ def method(case):
     c=active_component('D08.duplicate_correction_rules',case);v=reference_values(c)[0]
     if 'correction' not in v:raise ValidationError('Configure the versioned canonical invoice correction method')
     return c,v['correction']
+
+def rejection_snapshot(r):
+    if (r.issue.invoice.case_id != r.case_id or r.evidence.case_id != r.case_id or
+            InvoiceCorrection.objects.filter(case=r.case, reference=r.reference, version__gt=r.version).exists()):
+        raise ValidationError('Select the current correction for this invoice and case.')
+    if (InvoiceCorrectionAcceptance.objects.filter(correction=r).exists() or
+            InvoiceJob.objects.filter(invoice=r.issue.invoice, kind__in=['adjust', 'adjust_deliver'],
+                                      intent__correction=r.pk).exclude(status__in=['cancelled','replaced']).exists()):
+        raise ValidationError('Reconcile the reserved or applied correction before disposing of the request.')
+    return dict(implementation='correction-rejection/v1', request=r.pk, issue=r.issue_id,
+                version=r.version, evidence=r.evidence.sha256, request_hash=digest(r.payload))
+
 
 def review_snapshot(r):
     require(r.actor,r.case,'finance.invoice.correction.draft')

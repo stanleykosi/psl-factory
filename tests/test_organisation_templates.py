@@ -6,15 +6,17 @@ organisation's templates; a member cannot change them. PSL's office address is p
 `record_organisation_address` for one that exists.
 """
 import re
-from io import StringIO
+from io import BytesIO, StringIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from apps.core.models import Case
 from apps.core.services import add_evidence
@@ -25,13 +27,80 @@ from apps.pmo.sow_models import OrganisationDetails
 from apps.policy import organisation_rules
 
 ADDRESS = '10B Admiralty Way, Lagos'
-PDF = b'%PDF-1.4\nThe organisation template\n%%EOF\n'
+def template_pdf(title='The organisation template'):
+    from reportlab.pdfgen.canvas import Canvas
+    out = BytesIO()
+    page = Canvas(out)
+    page.drawString(72, 720, title)
+    page.save()
+    return out.getvalue()
+
+
+def office_template(extension):
+    from apps.finance.report_layout import Layout
+    if extension == 'xlsx':
+        layout = Layout()
+        layout.set('Report','A1','Title')
+        return layout.render()
+    stream = BytesIO()
+    with ZipFile(stream, 'w', ZIP_DEFLATED) as archive:
+        archive.writestr('[Content_Types].xml',
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+            'wordprocessingml.document.main+xml"/></Types>')
+        archive.writestr('_rels/.rels',
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+            'officeDocument" Target="word/document.xml"/></Relationships>')
+        archive.writestr('word/document.xml',
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:body><w:p><w:r><w:t>Sample</w:t></w:r></w:p></w:body></w:document>')
+    return stream.getvalue()
+
+
+PDF = template_pdf()
 
 
 def run(command, *args):
     out = StringIO()
     call_command(command, *args, stdout=out)
     return out.getvalue()
+
+
+class TemplateArchiveTests(SimpleTestCase):
+    def test_readable_pdf_and_passive_workbook_only(self):
+        from apps.documents.template_uploads import fingerprint
+        data = office_template('xlsx')
+        for name,raw in [('template.pdf',PDF),('template.xlsx',data),('template.docx',office_template('docx'))]:
+            self.assertEqual(len(fingerprint(SimpleUploadedFile(name,raw))),64)
+        with self.assertRaises(ValidationError):
+            fingerprint(SimpleUploadedFile('broken.pdf',b'%PDF-'))
+        stream = BytesIO(data)
+        with ZipFile(stream, 'a') as archive:
+            archive.writestr('xl/vbaProject.bin',b'unsupported')
+        with self.assertRaises(ValidationError):
+            fingerprint(SimpleUploadedFile('active.xlsx',stream.getvalue()))
+
+    def test_office_templates_enforce_member_and_size_budgets_and_rewind(self):
+        from apps.documents import template_uploads
+
+        for suffix, main in [('docx', 'word/document.xml'), ('xlsx', 'xl/workbook.xml')]:
+            stream = BytesIO()
+            with ZipFile(stream, 'w', ZIP_DEFLATED) as archive:
+                archive.writestr('[Content_Types].xml', b'a' * 1000)
+                archive.writestr(main, b'b' * 1000)
+            upload = SimpleUploadedFile('template.' + suffix, stream.getvalue())
+            with self.assertRaises(ValidationError):
+                template_uploads.fingerprint(upload)
+            for key, cap in [('MAX_MEMBERS', 1), ('MAX_MEMBER_BYTES', 999), ('MAX_EXPANDED_BYTES', 1999)]:
+                with patch.object(template_uploads, key, cap), self.assertRaises(ValidationError):
+                    template_uploads.fingerprint(upload)
+                self.assertEqual(upload.tell(), 0)
+            with ZipFile(stream, 'a') as archive, self.assertWarns(UserWarning):
+                archive.writestr(main, b'other')
+            with self.assertRaises(ValidationError):
+                template_uploads.fingerprint(SimpleUploadedFile(upload.name, stream.getvalue()))
 
 
 class OrganisationTemplatesTests(TestCase):

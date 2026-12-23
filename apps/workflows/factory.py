@@ -603,7 +603,7 @@ def record_failure(work_id,token,exc,planning_attempt_id=None):
     work=Work.objects.select_for_update().get(pk=work_id)
     fence(work,token)
     started=Attempt.objects.filter(activity__work=work,phase='started',fence=token).order_by('-pk').first()
-    if started and not Attempt.objects.filter(activity=started.activity,number=started.number,phase='failed').exists():
+    if started and not Attempt.objects.filter(activity=started.activity,number=started.number,phase__in=['failed','observed']).exists():
         Attempt.objects.create(activity=started.activity,number=started.number,phase='failed',fence=token,observation=started.observation,result={'reason':str(exc)[:300]})
         Activity.objects.filter(pk=started.activity_id).update(status='failed')
     if planning_attempt_id:

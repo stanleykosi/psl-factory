@@ -8,7 +8,8 @@ from django.shortcuts import get_object_or_404
 
 from apps.core.evidence_access import public_evidence
 from apps.core.services import add_evidence
-from apps.identity.services import active_case_grants, require, visible_cases
+from apps.identity.factory_access import project_actions, project_cases
+from apps.identity.services import can, require
 from apps.pmo import change_stage_links
 from apps.pmo.meetings import action_timing, change_action
 from apps.pmo.models import ChangeMilestoneLink, Milestone
@@ -81,7 +82,7 @@ def action(http, case_id, item_id):
     history = Paginator(item.states.select_related('owner').order_by('-number'), 20).get_page(http.GET.get('page'))
     return action_payload(case, item, state) | {
         'operations': [operation for operation, _ in choices],
-        'can_attach_pdf': bool(choices and active_case_grants(http.user, [case.pk], actions=['evidence.add'])),
+        'can_attach_pdf': bool(choices and can(http.user, case, 'evidence.add')),
         'owners': [{'id': owner.pk, 'label': owner.get_full_name() or owner.username} for owner in owner_page],
         'evidence': [{'id': source.pk, 'label': f'{source.kind.replace("_", " ").capitalize()} · version {source.version}'}
                      for source in evidence_page],
@@ -124,7 +125,7 @@ def update_action(http, case_id, item_id, *, body):
 
 
 def project(actor, case_id):
-    return get_object_or_404(visible_cases(actor), pk=case_id, kind='project')
+    return get_object_or_404(project_cases(actor), pk=case_id)
 
 
 STAGE = choice(*ChangeMilestoneLink.Stage.values)
@@ -197,7 +198,7 @@ def milestone_options(http, case_id):
     require(http.user, case, 'milestone.complete')
     proofs = public_evidence(case.evidence.filter(kind='completion')).only('version').order_by('-pk')
     page = Paginator(proofs, 50).get_page(http.GET.get('page'))
-    attach = bool(active_case_grants(http.user, [case.pk], actions=['evidence.add']))
+    attach = can(http.user, case, 'evidence.add')
     hold = None
     try:
         assert_current_baseline_assurance(case)
@@ -217,9 +218,8 @@ def milestone_options(http, case_id):
     summary='Read current permitted completion evidence for a directly selected project milestone')
 def milestone(http, case_id, milestone_id):
     from apps.core.project_journey import MILESTONE_RECORD_ACTIONS
-    from apps.identity.factory_access import project_actions, project_cases
 
-    case = get_object_or_404(project_cases(http.user), pk=case_id)
+    case = project(http.user, case_id)
     if not MILESTONE_RECORD_ACTIONS.intersection(project_actions(http.user, case)):
         raise PermissionDenied
     row = get_object_or_404(Milestone.objects.select_related('evidence').filter(case=case,

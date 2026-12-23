@@ -9,6 +9,7 @@ from urllib.error import URLError
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
+from django.utils import timezone
 
 from adapters import openrouter
 from apps.documents.contracts import digest
@@ -521,14 +522,49 @@ def _finance_rules(conversation, search=''):
     return home, result
 
 
+OBSERVED_TOOLS = frozenset({
+    'domain_documents', 'migration_guide', 'system_health', 'audit_search',
+    'permission_debug', 'policy_overview', 'stuck_work',
+})
+AUDIT_READS = {'system_health', 'audit_search'}
+
+
+def _scope(conversation):
+    return dict(tenant=conversation.case.tenant, synthetic=conversation.case.synthetic,
+                case=str(conversation.case_id), persona=conversation.persona,
+                actor=conversation.actor_id, conversation=str(conversation.pk))
+
+
+def _observe(conversation, kind, args, receipt_turns=()):
+    if kind == 'migration_guide':
+        data = chat_project_migration.guide_payload(conversation)
+    elif kind == 'domain_documents' and conversation.persona != 'ops':
+        data = chat_doc_intake.domain_documents(conversation, **args)
+    elif kind in AUDIT_READS:
+        data = getattr(chat_ops, kind)(conversation, **args, receipt_turns=receipt_turns)
+    elif kind in OBSERVED_TOOLS:
+        data = getattr(chat_ops, kind)(conversation, **args)
+    else:
+        raise ValueError
+    # The read clock advances on every request. Compare the actual findings.
+    facts = {k: v for k, v in data.items() if k != 'as_of'}
+    return data, digest(facts)
+
+
 def current(conversation, state):
-    # Earlier permission diagnostics may have searched outside this organisation.
-    if 'permission_debug' in state.get('calls', []) and not any(
-            guard['kind'] == 'permission_debug' for guard in state.get('evidence', [])):
+    guards = state.get('evidence', [])
+    # Earlier unguarded reads cannot support a current answer or be inherited.
+    if OBSERVED_TOOLS.intersection(state.get('calls', ())) - {g['kind'] for g in guards}:
         return False
-    for guard in state.get('evidence', []):
+    for guard in guards:
         kind, value = guard['kind'], guard['value']
-        if kind == 'records':
+        if kind in OBSERVED_TOOLS:
+            if not value.get('observed_at') or value.get('scope') != _scope(conversation):
+                return False
+            _, fingerprint = _observe(conversation, kind, value['args'], value.get('receipt_turns', ()))
+            if fingerprint != value['hash']:
+                return False
+        elif kind == 'records':
             # Earlier all-register snapshots must be refreshed under the narrower contract.
             if not value.get('category'):
                 return False
@@ -541,9 +577,6 @@ def current(conversation, state):
             else:
                 fingerprint = memo[key]
             if fingerprint != value['hash']:
-                return False
-        elif kind == 'permission_debug':
-            if digest(chat_ops.permission_debug(conversation, **value['args'])) != value['hash']:
                 return False
         elif kind == 'finance_rules':
             memo = getattr(conversation, '_chat_read_cache', None)
@@ -569,6 +602,14 @@ def current(conversation, state):
         else:
             return False
     return True
+
+
+def _fresh_current(conversation, state):
+    # History and prompt reads may share a memo. Final verification must not.
+    memo = getattr(conversation, '_chat_read_cache', None)
+    if memo is not None:
+        memo.clear()
+    return current(conversation, state)
 
 
 def _days(a, b):
@@ -696,6 +737,11 @@ class Session:
         self.links.append(link(clean, url))
 
     def guard(self, kind, value):
+        if kind in AUDIT_READS:
+            # Also exclude this reply when carrying a verified observation forward.
+            turns = value.get('receipt_turns', [])
+            if str(self.key) not in turns:
+                value = dict(value, receipt_turns=[*turns, str(self.key)])
         row = dict(kind=kind, value=value)
         if row not in self.guards:
             self.guards.append(row)
@@ -993,37 +1039,22 @@ class Session:
             if memo is not None:
                 memo[('dialogue-finance-rules', search)] = h
             return data
-        if name == 'domain_documents':
-            if self.c.persona == 'ops':
-                data = chat_ops.domain_documents(self.c, limit=args.get('limit', 15))
+        if name in OBSERVED_TOOLS:
+            data, fingerprint = _observe(self.c, name, args)
+            self.guard(name, dict(scope=_scope(self.c), args=args, hash=fingerprint,
+                                  observed_at=data.get('as_of') or timezone.now().isoformat()))
+            if name == 'domain_documents':
                 if data.get('organisation_url'):
                     self._add_link(f"Open {data['organisation_home']}", data['organisation_url'])
-                return data
-            data = chat_doc_intake.domain_documents(self.c, query=args.get('query', ''))
-            if data.get('documents') and data.get('workspace_url'):
-                self._add_link(f"Open {data['workspace']}", data['workspace_url'])
-            return data
-        if name == 'system_health':
-            return chat_ops.system_health(self.c)
-        if name == 'audit_search':
-            return chat_ops.audit_search(self.c, **args)
-        if name == 'stuck_work':
-            data = chat_ops.stuck_work(self.c, **args)
-            for item in (data.get('waiting_or_held_work') or [])[:3]:
-                if item.get('url'):
-                    self._add_link(f"Work #{item['work_id']} · {item['project']}", item['url'])
-            return data
-        if name == 'permission_debug':
-            data = chat_ops.permission_debug(self.c, **args)
-            self.guard('permission_debug', dict(args=args, hash=digest(data)))
-            return data
-        if name == 'policy_overview':
-            data = chat_ops.policy_overview(self.c, **args)
-            if data.get('url'):
+                elif data.get('documents') and data.get('workspace_url'):
+                    self._add_link(f"Open {data['workspace']}", data['workspace_url'])
+            elif name == 'stuck_work':
+                for item in (data.get('waiting_or_held_work') or [])[:3]:
+                    if item.get('url'):
+                        self._add_link(f"Work #{item['work_id']} · {item['project']}", item['url'])
+            elif name == 'policy_overview' and data.get('url'):
                 self._add_link(f"Open {data['workspace']}", data['url'])
             return data
-        if name == 'migration_guide':
-            return chat_project_migration.guide_payload(self.c)
         raise ValueError
 
     def run(self, seed=None):
@@ -1243,9 +1274,7 @@ class Session:
             used = [labels[n] for n in dict.fromkeys(self.trace) if n in labels]
             if not self.primary and used:
                 reply.title = ' · '.join(used)
-        # Never compare the final evidence with the observation used to build the prompt.
-        getattr(self.c, '_chat_read_cache', {}).clear()
-        if not current(self.c, reply.state):
+        if not _fresh_current(self.c, reply.state):
             raise PermissionDenied
         return ('books' if self.primary else 'guidance'), reply
 
@@ -1254,7 +1283,7 @@ def repeat(conversation, last, question, state, key):
     """An exact retry can reuse wording only against the same complete, unexpired observation."""
     if (state.get('calls') != ['books']
             or any(g['kind'] != 'books' for g in state.get('evidence', []))
-            or question != last.question or not current(conversation, state)):
+            or question != last.question or not _fresh_current(conversation, state)):
         return None
     fresh = qb.cached_reply(conversation, question, state, key)
     if (not fresh or 'Cached reading' not in fresh.status or 'Partial' in fresh.status
@@ -1286,7 +1315,7 @@ def respond(turn, seed=None, *, on_progress=None, on_delta=None):
     except (ValueError, URLError, OSError, TimeoutError):
         if seed:
             return 'books', seed
-        if session.primary and current(turn.conversation, {'evidence': session.guards}):
+        if session.primary and _fresh_current(turn.conversation, {'evidence': session.guards}):
             return 'books', session.primary
         fallback_suggestions = (['What do I have left to do?', 'What can I start?']
                                 if turn.conversation.persona == 'tola' else ['Show my work', 'Show my latest reports'])

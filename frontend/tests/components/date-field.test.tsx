@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { DateField, formatDate, formatTime, parseDate } from '@/components';
+import { DateField, Drawer, formatDate, formatTime, parseDate } from '@/components';
 
 import { violations } from './a11y';
 
@@ -33,6 +33,20 @@ describe('dates', () => {
 });
 
 describe('DateField', () => {
+  it.each(['Previous month', 'Next month'])('Escape on %s closes only the calendar', (name) => {
+    const close = vi.fn();
+    render(<Drawer title="Record payment" onClose={close}><Payment /></Drawer>);
+    const opener = screen.getByRole('button', { name: 'Choose a date' });
+    fireEvent.click(opener);
+    const button = screen.getByRole('button', { name });
+    button.focus();
+    fireEvent.keyDown(button, { key: 'Escape' });
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Choose a date' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Record payment' })).toBeTruthy();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('typing a date writes it the README way; a wrong one shows its error', async () => {
     render(<Payment />);
     fireEvent.change(input(), { target: { value: '17/11/2026' } });
