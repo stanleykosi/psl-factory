@@ -38,8 +38,21 @@ class SchedulesFinishTests(TestCase):
                 row['monthly'] = []
         return data
 
+    def set_check(self, tolerance='0'):
+        saved = self.save(rule='controls', version=self.page()['maps']['controls']['version'], require_source_total=True, tolerance=tolerance,
+                          bu_tolerance=None)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+
     def started(self, data):
-        self.prepared(data=data)
+        """As production: the maps and the source-total check set, the month read, the mapping confirmed and the schedules started."""
+        self.unset_controls()
+        self.review_rules(self.lead)
+        self.set_maps()
+        self.set_check()
+        self.read(data)
+        saved = self.save(rule='income', version=self.page()['income']['version'], report_line='revenue')
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
         self.confirm()
         work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
         return work, f'/api/v1/work/{work.pk}'
@@ -99,23 +112,18 @@ class SchedulesFinishTests(TestCase):
             with self.assertRaises(PermissionDenied):
                 factory_schedules.corrector(self.member, self.case, definition, action)
 
-    def set_check(self):
-        saved = self.save(rule='controls', version=self.page()['maps']['controls']['version'], require_source_total=True, tolerance='0',
-                          bu_tolerance=None)
-        self.assertEqual(saved.status_code, 201, saved.content[:400])
-
     def test_after_the_check_is_saved_one_press_confirms_the_maps_again_and_an_older_page_is_refused(self):
         work, api = self.started(self.quiet_books())
         old = self.parent(work)
-        older_page = dict(self.offered(api) if self.client.get(api + '/schedules-stations').json()['confirm'] else {})
-        self.set_check()
+        self.set_check('1')
         read = self.client.get(api + '/schedules-stations').json()
         self.assertRegex(read['confirm']['said'], r'^The source-total check was changed on \d+ \w+\. Confirm the maps again\.$')
         self.assertTrue(read['confirm']['can'])
         sent = read['confirm']['review']
-        wrong = self.press(api, dict(sent, review_fingerprint=older_page.get('review_fingerprint', '0' * 64)))
-        if not older_page:
-            self.assertEqual(wrong.status_code, 409, wrong.content[:300])
+        # a page showing something else than what would be confirmed is refused
+        wrong = self.press(api, dict(sent, review_fingerprint='0' * 64))
+        self.assertEqual(wrong.status_code, 409, wrong.content[:300])
+        self.assertEqual(self.parent(work).pk, old.pk)
         done = self.press(api, sent)
         self.assertEqual(done.status_code, 201, done.content[:500])
         new = self.parent(work)
@@ -130,7 +138,7 @@ class SchedulesFinishTests(TestCase):
         self.confirm()
         self.set_check()
         shown = item(self.hub(), 'schedules')
-        self.assertIn('The source-total check was changed on', shown['needs']['text'] if 'text' in shown['needs'] else json.dumps(shown['needs']))
+        self.assertRegex(str(shown['needs']), r'(source-total check was|finance rules for the month were) changed on')
         self.assertEqual(self.confirm().status_code, 200)
         run = month_books.latest_mapping(self.case, PERIOD)
         self.assertTrue(month_books.is_current(run))

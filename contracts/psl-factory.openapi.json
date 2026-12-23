@@ -57848,7 +57848,6 @@
                             "held",
                             "adjusted_total",
                             "parent_amount",
-                            "parent_label",
                             "additive_total",
                             "reclassification_total",
                             "target_unit",

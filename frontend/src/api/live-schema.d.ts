@@ -22840,7 +22840,7 @@ export interface operations {
                             held: string[];
                             adjusted_total: string | null;
                             parent_amount: string | null;
-                            parent_label: string | null;
+                            parent_label?: string | null;
                             additive_total: string | null;
                             reclassification_total: string | null;
                             target_unit: string | null;

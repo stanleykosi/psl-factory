@@ -30,7 +30,8 @@ RESULT = obj({'status': choice('ready', 'held'), 'findings': array(TEXT), 'held'
               'reclassification_total': AMOUNT, 'target_unit': nullable(TEXT),
               'coverage': nullable(choice('partial', 'declared_complete')), 'complete_inventory': nullable(BOOLEAN),
               'missing_required': array(ROW_KEY),
-              'included_schedules': array(obj({'key': ROW_KEY, 'included': BOOLEAN, 'gaps': array(TEXT)}), limit=100)})
+              'included_schedules': array(obj({'key': ROW_KEY, 'included': BOOLEAN, 'gaps': array(TEXT)}), limit=100)},
+             optional=('parent_label',))
 COMMANDS = {
     'resolve_duplicates': {'schedule_id': ID, 'decisions': array(obj({'key': ROW_KEY, 'treatment': TREATMENT}), limit=100),
                            'evidence_id': ID, 'reason': REASON},
@@ -65,8 +66,9 @@ def review_hold(case, kind, stage):
 
 def summary(result):
     keys = ('status', 'adjusted_total', 'parent_amount', 'additive_total', 'reclassification_total', 'target_unit',
-            'coverage', 'complete_inventory', 'parent_label')
-    return {**{key: result.get(key) for key in keys}, 'findings': result['findings'], 'held': native.finding_words(result),
+            'coverage', 'complete_inventory')
+    named = {'parent_label': result['parent_label']} if result.get('parent_label') else {}
+    return {**named, **{key: result.get(key) for key in keys}, 'findings': result['findings'], 'held': native.finding_words(result),
             'missing_required': result.get('missing_required', []),
             'included_schedules': [{key: row[key] for key in ('key', 'included', 'gaps')}
                                    for row in result.get('schedules', [])]}
