@@ -128,9 +128,10 @@ def _json_response(request, *, deadline=None):
             blob = bytearray()
             body_limit = monotonic() + 10
             deadline = min(deadline, body_limit) if deadline is not None else body_limit
-            sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
             while len(blob) <= MAX_BYTES:
                 timeout = _remaining(deadline)
+                # HTTPResponse drops fp and may close its socket on the last declared byte.
+                sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
                 if sock is not None:
                     sock.settimeout(timeout)
                 chunk = response.read1(65536)
