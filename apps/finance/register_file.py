@@ -16,6 +16,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from adapters.hrfinance import timestamp
+from apps.core.evidence_access import PPE_ASSET_DATES_SOURCE
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
 from apps.policy.services import reference_values, resolve
@@ -23,6 +25,7 @@ from apps.policy.services import reference_values, resolve
 from .report_calculations import period_start
 
 READING = 'ppe_register_reading'
+DECISION_SOURCE = 'psl:ppe-file-decision/v1'
 FILES = ('.xlsx', '.csv', '.pdf')
 SOURCE_RULES = 'F07.source_rules'
 
@@ -102,6 +105,9 @@ def capture(actor, case, period, file, limit):
     rows, unread, text = register_reader.read(name, data)
     sha = hashlib.sha256(data).hexdigest()
     source = f'hub-register:{period}:{sha[:24]}'
+    already = _same_file(case, period, sha, rules)
+    if already is not None:
+        return already
     if not rows:
         raise ValidationError('Chidi could not read any asset in this file. ' + ' '.join(f'Row {u["row"]}: {u["reason"]}' for u in unread[:5]))
     with transaction.atomic():
@@ -115,6 +121,56 @@ def capture(actor, case, period, file, limit):
                                                           'register_evidence_id': row.pk, 'unread': left}, sort_keys=True), source)
         case.refresh_from_db(fields=['revision'])
         return ppe.capture(actor, case.pk, f'asset-register-{period}', row.pk, case.revision)
+
+
+def _same_file(case, period, sha, rules):
+    """The month's current register when this exact file is the one last read for it, so adding it again makes no second version.
+
+    A register older than the allowed age is read afresh: adding the file again is how Finance renews it."""
+    from .models import ScheduleWork
+    for row in Evidence.objects.filter(case=case, kind=READING, source__startswith=f'hub-register:{period}:').order_by('-pk')[:1]:
+        if row.source != f'hub-register:{period}:{sha[:24]}':
+            return None
+        current = ScheduleWork.objects.filter(case=case, kind='ppe_register', reference=f'asset-register-{period}').order_by('-version').first()
+        if current and (timezone.now() - timestamp(current.payload['extracted_at'])).total_seconds() <= rules['max_age_seconds']:
+            return current
+    return None
+
+
+def file_behind(register):
+    """The reading of the file this register version stands on, or None for one that did not come from a file.
+
+    A version made by saving details keeps the file behind it; a version supplied any other way does not."""
+    from .models import ScheduleWork
+    for row in ScheduleWork.objects.filter(case=register.case, kind='ppe_register', reference=register.reference,
+                                           version__lte=register.version).select_related('evidence').order_by('-version'):
+        source = row.evidence.source
+        if source.startswith('hub-register:'):
+            return reading_for(row)
+        if source != PPE_ASSET_DATES_SOURCE:
+            return None
+    return None
+
+
+def attached_words(register):
+    """What is attached to a decision on a register that came from a file, in plain words; None otherwise."""
+    reading = file_behind(register)
+    return reading and f'{reading["file"]}, as Chidi read it, with the details saved in register version {register.version}'
+
+
+def decision_evidence(actor, case, work, register, purpose, kind):
+    """The record a decision on a file register rests on: the file and Finance's saved details, attached by the factory.
+
+    One record per exact target, so a decision sent back is not satisfied again by the same unchanged record. None when the register
+    did not come from a file: then the person chooses the evidence."""
+    reading = file_behind(register)
+    if reading is None:
+        return None
+    body = json.dumps({'decision': purpose, 'file': reading['file'], 'register_version': register.version,
+                       'register_sha256': register.sha256, 'target_sha256': work.sha256}, sort_keys=True)
+    found = Evidence.objects.filter(case=case, kind=kind, source=DECISION_SOURCE,
+                                    sha256=hashlib.sha256(body.encode()).hexdigest()).order_by('pk').first()
+    return found or add_evidence(actor, case.pk, kind, body, DECISION_SOURCE)
 
 
 def reading_for(register):

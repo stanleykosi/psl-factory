@@ -39,7 +39,7 @@ REVIEWS = {'oneOf': [
                           'evidence_id': nullable(ID), 'note': NOTE}),
     review_schema('closure', {'version_id': ID, 'evidence_id': nullable(ID), 'verdict': VERDICT, 'note': NOTE}, optional=('evidence_id',)),
     review_schema('asset', {'target_id': ID, 'purpose': choice('register', 'basis', 'schedule'),
-                            'verdict': choice('approve', 'return', 'reject', 'revoke'), 'evidence_id': ID, 'note': NOTE}),
+                            'verdict': choice('approve', 'return', 'reject', 'revoke'), 'evidence_id': nullable(ID), 'note': NOTE}),
     review_schema('schedule', {'target_id': ID, 'verdict': choice('approve', 'return', 'reject', 'revoke'),
                                 'evidence_id': ID, 'note': NOTE}),
     review_schema('payroll', {'subject': choice('input', 'run'), 'subject_id': ID,

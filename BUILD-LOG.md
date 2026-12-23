@@ -1,5 +1,15 @@
 # Build progress log
 
+## 23 December 2026 · Fixed assets review works from the screen (API 1.159.0, no migration)
+
+Branch `fix/assets-finish`.
+
+- Approving needs no written reason (P55); sending back, rejecting and withdrawing still do.
+- A register read from a file is its own evidence: the decision attaches the file and the saved details for the reviewer, and the page says what was attached. Other registers still ask for a chosen record.
+- The same file added again makes no second version (unless the register is older than the allowed age).
+- The page sent the schedule approval as the income schedules line's review, which the server refused; it now sends an asset review.
+- CI also runs `tests.test_ppe`, `tests.test_factory_ppe` and `tests.test_ppe_finish`.
+
 ## 23 December 2026 · Schedules can be finished, and Finance's reviewers are set on screen (P51, P52, P54, P61; API 1.157.0, no migration)
 
 Branch `fix/schedules-finish`.

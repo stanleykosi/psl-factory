@@ -173,12 +173,14 @@ export function useDecision() {
   return { note, setNote, evidence, setEvidence, reset: () => (setNote(''), setEvidence(undefined)) };
 }
 
-export function DecisionFields({ decision, evidence, reasonLabel = 'Reason, needed only if you send it back', disabled = false }: { decision: ReturnType<typeof useDecision>; evidence: SelectOption[]; reasonLabel?: string; disabled?: boolean }) {
+export function DecisionFields({ decision, evidence, attached = null, reasonLabel = 'Reason, needed only if you send it back', disabled = false }: { decision: ReturnType<typeof useDecision>; evidence: SelectOption[]; attached?: string | null; reasonLabel?: string; disabled?: boolean }) {
   const id = useId();
   return (
     <section className="fls-decide" aria-label="Your decision">
       <TextArea label={reasonLabel} limit={NOTE_LIMIT} value={decision.note} onChange={(e) => decision.setNote(e.target.value)} disabled={disabled} />
-      {evidence.length > 0 ? (
+      {attached ? (
+        <p className="st-foot">Attached for you: {attached}.</p>
+      ) : evidence.length > 0 ? (
         <Select label="Evidence for this decision" placeholder="Choose the evidence" options={evidence} value={decision.evidence} onChange={decision.setEvidence} disabled={disabled} />
       ) : (
         <p id={id} className="st-foot">
