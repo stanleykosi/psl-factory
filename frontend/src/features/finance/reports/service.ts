@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
+import { expectResponse, positiveId } from '@/api/validate';
+import type { MappingReview } from '../mappingReview';
 import type { operations } from '@/api/live-schema';
 
 export const options = () => call(liveApi.GET('/api/v1/finance/reports'));
@@ -26,9 +28,34 @@ export const hubSource = (case_id: string, period: string, key: HubKey, file: Fi
 export const hubPrepare = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/prepare', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 /** Finance confirms the account mapping Chidi drafted (the mapping service's own source review). */
-type MappingReview = operations['finance_reports_hub_confirm']['requestBody']['content']['application/json'];
 export const hubConfirm = (case_id: string, period: string, key: HubKey, { mapping_id, source_version, review_fingerprint }: MappingReview) =>
-  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm', { params: { path: { case_id, period, key }, ...csrfHeader }, body: { mapping_id, source_version, review_fingerprint } }));
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm', { params: { path: { case_id, period, key }, ...csrfHeader }, body: { mapping_id, source_version, review_fingerprint } })).then(receipt => {
+    expectResponse(positiveId(receipt.mapping_id));
+    return receipt;
+  });
+
+/** The hub includes only a preview. Fetch all pages of this exact current run before allowing confirmation. */
+export async function mappedAccounts(case_id: string, period: string | null, mapping_id: number, total: number | null, signal: AbortSignal) {
+  const rows: { account: string; line: string | null; unit: null }[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await call(liveApi.GET('/api/v1/projects/{case_id}/accounting-mappings/{mapping_id}', {
+      params: { path: { case_id, mapping_id }, query: { after_row: offset } }, signal, cache: 'no-store',
+    }));
+    expectResponse(page.id === mapping_id && (period === null || page.period === period) && Array.isArray(page.rows) &&
+      typeof page.has_more_rows === 'boolean' && (!page.has_more_rows || page.rows.length > 0));
+    for (const row of page.rows) {
+      if (row.origin !== 'import') continue;
+      expectResponse(typeof row.account === 'string' && (row.report_line === null || typeof row.report_line === 'string'));
+      rows.push({ account: row.account, line: row.report_line, unit: null });
+    }
+    expectResponse(total === null || rows.length <= total);
+    if (!page.has_more_rows) break;
+    offset += page.rows.length;
+  }
+  expectResponse(total === null || rows.length === total);
+  return rows;
+}
 export const hubRemind = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/remind', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 export type Report = Awaited<ReturnType<typeof report>>;

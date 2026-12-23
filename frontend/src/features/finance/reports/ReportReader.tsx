@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 
 import { ask, errorText, naira, report, review, useData, type Kind, type Report } from './service';
 
-type Props = { scope: string; edition: number; reload: () => void; replace: (k: Kind) => void };
+type Props = { scope: string; period: string; edition: number; reload: () => void; replace: (k: Kind) => void };
 const historyWord: Record<string, string> = { submitted: 'Sent for review', approved: 'Approved', returned: 'Returned for changes', support: 'Added a supporting reference' };
 const labels = { submitted: 'Send for review', approved: 'Approve this version', returned: 'Return for changes', support: 'Add supporting reference' };
 
@@ -16,7 +16,7 @@ export function BookComparison({ row }: { row: Pick<Report,'kind'|'sheets'|'figu
   return <Callout kind="info" plain announce={false}><p><strong>Invoice and payment checks</strong> {message}</p></Callout>;
 }
 
-export function ReportReader({ scope, edition, reload, replace }: Props) {
+export function ReportReader({ scope, period, edition, reload, replace }: Props) {
   const load = useCallback(() => report(scope,edition), [scope,edition]);
   const { data: row, error } = useData(load);
   const [answer, setAnswer] = useState('');
@@ -27,6 +27,7 @@ export function ReportReader({ scope, edition, reload, replace }: Props) {
   const [busy,setBusy] = useState(false);
   if (error) return <Callout kind="problem" announce={false}>{error}</Callout>;
   if (!row) return <Loading>Reading source figures…</Loading>;
+  if (row.period !== period || row.id !== edition) return <Callout kind="problem">This version does not match the selected month or report. Choose a version from Report history.</Callout>;
   const current = row.figures.find(f => f.key===selected);
   const lines = row.figures.filter(f => !filter || (filter==='gaps' ? f.gap && !f.support : f.section===filter));
   const act = async (action: keyof typeof labels) => {

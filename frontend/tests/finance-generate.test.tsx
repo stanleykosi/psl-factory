@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, waitFor, render as plainRender, type Render
 import type { ReactElement } from 'react';
 import { ToastProvider } from '@/components';
 import { afterEach, expect, it, vi } from 'vitest';
+import { ReportReader } from '@/features/finance/reports/ReportReader';
 import { Generate } from '@/features/finance/reports/Generate';
 import { setCsrfToken } from '@/api/client';
 const render = (ui: ReactElement): RenderResult => plainRender(ui, { wrapper: ToastProvider });
@@ -100,4 +101,30 @@ it('explains the missing file before any report exists',async ()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Add sales earned'}));
   expect(screen.getByText('Download column headings').getAttribute('href')).toContain('date%2Creference');
   expect((screen.getByRole('button',{name:'Generate draft'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('does not restart an in-flight poll when the board replaces the open callback', async () => {
+  let polls = 0;
+  let finish!: (r: Response) => void;
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (!req.url.includes('/coordinate/')) return reply({ pin: 'p', inputs: [], checks: [] });
+    polls++;
+    return new Promise<Response>(resolve => { finish = resolve; });
+  });
+  const args = { monitor: true, scope: 'test', period: '2026-01', kind: 'accounts' as const, prior: 0, submitted: false };
+  const old = vi.fn(), latest = vi.fn();
+  const view = render(<Generate {...args} open={old} />);
+  await waitFor(() => expect(polls).toBe(1));
+  view.rerender(<Generate {...args} open={latest} />);
+  finish(reply({ state: 'draft', edition: 41, revision: 2, priority: [], message: 'Ready' }));
+  await waitFor(() => expect(latest).toHaveBeenCalledWith(41));
+  expect(old).not.toHaveBeenCalled();
+  expect(polls).toBe(1);
+});
+
+it.each([{ id: 41, period: '2025-12' }, { id: 42, period: '2026-01' }])('hides a mismatched report edition %j', async row => {
+  vi.stubGlobal('fetch', async () => reply({ ...row, case_id: 'test', name: 'Private figures' }));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  await screen.findByText(/does not match the selected month/);
+  expect(screen.queryByText(/Private figures|Update records or workbook|Download Finance copy/)).toBeNull();
 });

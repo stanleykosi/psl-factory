@@ -7,7 +7,7 @@ import type { LiveWeeklyReport } from '@/api/types';
 import { adapterFor, isPanelUrl, makeCommand, registerLineAdapter, type LineAdapter, type LineContext } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
-import '@/features/workspace/lines';
+import { loadAdapter } from '@/features/workspace/lines';
 import { NOT_RECORDED, weeklyReportAdapter } from '@/features/workspace/weeklyReportAdapter';
 
 // @ts-expect-error plain ESM module without type declarations
@@ -97,6 +97,7 @@ describe('the weekly report adapter (AC18, AC21)', () => {
   const draw = (r: LiveWeeklyReport) => render(<>{weeklyReportAdapter.sections(r, ctx).map((s) => <SectionView key={s.key} section={s} level={2} />)}</>);
 
   it('reads its panel route and is registered under weekly-report', async () => {
+    await loadAdapter('weekly-report');
     expect(adapterFor('weekly-report')).toBe(weeklyReportAdapter);
     const readback = await weeklyReportAdapter.read({ key: 'weekly-report', url: '/api/v1/work/4102/weekly-report' }, ctx);
     expect(readback.expected_revision).toBe(3);

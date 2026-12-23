@@ -53,6 +53,7 @@ beforeEach(() => {
       const url = new URL(request.url);
       const text = request.method === 'GET' ? '' : await request.clone().text();
       calls.push({ method: request.method, path: url.pathname, body: text ? JSON.parse(text) : undefined, csrf: request.headers.get('X-CSRFToken') });
+      if (url.pathname === '/api/v1/session') return json(200, { signed_in: true, csrf_token: 'session', next_url: '/' });
       if (url.pathname === '/api/v1/me') return json(200, read('me.pm.json'));
       if (url.pathname === '/api/v1/projects/P-0101') return json(200, read('projects/P-0101.json'));
       if (url.pathname === REVIEW) return request.method === 'POST' ? write() : next(docAnswers);
@@ -396,6 +397,7 @@ describe('recording a decision', () => {
     await press('Approve v2');
     await screen.findByText(/Your session was refreshed\. Press the action again\. Nothing was changed\./);
     expect(posts()).toHaveLength(1);
+    expect(calls.filter(c => c.path === '/api/v1/me')).toHaveLength(2);
     expect(button('Approve v2').disabled).toBe(false);
   });
 

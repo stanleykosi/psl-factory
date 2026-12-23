@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // The printed invoice (PSL sample layout). The fixture has the shape of GET /projects/{case}/billing-invoices/{id}; nothing
 // here alters the ledger. Tax, totals and outstanding amounts have separate sources.
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LiveInvoice } from '@/api/types';
+import { InvoiceDocumentView } from '@/features/finance/invoice-document/InvoiceDocumentView';
 import { InvoiceDocument } from '@/features/finance/invoice-document/InvoiceDocument';
 import { billingPeriod, dateIssued, documentModel, money, toMinor, tranche } from '@/features/finance/invoice-document/model';
 import { INVOICE_SETTINGS } from '@/features/finance/invoice-document/settings';
@@ -42,7 +43,7 @@ const lagoon = (over: Partial<LiveInvoice['document']> = {}, top: Partial<LiveIn
   ...top,
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('invoice document model', () => {
   it('keeps gross, outstanding and tax distinct without an approved breakdown', () => {
@@ -150,4 +151,21 @@ describe('invoice document view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Print draft' }));
     expect(print).toHaveBeenCalledOnce();
   });
+});
+
+it.each([401, 403, 404])('unmounts the printable invoice and delivery controls on refresh denial %i', async status => {
+  const invoice = lagoon({}, { printable: {
+    number: 'PRIVATE-BILL', replaces: null, hold: null, pdf: true, amounts: { basis: 'itemised', net: '2500000', tax: '250000' },
+    delivery: { revision: 'a'.repeat(64), copy: false, configured: true, address: 'billing@example.com', recipient: 'Customer',
+      latest: { id: 1, copy: false, how: 'email', recipient: 'Customer', address: 'billing@example.com', date: '2026-12-05', status: 'pending' } },
+  } });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(invoice))
+    .mockResolvedValueOnce(Response.json({ code: 'denied', message: 'Unavailable' }, { status })));
+  render(<InvoiceDocumentView caseId="sample" invoiceId={41} />);
+  const refresh = await screen.findByRole('button', { name: 'Refresh delivery' });
+  expect(document.body.textContent).toContain('PRIVATE-BILL');
+  fireEvent.click(refresh);
+  await waitFor(() => expect(document.body.textContent).not.toContain('PRIVATE-BILL'));
+  expect(screen.queryByRole('link', { name: 'Download PDF' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Client delivery' })).toBeNull();
 });

@@ -87,10 +87,13 @@ export function useStationSend(ctx: LineContext, reload: () => Promise<LiveWorkI
   return { send, problem };
 }
 
-export function press(send: ReturnType<typeof useWorkCommand>, command: CommandDescriptor | undefined, label: string, reason: string | null, inputs: Record<string, unknown> = {}, kind: PrimaryAction['kind'] = 'primary'): PrimaryAction | undefined {
+export function press(send: ReturnType<typeof useWorkCommand>, command: CommandDescriptor | undefined, label: string, reason: string | null, inputs: Record<string, unknown> | (() => Record<string, unknown> | null) = {}, kind: PrimaryAction['kind'] = 'primary'): PrimaryAction | undefined {
   if (!command) return undefined;
   const blocked = reason ?? command.disabledReason ?? send.lockedReason(command.id);
-  return { label, reason: blocked, busy: send.pending === command.id, disabled: send.busy, kind, onClick: () => void send.run(command, inputs) };
+  return { label, reason: blocked, busy: send.pending === command.id, disabled: send.busy, kind, onClick: () => {
+    const body = typeof inputs === 'function' ? inputs() : inputs;
+    if (!blocked && body) void send.run(command, body);
+  } };
 }
 
 /** The reason box and the person's own words for a return; Approve and Return are the receipt's buttons. */

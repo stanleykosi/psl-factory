@@ -39,11 +39,14 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false, ext
   const [lastId, setLastId] = useState<string | null>(null);
   const releasing = useRef(false);
   // the release the page sent, kept across a reload (releaseMark.ts); it holds the button while the server still offers the action
-  useReleaseMark(item.id);
+  const observed = useReleaseMark(item.id);
   const held = heldMark(item);
   useEffect(() => {
-    if (!held && readMark(item.id) !== null) writeMark(item.id, null);
-  }, [held, item.id, item.revision, item.actions]);
+    // Absence of an action can reflect the reader's permissions. Only a newer revision reconciles a prior hold.
+    if (observed && observed.revision >= 0 && item.revision !== null && item.revision > observed.revision) {
+      writeMark(item.id, null, observed);
+    }
+  }, [observed, item.id, item.revision]);
   // D-151: what a press did is a toast; only a problem stays on the page as a Callout. A release says "requested", never "released".
   const releaseDone = send.notice?.kind === 'success' && lastId === RELEASE;
   useToastWhen(send.notice?.kind === 'success' ? (releaseDone ? RELEASE_REQUESTED : send.notice.text) : null);
@@ -71,11 +74,16 @@ export function ItemControls({ item, reload, onAccessLost, iconMore = false, ext
     if (!release || release.disabledReason || item.revision === null || confirmingRelease !== item.revision || send.busy || releasing.current || heldMark(item)) return;
     releasing.current = true;
     setLastId(RELEASE);
-    writeMark(item.id, { revision: item.revision, kind: 'uncertain' });
+    const mark = { revision: item.revision, kind: 'uncertain', token: crypto.randomUUID() } as const;
+    writeMark(item.id, mark, null);
+    if (readMark(item.id)?.token !== mark.token) {
+      releasing.current = false;
+      return;
+    }
     try {
       const outcome = await send.run(release);
-      if (outcome === 'sent') writeMark(item.id, { revision: item.revision, kind: 'requested' });
-      else if (outcome !== 'unknown') writeMark(item.id, null);
+      if (outcome === 'sent' || outcome === 'pending_verification') writeMark(item.id, { ...mark, kind: 'requested' }, mark);
+      else if (outcome !== 'unknown') writeMark(item.id, null, mark);
     } finally {
       releasing.current = false;
       setConfirmingRelease(null);

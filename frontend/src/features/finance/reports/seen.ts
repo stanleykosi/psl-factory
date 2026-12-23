@@ -7,9 +7,19 @@ import type { Month } from './service';
 
 type Hub = NonNullable<Month['hub']>;
 type Reading = Record<string, { plain: string; full: string }>;
+type Previous = Record<string, { plain: string; full?: string }>;
 export type Change = { key: string; title: string; before: string; now: string };
 
 const PREFIX = 'psl.finance.hub.';
+
+const OWNER = PREFIX + 'owner';
+export function bindReportHistory(viewer?: string, revision?: string) {
+  const key = viewer && revision ? JSON.stringify([viewer, revision]) : null;
+  try {
+    if (!key || sessionStorage.getItem(OWNER) !== key) clearReportHistory();
+    if (key) sessionStorage.setItem(OWNER, key);
+  } catch { clearReportHistory(); }
+}
 
 export function clearReportHistory() {
   try {
@@ -36,20 +46,20 @@ function read(hub: Hub): Reading {
   return out;
 }
 
-export function compare(before: Reading, hub: Hub): Change[] {
+export function compare(before: Previous, hub: Hub): Change[] {
   const now = read(hub);
-  return [...hub.inputs, ...hub.reports].filter(i => before[i.key] && before[i.key].full !== now[i.key].full)
+  return [...hub.inputs, ...hub.reports].filter(i => before[i.key] && before[i.key].plain !== now[i.key].plain)
     .map(i => ({ key: i.key, title: i.title, before: before[i.key].plain, now: now[i.key].full }));
 }
 
-function stash(key: string): Reading | undefined {
+function stash(key: string): Previous | undefined {
   try {
     const last = window.sessionStorage.getItem(key);
     if (!last) return;
     const reading: unknown = JSON.parse(last);
     if (!reading || typeof reading !== 'object' || Array.isArray(reading)) return;
-    if (Object.values(reading).every(row => typeof row?.plain === 'string' && typeof row?.full === 'string')) {
-      return reading as Reading;
+    if (Object.values(reading).every(row => typeof row?.plain === 'string')) {
+      return reading as Previous;
     }
   } catch { return undefined; }
 }
@@ -60,7 +70,9 @@ export function useChanges(viewer: string | undefined, scope: string, period: st
   const [opened] = useState(() => key ? { key, reading: stash(key) } : null);
   useEffect(() => {
     if (!key || !hub) return;
-    try { window.sessionStorage.setItem(key, JSON.stringify(read(hub))); } catch { /* storage unavailable: no comparison */ }
+    try { window.sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(
+      Object.entries(read(hub)).map(([id, { plain }]) => [id, { plain }]),
+    ))); } catch { /* storage unavailable: no comparison */ }
   }, [key, hub]);
   return opened && opened.key === key && opened.reading && hub ? compare(opened.reading, hub) : [];
 }

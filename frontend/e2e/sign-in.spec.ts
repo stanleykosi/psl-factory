@@ -148,7 +148,7 @@ test.describe('a full round', () => {
     await expect(page).toHaveURL(/\/my-work$/);
     await expect(topBar(page).locator('.shell-who-name')).toHaveText('Ada Okafor');
     await expect(topBar(page)).toContainText('Ada Okafor · Finance Lead');
-    expect(roleReads.length).toBeGreaterThan(0);
+    expect(roleReads).toHaveLength(0);
 
     await topBar(page).getByRole('button', { name: /^Account menu: Ada Okafor/ }).click();
     await expectNoAxeViolations(page);

@@ -1052,7 +1052,7 @@ function CorrectPage({ r, phone, reference, action, onBack }: Common & { action:
     ? [
         { key: 'voided', label: <ReceiptLabel text="Voided" sub="Stays in History" />, value: inv.number ?? 'Draft' },
         { key: 'replaces', label: <ReceiptLabel text="Replaces it" sub="Names the one it replaces" />, value: 'Next number' },
-        { key: 'owed', label: <ReceiptLabel text="Still owed" sub="Carries over to the replacement" />, value: naira(state?.owed ?? inv.amount, inv.currency) },
+        { key: 'owed', label: <ReceiptLabel text="Still owed" sub="Carries over to the replacement" />, value: naira(state?.owed ?? null, inv.currency) },
         { key: 'sees', label: <ReceiptLabel text={`${client} sees`} sub="Until the replacement is sent" />, value: 'Nothing yet' },
         { key: 'next', label: <ReceiptLabel text="Next" sub="You approve the void now. The replacement comes back to Prepare to approve and send." />, value: <strong className="inv-big">Approve</strong> },
       ]
@@ -1119,7 +1119,7 @@ function CorrectPage({ r, phone, reference, action, onBack }: Common & { action:
               </li>
               <li>
                 <strong>Chidi prepares a replacement with the next number</strong>
-                <span>The replacement names the one it replaces. The {naira(state?.owed ?? inv.amount, inv.currency)} still owed carries over to it; voiding does not clear what {client} owes.</span>
+                <span>The replacement names the one it replaces. The {naira(state?.owed ?? null, inv.currency)} still owed carries over to it; voiding does not clear what {client} owes.</span>
               </li>
               <li>
                 <strong>You approve and send the replacement</strong>

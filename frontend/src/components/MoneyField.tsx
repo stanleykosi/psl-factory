@@ -1,16 +1,19 @@
 'use client';
 
-// MoneyField (design/system/project/components/MoneyField): amounts in mono with ₦ fixed in front and two decimals.
+// MoneyField (design/system/project/components/MoneyField): amounts in mono with the currency in front and two decimals.
 // Thousands separators appear as the person types; the value kept is the exact digits typed (a string, never a
 // float, never rounded). An amount not known yet is Unknown (the amber tag): null, never 0 and never blank.
 // "Mark as unknown" sits under the field only where Unknown is allowed. Contract amounts are read-only and say
 // where they came from. Show amounts with Money (Values.tsx).
-import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 
 import { Button } from './Button';
 import { FieldLabel, FieldMessage, useFieldIds, type FieldText } from './Field';
 import { groupDigits as group } from './format';
 import { cx } from './internal';
+
+/** Receipts submit via buttons outside a form. Register invalid editors independently of their nullable values. */
+export const MoneyValidity = createContext<((id: string, invalid: boolean) => void) | null>(null);
 
 export type MoneyFieldProps = FieldText & {
   /** The exact usable amount ("4250000.00"), '' when empty or invalid, null when Unknown. */
@@ -18,6 +21,7 @@ export type MoneyFieldProps = FieldText & {
   onChange: (value: string | null) => void;
   /** Shows "Mark as unknown" under the field. */
   allowUnknown?: boolean;
+  currency?: string;
   /** Signed amounts are only supported where the form explicitly opts in. */
   allowNegative?: boolean;
   /** A contract amount: shown, not editable; the hint says where it came from. */
@@ -41,12 +45,19 @@ function amountError(text: string, allowNegative: boolean): string | undefined {
   }
 }
 
-export function MoneyField({ label, optional, hint, error: externalError, value, onChange, allowUnknown = false, allowNegative = false, readOnly = false, disabled = false, hideLabel = false, placeholder, id, fieldClassName }: MoneyFieldProps) {
+export function MoneyField({ label, optional, hint, error: externalError, value, onChange, currency = 'NGN', allowUnknown = false, allowNegative = false, readOnly = false, disabled = false, hideLabel = false, placeholder, id, fieldClassName }: MoneyFieldProps) {
   const [invalid, setInvalid] = useState<string>();
   if (invalid !== undefined && value !== '') setInvalid(undefined);
   const problem = invalid === undefined ? undefined : amountError(invalid, allowNegative);
   const error = problem ?? externalError;
   const ids = useFieldIds(id, { hint, error });
+  const report = useContext(MoneyValidity);
+  const invalidEditor = !!problem && !disabled && !readOnly;
+  useLayoutEffect(() => {
+    if (!report || !invalidEditor) return;
+    report(ids.control, true);
+    return () => report(ids.control, false);
+  }, [ids.control, invalidEditor, report]);
   const input = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
 
@@ -112,7 +123,7 @@ export function MoneyField({ label, optional, hint, error: externalError, value,
       <FieldLabel htmlFor={ids.control} id={ids.label} label={label} optional={optional} hidden={hideLabel} />
       <span className={cx('psl-input psl-input--money cmp-wrapped', error && 'is-error', readOnly && 'is-readonly', disabled && 'is-disabled')}>
         <span className="psl-affix" aria-hidden="true">
-          ₦
+          {currency === 'NGN' ? '₦' : currency}
         </span>
         <input
           ref={input}

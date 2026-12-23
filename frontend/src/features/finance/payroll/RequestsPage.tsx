@@ -18,8 +18,8 @@ import { PayrollFrame } from './PayrollFrame';
 export function RequestsPage({ caseId }: { caseId: string }) {
   const router = useRouter();
   const read = useCallback(() => readRequests(caseId), [caseId]);
-  const { state, reload, signedOut } = useLoad<PayrollRequests>(read);
-  const writes = usePayrollWrites(caseId, reload);
+  const { state, reload, signedOut, denyWrite } = useLoad<PayrollRequests>(read);
+  const writes = usePayrollWrites(caseId, reload, denyWrite);
   const [form, setForm] = useState<CreateForm>(emptyCreate);
   const set = (patch: Partial<CreateForm>) => setForm((f) => ({ ...f, ...patch }));
   useToastWhen(writes.notice?.kind === 'success' ? writes.notice.text : null);

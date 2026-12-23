@@ -1,5 +1,7 @@
 'use client';
 
+import { destination } from '@/shell/destination';
+
 // /setup/accounting-connection (S01-quickbooks boards 1 to 6, desktop and phone): PSL's one QuickBooks connection, read only
 // from QuickBooks and changed only by a PSL Admin. Every value shown is one the server holds (the connection row, the audit
 // of who connected it and the readings Finance took); a value it does not hold reads "Not recorded yet", never a guess.
@@ -154,8 +156,10 @@ function Connection() {
     setProblem('');
     try {
       const reply = await call(liveApi.POST('/api/v1/setup/accounting-connection/authorize', { params: csrfHeader, body: {} }));
+      const consent = destination(reply.authorize_url, 'consent');
+      if (!consent) throw new Error('The accounting connection returned an invalid consent link.');
       setLeaving(true);
-      window.location.assign(reply.authorize_url);
+      window.location.assign(consent);
       return;
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'The connection could not be started.');
