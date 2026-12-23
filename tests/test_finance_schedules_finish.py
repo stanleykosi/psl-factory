@@ -51,7 +51,11 @@ class SchedulesFinishTests(TestCase):
         """The maps with every account placed: a schedule is compared only with a complete mapping."""
         self.read(chart())
         version = self.page()['maps']['version']
-        saved = self.save(rule='maps', version=version, period=PERIOD, rows=self.map_rows(self.draft(PERIOD)))
+        rows = self.map_rows(self.draft(PERIOD))
+        for row in rows:
+            if row['line'] is None:   # the clearing account: a balance, so it is no part of a month's income or cost
+                row.update(line='asset', treatment='company', unit=None, pool=None)
+        saved = self.save(rule='maps', version=version, period=PERIOD, rows=rows)
         self.assertEqual(saved.status_code, 201, saved.content[:600])
 
     def started(self, data):
@@ -73,7 +77,8 @@ class SchedulesFinishTests(TestCase):
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         drawn = factory_schedules.schedule(work)
-        self.assertIsNotNone(drawn, (work.finding, factory_schedules.report(work, self.lead)['fixes']))
+        self.assertIsNotNone(drawn, (work.finding, [(r['account'], r.get('line'), r.get('amount'), r.get('treatment')) for r in self.parent(work).result['rows']],
+                                     self.parent(work).result.get('status')))
         return drawn
 
     def test_the_month_is_compared_with_the_month_after_counting_accounts_as_nothing(self):
@@ -174,3 +179,6 @@ class SchedulesFinishTests(TestCase):
                 self.assertIn(self.lead.get_full_name() or self.lead.get_username(), row['who'])
         self.assertFalse(reviewers.missing(self.case, 'accounts'))
         self.assertEqual(self.save(admin, rule='reviewers', missing=missing).status_code, 409)
+
+
+del Base   # the line's own tests run in their module, not again here
