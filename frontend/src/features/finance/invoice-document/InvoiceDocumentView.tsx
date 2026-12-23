@@ -46,6 +46,7 @@ function InvoiceResource({ caseId, invoiceId }: { caseId: string; invoiceId: num
     }
   }, [caseId, invoiceId, deny]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
     return () => { generation.current++; active.current?.abort(); };
   }, [reload]);

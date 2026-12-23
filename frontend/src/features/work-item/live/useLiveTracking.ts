@@ -35,6 +35,7 @@ export function useLiveTracking(id: number, url: string | null, readAt: Date | n
   }, [id, identity, onAccessLost]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     return () => request.current?.abort();
   }, [load, readAt]);
