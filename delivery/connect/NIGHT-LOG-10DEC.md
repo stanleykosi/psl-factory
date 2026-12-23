@@ -260,3 +260,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 23 Dec 22:46 #469 live. Work 51 checked, nothing pressed. Fixing the ₦0 row's layout (P67). Found the 24-hour record limit on every line (P69) and a missing reviewer for the account mapping (P68).
 - 23 Dec 23:00 Merged #474 (₦0 row layout, P67; 16 green checks). #471 passed main's checks. Reports has a draft PR (#473). Waiting for the design engineer on: the 31-day record limit (P69), Fixed assets from QuickBooks, the November forecast test.
 - 23 Dec 23:24 #471 and #474 live on production (deployed 23:00). Work 51 looked at again; nothing pressed.
+- 24 Dec 00:03 Merged #473 (reports go ahead and list what's missing; provisional approval; API 1.160.0, no migration; 25 green checks). Waiting for main's checks and the deploy, then look at November's monthly page. Still waiting for the design engineer on: the 31-day limit (P69), Fixed assets from QuickBooks, the November forecast test.
