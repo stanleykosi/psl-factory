@@ -302,3 +302,24 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - **P54 (blocker on a new setup) Reviewer rules for the ledger, schedules and accounting reviews have no screen or set-up command,** and the page wrongly says to invite a second person. Production has some of these set by the Admin on 19 Dec; the rest need checking.
 - **P55 Approve without a reason is refused for the asset register,** though the screen asks for one only when sending back.
 - **P56 Management accounts and the Business-unit report never offer Start while an older request is "waiting"** (production, read only). Fixed by the "go ahead and list what is missing" build.
+
+### Finished 23 Dec 16:45 (local, made-up November figures)
+
+| Line | Finished? | What stops a real user |
+|---|---|---|
+| Ledger | Yes | Its reviewer rule has no screen (P54) |
+| Fixed assets | Only with workarounds | P53 |
+| Schedules | Only with workarounds | P51, P54 |
+| Payroll costs | No | P57 |
+| Management accounts (monthly report) | Yes | Needs sales answers and files for pay, cash and budget; being built |
+| Business-unit report (monthly report) | Yes | Needs a split, sales and pay; being built |
+| Receivables | Yes | Bills and settlements come as files |
+| Accounts and Business-unit station pages | No | P58 |
+
+- ✅ By hand: trial balance, depreciation, unit profit, year-to-date profit, balance sheet and receivables all agree with the reports.
+- ✅ Missing figures never show as ₦0 and no total comes from an incomplete set. A new input makes a new version and keeps the old one.
+- **P57 (blocker) Payroll cannot be started by anyone.** HR's Start work list is empty and no role holds the payroll actions. Where: apps/identity/factory_access.py. Not urgent: HR's payroll is expected next year.
+- **P58 The station pages for Management accounts cannot be finished:** the Finance Lead lacks the adjust, budget and publish actions, and the work waits for a setting nobody can enter.
+- **P59 One unsplit shared cost blanks every unit figure, and the split set in Setup is ignored.** Where: apps/finance/report_statements.py. In the reports build.
+- **P60 Approving a report with gaps says "You do not have permission"** when the reason is missing figures. In the reports build.
+- **P61 The Finance Lead cannot correct or replace a held schedule or asset register** (no manage action).
