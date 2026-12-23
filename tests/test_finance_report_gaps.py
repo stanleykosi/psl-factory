@@ -280,7 +280,7 @@ class AccountsFromBooks(GapCase):
     def test_a_complete_report_is_approved_as_before_and_never_called_provisional(self):
         self.finances()
         self.client.force_login(self.member)
-        with patch.object(report_gaps, 'lines_in', return_value=['ppe', 'schedules']):
+        with patch.object(report_gaps, 'lines_in', return_value=['register', 'schedules']):
             report = self.generate('accounts')
             self.assertEqual(report['not_in'], [])
             approved = self.review(report)
