@@ -57,6 +57,9 @@ class Phase2DatabaseIndexTests(TestCase):
             case_id=uuid.uuid4(),
             case=SimpleNamespace(synthetic=False),
             definition='commercial/v1',
+            status='waiting_effect',
+            source_head_id=None,
+            policy_id=None,
             revision=1,
             lease_until=None,
         )
@@ -65,14 +68,19 @@ class Phase2DatabaseIndexTests(TestCase):
                 select_related=lambda *a: SimpleNamespace(get=lambda **kw: fake_work),
             ),
         )
+        class _Empty(list):
+            def first(self):
+                return None
+
         fake_pub_qs = SimpleNamespace()
         fake_pub_qs.filter = lambda *_a, **_kw: fake_pub_qs
-        fake_pub_qs.order_by = lambda *_a: SimpleNamespace(first=lambda: None)
+        fake_pub_qs.select_related = lambda *_a, **_kw: fake_pub_qs
+        fake_pub_qs.order_by = lambda *_a: _Empty()
         with patch.object(factory_commercial.Work, 'objects', fake_qs), \
              patch('apps.workflows.factory.access'), \
              patch('apps.workflows.factory_execution.require_control'), \
-             patch.object(factory_commercial.PublicationJob, 'objects', fake_pub_qs):
-            with self.assertRaisesMessage(ValidationError, 'No exact uncertain factory publication to reconcile'):
+             patch('apps.documents.models.PublicationJob.objects', fake_pub_qs):
+            with self.assertRaisesMessage(ValidationError, 'No original uncertain publication needs reconciliation.'):
                 factory_commercial.reconcile(SimpleNamespace(pk=1), 999, 1)
 
     def test_activate_specialist_reading_applies_org_wide_and_copies_to_new_projects(self):
