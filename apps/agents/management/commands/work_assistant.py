@@ -1,6 +1,5 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 from time import monotonic, sleep
 
 from django.core.management.base import BaseCommand
@@ -8,7 +7,7 @@ from django.db import close_old_connections, connections
 from django.utils import timezone
 
 from config.worker import watch_progress
-from apps.agents.assistant import worker_once
+from apps.agents.assistant import expire_claims, worker_once
 from apps.agents import weekly_writer
 from apps.agents.assistant_models import AssistantTurn, AssistantBookCache
 
@@ -39,8 +38,7 @@ def watch():
                 weekly = workers.submit(run_job, weekly_writer.worker_once)
             if monotonic() >= next_cleanup:
                 now = timezone.now()
-                AssistantTurn.objects.filter(status='running', started_at__lt=now - timedelta(minutes=5)).update(
-                    status='held', finished_at=now)
+                expire_claims(AssistantTurn.objects.all(), now)
                 AssistantBookCache.objects.filter(expires_at__lte=now).delete()
                 next_cleanup = monotonic() + 60
             free = 2 - len(active)

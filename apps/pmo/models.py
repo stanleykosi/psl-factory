@@ -245,3 +245,20 @@ from .project_rate_models import ProjectRate, ProjectRateDecision
 # 5 Dec 2026: the Costing line's scope, estimates, billing split and SOW overview, the organisation's office address and the pinned
 # document a controlled SOW version was drafted from.
 from .sow_models import ProjectScope, ProjectEstimates, BillingSplit, SowNarrative, OrganisationDetails, SowDocument, SowSentRecord, MinutesSentRecord, WeeklySentRecord, EscalationSentRecord
+
+
+class ProjectMigrationReceipt(AppendOnly):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    tenant = models.CharField(max_length=100)
+    synthetic = models.BooleanField()
+    operation_key = models.CharField(max_length=200)
+    input_digest = models.CharField(max_length=64)
+    project = models.OneToOneField('core.Case', on_delete=models.PROTECT)
+    manifest = models.OneToOneField('core.Evidence', on_delete=models.PROTECT)
+    # Exact returned snapshot, including every evidence version and provisioning outcome.
+    result = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant', 'actor', 'operation_key'],
+                                                name='pmo_migration_once')]

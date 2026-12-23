@@ -561,6 +561,8 @@ def _accept(conversation, case, state):
     if (not body['note'] or len(body['note']) > 800 or signature != state.get('confirmation')
             or state.get('step') != 'confirm'):
         raise ValidationError('Review this selection again.')
+    from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+    begin_effect(EXTERNAL_RESERVATION, locked.pk)
     batch = report_ledger.accept(actor, locked.pk, state['period'], state['kind'], body)
     receipt = report_models.ReportLedgerSource.objects.filter(batch=batch, reading=snapshot.reading).first()
     if (not receipt or receipt.selection != selected or receipt.reason != body['note']

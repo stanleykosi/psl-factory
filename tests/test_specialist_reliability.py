@@ -17,7 +17,7 @@ from apps.agents.specialists import routes
 class SpecialistEvidenceTests(SimpleTestCase):
     def test_route_exclusion_and_receipt_belong_to_the_exact_model_call(self):
         requests = []
-        def respond(request, timeout):
+        def respond(request, timeout, *, deadline=None):
             requests.append(json.loads(request.data))
             return BytesIO(json.dumps({'id':str(len(requests)), 'provider':'sample-route',
                 'usage':{'completion_tokens':17}, 'choices':[{'finish_reason':'stop','message':{'content':'{}'}}]}).encode())

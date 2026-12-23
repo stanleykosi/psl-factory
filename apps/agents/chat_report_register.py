@@ -360,6 +360,8 @@ def _attach(conversation, live, previous):
     body = dict(items=items, prior=page['prior'], payments=page['payments'], checked=True, all_recorded=coverage)
     reports.correction_target(conversation.actor, live.case, live.period, 'receivables',
                               previous.get('corrects'), editing=True)
+    from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+    begin_effect(EXTERNAL_RESERVATION, live.case.pk)
     result = report_register.attach(conversation.actor, live.case.pk, live.period, body)
     scope = _scope(conversation)
     if scope[1] != live.scope:

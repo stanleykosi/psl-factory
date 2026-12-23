@@ -69,3 +69,37 @@ class AssistantDraftVersion(AppendOnly):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['turn', 'number'], name='assistant_draft_version')]
+
+
+class AssistantReservation(AppendOnly):
+    turn = models.ForeignKey(AssistantTurn, on_delete=models.PROTECT, related_name='reservations')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    tenant = models.CharField(max_length=100)
+    synthetic = models.BooleanField()
+    day = models.DateField()
+    model = models.CharField(max_length=240)
+    tokens = models.PositiveBigIntegerField()
+    cost = models.DecimalField(max_digits=30, decimal_places=12, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['day', 'actor']), models.Index(fields=['day', 'tenant', 'synthetic'])]
+
+
+class AssistantSettlement(AppendOnly):
+    reservation = models.OneToOneField(AssistantReservation, on_delete=models.PROTECT, related_name='settlement')
+    generation = models.CharField(max_length=240, null=True)
+    model = models.CharField(max_length=240)
+    prompt_tokens = models.PositiveBigIntegerField(null=True)
+    completion_tokens = models.PositiveBigIntegerField(null=True)
+    total_tokens = models.PositiveBigIntegerField(null=True)
+    cost = models.DecimalField(max_digits=30, decimal_places=12, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AssistantExecution(AppendOnly):
+    turn = models.OneToOneField(AssistantTurn, on_delete=models.PROTECT, related_name='execution')
+    elapsed_ms = models.PositiveBigIntegerField(null=True)
+    failure_category = models.CharField(max_length=40, null=True)
+    usage = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)

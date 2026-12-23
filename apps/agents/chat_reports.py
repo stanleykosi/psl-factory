@@ -1030,6 +1030,9 @@ def _review(conversation, case, request, previous, key, question, view):
         body = dict(action=action, note=note, pin=previous['pin'])
         if action == 'support':
             body['key'] = previous['figure']
+        if action == 'approved':
+            from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+            begin_effect(EXTERNAL_RESERVATION, case.pk)
         result = reports.act(conversation.actor, case.pk, previous['edition'], body)
         message = {'submitted': 'I’ve submitted this version for Finance Lead review.',
                    'approved': 'Your approval is recorded. I verified the private Excel copy.',

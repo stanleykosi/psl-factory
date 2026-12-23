@@ -134,7 +134,17 @@ def report_controls(http, case_id, version_id):
     job = PublicationJob.objects.filter(publication__version=version).first()
     findings = controlled.preflight(version)
     editable = []
-    if current and can(actor, case, 'document.draft') and not job and (not task or task.status in {'returned', 'rejected', 'withdrawn'}):
+    replaceable = False
+    if current and job and job.status == 'cancelled' and can(actor, case, 'document.draft'):
+        try:
+            controlled.ensure_replaceable(job.publication, lock=False)
+        except ValidationError:
+            pass
+        else:
+            replaceable = True
+    if (current and can(actor, case, 'document.draft') and (not job or replaceable)
+            and (not task or task.status in {'returned', 'rejected', 'withdrawn'}
+                 or replaceable and task.status == 'completed')):
         permitted = version.template.definition['audience_fields'].get(version.audience, [])
         editable = [{'key': key, 'text': section['text']} for key, section in version.fields.items() if key in permitted]
     packet = None

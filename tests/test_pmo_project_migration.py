@@ -7,7 +7,8 @@ from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.db import DatabaseError, connection, transaction
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from adapters import openrouter
@@ -229,3 +230,44 @@ class PMOProjectMigrationTests(TestCase):
                 operation_key=uuid4(), project_name='Blocked Finance', current_phase='planning',
                 uploads_with_slots=[{'upload_id': 1, 'slot': 'sow'}],
             )
+
+
+class DirectMigrationTests(TransactionTestCase):
+    sample = ops.OperationTests.sample
+    _invite = PMOProjectMigrationTests._invite
+
+    def setUp(self):
+        self.sample.setUpTestData.__func__(type(self))
+        PMOProjectMigrationTests.setUp(self)
+
+    def test_direct_extraction_is_outside_atomic_and_receipt_is_idempotent(self):
+        upload = upload_views.upload_file(self.pmo_lead, self.case,
+            SimpleUploadedFile('plan.txt', b'Planning note', content_type='text/plain'))
+        data = dict(tenant=self.case.tenant, synthetic=self.case.synthetic, operation_key=str(uuid4()),
+                    project_name='Migration test', current_phase='planning', summary='Initial',
+                    uploads_with_slots=[dict(upload_id=upload.pk, slot='plan', sha256=upload.sha256)])
+        extract = project_migration._extract_bounded
+
+        def observe(*args, **kwargs):
+            self.assertFalse(connection.in_atomic_block)
+            return extract(*args, **kwargs)
+
+        def counts():
+            return (Evidence.objects.count(), Evidence.objects.filter(kind='project_migration_manifest').count(),
+                    Audit.objects.count(), Case.objects.count())
+
+        with patch.object(project_migration, '_extract_bounded', side_effect=observe) as parser:
+            result = project_migration.migrate_project(self.pmo_lead, **data)
+            before = counts()
+            self.assertEqual(project_migration.migrate_project(self.pmo_lead, **data), result)
+            with self.assertRaises(ValidationError):
+                project_migration.migrate_project(self.pmo_lead, **{**data, 'summary': 'Changed'})
+            parser.assert_called_once()
+        self.assertEqual(counts(), before)
+        receipt = project_migration.ProjectMigrationReceipt.objects.get(operation_key=data['operation_key'])
+        self.assertEqual(receipt.result, result)
+        self.assertEqual(receipt.manifest_id, result['manifest_evidence_id'])
+        self.assertEqual(str(receipt.project_id), result['case_id'])
+        self.assertEqual(receipt.actor, self.pmo_lead)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            project_migration.ProjectMigrationReceipt.objects.filter(pk=receipt.pk).update(result={})

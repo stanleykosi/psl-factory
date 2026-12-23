@@ -17,7 +17,8 @@ const id = (n: number) => '99000000-0000-4000-8000-' + String(n).padStart(12, '0
 const message = (n: number, overrides: Partial<Message> = {}): Message => ({
   id: id(n), question: 'Question ' + n, status: 'answered', answer: 'Answer ' + n, at, sources: [],
   started_at: null, finished_at: at, image_upload_ids: [], started_work_id: null,
-  draft_url: null, transfer_url: null, ...overrides,
+  draft_url: null, transfer_url: null, reconciliation_required: false,
+  reconciliation_url: null, reconciliation_summary: null, ...overrides,
 });
 const page = (messages: Message[], more = false): Conversation => ({
   conversation_id: id(100), case_id: id(200), scope: 'project', agent: 'chidi', title: 'Review',
