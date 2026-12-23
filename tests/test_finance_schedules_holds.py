@@ -8,12 +8,17 @@ import json
 import re
 
 from datetime import timedelta
+from decimal import Decimal
+from unittest.mock import patch
 
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
+from apps.core.factory_api.finance_stations import maps_to_confirm
+from apps.core.models import Evidence
 from apps.finance import analysis, books_rules, finding_words, month_books
-from apps.finance.models import FinanceRun
+from apps.finance.models import FinanceReview, FinanceRun
 from apps.policy.services import reference_values, resolve, transition
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.workflows import factory_schedules, line_stations
@@ -83,12 +88,14 @@ class SchedulesLineTests(TestCase):
         """The month's convention as Setup first makes it: the fixture's carries report checks, and PSL's are not set."""
         transition(self.f['actor'], resolve(books_rules.CONVENTION, self.case).configuration.pk, 'revoked')
 
-    def prepared(self, reviewer=True):
+    def prepared(self, reviewer=True, data=None):
         """The maps set in Setup for the month, the income rules, then Chidi's drafted mapping and income detail from the books."""
         self.unset_controls()
         if reviewer:
             self.review_rules(self.lead)   # as PSL would: the named Finance Lead also holds the Finance role in Who does what
         self.set_maps()
+        if data:
+            self.read(data)   # the month read again, after the maps were set
         saved = self.save(rule='income', version=self.page()['income']['version'], report_line='revenue')
         self.assertEqual(saved.status_code, 201, saved.content[:400])
         made = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
@@ -232,6 +239,7 @@ class SchedulesLineTests(TestCase):
         self.assertEqual(travel['why'], 'Not placed on a report line yet.')
         self.assertEqual(travel['url'], '/setup/rules/finance#management-accounts')
         self.assertGreaterEqual(read['accounts_total'], len(read['accounts']))
+        self.assertEqual((read['no_postings'], read['no_postings_total']), ([], 0))
         self.assertEqual(read['header']['entity'], 'From QuickBooks')
         for row in read['schedules']:
             self.assertNotIn('Treated as', row['purpose'])
@@ -239,6 +247,112 @@ class SchedulesLineTests(TestCase):
             self.assertRegex(row['purpose'], r'\d')
             self.assertNotRegex(row['purpose'], r'\d\.\d\d\d* [A-Z]{3}\b')
             self.assertRegex(row['purpose'], r'· [−₦$£€]|· [A-Z]{3} \d')
+
+    def quiet_books(self, **closings):
+        """The complete month with one placed cost account that had nothing posted."""
+        data = setup_tests.chart()
+        for row in data['accounts']:
+            if row['type'] in month_books.PROFIT_TYPES:
+                row['monthly'] = [None] * 9 + ['1.00']
+            if row['number'] == 'cogs-staff':
+                row.update(closing=None, monthly=[])
+            row['closing'] = closings.get(row['number'], row['closing'])
+        data['counts'] = dict(data['counts'], profit=5, accounts=len(data['accounts']))
+        return data
+
+    def held_from_before_the_rule(self):
+        """A schedule whose mapping was drafted and confirmed before accounts with no postings counted as 0."""
+        with patch.object(month_books, 'counted_as_nothing', return_value=set()):
+            self.prepared(data=self.quiet_books())
+            self.confirm()
+            work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
+        return work, f'/api/v1/work/{work.pk}'
+
+    def parent(self, work):
+        work.refresh_from_db()
+        return FinanceRun.objects.get(pk=json.loads(work.source_head.body)['parent_id'])
+
+    def recorded(self):
+        return (FinanceRun.objects.count(), Evidence.objects.count(), FinanceReview.objects.count())
+
+    def offered(self, api):
+        """What the page sends when its button is pressed."""
+        confirm = self.client.get(api + '/schedules-stations').json()['confirm']
+        return dict(confirm['review'], fingerprint=confirm['fingerprint'])
+
+    def press(self, api, body):
+        return self.client.post(api + '/schedule-maps/confirmation', body, content_type='application/json')
+
+    def test_an_older_mapping_offers_to_count_the_named_accounts_and_one_press_does_it(self):
+        work, api = self.held_from_before_the_rule()
+        old = self.parent(work)
+        read = self.client.get(api + '/schedules-stations').json()
+        self.assertEqual(read['no_postings'], [])
+        self.assertEqual(read['no_postings_words'], 'No postings in QuickBooks this month')
+        self.assertEqual(read['confirm']['label'], 'Count this account as ₦0 and confirm the mapping')
+        self.assertEqual((read['confirm']['accounts'], read['confirm']['can']), (['Contract staff on delivery'], True))
+        sent = self.offered(api)
+        done = self.press(api, sent)
+        self.assertEqual(done.status_code, 201, done.content[:500])
+        new = self.parent(work)
+        self.assertNotEqual(new.pk, old.pk)
+        row = next(r for r in new.result['rows'] if r['account'] == 'cogs-staff')
+        self.assertEqual(Decimal(row['amount']), 0)
+        self.assertFalse(month_books.unconfirmed(self.case, new))
+        self.assertTrue(FinanceRun.objects.filter(pk=old.pk).exists())
+        after = self.client.get(api + '/schedules-stations').json()
+        self.assertEqual(after['no_postings'], [{'account': 'Contract staff on delivery', 'basis': 'no_postings'}])
+        self.assertFalse(any('amount is not known' in a['why'] for a in after['accounts'] if a['account'] == 'Contract staff on delivery'))
+        self.assertIsNone(after['confirm'])
+        # pressing again changes nothing
+        before = self.recorded()
+        self.assertEqual(self.press(api, sent).status_code, 409)
+        self.assertEqual(self.recorded(), before)
+
+    def test_without_a_current_read_nothing_is_offered_and_a_press_records_nothing(self):
+        work, api = self.held_from_before_the_rule()
+        parent = self.parent(work)
+        sent = self.offered(api)
+        before = self.recorded()
+        with patch('apps.finance.report_ledger.conn.ready', return_value=False):   # QuickBooks is not connected
+            page = self.client.get(api + '/schedules-stations')
+            self.assertEqual(page.status_code, 200, page.content[:300])
+            self.assertIsNone(page.json()['confirm'])
+            refused = self.press(api, sent)
+        self.assertEqual(refused.status_code, 422, refused.content[:300])
+        self.assertIn('nothing was counted', refused.content.decode())
+        self.assertEqual(self.recorded(), before)
+        self.assertEqual(self.parent(work).pk, parent.pk)
+
+    def test_without_authority_there_is_no_button_and_a_press_records_nothing(self):
+        work, api = self.held_from_before_the_rule()
+        parent = self.parent(work)
+        sent = self.offered(api)
+        offer = maps_to_confirm(self.member, self.case, parent, {'period': PERIOD}, {})
+        self.assertFalse(offer['can'])
+        self.assertIn('Ask the Finance Lead', offer['why'])
+        before = self.recorded()
+        with self.assertRaises((PermissionDenied, ValidationError)):
+            factory_schedules.confirm_maps(self.member, work.pk, **sent)
+        with patch.object(month_books, 'can_count', return_value=False):
+            self.client.force_login(self.lead)
+            refused = self.press(api, sent)
+        self.assertEqual(refused.status_code, 422, refused.content[:300])
+        self.assertEqual(self.recorded(), before)
+        self.assertEqual(self.parent(work).pk, parent.pk)
+
+    def test_a_drawing_that_would_change_anything_else_is_refused_and_nothing_is_recorded(self):
+        work, api = self.held_from_before_the_rule()
+        parent = self.parent(work)
+        self.read(self.quiet_books(direct_cost='250.00'))
+        month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        sent = self.offered(api)
+        before = self.recorded()
+        refused = self.press(api, sent)
+        self.assertEqual(refused.status_code, 422, refused.content[:300])
+        self.assertIn('nothing was changed', refused.content.decode())
+        self.assertEqual(self.recorded(), before)
+        self.assertEqual(self.parent(work).pk, parent.pk)
 
     def test_several_holds_are_counted_in_the_banner_never_joined_by_semicolons(self):
         work, api = self.started_unreviewed()

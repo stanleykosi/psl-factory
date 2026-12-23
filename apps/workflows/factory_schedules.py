@@ -225,10 +225,13 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
 
 
 @transaction.atomic
-def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapping_id,source_version,review_fingerprint):
+def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapping_id,source_version,review_fingerprint,fingerprint=None):
     """Finance confirms the account maps (and the mapping drawn with them) where the hold is, through month_books.confirm: the same
     authority-checked review as the monthly page. The review changes the mapping's snapshot, so the work is pointed at the mapping drawn
-    again, with the same income detail, and wakes. Refused in words when this person may not record the review."""
+    again, with the same income detail, and wakes. Refused in words when this person may not record the review.
+
+    A mapping still without figures for accounts that had no postings is first drawn again from its read with them as 0, and confirmed only
+    if nothing else differs (`fingerprint` is what the page listed). All or nothing; the old mapping is kept."""
     from apps.finance import month_books
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
@@ -244,17 +247,37 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
     data,_,parent,_=source(w,actor,False)
     if data['kind']!='income' or not parent:raise ValidationError('This schedule has no account mapping to confirm.')
     reviewed = dict(mapping_id=mapping_id, source_version=source_version, review_fingerprint=review_fingerprint)
-    current = FinanceRun.objects.filter(case=w.case, kind='mapping', result__period=parent.result['period']).order_by('-pk').first()
+    read=month_books.current_read(actor,w.case,parent) if parent.kind=='mapping' else None
+    if fingerprint and read is None:
+        raise ValidationError('There is no current read of the books, so nothing was counted. Check QuickBooks is connected, read the month '
+                              'again, then confirm.')
+    keys=month_books.countable(parent,read) if fingerprint else []
+    # Counting adopts the month's newest draft, so it pins the mapping on the page; confirming alone also needs that to be the newest.
+    current = parent if keys else FinanceRun.objects.filter(case=w.case, kind='mapping', result__period=parent.result['period']).order_by('-pk').first()
     if not current or current.pk != parent.pk or reviewed != month_books.mapping_review(current):
         raise ValidationError(stale)
-    if not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):raise ValidationError('The account maps are already confirmed.')
-    try:made=month_books.confirm(actor,w.case,parent.result['period'],reviewed)
+    target=parent
+    if keys:
+        if not month_books.can_count(actor,w.case,parent):raise ValidationError('Only the Finance Lead can count these as ₦0 and confirm the mapping.')
+        if fingerprint!=month_books.counted_fingerprint(parent,read,keys):
+            raise ValidationError('The accounts listed have changed. Refresh the schedule and check them again.')
+        w.case.refresh_from_db(fields=['revision'])
+        target=month_books.mapping(actor,w.case,read)
+        if not month_books.only_counted(parent,target,set(keys)):
+            raise ValidationError('Drawing the mapping again would change more than these accounts, so nothing was changed. '
+                                  'Check the month on the monthly reports page.')
+        w.case.refresh_from_db(fields=['revision'])
+    elif fingerprint:raise ValidationError('These accounts are already counted. Refresh the schedule.')
+    elif not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):
+        raise ValidationError('The account maps are already confirmed.')
+    try:made=month_books.confirm(actor,w.case,parent.result['period'],month_books.mapping_review(target) if keys else reviewed)
     except month_books.MappingChanged:
         raise ValidationError(stale) from None
     except PermissionDenied as exc:
         raise ValidationError('The review of the account maps must come from someone other than who set them.' if 'different reviewer' in str(exc) else
                                'You may not record the review of the account maps. Ask the Finance Lead.') from None
-    if month_books.maps_unreviewed(w.case):raise ValidationError('You may not record the review of the account maps. Ask the Finance Lead.')
+    # Counting does not wait for a maps review someone else records: that hold stays, with its own button.
+    if not keys and month_books.maps_unreviewed(w.case):raise ValidationError('You may not record the review of the account maps. Ask the Finance Lead.')
     w.case.refresh_from_db(fields=['revision'])
     if made.pk!=parent.pk:
         # Like a correction, but the new head is the work's own intake again (the person who started it holds factory.start, not factory.manage)

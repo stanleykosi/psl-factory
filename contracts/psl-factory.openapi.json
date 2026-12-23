@@ -59848,6 +59848,37 @@
                     "accounts_total": {
                       "type": "integer"
                     },
+                    "no_postings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "basis": {
+                            "type": "string",
+                            "enum": [
+                              "no_postings"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "basis"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 30
+                    },
+                    "no_postings_total": {
+                      "type": "integer"
+                    },
+                    "no_postings_words": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "confirm": {
                       "anyOf": [
                         {
@@ -59861,6 +59892,28 @@
                               "type": "boolean"
                             },
                             "why": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "accounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 500
+                            },
+                            "covers_maps": {
+                              "type": "boolean"
+                            },
+                            "fingerprint": {
                               "anyOf": [
                                 {
                                   "type": "string",
@@ -59920,6 +59973,9 @@
                             "label",
                             "can",
                             "why",
+                            "accounts",
+                            "covers_maps",
+                            "fingerprint",
                             "review"
                           ],
                           "additionalProperties": false
@@ -60325,6 +60381,9 @@
                     "fixes",
                     "accounts",
                     "accounts_total",
+                    "no_postings",
+                    "no_postings_total",
+                    "no_postings_words",
                     "confirm",
                     "schedules",
                     "people",
@@ -61874,7 +61933,7 @@
     },
     "/api/v1/work/{work_id}/schedule-maps/confirmation": {
       "post": {
-        "summary": "Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them",
+        "summary": "Finance confirms the account maps (or counts accounts with no postings as \u20a60 and confirms the mapping) where the schedules hold is, then the schedule is drawn again on them",
         "operationId": "finance_stations_schedule_confirm_maps",
         "parameters": [
           {
@@ -62000,6 +62059,10 @@
                     "type": "string",
                     "minLength": 1,
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [

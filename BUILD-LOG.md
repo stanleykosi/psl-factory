@@ -1,8 +1,17 @@
 # Build progress log
 
+## 22 December 2026 · No postings this month count as ₦0, labelled, P45 (API 1.155.0)
+
+Branch `fix/no-postings-zero`. An income or cost account with nothing posted was listed under "Accounts held" as "The amount is not known" and held the account mapping.
+
+- One rule, in `apps/finance/month_books.no_postings`: in a complete company read whose profit and loss came back and reaches the month, an income or cost account with no figure for the month had no activity. Where it also has no trial balance figure, the mapping counts it as 0 and the Schedules page lists it as "₦0 · No postings in QuickBooks this month" (`no_postings`, basis `no_postings`), separate from a zero QuickBooks gave. Balance-sheet accounts, and missing, failed, partial or other-month reads, stay unknown. The ledger's Business units step already leaves such accounts out, so its totals are unchanged.
+- A mapping drafted before the rule is never edited. It is not labelled, and the schedule's work page names its accounts and offers "Count these N accounts as ₦0 and confirm the mapping" (the maps confirmation endpoint, with what was listed). The press keeps the pinned review fields and mapping inspection that #462 and #464 require. The press draws the month again from the current read, refuses unless only those accounts went from no figure to 0, confirms it under the same source review check, and points the work at it, all or nothing. Without a current read (for example QuickBooks not connected) there is no button and a press records nothing.
+- Tests: `tests/test_finance_month_books.py`, `tests/test_finance_schedules_holds.py`, `frontend/tests/finance-line-stations.test.tsx`.
+
 ## 23 December 2026 - Final verification polish
 
 Addressed the 22 final rescan items, including QuickBooks and tracker deadlines, shared strings, malformed streams, accounting and forecast recovery, audited worker and role retries, assistant controls, payroll access, amount precision and rollout warnings. Added the Railway ingress checks and ignored local Excel workbooks. Fixed Windows date formatting on the tested month-review path.
+
 
 ## 22 December 2026 - PSL business decisions (H-01, M3, M4)
 
@@ -12,9 +21,11 @@ Recorded formal management sign-off for `H-01` (Finance Lead self-review stays a
 
 Recorded merged enterprise audit PRs `#444`, `#446`–`#448`, `#450`–`#451` and `#453`–`#457`. On `fix/audit-final-closeout`, replaced the remaining `visible_cases` lookups in `apps/core/factory_api/commercial.py` (`project_cases` / `readable_cases`) and `apps/core/factory_api/client_uat.py` (`readable_cases`), bumped `cross-spawn` from `7.0.6` to `7.1.2` in `frontend/package-lock.json`, and enabled hard failure on high/critical findings in `.github/workflows/security-checks.yml` `npm-audit`. Preserved all existing authorization checks, business policies and 122 process IDs.
 
+
 ## 22 December 2026 - Enterprise audit Phase 2
 
 Implemented H-04 through H-06, M-02, M-04 through M-06 and M-08 plus readiness and log correlation. Updated both CI workflows, Railway startup and packaging paths, the worker supervisor and the Railway runbook. No business policy or database schema changes.
+
 
 ## 22 December 2026 · Schedule rows show money amounts, P44
 
