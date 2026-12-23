@@ -36,7 +36,7 @@ export const hubConfirm = (case_id: string, period: string, key: HubKey, { mappi
 
 /** The hub includes only a preview. Fetch all pages of this exact current run before allowing confirmation. */
 export async function mappedAccounts(case_id: string, period: string | null, mapping_id: number, total: number | null, signal: AbortSignal) {
-  const rows: { account: string; line: string | null; unit: null }[] = [];
+  const rows: { account: string; line: string | null; unit: string | null }[] = [];
   let offset = 0;
   for (;;) {
     const page = await call(liveApi.GET('/api/v1/projects/{case_id}/accounting-mappings/{mapping_id}', {
@@ -47,7 +47,8 @@ export async function mappedAccounts(case_id: string, period: string | null, map
     for (const row of page.rows) {
       if (row.origin !== 'import') continue;
       expectResponse(typeof row.account === 'string' && (row.report_line === null || typeof row.report_line === 'string'));
-      rows.push({ account: row.account, line: row.report_line, unit: null });
+      expectResponse(row.unit === null || typeof row.unit === 'string');
+      rows.push({ account: row.account, line: row.report_line, unit: row.unit });
     }
     expectResponse(total === null || rows.length <= total);
     if (!page.has_more_rows) break;

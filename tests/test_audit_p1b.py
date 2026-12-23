@@ -22,6 +22,16 @@ class ProtectedReviewTests(TestCase):
         mapping = books.item(self.hub(), 'schedules')['needs']['mapping']
         return {key: mapping[key] for key in ('mapping_id', 'source_version', 'review_fingerprint')}
 
+    def test_paginated_mapping_preserves_preview_units(self):
+        reviewed = self.draft()
+        run = FinanceRun.objects.get(pk=reviewed['mapping_id'])
+        url = f'/api/v1/projects/{run.case_id}/accounting-mappings/{run.pk}'
+        response = self.client.get(url, {'after_row': 1})
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        expected = [item.get('bu') or None for item in run.result['rows'][1:101]]
+        self.assertTrue(expected)
+        self.assertEqual([item['unit'] for item in response.json()['rows']], expected)
+
     def test_replaced_mapping_cannot_receive_the_old_review(self):
         original = self.draft()
         data = books.books(changed=True)

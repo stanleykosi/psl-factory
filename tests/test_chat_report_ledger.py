@@ -395,7 +395,7 @@ class LedgerReviewTests(TestCase):
 
         self.reading()
         self.supply('bills', '2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')
-        self.supply('settlements', '2026-01-08,P,Example,I1,receipt,400')
+        self.supply('settlements', '2026-01-08,P,Example,I1,receipt,400\n2026-01-31,complete')
         def message(question, *, worker=False):
             turn = assistant.reserve(self.lead, self.chat.pk, uuid4(), question)
             self.assertEqual(turn.operation['tool'], 'reports', question)

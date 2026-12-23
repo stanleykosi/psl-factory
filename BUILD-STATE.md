@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 23 December 2026 - Final verification polish
+
+The 22 rescan items are implemented on `fix/final-rescan-polish`. Coverage declarations, delivery recovery, worker expiry, assistant actions and Finance review now have focused regressions. The only wire-format addition is the required nullable business unit on paginated account rows. H-01 and the 122-process inventory are unchanged.
+
 ## 22 December 2026 - PSL business decisions closed (H-01, M3, M4)
 
 Management signed off on `H-01` (Finance Lead self-review stays ON until a second Finance person joins; `self_review: true` remains recorded). Branch `fix/m3-m4-synthetic-separation` implements `M3` (`core.0010_client_workspace_link_synthetic`, `client_workspace_links.py`, `client_directory.py`, `clients.py`) and `M4` (`identity.0026_pmo_head_synthetic_scope`, `teams.py`) so real (`operational`) and sample/test (`synthetic`) client groups and PMO heads stay strictly separated in both application code and PostgreSQL triggers. Only upstream vendor waits (`pillow CVE-2026-137940`, dev-only moderate `minimatch`) and optional future engineering polish (`M7`, `M-03`) remain deferred.

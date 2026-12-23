@@ -394,7 +394,7 @@ class RegisterChatTests(TestCase):
         self.finish(pending)
         self.assertEqual(ReportInput.objects.get().pk, prior)
         self.assertFalse(Audit.objects.filter(action='finance.register_linked').exists())
-        payment = self.supply('settlements', '2026-11-08,C1,Other,R1,receipt,5', self.period)
+        payment = self.supply('settlements', '2026-11-08,C1,Other,R1,receipt,5\n2026-11-30,complete', self.period)
         self.preview()
         linked = self.ask(self.choice(LINK), stage='linked')
         self.assertNotIn(COVERAGE, linked['result']['suggestions'])

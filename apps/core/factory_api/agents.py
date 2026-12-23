@@ -142,6 +142,10 @@ def _turn_data(turn):
     op = turn.operation or {}
     result = chat_operations.public_result(turn)
     reconcile = chat_operations.reconciliation_required(turn)
+    reconciliation_url = None
+    if reconcile:
+        work_id = getattr(turn, 'reconciliation_work_id', None)
+        reconciliation_url = f'/work/{work_id}' if work_id else f'/assistant/{turn.conversation_id}?assistant_turn={turn.pk}'
     if result and getattr(turn, 'historical', False):
         result = {**result, 'suggestions': [], 'refresh': False}
         result.pop('upload_case_id', None)
@@ -150,7 +154,7 @@ def _turn_data(turn):
             'started_at': turn.started_at.isoformat() if turn.started_at else None, 'finished_at': turn.finished_at,
             'reconciliation_required': reconcile,
             'reconciliation_summary': 'Outcome uncertain. Reconcile the original action before retrying.' if reconcile else None,
-            'reconciliation_url': (f'/assistant/{turn.conversation_id}?assistant_turn={turn.pk}' if reconcile else None),
+            'reconciliation_url': reconciliation_url,
             'image_upload_ids': turn.image_upload_ids if not turn.stale else [],
             'file_upload_ids': op.get('files', []) if not turn.stale else [],
             'answer': turn.answer if (visible or (turn.status == 'running' and not turn.stale and turn.answer)) else None,

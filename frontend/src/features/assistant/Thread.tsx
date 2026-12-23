@@ -7,6 +7,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 
 import { AGENTS, BusySquares, Button, ChatMessage, Disclosure, Link } from '@/components';
 
+import { destination } from '@/shell/destination';
+
 import { AnswerBody } from './AnswerBody';
 import { AnswerTools, ResultSummary } from './AnswerTools';
 import { fetchTurn, transferTurn } from './api';
@@ -165,7 +167,7 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
           && message.result.refresh && message.id !== conversation.messages.at(-1)?.id;
         const work = message.started_work_id != null ? workHref(message.started_work_id) : undefined;
         const reconcile = state.kind === 'reconciliation_required';
-        const original = reconcile ? work ?? message.result?.links?.map(link => internalHref(link.url)).find(Boolean) : undefined;
+        const original = reconcile ? destination(message.reconciliation_url, 'web') ?? work ?? message.result?.links?.map(link => internalHref(link.url)).find(Boolean) : undefined;
         const docs = message.file_upload_ids?.length ?? 0;
         const note = [message.image_upload_ids.length ? imagesAttached(message.image_upload_ids.length) : '', docs ? docs + (docs === 1 ? ' document attached' : ' documents attached') : ''].filter(Boolean).join(' · ');
         return (
@@ -226,7 +228,7 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
                   </>
                 ) : state.kind === 'reconciliation_required' ? (
                   <div role="alert">
-                    <p>{state.text}</p>
+                    <p>{message.reconciliation_summary || state.text}</p>
                     {original ? <Link href={original} prefetch={false}>Check the original action</Link> :
                       <Button kind="secondary" onClick={() => void onReload()}>Check action status</Button>}
                   </div>

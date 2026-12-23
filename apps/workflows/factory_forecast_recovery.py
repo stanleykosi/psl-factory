@@ -144,7 +144,7 @@ def reconcile(actor, work_id, expected, adapter=None, job_id=None):
         event(actor, work.case, 'factory.reconciliation_requested', work=work.pk, publication_job=job.pk)
         pins = work.source_head_id, work.policy_id, work.execution_binding_id, work.cancel_requested
 
-    delivery.run_publication_once(adapter, case_id=work.case_id, job_id=job.pk, lookup_only=True)
+    delivery.run_publication_once(adapter, case_id=work.case_id, job_id=job.pk, lookup_only=True, reconcile_internal=True)
 
     with transaction.atomic():
         work = lock_work(work_id)
@@ -156,6 +156,12 @@ def reconcile(actor, work_id, expected, adapter=None, job_id=None):
         if original_job(work, jobs) != job:
             return work
         current = next(item for item in jobs if item.pk == job.pk)
+        if current.status == 'held':
+            work.status = 'blocked'
+            work.finding = current.error[:300]
+            work.revision += 1
+            work.save(update_fields=['status', 'finding', 'revision', 'updated_at'])
+            return work
         return finish_reconciliation(actor, work, current, jobs)
 
 

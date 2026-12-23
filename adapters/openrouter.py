@@ -484,7 +484,7 @@ def _read_stream(body, timeout, on_delta, measured):
                     or set(delta) - {'role', 'content', 'tool_calls', 'reasoning', 'reasoning_content',
                                      'reasoning_details', 'refusal', 'function_call', 'annotations'}
                     or delta.get('refusal') or delta.get('function_call') is not None
-                    or c0.get('index', 0) != 0 or 'message' in c0 or 'text' in c0
+                    or c0.get('index', 0) != 0 or 'message' in c0 or 'text' in c0 or 'content' in c0
                     or finish_reason not in (None, 'stop', 'tool_calls')):
                 raise IncompleteResponse('Invalid stream delta')
             details = delta.get('reasoning_details')

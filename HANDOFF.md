@@ -1,3 +1,7 @@
+## 23 December 2026 - Final verification polish
+
+Final rescan changes are in the worktree. Run the frontend typecheck, zero-warning lint and Vitest suite including live schema drift where locked dependencies are available. Verify trusted ingress in Railway before deployment. See BUILD-TESTS.md for local evidence.
+
 ## 22 December 2026 - PSL business decisions (H-01, M3, M4)
 
 All three PSL business-decision audit items (`H-01`, `M3`, `M4`) are now resolved: management signed off on `H-01` (keep Finance Lead self-review ON until a second Finance person joins, then lock it down), and `fix/m3-m4-synthetic-separation` separates real (`operational`) and sample/test (`synthetic`) client groups (`M3`) and PMO heads (`M4`) with full PostgreSQL trigger enforcement. Verify cloud CI (including clean-install vs. upgrade migration parity for `core.0010` and `identity.0026`), merge to `main`, and confirm Railway deployment. Remaining deferred items are strictly upstream (`pillow CVE-2026-137940`, dev-only moderate `minimatch`) or optional future engineering polish (`M7`, `M-03`).

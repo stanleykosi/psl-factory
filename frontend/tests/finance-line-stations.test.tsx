@@ -189,7 +189,7 @@ beforeEach(() => {
     if (url.pathname === `/api/v1/work/${ID}/tracking`) return json(200, tracking());
     if (url.pathname === `/api/v1/work/${ID}/${current.panel}`) return json(200, current.read);
     if (url.pathname.endsWith('/accounting-mappings/61')) return json(200, { id: 61, period: '2026-11', has_more_rows: false,
-      rows: [{ origin: 'import', account: 'Travel', report_line: 'Costs' }] });
+      rows: [{ origin: 'import', account: 'Travel', report_line: 'Costs', unit: null }] });
     if (url.pathname.endsWith('/schedule-maps/confirmation')) return json(201, { confirmed: true });
     if (request.method === 'POST') return json(200, {});
     return json(404, { code: 'not_found', message: 'This record is unavailable.' });

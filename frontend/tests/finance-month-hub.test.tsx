@@ -386,7 +386,7 @@ it('requires another review after polling changes the fingerprint and loads ever
   const fetcher = vi.fn(async (request: Request) => {
     const offset = Number(new URL(request.url).searchParams.get('after_row'));
     return reply({ id: 7, period: '2026-11', has_more_rows: offset === 0,
-      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'Account ' + (i + offset + 1), report_line: 'Sales' })) });
+      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'Account ' + (i + offset + 1), report_line: 'Sales', unit: offset ? 'IT Services' : null })) });
   });
   vi.stubGlobal('fetch', fetcher);
   const view = render(<MonthHub {...props(value)} />);
@@ -394,6 +394,7 @@ it('requires another review after polling changes the fingerprint and loads ever
   expect(confirm().disabled).toBe(true);
   fireEvent.click(screen.getByText('See the 61 accounts Chidi mapped'));
   await screen.findByText('Account 61');
+  expect(screen.getByText('IT Services')).toBeTruthy();
   expect(confirm().disabled).toBe(false);
   mapping.review_fingerprint = 'b'.repeat(64);
   view.rerender(<MonthHub {...props(value)} />);

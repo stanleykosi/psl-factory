@@ -12,6 +12,12 @@ Railway follows `stanleykosi/psl-factory` on `main` for the API, worker and fron
 
 If a deployment stalls, check the main commit, GitHub checks, Railway trigger branch, GitHub integration permissions and build logs. Restore the service to a reviewed main revision. Keep both environments' databases and secrets separate.
 
+## Trusted ingress
+
+Set `PSL_TRUSTED_PROXIES` on the API to the comma-separated, exact ingress peer IPs or canonical CIDRs owned by the proxy infrastructure. Confirm the last hop from the server's socket peer address in each environment. Never trust all addresses or a shared client network. An empty list ignores forwarded headers and can cause HTTPS redirect loops behind TLS termination.
+
+Have the edge overwrite `X-Forwarded-Proto` with one scheme and replace `X-Forwarded-For` or append the observed client IP. Restrict WSGI forwarded-header trust to the same ingress. After deployment, verify HTTP redirects to HTTPS once on a non-health route, HTTPS loads, and the application sees the known client IP even with spoofed forwarded headers. Verify an untrusted direct peer cannot override either scheme or address.
+
 ## Local checkout
 
 The Windows task **PSL Factory main sync** only updates the local checkout. It runs at sign-in and every five minutes while signed in. It leaves other branches, local tracked edits, unpublished commits, active Git operations and conflicting untracked files alone. Resolve any local conflict and the next run will retry. Review `%LOCALAPPDATA%\PSLFactorySync\sync.log` for holds. Run `./scripts/install-main-sync.ps1` from reviewed main in PowerShell 7.3+ to refresh the pinned task. Git must be authenticated. Railway deployment works even if the task is disabled or the computer is off.

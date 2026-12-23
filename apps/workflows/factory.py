@@ -1093,6 +1093,9 @@ def confirmed_original(work, jobs, job):
             jobs.filter(status__in=['pending', 'leased', 'unknown', 'held']).exists()):
         return False
     publication = job.publication
+    if work.definition == 'finance-accounts/v1' and publication.factory_work_id is None:
+        from .factory_accounting import standalone_confirmed
+        return job.status == 'confirmed' and standalone_confirmed(work) == job
     if (job.status != 'confirmed' or publication.factory_work_id != work.pk or
             publication.factory_source_id != work.source_head_id or publication.factory_policy_id != work.policy_id):
         return False
@@ -1146,6 +1149,11 @@ def reconcile_publication(actor, work_id, expected, name, adapter=None, *, confi
                                             publication__factory_policy_id=work.policy_id).select_related('publication').order_by('-pk'):
                     if confirmed_original(work, jobs, original):
                         return finish_reconciliation(actor, work, original)
+                if name == 'finance-accounts/v1' and not work.cancel_requested:
+                    from .factory_accounting import standalone_confirmed
+                    original = standalone_confirmed(work)
+                    if original:
+                        return finish_reconciliation(actor, work, original)
             if confirmed_only:
                 return None
             raise ValidationError('No original uncertain publication needs reconciliation.')
@@ -1156,7 +1164,7 @@ def reconcile_publication(actor, work_id, expected, name, adapter=None, *, confi
         else:
             event(actor, work.case, 'factory.reconciliation_requested', work=work.pk, publication_job=job.pk)
     run_publication_once(adapter, case_id=work.case_id, job_id=job.pk, lookup_only=True,
-                         reconcile_internal=name != 'finance-accounts/v1')
+                         reconcile_internal=True)
     return finish_reconciliation(actor, work, job)
 
 
@@ -1190,6 +1198,10 @@ def finish_reconciliation(actor, original, job):
         jobs = PublicationJob.objects.filter(publication__in=native_publications(work))
     else:
         jobs = PublicationJob.objects.filter(publication__factory_work=work)
+    if work.definition == 'finance-accounts/v1' and job.publication.factory_work_id is None:
+        if work.status != 'waiting_effect' or work.cancel_requested:
+            raise ValidationError('Only a current accounting delivery can settle this wait.')
+        jobs = jobs | PublicationJob.objects.filter(pk=job.pk, status='confirmed', publication__factory_work__isnull=True)
     current = jobs.select_for_update(of=('self',)).filter(pk=job.pk).first()
     if not current or current.status not in {'unknown', 'held', 'confirmed', 'pending'}:
         raise ValidationError('CONFLICT: original operation changed or is still owned by a worker')

@@ -90,7 +90,7 @@ describe('invoice payment record', () => {
     submit(verify);
     const allocate = await button('Apply to invoice');
     expect(writes).toHaveLength(2);
-    change('Amount to apply', '125.50');
+    change('Amount to apply', '125.50000000');
     change('Why does this payment belong to this invoice?', 'Customer identified INV-17.');
     fireEvent.click(screen.getByRole('checkbox'));
     submit(allocate);
@@ -99,7 +99,7 @@ describe('invoice payment record', () => {
     expect(writes.map(request => new URL(request.url).pathname)).toEqual([base, `${base}/31/verification`, `${base}/31/allocations`]);
     expect(writes.every(request => request.headers.get('X-CSRFToken') === 'test-csrf')).toBe(true);
     expect(writes[0].headers.get('content-type')).toMatch(/^multipart\/form-data/);
-    expect(await writes[2].json()).toEqual({ revision: 9, role: 'Finance', amount: '125.50', reason: 'Customer identified INV-17.', key: expect.any(String) });
+    expect(await writes[2].json()).toEqual({ revision: 9, role: 'Finance', amount: '125.50000000', reason: 'Customer identified INV-17.', key: expect.any(String) });
   });
 
   it('preserves the server’s separate review controls and keeps unrelated statement links out', async () => {

@@ -89,12 +89,11 @@ def consumer(command):
             close_old_connections()
             if command == 'work_assistant' and monotonic() >= cleanup_at:
                 # Preserve work_assistant's abandoned-turn and expired-cache cleanup.
-                from datetime import timedelta
+                from apps.agents.assistant import expire_claims
                 from django.utils import timezone
                 from apps.agents.assistant_models import AssistantBookCache, AssistantTurn
                 now = timezone.now()
-                AssistantTurn.objects.filter(status='running', started_at__lt=now - timedelta(minutes=5)).update(
-                    status='held', finished_at=now)
+                expire_claims(AssistantTurn.objects.all(), now)
                 AssistantBookCache.objects.filter(expires_at__lte=now).delete()
                 cleanup_at = monotonic() + 60
             if stop.is_set():

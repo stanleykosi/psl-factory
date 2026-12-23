@@ -38,7 +38,11 @@ def read_json(url, auth_variable, *, timeout=REQUEST_TIMEOUT_SECONDS):
     budget = _import_budget.get()
     deadline = budget['deadline'] if budget else monotonic() + timeout
     data = bytearray()
-    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+    opener = build_opener(NoRedirect())
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise ValidationError('Tracker exceeded the import time limit.')
+    with opener.open(request, timeout=min(timeout, remaining)) as response:
         sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
         while True:
             remaining = deadline - monotonic()
