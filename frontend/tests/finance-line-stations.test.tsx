@@ -324,12 +324,14 @@ describe('FL5 Schedules, an income schedule that is held before it is prepared',
 });
 
 describe('FL5 Schedules, holds you can act on', () => {
-  const confirm = { label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null };
+  const review = { work_revision: 5, case_revision: 40, source_head_id: 1, mapping_id: 2, source_version: 1, review_fingerprint: 'a'.repeat(64) };
+  const confirm = { label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null, review };
   it('confirms the account maps from the held line and posts to the confirmation', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'From QuickBooks', period: 'November 2026' }, holds: [], fixes: [], confirm, schedules: [] });
     fireEvent.click(screen.getByRole('button', { name: confirm.label }));
     await waitFor(() => expect(writes().length).toBe(1));
     expect(writes()[0][0].url).toContain(`/api/v1/work/${ID}/schedule-maps/confirmation`);
+    expect(await writes()[0][0].clone().json()).toEqual(review);
   });
   it('says in words who may confirm when this person may not, with no button', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm: { ...confirm, can: false, why: 'Only the Finance Lead confirms them.' }, schedules: [] });
@@ -355,12 +357,12 @@ describe('FL5 Schedules, accounts with no postings', () => {
     expect(screen.getByText(/₦0 · No postings in QuickBooks this month/)).toBeTruthy();
   });
   it('names the accounts before offering to count them as ₦0', async () => {
-    const confirm = { label: 'Count this account as ₦0 and confirm the mapping', can: true, why: null, accounts: ['Training'], covers_maps: false, fingerprint: 'f'.repeat(64) };
+    const confirm = { label: 'Count this account as ₦0 and confirm the mapping', can: true, why: null, accounts: ['Training'], covers_maps: false, fingerprint: 'f'.repeat(64), review: { work_revision: 5, case_revision: 40, source_head_id: 1, mapping_id: 2, source_version: 1, review_fingerprint: 'a'.repeat(64) } };
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
     expect(screen.getByText(/Training · No postings in QuickBooks this month/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: confirm.label }));
     await waitFor(() => expect(writes().length).toBe(1));
-    expect(await writes()[0][0].clone().json()).toEqual({ fingerprint: confirm.fingerprint });
+    expect(await writes()[0][0].clone().json()).toEqual({ ...confirm.review, fingerprint: confirm.fingerprint });
   });
 });
 

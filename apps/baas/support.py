@@ -259,7 +259,8 @@ def metrics(c):
   if reopen and rule['reopen_basis']=='since_latest_reopen' and response_time<timestamp(reopen):response_time=None
  elif response_event and response_time is None:return {'first_response_seconds':None,'resolution_seconds':None,'finding':'customer_clock_evidence_not_current'}
  response=response_time.isoformat() if response_time else None
- resolved=head(c);resolution=resolved.occurred_at.isoformat() if meaning(flow,resolved.state)=='resolved' else None
+ resolved_at=SupportCase.objects.get(case=c).resolved_at if events and meaning(flow,events[-1].state)=='resolved' else None
+ resolution=resolved_at.isoformat() if resolved_at else None
  if any(x.action=='adopt' for x in events):return {'first_response_seconds':None,'resolution_seconds':None,'finding':'legacy_event_coverage_incomplete'}
  return elapsed(receipt,response,resolution,reopen,rule)
 @transaction.atomic

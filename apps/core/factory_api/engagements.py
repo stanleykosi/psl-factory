@@ -9,7 +9,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import ClientContactRevision
 from apps.core.presentation import workspace_name
 from apps.core.read_budget import limit_queries
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, effective_actions, require
 from apps.pmo import engagement, engagement_details
 from apps.pmo.engagement_forms import PROOFS
 from apps.pmo.sow_document import client_of, signed_billing_stages, signed_price
@@ -94,7 +94,7 @@ def options(request, case_id):
         evidence = evidence.filter(pk__lt=before)
     rows = list(evidence.only('id', 'kind', 'version').order_by('-pk')[:31])
     won = []
-    if active_case_grants(actor, [case.pk], actions=['rfp.read']):
+    if can(actor, case, 'rfp.read'):
         won = list(engagement.won_dispositions(case).select_related('rfp', 'outcome').order_by('-pk')[:30])
     shown = {row.pk for row in rows[:30]}
     bids = [{'id': row.pk, 'reference': row.rfp.reference, 'decided_on': timezone.localtime(row.outcome.observed_at).date(),
@@ -124,7 +124,7 @@ def detail(request, work_id):
     with limit_queries(900):
         native = workflow.projection(actor, work)
         capture = capture_projection(case, native['capture']) if native['capture'] else None
-        grants = {action for _, action in active_case_grants(actor, [case.pk])}
+        grants = effective_actions(actor, case, ('planning.read', 'engagement.capture', 'factory.manage', 'finance.read'))
         prefix = f'/api/v1/projects/{case.pk}'
         link_to_planning = {'label': 'Project planning', 'url': f'{prefix}/planning'} if 'planning.read' in grants else None
         live = not (work.cancel_requested or work.status in ('verified', 'cancelled', 'followup_needed'))

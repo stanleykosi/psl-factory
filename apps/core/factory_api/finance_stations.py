@@ -22,7 +22,8 @@ from apps.workflows import finance_forecast_records as forecast_records
 from apps.workflows import finance_line_records as records
 
 from .commands import require_line
-from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable, obj
+from .finance_reports import MAPPING_REVIEW
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import WORK_RESULT, observed_work
 
@@ -195,6 +196,10 @@ def ppe_read(request, work_id):
             'correction': ppe_correction(actor, work, panel) if permitted and stage == 'calculation' else None}
 
 
+SCHEDULE_CONFIRMATION = obj({'work_revision': REVISION, 'case_revision': REVISION, 'source_head_id': ID, **MAPPING_REVIEW})
+# A press that counts accounts with no postings as ₦0 also says what the page listed.
+COUNTING_CONFIRMATION = obj({**SCHEDULE_CONFIRMATION['properties'], 'fingerprint': TEXT}, optional=('fingerprint',))
+
 # --- FL5 Schedules ------------------------------------------------------------------------------------------------------------
 
 GAP_WORDS = {
@@ -310,7 +315,8 @@ def maps_to_confirm(actor, case, parent, body, names):
     'accounts': array(obj({'account': TEXT, 'why': TEXT, 'url': TEXT, 'where': TEXT}), limit=30), 'accounts_total': {'type': 'integer'},
     'no_postings': array(obj({'account': TEXT, 'basis': choice('no_postings')}), limit=30), 'no_postings_total': {'type': 'integer'},
     'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
-                             'fingerprint': nullable(TEXT)})), 'schedules': array(SCHEDULE_ROW, limit=100),
+                             'fingerprint': nullable(TEXT),
+                             'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
@@ -388,6 +394,9 @@ def schedules_read(request, work_id):
     confirm = maps_to_confirm(actor, work.case, parent, body, names) if parent is not None and kind == 'income' else None
     # The maps hold stays said when the button on offer does not cover it.
     answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
+    if confirm:
+        confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
+                             'source_head_id': work.source_head_id, **month_books.mapping_review(parent)}
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
@@ -556,12 +565,12 @@ def station_record(request, work_id, *, body):
     return result(work)
 
 
-@endpoint(method='POST', request=obj({'fingerprint': TEXT}, optional=('fingerprint',)), response=obj({'confirmed': BOOLEAN}), status=201,
+@endpoint(method='POST', request=COUNTING_CONFIRMATION, response=obj({'confirmed': BOOLEAN}), status=201,
           summary='Finance confirms the account maps (or counts accounts with no postings as ₦0 and confirms the mapping) where the schedules '
                   'hold is, then the schedule is drawn again on them')
 def schedule_confirm_maps(request, work_id, *, body):
     require_line(request.user, work_id, factory_schedules.DEFINITION)
-    factory_schedules.confirm_maps(request.user, work_id, body.get('fingerprint'))
+    factory_schedules.confirm_maps(request.user, work_id, **body)
     return {'confirmed': True}
 
 

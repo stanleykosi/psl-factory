@@ -184,22 +184,53 @@ class SchedulesLineTests(TestCase):
         self.assertEqual(read['confirm']['label'], 'Confirm the account maps for October 2026')
         self.assertFalse(read['confirm']['can'])   # no reviewer is named yet: said in words, no button
         self.assertTrue(read['confirm']['why'])
-        refused = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        refused = self.client.post(api + '/schedule-maps/confirmation', read['confirm']['review'], content_type='application/json')
         self.assertEqual(refused.status_code, 422, refused.content[:300])
         self.assertIn('You may not record the review of the account maps', refused.content.decode())
         self.review_rules(self.lead)   # now the Finance Lead is the named reviewer
         read = self.client.get(api + '/schedules-stations').json()
         self.assertTrue(read['confirm']['can'])
         self.assertFalse(any('account maps' in f['text'] for f in read['fixes']), read['fixes'])   # the button replaces that line
-        done = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        done = self.client.post(api + '/schedule-maps/confirmation', read['confirm']['review'], content_type='application/json')
         self.assertEqual(done.status_code, 201, done.content[:400])
         work.refresh_from_db()
         run = FinanceRun.objects.get(pk=json.loads(work.source_head.body)['parent_id'])
         self.assertFalse(month_books.maps_unreviewed(self.case))
         self.assertNotIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(run))
         self.assertIsNone(self.client.get(api + '/schedules-stations').json()['confirm'])
-        again = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
-        self.assertEqual(again.status_code, 422)
+        again = self.client.post(api + '/schedule-maps/confirmation', read['confirm']['review'], content_type='application/json')
+        self.assertEqual(again.status_code, 409)
+
+    def test_schedule_confirmation_pins_the_rendered_mapping(self):
+        work, api = self.started_unreviewed()
+        self.review_rules(self.lead)
+        review = self.client.get(api + '/schedules-stations').json()['confirm']['review']
+        url = api + '/schedule-maps/confirmation'
+        self.assertEqual(self.client.post(url, {}, content_type='application/json').status_code, 422)
+        for key, value in review.items():
+            with self.subTest(key=key):
+                stale = dict(review, **{key: '0' * 64 if isinstance(value, str) else value + 1})
+                self.assertEqual(self.client.post(url, stale, content_type='application/json').status_code, 409)
+        self.assertTrue(month_books.maps_unreviewed(self.case))
+
+    def test_replaced_schedule_source_rejects_an_old_confirmation_before_review(self):
+        work, api = self.started_unreviewed()
+        self.review_rules(self.lead)
+        review = self.client.get(api + '/schedules-stations').json()['confirm']['review']
+        work.refresh_from_db()
+        data = json.loads(work.source_head.body)
+        original = FinanceRun.objects.get(pk=review['mapping_id'])
+        replacement = month_books.confirm(self.lead, work.case, original.result['period'], month_books.mapping_review(original))
+        self.assertNotEqual(original.pk, replacement.pk)
+        data['parent_id'] = replacement.pk
+        successor = factory_schedules.capture(work.actor, work.case, data, 'factory.schedules_source')
+        work.source_head = successor
+        work.revision += 1
+        work.save(update_fields=['source_head', 'revision'])
+        result = self.client.post(api + '/schedule-maps/confirmation', review, content_type='application/json')
+        self.assertEqual(result.status_code, 409)
+        work.refresh_from_db()
+        self.assertEqual(work.source_head_id, successor.pk)
 
     def test_the_page_names_the_accounts_that_are_not_placed_and_each_row_in_words(self):
         work, api = self.started_unreviewed()
@@ -244,8 +275,13 @@ class SchedulesLineTests(TestCase):
     def recorded(self):
         return (FinanceRun.objects.count(), Evidence.objects.count(), FinanceReview.objects.count())
 
-    def press(self, api, fingerprint):
-        return self.client.post(api + '/schedule-maps/confirmation', {'fingerprint': fingerprint}, content_type='application/json')
+    def offered(self, api):
+        """What the page sends when its button is pressed."""
+        confirm = self.client.get(api + '/schedules-stations').json()['confirm']
+        return dict(confirm['review'], fingerprint=confirm['fingerprint'])
+
+    def press(self, api, body):
+        return self.client.post(api + '/schedule-maps/confirmation', body, content_type='application/json')
 
     def test_an_older_mapping_offers_to_count_the_named_accounts_and_one_press_does_it(self):
         work, api = self.held_from_before_the_rule()
@@ -254,7 +290,8 @@ class SchedulesLineTests(TestCase):
         self.assertEqual(read['no_postings'], [])
         self.assertEqual(read['confirm']['label'], 'Count this account as ₦0 and confirm the mapping')
         self.assertEqual((read['confirm']['accounts'], read['confirm']['can']), (['Contract staff on delivery'], True))
-        done = self.press(api, read['confirm']['fingerprint'])
+        sent = self.offered(api)
+        done = self.press(api, sent)
         self.assertEqual(done.status_code, 201, done.content[:500])
         new = self.parent(work)
         self.assertNotEqual(new.pk, old.pk)
@@ -268,19 +305,19 @@ class SchedulesLineTests(TestCase):
         self.assertIsNone(after['confirm'])
         # pressing again changes nothing
         before = self.recorded()
-        self.assertEqual(self.press(api, read['confirm']['fingerprint']).status_code, 422)
+        self.assertEqual(self.press(api, sent).status_code, 409)
         self.assertEqual(self.recorded(), before)
 
     def test_without_a_current_read_nothing_is_offered_and_a_press_records_nothing(self):
         work, api = self.held_from_before_the_rule()
         parent = self.parent(work)
-        fingerprint = self.client.get(api + '/schedules-stations').json()['confirm']['fingerprint']
+        sent = self.offered(api)
         before = self.recorded()
         with patch('apps.finance.report_ledger.conn.ready', return_value=False):   # QuickBooks is not connected
             page = self.client.get(api + '/schedules-stations')
             self.assertEqual(page.status_code, 200, page.content[:300])
             self.assertIsNone(page.json()['confirm'])
-            refused = self.press(api, fingerprint)
+            refused = self.press(api, sent)
         self.assertEqual(refused.status_code, 422, refused.content[:300])
         self.assertIn('nothing was counted', refused.content.decode())
         self.assertEqual(self.recorded(), before)
@@ -289,14 +326,16 @@ class SchedulesLineTests(TestCase):
     def test_without_authority_there_is_no_button_and_a_press_records_nothing(self):
         work, api = self.held_from_before_the_rule()
         parent = self.parent(work)
+        sent = self.offered(api)
         offer = maps_to_confirm(self.member, self.case, parent, {'period': PERIOD}, {})
         self.assertFalse(offer['can'])
         self.assertIn('Ask the Finance Lead', offer['why'])
         before = self.recorded()
         with self.assertRaises((PermissionDenied, ValidationError)):
-            factory_schedules.confirm_maps(self.member, work.pk, offer['fingerprint'])
+            factory_schedules.confirm_maps(self.member, work.pk, **sent)
         with patch.object(month_books, 'can_count', return_value=False):
-            refused = self.press(api, offer['fingerprint'])
+            self.client.force_login(self.lead)
+            refused = self.press(api, sent)
         self.assertEqual(refused.status_code, 422, refused.content[:300])
         self.assertEqual(self.recorded(), before)
         self.assertEqual(self.parent(work).pk, parent.pk)
@@ -306,9 +345,9 @@ class SchedulesLineTests(TestCase):
         parent = self.parent(work)
         self.read(self.quiet_books(direct_cost='250.00'))
         month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
-        read = self.client.get(api + '/schedules-stations').json()
+        sent = self.offered(api)
         before = self.recorded()
-        refused = self.press(api, read['confirm']['fingerprint'])
+        refused = self.press(api, sent)
         self.assertEqual(refused.status_code, 422, refused.content[:300])
         self.assertIn('nothing was changed', refused.content.decode())
         self.assertEqual(self.recorded(), before)

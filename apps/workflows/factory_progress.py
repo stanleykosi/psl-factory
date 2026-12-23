@@ -40,6 +40,15 @@ def current_plan_step(work, observation_hash, options):
     return options[0] if current_plan_started_at(work, observation_hash, options) is not None else None
 
 
+def wake_receipt_check(work_id):
+    # A previously requested observer may acknowledge a committed receipt.
+    # Preserve explicit pauses and never create authority to send.
+    now = timezone.now()
+    FactoryProgress.objects.filter(work_id=work_id, work__status='waiting_effect',
+                                   status__in=['held', 'waiting']).update(
+        status='queued', available_at=now, observation='', updated_at=now)
+
+
 def wake_waiting(work_id):
     """A native decision or receipt can advance an existing authorised request."""
     now = timezone.now()
@@ -203,7 +212,9 @@ def schedule_stop(work, actor):
 @transaction.atomic
 def settle_stop(job):
     work = FactoryWork.objects.select_for_update().get(pk=job.work_id)
-    if not work.cancel_requested or not owns_request(job, work.pk):
+    if not owns_request(job, work.pk):
+        return 'queued', ''
+    if not work.cancel_requested:
         return 'held', ''
     if work.status in {'verified', 'cancelled', 'followup_needed'}:
         return 'finished', ''
@@ -211,6 +222,8 @@ def settle_stop(job):
         return 'waiting', ''
     # Observe native outcomes only. This worker cannot make or retry a business effect.
     status = factory.cancellation_status(work)
+    if not owns_request(job, work.pk):
+        return 'queued', ''
     if work.status != status or work.lease_until:
         work.status, work.lease_until = status, None
         work.revision += 1
@@ -234,6 +247,13 @@ def run_job(job):
                     intent__factory_execution__work=work.pk, intent__issuer_authority__invoice_finance_lead=lead).exists()):
             raise
         factory.access(job.requested_by, work.case, 'factory.execute')
+    if work.status == 'waiting_effect' and work.definition in {
+            'pmo-weekly-report/v1', 'pmo-change/v1', 'pmo-emergency/v1', 'pmo-escalation/v1',
+            'pmo-leadership-report/v1', 'delivery-go-live/v1', 'finance-accounts/v1', 'commercial/v1', 'rfp-response/v1'}:
+        recovered = factory.reconcile_publication(job.requested_by, work.pk, work.revision, work.definition,
+                                                 confirmed_only=True, progress=job)
+        if recovered:
+            return 'queued', ''
     if work.definition == 'pmo-issues/v1':
         from .factory_issues import sync_owner
         if sync_owner(work.pk, progress=job):
@@ -266,7 +286,7 @@ def run_once(*, work_id=None):
         status, observation = 'held', ''
     now = timezone.now()
     completed = FactoryProgress.objects.filter(pk=job.pk, token=job.token, status='running',
-        updated_at=job.updated_at).update(
+        updated_at=job.updated_at, available_at__gt=now).update(
         status=status, observation=observation, token=None,
         available_at=now + WAIT_INTERVAL if status == 'waiting' else now, updated_at=now,
     )

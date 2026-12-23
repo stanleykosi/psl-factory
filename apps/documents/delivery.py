@@ -4,7 +4,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
-from apps.core.models import Case
+from apps.core.models import Audit, Case
 from apps.core.services import event, lock_case, bump
 from apps.identity.models import Grant
 from .models import PublicationJob, PublicationReceipt
@@ -30,7 +30,7 @@ def claim_publication(case_id=None,job_id=None,*,include_previous=False,seen_job
 
 
 def check_fence(job,fence):
-    if job.fence!=fence or job.status!='leased' or job.lease_until<=timezone.now():
+    if job.fence!=fence or job.status!='leased' or not job.lease_until or job.lease_until<=timezone.now():
         raise ValidationError('Expired publication worker fence')
 
 
@@ -44,6 +44,9 @@ def finish_publication(job_id,fence,status,error=''):
     p=job.publication
     prefix='agent.data.finance_metadata_delivery_' if p.version.template.definition['document_type']=='accepted_finance_metadata' else 'document.delivery_'
     event(p.actor,p.version.document.case,prefix+status,publication=p.pk,fence=fence,error=job.error)
+    if status == 'confirmed' and p.factory_work_id:
+        from apps.workflows.factory_progress import wake_receipt_check
+        wake_receipt_check(p.factory_work_id)
 
 
 @transaction.atomic
@@ -97,6 +100,9 @@ def deliver_internal(job_id,fence):
         scope=publication_scope(p.actor,case,p.version,p.factory_work_id)
         if scope['factory_policy_id']!=p.factory_policy_id or scope['factory_source_id']!=p.factory_source_id:raise ValidationError('Factory profile or commercial source changed before publication')
     version=current_version(case,p.version_id)
+    if version.template.definition['document_type'] == 'sow':
+        from apps.pmo.sow_sent import require_factory_mode
+        require_factory_mode(version)
     from apps.pmo.leadership_reporting import binding_access
     binding_access(p.actor,version)
     from apps.pmo.rfp_documents import sender,dispatch_requirements
@@ -109,10 +115,12 @@ def deliver_internal(job_id,fence):
     if policies!=p.policies or recipients!=p.recipient_ids or (review.pk if review else None)!=p.review_id:
         raise ValidationError('Publication policy/review snapshot changed; cancel and prepare a new reviewed revision')
     for recipient in recipients:
+        check_fence(job,fence)
         receipt,created=PublicationReceipt.objects.get_or_create(publication=p,recipient_id=recipient,defaults={
             'operation_key':f'{p.operation_key}:user:{recipient}','payload':version.payload,'payload_sha256':version.payload_sha256})
         if receipt.payload_sha256!=version.payload_sha256 or receipt.payload!=version.payload:
             raise ValidationError('Existing publication receipt payload does not match')
+    check_fence(job,fence)
     return str(p.pk)
 
 
@@ -134,7 +142,64 @@ def receipt_only_recovery(publication):
         manifest__source_mode='weekly_client_facts/v1').exists()
 
 
-def run_publication_once(adapter=None,case_id=None,job_id=None,lookup_only=False,*,seen_jobs=None):
+def exact_internal_receipts(publication):
+    """Validate the entire local inbox, including immutable recipient operation keys."""
+    from adapters.publications import InternalPublicationAdapter
+    rows = list(PublicationReceipt.objects.select_for_update().filter(publication=publication).order_by('pk'))
+    if (not rows or not InternalPublicationAdapter().lookup(publication) or
+            any(row.operation_key != f'{publication.operation_key}:user:{row.recipient_id}' for row in rows)):
+        raise ValidationError('The exact original recipient receipts are required.')
+    return rows
+
+
+@transaction.atomic
+def mark_receipt_only(job, fence):
+    # A non-local adapter can observe acceptance before the inbox reflects it.
+    # Persist that distinction before the first possible call, including crashes.
+    publication = job.publication
+    case = Case.objects.select_for_update().get(pk=publication.version.document.case_id)
+    current = PublicationJob.objects.select_for_update().get(pk=job.pk)
+    check_fence(current, fence)
+    event(publication.actor, case, 'document.receipt_only_dispatch', job=job.pk,
+          publication=publication.pk, operation_key=publication.operation_key, fence=fence)
+
+
+@transaction.atomic
+def reconcile_inbox_absence(job_id, fence):
+    """Only local recipient inserts share the case and job locks with this decision."""
+    initial = PublicationJob.objects.select_related('publication__version__document').get(pk=job_id)
+    case = Case.objects.select_for_update().get(pk=initial.publication.version.document.case_id)
+    job = PublicationJob.objects.select_for_update().get(pk=job_id)
+    check_fence(job, fence)
+    publication = job.publication
+    from apps.policy.models import Configuration
+    from apps.policy.services import reference_values
+    component = 'D11.template_storage_retention_rules'
+    pinned = Configuration.objects.filter(pk=publication.policies.get(component), component=component).first()
+    if Audit.objects.filter(case=case, action='document.receipt_only_dispatch', data__job=job_id,
+                            data__publication=publication.pk).exists():
+        raise TimeoutError('Only an original receipt can settle this dispatch.')
+    if (not pinned or reference_values(pinned)[0].get('repository') != 'internal-versioned' or
+            not publication.recipient_ids or not receipt_only_recovery(publication)):
+        raise ValidationError('No protected local inbox binding for this publication.')
+    # Any partial or conflicting observation is still uncertain. Never authorize
+    # replacement or retry on a negative network lookup.
+    if list(PublicationReceipt.objects.select_for_update().filter(publication=publication).order_by('pk')):
+        exact_internal_receipts(publication)
+        finish_publication(job_id, fence, 'confirmed')
+        return
+    check_fence(job, fence)
+    job.fence += 1
+    job.lease_until = None
+    job.status = 'held'
+    job.error = 'No internal recipient received this publication. Review the original before retry or cancellation.'
+    job.save(update_fields=['status', 'error', 'fence', 'lease_until'])
+    event(publication.actor, case, 'document.inbox_absence_reconciled', job=job.pk, publication=publication.pk,
+          operation_key=publication.operation_key, fence=fence, next_fence=job.fence, status=job.status,
+          recipient_count=len(publication.recipient_ids))
+
+
+def run_publication_once(adapter=None,case_id=None,job_id=None,lookup_only=False,*,seen_jobs=None,reconcile_internal=False):
     from adapters.publications import InternalPublicationAdapter
     adapter=adapter or InternalPublicationAdapter()
     lease=claim_publication(case_id,job_id,include_previous=True,seen_jobs=seen_jobs)
@@ -160,11 +225,18 @@ def run_publication_once(adapter=None,case_id=None,job_id=None,lookup_only=False
         if receipt:
             _finish('confirmed')
             return True
+        if (uncertain_original and type(adapter) is InternalPublicationAdapter
+                and (reconcile_internal or not job.publication.factory_work_id)):
+            reconcile_inbox_absence(job_id, fence)
+            return True
         if lookup_only:
             raise TimeoutError('Receipt-only reconciliation found no verified receipt; no delivery authorised')
         if job.attempts>5:
             _finish('held','Attempt budget exhausted; operator reconciliation required')
             return True
+        if type(adapter) is not InternalPublicationAdapter:
+            mark_receipt_only(job, fence)
+        check_fence(job, fence)
         adapter.deliver(job_id,fence)
     except (TimeoutError,ConnectionError):
         _finish('unknown','Outcome unknown; receipt lookup required before retry')

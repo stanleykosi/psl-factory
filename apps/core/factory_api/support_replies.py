@@ -5,7 +5,7 @@ from django.db import transaction
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.services import event
-from apps.identity.services import active_case_grants
+from apps.identity.services import can
 from apps.pmo import handover_replies
 from apps.policy.handover_reply_validators import CHANNELS
 from apps.workflows import factory_handover as domain
@@ -31,8 +31,7 @@ def options(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, domain.DEFINITION)
     with limit_queries(350):
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
-        if handover_replies.ACTION not in grants:
+        if not can(actor, work.case, handover_replies.ACTION):
             raise PermissionDenied
         domain.source(work, actor, current=False)
         roles = handover_replies.available_roles(actor, work.case)

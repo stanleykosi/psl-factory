@@ -11,6 +11,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 
 from adapters import case_uploads
+from apps.identity.factory_access import eligible_people
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
@@ -76,8 +77,7 @@ def disclosure_options(actor, work, run):
     if group.get('run_id') != run.pk or group.get('run_hash') != run.sha256:
         group = {}
     evidence = work.case.evidence.only('id', 'version', 'kind').order_by('-pk')
-    recipients = get_user_model().objects.filter(is_active=True, grant__case=work.case,
-        grant__active=True, grant__action='document.receive:group').distinct().order_by('pk')
+    recipients = eligible_people(work.case, 'document.receive:group').order_by('pk')
     return {'configuration_id': config.pk, 'row_keys': [row['key'] for row in run.result['items']],
             'recipient_ids': list(recipients.values_list('id', flat=True)[:100]),
             'oracle_choices': proof_rows(evidence.filter(kind='forecast_group_oracle')[:35]),

@@ -189,6 +189,8 @@ class FactoryLeadershipTests(TestCase):
         job=PublicationJob.objects.get(publication__factory_work=self.work);self.assertEqual(job.status,'unknown',self.work.finding);return job
     def test_uncertain_effect_lookup_only_after_permission_withdrawal(self):
         job=self.uncertain();receipt=PublicationReceipt.objects.get(publication=job.publication)
+        from tests.factory_reconciliation_checks import assert_competing_claim_preserved
+        assert_competing_claim_preserved(self, self.actor, self.work, job)
         Grant.objects.filter(case=self.case,user=self.actor,action='document.publish').update(active=False)
         reporting.reconcile(self.actor,self.work.pk,self.work.revision,adapter=native_tests.LookupOnly());job.refresh_from_db();self.assertEqual(job.status,'confirmed')
         self.assertEqual(PublicationReceipt.objects.get(publication=job.publication).pk,receipt.pk);self.assertEqual(Publication.objects.count(),1)

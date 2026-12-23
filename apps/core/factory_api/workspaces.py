@@ -19,7 +19,6 @@ from apps.core.read_observation import read_observation
 from apps.identity.factory_access import project_actions, project_cases
 from apps.finance import hr_workspace, invoice_numbers, month_end, overview_revenue, project_money
 from apps.finance.rules import amount_text
-from apps.identity.services import active_case_grants
 from apps.policy.role_assignments import invoice_delegation_source
 from apps.workflows.factory_definitions import DEFINITIONS
 from apps.workflows.factory_views import intake_options

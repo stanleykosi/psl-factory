@@ -36,8 +36,8 @@ class ClientWorkspaceLinkTests(TestCase):
         coverage(cls.maker, cls.first, customer='OTHER-LOCAL', reference='independent-bill')
 
     @classmethod
-    def projects(cls, tenant, title):
-        project = Case.objects.create(tenant=tenant, kind='project', synthetic=True, title=title)
+    def projects(cls, tenant, title, *, synthetic=True):
+        project = Case.objects.create(tenant=tenant, kind='project', synthetic=synthetic, title=title)
         Grant.objects.bulk_create([
             *[Grant(user=cls.maker, case=project, action=action) for action in
               ('case.read', 'finance.read', 'finance.billing.register', 'evidence.add', 'policy.activate')],
@@ -163,3 +163,32 @@ class ClientWorkspaceLinkTests(TestCase):
             )
         with self.assertRaises(DatabaseError), transaction.atomic():
             Case.objects.filter(pk=self.first.pk).update(synthetic=False)
+
+    def test_pre_0010_mixed_key_and_new_synthetic_link_share_only_their_classification(self):
+        from importlib import import_module
+        migration = import_module('apps.core.migrations.0010_client_workspace_link_synthetic')
+        real, scope = self.projects('scope-one', 'Operational workspace', synthetic=False)
+        Grant.objects.bulk_create([Grant(user=self.reader, case=real, action=a) for a in ('case.read', 'finance.read')])
+        old_key = links.group_key(real.tenant, 'sample.customer.register', 'SAMPLE-MASTER-001')
+        # Exercise the actual previous insert trigger and then upgrade, without altering history.
+        with connection.cursor() as cursor:
+            cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')
+            cursor.execute(migration.OLD_GUARD)
+            for project, source in ((real, scope), (self.first, self.first_scope)):
+                proof = self.proposal(project, source)
+                ClientWorkspaceLink.objects.create(case=project, tenant=project.tenant, number=1, coverage=source,
+                    evidence=proof, reviewer=self.reviewer, group_key=old_key, client_label='Sample shared display name')
+            cursor.execute(migration.NEW_GUARD)
+        proof = self.proposal(self.second, self.second_scope)
+        new = links.confirm(self.reviewer, self.second, rev(self.second), proof.pk)
+        self.client.force_login(self.reader)
+        groups = self.client.get('/api/v1/clients').json()['groups']
+        self.assertEqual(len({row['api_url'] for row in groups}), 2)
+        self.assertEqual({row['key']: row['project_count'] for row in groups}, {old_key: 1, new.group_key: 2})
+        for row in groups:
+            expected = [real] if row['key'] == old_key else [self.first, self.second]
+            detail = self.client.get(row['api_url']).json()
+            self.assertCountEqual([p['case_id'] for p in detail['projects']], [str(p.pk) for p in expected])
+            if detail['debt']:
+                self.assertEqual(detail['debt']['workspace_count'], len(expected))
+        self.assertEqual(ClientWorkspaceLink.objects.get(case=self.first).group_key, old_key)

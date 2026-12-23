@@ -721,7 +721,7 @@ class PslLineTests(TestCase):
 
     WAIT = 'Waiting for the project’s PM to record that the SOW was sent to the client.'
 
-    def reviewed_sow(self, f):
+    def reviewed_sow(self, f, *, dispatch=True):
         """Stations 1 to 8 to a reviewed SOW; the work runs on from there (the factory sends it, or waits for the PM's record)."""
         from apps.workflows import factory_progress
         factory_progress.set_progress(f['actor'], f['work'].pk, f['work'].revision, True, initial=True)
@@ -734,7 +734,8 @@ class PslLineTests(TestCase):
         w = f['work']
         w.refresh_from_db()
         factory_commercial.decide(f['actor'], w.pk, w.revision, 'document', version.pk, 'approve', 0, 'Checked the PSL layout')
-        self.run_line(f)
+        if dispatch:
+            self.run_line(f)
         w.refresh_from_db()
         return revision, version
 
@@ -769,6 +770,25 @@ class PslLineTests(TestCase):
     def desk(self, f):
         self.client.force_login(f['actor'])
         return self.client.get(f'/api/v1/projects/{f["case"].pk}/commercial-response').json()['sow_send']
+
+    def test_factory_reservation_excludes_manual_send_until_cancelled(self):
+        from apps.documents.controlled import reserve_publication
+        from apps.documents.delivery import operate_publication
+        from apps.pmo import sow_sent
+        from apps.policy.services import active_component, transition
+        from django.core.exceptions import ValidationError
+        f = self.make(sending=True)
+        _, version = self.reviewed_sow(f, dispatch=False)
+        actor, case, work = f['actor'], f['case'], f['work']
+        publication = reserve_publication(actor, case.pk, version.pk, rev(case), factory_work_id=work.pk)
+        transition(actor, active_component(sow_sent.RECIPIENTS, case).pk, 'revoked')
+        self.assertFalse(sow_sent.sending_set_up(case))
+        with self.assertRaisesMessage(ValidationError, 'reservation'):
+            self.record_send(f, version)
+        operate_publication(actor, case.pk, publication.job.pk, 'cancel', 'Switch to PM delivery', rev(case))
+        self.record_send(f, version)
+        with self.assertRaisesMessage(ValidationError, 'already recorded'):
+            factory_commercial.publication_scope(actor, case, version, work.pk)
 
     def test_without_sending_set_up_the_work_waits_for_the_pms_send_record_and_the_clients_answer_then_moves_the_line_on(self):
         from apps.documents.models import Publication

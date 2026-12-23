@@ -9,7 +9,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.views import accessible_case
 from apps.documents.controlled import publication_requirements
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, require
 from apps.pmo import escalations as native
 from apps.pmo.change_deciders import is_pmo_lead, is_project_pm
 from apps.pmo.issue_access import public_current_issues
@@ -75,7 +75,7 @@ def register(request, case_id):
     offset = (number - 1) * 20
     window = slice(offset, offset + 21)
     issues = public_current_issues(case)
-    may_request = bool(active_case_grants(actor, [case.pk], actions=['issue.escalate']))
+    may_request = can(actor, case, 'issue.escalate')
     primary = list(issues.order_by('-pk').values('id', 'reference', 'current_id')[window])
     evidence = public_evidence(case.evidence.all())
     selected = EscalationProfile.objects.filter(state__issue_id__in=issues.values('pk'),
@@ -216,7 +216,7 @@ def problem_view(actor, case, row, deciding):
     state = issue.current
     block = milestone_block(case, issue)
     # the reason is the requester's own words: for the requester, the deciders and anyone who may escalate on this project
-    may = deciding or actor.pk == row.actor_id or bool(active_case_grants(actor, [case.pk], actions=['issue.escalate']))
+    may = deciding or actor.pk == row.actor_id or can(actor, case, 'issue.escalate')
     return {'reference': issue.reference, 'title': state.title, 'severity': state.severity or None, 'status': state.status,
             'owner': state.owner.get_full_name() or state.owner.get_username(), 'days_open': start_line._days_open(state),
             'next_action': state.next_action or None, 'milestone': block['name'] if block else None, 'reason': row.note if may else None,

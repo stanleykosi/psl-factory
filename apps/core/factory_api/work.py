@@ -13,7 +13,7 @@ from apps.agents.assistant_models import AssistantTurn
 from apps.core.design_views import discoverable_work
 from apps.core.presentation import handoff_work_name, readable, workspace_name
 from apps.core.workbench import granted
-from apps.identity.services import active_case_grants
+from apps.identity.services import can
 from apps.pmo import rfp_assignment_queue as bid_assignment_queue
 from apps.core.read_budget import ReadLimit, limit_queries
 from apps.core.read_observation import observation_scope, read_observation
@@ -749,8 +749,7 @@ def history(request, work_id):
                 items.append(entry)
             if kind == 'decision' and work.definition == 'delivery-closure/v1' and work.request.get('dossier'):
                 from apps.pmo.models import DeliveryRecord
-                actions = {action for _, action in active_case_grants(request.user, [work.case_id])}
-                disclose = {'delivery.read', 'document.read'} <= actions
+                disclose = all(can(request.user, work.case, action) for action in ('delivery.read', 'document.read'))
                 if not disclose:
                     for item in items:
                         item.pop('actor', None)

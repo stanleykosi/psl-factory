@@ -12,7 +12,7 @@ from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.finance import bu as domain
 from apps.finance.models import BUReceipt, BUWork, FinanceRun, PayrollRun
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import require
 from apps.workflows import factory_bu as native
 from apps.workflows.factory_bu_views import presentation
 

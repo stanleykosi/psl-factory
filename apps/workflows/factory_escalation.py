@@ -469,23 +469,10 @@ def projection(actor,work,*,include_progress=False):
     return {'request':r,'data':data,'native':n,'document':v,'jobs':jobs,'receipts':list(PublicationReceipt.objects.filter(publication__factory_work=work).order_by('pk')),'decision_history':list(EscalationDecision.objects.filter(request_id__in=requests).order_by('pk')),'finding':issue,'readiness_changed':changed,'next_options':options,'next_action':next_action,'owner_names':sorted(set(owners)),'decision_roles':roles,'review_verdicts':verdicts,'progress':progress,'sending':sending_state(actor,work,v),'rework':rework,
         'review_request_needed':review_request_needed,'can_request_review':can_request_review,'review_pending':review_pending}
 
-def reconcile(actor,work_id,expected,adapter=None):
-    from .factory import access,cancellation_status
-    from apps.documents.delivery import run_publication_once
-    with transaction.atomic():
-        w=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id,definition=DEFINITION)
-        access(actor,w.case,'factory.execute',DEFINITION)
-        if actor.pk!=w.actor_id:require(actor,w.case,'factory.manage')
-        if type(expected) is not int or w.revision!=expected or w.lease_until and w.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh original escalation delivery')
-        job=PublicationJob.objects.filter(publication__factory_work=w).filter(Q(status='unknown')|Q(status='leased',lease_until__lte=timezone.now())).order_by('pk').first()
-        if not job:raise ValidationError('No original uncertain escalation delivery needs reconciliation')
-        event(actor,w.case,'factory.reconciliation_requested',work=w.pk,publication_job=job.pk)
-    run_publication_once(adapter,case_id=w.case_id,job_id=job.pk,lookup_only=True)
-    with transaction.atomic():
-        w=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        w.status=cancellation_status(w) if w.cancel_requested else 'waiting_effect' if job.status=='unknown' else 'blocked' if job.status=='held' else 'ready'
-        w.finding=job.error if job.status in ['held','unknown'] else '';w.observation_hash='';w.revision+=1;w.save()
-    return w
+def reconcile(actor, work_id, expected, adapter=None):
+    from .factory import reconcile_publication
+    return reconcile_publication(actor, work_id, expected, DEFINITION, adapter)
+
 
 @transaction.atomic
 def operate(actor,work_id,expected,case_expected,job_id,action,reason):

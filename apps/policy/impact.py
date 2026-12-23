@@ -35,6 +35,31 @@ def context(actor,case_id):
     return case
 
 
+def policy_cases(actor, action):
+    """Both case.read and the policy action, including mixed role and stored authority."""
+    from apps.identity.factory_access import role_cases
+    from apps.identity.services import legacy_projects
+
+    if action not in ('policy.read', 'policy.configure'):
+        raise ValueError('Unsupported policy access query')
+
+    def allowed(permission):
+        stored = Case.objects.filter(grant__user=actor, grant__user__is_active=True, grant__active=True,
+                                     grant__action=permission)
+        return legacy_projects(actor, stored, [permission]).distinct() | role_cases(actor, [permission])
+
+    return allowed('case.read').filter(pk__in=allowed(action).values('pk'))
+
+
+def readable_configurations(actor, case):
+    """The caller checked context. Restrict linked origins before counting or paging."""
+    from django.db.models import Q
+
+    origins = policy_cases(actor, 'policy.read')
+    return Configuration.objects.filter(case=case).filter(
+        Q(scope_application__isnull=True) | Q(scope_application__source__configuration__case__in=origins))
+
+
 def configuration(actor,case_id,pk):
     case=context(actor,case_id)
     config=Configuration.objects.select_related('case').get(case=case,pk=pk)

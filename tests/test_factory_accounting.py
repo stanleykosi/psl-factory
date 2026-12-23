@@ -136,6 +136,8 @@ class AccountingRecoveryTests(TestCase):
         job=PublicationJob.objects.get(publication__factory_work=work);self.assertEqual(job.status,'unknown')
         receipts=list(PublicationReceipt.objects.filter(publication=job.publication).values_list('pk',flat=True));self.assertTrue(receipts)
         work.refresh_from_db();spent=work.budget_used
+        from tests.factory_reconciliation_checks import assert_competing_claim_preserved
+        assert_competing_claim_preserved(self, a, work, job)
         transition(a,work.policy_id,'revoked')
         work.refresh_from_db()
         self.client.force_login(a)

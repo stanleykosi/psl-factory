@@ -141,41 +141,42 @@ def put_in_force_for_everyone(actor, case, config_id):
 
 
 def share(actor, case, config_id):
-    presale_rules.share(actor, case.pk, config_id, case.revision)
-    return apply_existing(actor, case)
+    source = presale_rules.share(actor, case.pk, config_id, case.revision)
+    return apply_existing(actor, case, source.pk)
 
 
-def apply_existing(actor, case):
-    try:
-        results = organisation_rules.apply_to_existing_projects(case.tenant, case.synthetic, [presale_rules.COMPONENT],
-                                                                requested_by=actor, refresh=[presale_rules.COMPONENT])
-    except ValidationError:
-        results = []
+def apply_existing(actor, case, source_id):
+    results = organisation_rules.apply_to_existing_projects(
+        case.tenant, case.synthetic, [presale_rules.COMPONENT], requested_by=actor,
+        refresh=[presale_rules.COMPONENT], expected_source=source_id)
     given = sum(1 for *_, problem in results if problem is None)
     return given, len(results) - given
 
 
 @endpoint(method='POST', request={'oneOf': [DRAFT, SHARE, REVIEW]},
           response=obj({'id': ID, 'revision': REVISION, 'projects_given': {'type': 'integer', 'minimum': 0},
-                        'projects_refused': {'type': 'integer', 'minimum': 0}}),
+                        'projects_refused': {'type': 'integer', 'minimum': 0}, 'rollout_error': nullable(TEXT)}),
           status=201, summary='Draft, review or put in force the pre-sale decisions, or use the version in force for every project')
 def presale_command(request, case_id, *, body):
     actor = request.user
     case = workspace(actor, case_id)
     given = refused = 0
+    rollout_error = None
     if body['action'] == 'draft':
         row = presale_rules.draft(actor, case.pk, body['assignment_roles'], body['outcome_roles'], body['evidence_id'],
                                   body['revision'])
     elif body['action'] == 'review':
         row = review(actor, case, body)
-        if body['transition'] == 'active':
-            try:
-                with transaction.atomic():
-                    given, refused = put_in_force_for_everyone(actor, case, body['configuration_id'])
-            except (ValidationError, PermissionDenied):
-                given = refused = 0  # in force on the home; "Use for every project" stays available as the catch-up
     else:
         row = presale_rules.share(actor, case.pk, body['configuration_id'], body['revision'])
-        given, refused = apply_existing(actor, case)
+    # The local decision has committed. Keep its receipt even when distribution fails.
+    try:
+        if body['action'] == 'review' and body['transition'] == 'active':
+            given, refused = put_in_force_for_everyone(actor, case, body['configuration_id'])
+        elif body['action'] == 'share':
+            given, refused = apply_existing(actor, case, row.pk)
+    except (ValidationError, PermissionDenied) as exc:
+        rollout_error = '; '.join(getattr(exc, 'messages', [str(exc)])) or 'Rollout refused.'
     case.refresh_from_db(fields=['revision'])
-    return {'id': row.pk, 'revision': case.revision, 'projects_given': given, 'projects_refused': refused}
+    return {'id': row.pk, 'revision': case.revision, 'projects_given': given, 'projects_refused': refused,
+            'rollout_error': rollout_error}

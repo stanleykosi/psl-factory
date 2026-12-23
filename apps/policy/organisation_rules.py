@@ -256,7 +256,8 @@ def has_own(case, component, refresh=()):
     return False
 
 
-def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None, refresh=()):
+def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None, refresh=(), *,
+                               expected_source=None, include_skipped=False):
     """Give projects created before an organisation rule existed the current organisation version (4 Dec 2026).
 
     Only where a project has never had a version of that rule in force: a project's own rule, or the version it started
@@ -269,6 +270,8 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
         raise ValidationError('This organisation has no home workspace for organisation rules.')
     sources = [s for s in active_sources(tenant, synthetic)
                if components is None or s.configuration.component in components]
+    if expected_source is not None and [s.pk for s in sources] != [expected_source]:
+        raise ValidationError('Published rule changed or became unavailable before rollout. Review before retrying.')
     results = []
     if not sources:
         return results
@@ -277,21 +280,25 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
     for case in projects:
         try:
             with transaction.atomic():
-                # Match scopes.apply's lock order. Project decisions and priced
-                # work must be read *after* any concurrent writer commits.
+                # Native costing takes the target project before its studio
+                # owner. Publication must have committed before this loop.
                 expected = case.revision
-                locked = {row.pk: row for row in Case.objects.select_for_update().filter(
-                    pk__in=[case.pk, rule_set.home_id], tenant=tenant, synthetic=synthetic,
-                    kind='project').order_by('pk')}
-                if len(locked) != 2 or locked[case.pk].revision != expected:
+                projects_in_scope = Case.objects.select_for_update().filter(
+                    tenant=tenant, synthetic=synthetic, kind='project')
+                project = projects_in_scope.filter(pk=case.pk).first()
+                if project is None or project.revision != expected:
                     raise ValidationError('Project changed during rollout. Review before retrying.')
-                case = locked[case.pk]
+                case = project
+                if not projects_in_scope.filter(pk=rule_set.home_id).only('pk').first():
+                    raise ValidationError('Organisation home changed during rollout.')
                 current = current_set(tenant, synthetic)
                 if current is None or current.pk != rule_set.pk:
                     raise ValidationError('Organisation home changed during rollout.')
                 missing = [s for s in sources if not has_own(case, s.configuration.component, refresh)
                            and not _holds(case, s)]
                 if not missing:
+                    if include_skipped:
+                        results.append((case, [], [], None))
                     continue
                 if any(s.configuration.case_id != current.home_id or scopes.source_health(s) != 'ACTIVE'
                        for s in missing):

@@ -179,6 +179,17 @@ def publication():
         finally:close_old_connections()
     with ThreadPoolExecutor(max_workers=2) as pool:ids=list(pool.map(reserve,range(2)))
     check.assertEqual(ids[0],ids[1]);j=d.Job.objects.get(pk=ids[0])
+    # Exhaust the lease during native authorization without changing the durable scenario.
+    with transaction.atomic(), patch.object(timezone, 'now', return_value=timezone.now()) as clock:
+        original_review = d.reviewed
+        def delayed_review(*args, **kwargs):
+            result = original_review(*args, **kwargs)
+            clock.return_value = d.Job.objects.get(pk=j.pk).lease_until
+            return result
+        with patch.object(d, 'reviewed', delayed_review), patch.object(adapter, 'deliver') as send:
+            check.assertTrue(d.run_once())
+            send.assert_not_called()
+        transaction.set_rollback(True)
     with patch.object(adapter,'deliver',side_effect=OSError('synthetic file failure')):check.assertTrue(d.run_once())
     j.refresh_from_db();check.assertEqual(j.status,'held');d.retry(a,c.pk,j.pk)
     with patch.object(d,'finish',side_effect=RuntimeError('synthetic control loss after actual file commit')):
@@ -374,6 +385,16 @@ def transport_prepare():
     check.assertEqual(ids[0],ids[1]);j=t.Job.objects.get(pk=ids[0])
     with check.assertRaises(DatabaseError),transaction.atomic():t.Job.objects.filter(pk=j.pk).update(intent={})
     client=Client();client.force_login(a);response=client.get(reverse('native_finance',args=[c.pk]));check.assertContains(response,'Signed source intake delivery')
+    class LateLookup:
+        def lookup(self, job):
+            clock.return_value = job.lease_until
+            return None
+        def deliver(self, job):
+            raise AssertionError('An expired follow-up lease cannot POST')
+    with transaction.atomic(), patch.object(timezone, 'now', return_value=timezone.now()) as clock:
+        check.assertTrue(t.run_once(LateLookup()))
+        check.assertEqual(t.Job.objects.get(pk=j.pk).status, 'leased')
+        transaction.set_rollback(True)
     # Isolate this failure path from the separate-process lost-reply scenario below.
     class Unreachable:
         def lookup(self, job):
@@ -396,7 +417,13 @@ def transport_uncertain():
     from adapters.finance_followup_transport import FinanceFollowupTransport
     t,a,b,c=transport_runtime()
     class TimeoutAfterAccept(FinanceFollowupTransport):
-        def deliver(self,job):super().deliver(job);raise TimeoutError('Synthetic lost response after actual source commit')
+        def lookup(self, job):
+            check.assertFalse(connection.in_atomic_block)
+            return super().lookup(job)
+        def deliver(self, job):
+            check.assertFalse(connection.in_atomic_block)
+            super().deliver(job)
+            raise TimeoutError('Synthetic lost response after actual source commit')
     check.assertTrue(t.run_once(TimeoutAfterAccept()));j=t.Job.objects.get(pk=v['transport_job']);check.assertEqual(j.status,'unknown')
     return t.report(a,c.pk,j.pk)
 

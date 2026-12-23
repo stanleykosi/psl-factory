@@ -57,6 +57,15 @@ def for_version(version):
     return SowSentRecord.objects.filter(version=version).select_related('actor').first() if version else None
 
 
+def reserved(version):
+    return Publication.objects.filter(version=version).exclude(job__status='cancelled').exists()
+
+
+def require_factory_mode(version):
+    if for_version(version):
+        raise ValidationError('The PM already recorded the send of this SOW version.')
+
+
 def delivered(version):
     """How this exact version reached the client: ('factory', receipt), ('pm', record) or None."""
     receipt = factory_receipt(version)
@@ -84,6 +93,8 @@ def why_not(actor, case, version):
         return 'The SOW has not been drafted and reviewed yet.'
     if delivered(version) is not None:
         return 'The send of this SOW version is already recorded.'
+    if reserved(version):
+        return 'Resolve the factory reservation for this SOW version first.'
     if sending_set_up(case):
         return 'The factory sends this SOW to the client.'
     try:
@@ -138,6 +149,8 @@ def record(actor, case_id, version_id, sent_to, how, where, sent_on, proof_id, o
                 version.pk, sent_to, how, where, sent_on, actor.pk, proof.pk if proof else None, proof_sha256):
             raise ValidationError('This send reference already identifies different details.')
         return existing
+    if reserved(version):
+        raise ValidationError('Resolve the factory reservation for this SOW version first.')
     if delivered(version) is not None:
         raise ValidationError('The send of this SOW version is already recorded.')
     from .commercial_stations import _current_id

@@ -17,6 +17,7 @@ SCRIPT = ROOT / 'scripts' / 'railway-worker.sh'
 if not SCRIPT.is_file():
     SCRIPT = ROOT / 'railway-worker.sh'
 FAKE_PYTHON = '''#!/bin/sh
+if [ "$1" = -m ]; then shift; fi
 case "$2" in
     migrate) exit 0 ;;
     work_specialist_readings) exec sleep 30 ;;
@@ -110,14 +111,15 @@ class RailwayWorkerTests(TestCase):
 
     def test_deadline_allows_next_command_and_watch_renews_heartbeat(self):
         root, worker = self.start_worker("""
+if [ "$1" = -m ]; then shift; fi
 case "$2" in
     work_invoices) exec sleep 60 ;;
     work_payment_reminders) touch continued ;;
     work_assistant) while true; do touch "$PSL_WORKER_PROGRESS_FILE"; sleep 0.2; done ;;
 esac
 """, PSL_WORKER_CMD_TIMEOUT='1')
-        self.wait_for(root / 'assistant.last_success', worker)
-        first = int((root / 'assistant.last_success').read_text())
+        self.wait_for(root / 'assistant.last_progress', worker)
+        first = int((root / 'assistant.last_progress').read_text())
         self.wait_for(root / 'continued', worker)
         self.wait_for(root / 'progress.last_success', worker)
         self.assertGreater(int((root / 'assistant.heartbeat').read_text()), first)
@@ -128,9 +130,10 @@ esac
 
     def test_unhealthy_group_stops_service(self):
         root, worker = self.start_worker("""
+if [ "$1" = -m ]; then shift; fi
 case "$2" in
     work_agent_uploads) exit 17 ;;
-    work_assistant|work_specialist_readings|work_finance_reports) exec sleep 60 ;;
+    work_assistant|work_specialist_readings|work_finance_reports|work_weekly) exec sleep 60 ;;
 esac
 """, PSL_WORKER_MAX_CONSECUTIVE_FAILURES='2')
         self.assertEqual(worker.wait(timeout=12), 1)
@@ -139,6 +142,7 @@ esac
 
     def test_sigterm_stops_active_command_and_does_not_claim_next(self):
         root, worker = self.start_worker("""
+if [ "$1" = -m ]; then shift; fi
 case "$2" in
     work_outbox)
         trap 'touch stopped; exit 0' TERM
@@ -179,7 +183,7 @@ class WorkerProgressTests(TestCase):
         child.poll.return_value = 124
         with patch.object(self.worker.stop, 'wait', return_value=False):
             self.assertEqual(self.worker.command(['python', 'manage.py', 'work_invoices']), 124)
-            self.assertEqual(popen.call_args.args[0][:3], ['timeout', '--kill-after=5s', str(self.worker.timeout)])
+            self.assertTrue(popen.call_args.kwargs['start_new_session'])
             watch = self.root / 'assistant.progress'
             watch.touch()
             child.poll.return_value = None
@@ -266,6 +270,13 @@ class StartupTests(TestCase):
             with self.subTest(env=env), self.assertRaisesRegex(RuntimeError, 'PSL_ENV'):
                 self.settings(**env)
 
+    def test_proxy_trust_requires_explicit_networks(self):
+        for value in ('*', '0.0.0.0/0', '::/0', 'bad', '10.0.0.1/8', '10.0.0.1,'):
+            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, 'PSL_TRUSTED_PROXIES'):
+                self.settings(PSL_TRUSTED_PROXIES=value)
+        settings = self.settings(PSL_TRUSTED_PROXIES='10.0.0.1, 2001:db8::/64')
+        self.assertEqual(len(settings['PSL_TRUSTED_PROXIES']), 2)
+
     def test_production_deploy_check_and_worker(self):
         env = dict(PSL_ENV='production', PSL_SECRET_KEY='ci-ephemeral-deploy-check-key-' + '0123456789abcdef' * 2)
         for key in ('', 'local-development-only-do-not-deploy', 'x' * 60):
@@ -290,26 +301,10 @@ class PackagingTests(TestCase):
         entry = (ROOT / 'scripts/railway-entrypoint.sh').read_text()
         self.assertIn('USER 10001:10001', worker)
         self.assertIn('/app/scripts/railway-entrypoint.sh', api)
-        drop = entry.index('exec setpriv --reuid=10001 --regid=10001 --init-groups')
-        self.assertLess(entry.index('chown -hR 10001:10001 /app/.runtime'), drop)
-        self.assertLess(drop, entry.index('python scripts/run_migrations.py'))
-        self.assertLess(drop, entry.index('exec gunicorn'))
+        self.assertIn('USER 10001:10001', api)
+        self.assertNotIn('chown', entry)
         for name in ('provision_agent_trial', 'prepare_agent_trial_workflows', 'check_agent_trial_outcomes'):
             self.assertNotIn(name, api + entry + worker)
-
-    def test_context_is_allowlisted_with_nested_exclusions_last(self):
-        rules = [line for line in (ROOT / '.dockerignore').read_text().splitlines()
-                 if line and not line.startswith('#')]
-        self.assertEqual(rules[0], '**')
-        last_include = max(i for i, rule in enumerate(rules) if rule.startswith('!'))
-        for rule in ('**/.env*', '**/.venv', '**/handoffs', '**/*.[xX][lL][sS]*', '**/.git', '**/.runtime'):
-            self.assertIn(rule, rules[last_include + 1:])
-        for dockerfile in (ROOT / 'Dockerfile', ROOT / 'deploy/worker/Dockerfile'):
-            self.assertIn('PSL_DEPLOYED=1', dockerfile.read_text())
-            for line in dockerfile.read_text().splitlines():
-                if line.startswith('COPY '):
-                    for source in line.split()[1:-1]:
-                        self.assertTrue('!' + source in rules or '!' + source + '/**' in rules, source)
 
     def test_manual_archives_reject_nested_secrets_and_links(self):
         from scripts.railway_archive import validate

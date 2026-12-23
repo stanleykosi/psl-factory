@@ -214,6 +214,8 @@ class FactoryEscalationTests(TestCase):
         job=PublicationJob.objects.get(publication__factory_work=self.w)
         from apps.documents.delivery import run_publication_once
         run_publication_once(PublicationTimeoutAfterAccept(),job_id=job.pk);job.refresh_from_db();self.assertEqual(job.status,'unknown');receipt=PublicationReceipt.objects.get(publication=job.publication)
+        from tests.factory_reconciliation_checks import assert_competing_claim_preserved
+        assert_competing_claim_preserved(self, self.a, self.w, job)
         self.w.refresh_from_db();domain.reconcile(self.a,self.w.pk,self.w.revision);self.w.refresh_from_db();self.finish()
         self.assertEqual(Publication.objects.filter(factory_work=self.w).count(),1);self.assertEqual(PublicationReceipt.objects.get().pk,receipt.pk)
     def test_unknown_no_receipt_lookup_never_resends_or_allows_source_replacement(self):

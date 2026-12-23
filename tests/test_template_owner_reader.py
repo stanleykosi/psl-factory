@@ -113,6 +113,7 @@ class TemplateOwnerReaderTests(TransactionTestCase):
                 with self.assertRaises(ValidationError):
                     transition(self.owner, legacy.pk, 'validated')
                 # Model a retained invalid row without changing production guards.
+                PolicyState.objects.create(configuration=legacy, state='validated', actor=self.owner)
                 PolicyState.objects.create(configuration=legacy, state='active', actor=self.owner)
                 self.assertEqual(resolve(current.COMPONENT, self.case).status, 'INVALID')
                 self.assertEqual(resolve(current.COMPONENT, self.case, budget=ReadBudget()).status, 'INVALID')
