@@ -44,6 +44,16 @@ describe('formatAmount and Money', () => {
 });
 
 describe('MoneyField', () => {
+  it('preserves eight places when requested and refuses a ninth', () => {
+    const change = vi.fn();
+    render(<MoneyField label="Payment" value="" maxDecimals={8} onChange={change} />);
+    const input = screen.getByRole('textbox', { name: 'Payment' });
+    fireEvent.change(input, { target: { value: '1,234.00000001' } });
+    expect(change).toHaveBeenCalledWith('1234.00000001');
+    fireEvent.change(input, { target: { value: '1.000000001' } });
+    expect(screen.getByText('Enter no more than 8 decimal places.')).toBeTruthy();
+  });
+
   it('₦ fixed in front, separators as typed, the exact digits kept', async () => {
     render(<Amount />);
     const input = screen.getByRole('textbox', { name: 'Amount' });

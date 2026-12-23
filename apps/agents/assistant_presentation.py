@@ -129,7 +129,16 @@ def _read_turns(actor, conversation, sources, next_work, payroll_only, turn_id, 
     page = list(history.select_related('rfp_answer', 'transferred_to').order_by('-created_at', '-pk')[:31])
     turns = list(reversed(page[:30]))
     conversation.earlier_before = turns[0].pk if len(page) > 30 else None
-    started_ids = [turn.started_work_id for turn in turns if turn.started_work_id and not payroll_only]
+
+    def work_reference(turn):
+        if turn.started_work_id:
+            return turn.started_work_id
+        if turn.status == 'held':
+            work = (turn.operation or {}).get('work')
+            if type(work) is int and 0 < work < 2**63:
+                return work
+
+    started_ids = [pk for turn in turns if not payroll_only and (pk := work_reference(turn))]
     visible_work = set()
     role_sources = role_managed(actor)
     if started_ids:
@@ -154,6 +163,8 @@ def _read_turns(actor, conversation, sources, next_work, payroll_only, turn_id, 
             except (PermissionDenied, ValidationError):
                 turn.stale = True
         turn.started_visible = turn.started_work_id in visible_work
+        reference = work_reference(turn)
+        turn.reconciliation_work_id = reference if reference in visible_work else None
         if turn.historical or turn.stale or turn.status != 'answered':
             continue
         if turn.operation and turn.next_work.startswith('assistant:') and conversation.scope == 'department':

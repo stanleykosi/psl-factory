@@ -145,7 +145,7 @@ def record(actor, case_id, intent_id, payload, observation):
     result = append(actor, case, OBSERVATION, {'intent_id': intent_id, 'observation': asdict(observation),
                                             'business_verification': False, 'link_status': 'current_at_capture' if linked else 'stale_or_access_changed'})
     event(actor, case, PREFIX+'completed', intent=intent_id, evidence=result.pk)
-    if observation.status == 'throttled':
+    if observation.retry_after_seconds is not None:
         quickbooks_budget.defer((value['environment'], value['realm']), observation.retry_after_seconds)
         event(actor, case, PREFIX+'throttled', realm=digest({'environment':value['environment'], 'realm':value['realm']}))
     bump(case)

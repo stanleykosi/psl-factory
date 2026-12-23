@@ -1,6 +1,6 @@
 'use client';
 
-// MoneyField (design/system/project/components/MoneyField): amounts in mono with the currency in front and two decimals.
+// MoneyField (design/system/project/components/MoneyField): amounts in mono with the currency in front and two decimals by default.
 // Thousands separators appear as the person types; the value kept is the exact digits typed (a string, never a
 // float, never rounded). An amount not known yet is Unknown (the amber tag): null, never 0 and never blank.
 // "Mark as unknown" sits under the field only where Unknown is allowed. Contract amounts are read-only and say
@@ -24,6 +24,7 @@ export type MoneyFieldProps = FieldText & {
   currency?: string;
   /** Signed amounts are only supported where the form explicitly opts in. */
   allowNegative?: boolean;
+  maxDecimals?: number;
   /** A contract amount: shown, not editable; the hint says where it came from. */
   readOnly?: boolean;
   disabled?: boolean;
@@ -35,20 +36,22 @@ export type MoneyFieldProps = FieldText & {
   fieldClassName?: string;
 };
 
-function amountError(text: string, allowNegative: boolean): string | undefined {
+function amountError(text: string, allowNegative: boolean, maxDecimals: number): string | undefined {
   if (!text) return;
   if (!allowNegative && /^[-−]/.test(text)) return 'Negative amounts are not allowed.';
   const amount = allowNegative && text.startsWith('-') ? text.slice(1) : text;
-  if (/^\d[\d,]*\.\d{3,}$/.test(amount)) return 'Enter no more than two decimal places.';
-  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?|\.\d{1,2})$/.test(amount)) {
+  if (!/^(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)$/.test(amount)) {
     return 'Use digits, commas for thousands and one decimal point, as in 1,234.56.';
+  }
+  if ((amount.split('.')[1]?.length ?? 0) > maxDecimals) {
+    return `Enter no more than ${maxDecimals === 2 ? 'two' : maxDecimals} decimal places.`;
   }
 }
 
-export function MoneyField({ label, optional, hint, error: externalError, value, onChange, currency = 'NGN', allowUnknown = false, allowNegative = false, readOnly = false, disabled = false, hideLabel = false, placeholder, id, fieldClassName }: MoneyFieldProps) {
+export function MoneyField({ label, optional, hint, error: externalError, value, onChange, currency = 'NGN', allowUnknown = false, allowNegative = false, maxDecimals = 2, readOnly = false, disabled = false, hideLabel = false, placeholder, id, fieldClassName }: MoneyFieldProps) {
   const [invalid, setInvalid] = useState<string>();
   if (invalid !== undefined && value !== '') setInvalid(undefined);
-  const problem = invalid === undefined ? undefined : amountError(invalid, allowNegative);
+  const problem = invalid === undefined ? undefined : amountError(invalid, allowNegative, maxDecimals);
   const error = problem ?? externalError;
   const ids = useFieldIds(id, { hint, error });
   const report = useContext(MoneyValidity);
@@ -78,7 +81,7 @@ export function MoneyField({ label, optional, hint, error: externalError, value,
     const regroup = invalid === undefined && value !== null && previous.includes(',') &&
       (inputType?.startsWith('delete') || (inputType === 'insertText' && data !== null && /^\d$/.test(data)) || singleEdit);
     const candidate = regroup ? typed.replaceAll(',', '') : typed;
-    if (amountError(candidate, allowNegative)) {
+    if (amountError(candidate, allowNegative, maxDecimals)) {
       setInvalid(typed);
       caret.current = null;
       if (value !== '') onChange('');

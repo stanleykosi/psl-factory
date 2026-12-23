@@ -317,6 +317,30 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         return result
     raise PermissionDenied('No accounting tool for this activity')
 
+def standalone_confirmed(work):
+    """Match a native delivery without factory pins through the current reviewed document."""
+    from apps.agents.factory_coordinator import pending
+    from .factory import profile
+
+    if pending(work) is not None:
+        return None
+    config, value = profile(work, recovery=True)
+    if config.pk != work.policy_id:
+        return None
+    state, _, missing, stale, _, jobs = snapshot(work, value)
+    if missing or stale or setup_blocker(state, value) or not state['document']:
+        return None
+    if any(job.status in {'pending', 'leased', 'unknown', 'held'} for job in jobs):
+        return None
+    for job in jobs:
+        publication = job.publication
+        if (job.status == 'confirmed' and publication.factory_work_id is None and
+                publication.factory_policy_id is None and publication.factory_source_id is None and
+                publication.pk == verified(work, value, state)['publication']):
+            return job
+    return None
+
+
 def verified(work,value,state=None):
     state=state if state is not None else snapshot(work,value)[0]
     if not state['formula'] or not state['document']:raise ValidationError('Current native accounting output and document binding required')

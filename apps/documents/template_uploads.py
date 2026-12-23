@@ -129,6 +129,15 @@ def passive_office(archive, member):
         sheets = main.findall(EXCEL+'sheets/'+EXCEL+'sheet')
         if main.tag != EXCEL+'workbook' or not sheets:
             raise ValueError
+        tables = [path for kind, path in links[member].values() if kind == OFFICE+'/sharedStrings']
+        if len(tables) > 1:
+            raise ValueError
+        count = 0
+        if tables:
+            table = roots[tables[0]]
+            if table.tag != EXCEL+'sst' or types.get(tables[0]) != MIME+'spreadsheetml.sharedStrings+xml':
+                raise ValueError
+            count = len(table.findall(EXCEL+'si'))
         seen = set()
         for sheet in sheets:
             kind, path = links[member][sheet.attrib['{'+OFFICE+'}id']]
@@ -136,6 +145,11 @@ def passive_office(archive, member):
                     or types.get(path) != MIME+'spreadsheetml.worksheet+xml'
                     or roots[path].tag != EXCEL+'worksheet' or roots[path].find(EXCEL+'sheetData') is None):
                 raise ValueError
+            for cell in roots[path].iter(EXCEL+'c'):
+                if cell.get('t') == 's':
+                    index = cell.findtext(EXCEL+'v', '').strip()
+                    if not index.isascii() or not index.isdecimal() or int(index) >= count:
+                        raise ValueError
             seen.add(path)
 
 

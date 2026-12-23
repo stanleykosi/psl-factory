@@ -66542,6 +66542,17 @@
                               }
                             ]
                           },
+                          "unit": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "origin": {
                             "type": "string",
                             "minLength": 1
@@ -66553,6 +66564,7 @@
                           "source_line",
                           "source_evidence_id",
                           "report_line",
+                          "unit",
                           "origin"
                         ],
                         "additionalProperties": false

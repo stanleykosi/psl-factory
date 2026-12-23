@@ -257,7 +257,7 @@ def candidates(case, period, key):
         following = (period_start(period).replace(day=28) + timedelta(days=5)).strftime('%Y-%m')
         for row in FinanceSource.objects.filter(case=case).select_related('actor').order_by('-pk')[:30]:
             if row.extracted_at.strftime('%Y-%m') in (period, following):
-                found.append(_choice(f's{row.pk}', f'{row.entity}, extracted {row.extracted_at.strftime("%-d %b")}', row.created_at, row.actor,
+                found.append(_choice(f's{row.pk}', f'{row.entity}, extracted {row.extracted_at.strftime("%d %b").lstrip("0")}', row.created_at, row.actor,
                                      {'source_id': row.pk, 'adjustment_ids': sorted(FinanceAdjustment.objects.filter(source=row).values_list('pk', flat=True))}))
     elif key == 'forecast':
         from apps.finance.forecast_workbook import source_ids
@@ -394,7 +394,7 @@ def _action(kind, label, *, url=None, enabled=True, why=None, report=None):
 
 
 def _stamp(at):
-    return timezone.localtime(at).strftime('%-d %b %H:%M')
+    return timezone.localtime(at).strftime('%d %b %H:%M').lstrip('0')
 
 
 def _team(actor, case, preparer):
@@ -450,7 +450,7 @@ def _review_item(actor, case, key, item, work, row, prepared):
     item['review'] = review
     where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station {station["index"]} of {station["count"]}, {station["name"]}' if station else '')
     if mine and not own:
-        review['message'] = (f'You prepared this on {work.created_at.strftime("%-d %b")}, so you can’t review it.'
+        review['message'] = (f'You prepared this on {work.created_at.strftime("%d %b").lstrip("0")}, so you can’t review it.'
                              + (f' {", ".join(reviewers)} can review it.' if reviewers else ''))
         _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'Needs a reviewer', f'Prepared by {prepared}. Needs the review of someone else.')
         if team:
@@ -913,13 +913,13 @@ def prepare(actor, case_id, period, key):
     return [TITLES[key]]
 
 
-def confirm(actor, case_id, period, key):
+def confirm(actor, case_id, period, key, reviewed):
     """Finance confirms the account mapping Chidi drafted, through the mapping service's source review."""
     period_start(period)
     if key != 'schedules':
         raise ValidationError('Only the account mapping is confirmed here.')
     case = _case(actor, case_id)
-    return month_books.confirm(actor, case, period)
+    return month_books.confirm(actor, case, period, reviewed)
 
 
 UPLOAD_LIMIT = 1_000_000

@@ -107,6 +107,13 @@ class OpenRouterToolTests(TestCase):
                 with self.assertRaises(openrouter.IncompleteResponse):
                     openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda text: True)
 
+    def test_choice_content_cannot_be_silently_dropped(self):
+        for choice in ({'content': 'lost', 'delta': {}}, {'content': 'lost'}, {'text': 'lost', 'delta': {}}):
+            frame = json.dumps({'choices': [dict(choice, finish_reason='stop')]})
+            stream = BytesIO(f'data: {frame}\n\ndata: [DONE]\n'.encode())
+            with patch.object(openrouter, 'open_completion', return_value=stream), self.assertRaises(openrouter.IncompleteResponse):
+                openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda _: True)
+
     def test_valid_stream_still_flushes_the_last_delta(self):
         delta = dict(content='Ready')
         data = json.dumps(dict(choices=[dict(delta=delta, finish_reason='stop')]))

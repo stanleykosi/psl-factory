@@ -17,17 +17,28 @@ import { useSetupPhoneBack, useSetupRead } from '../SetupFrame';
 import { ScopedPage } from '../SetupScope';
 import { VersionList, type VersionSource } from '../VersionList';
 import { failureNotice, useSetupWrite } from '../writes';
-import { readPresale, sendPresale, type PresaleCommand, type PresaleRead } from './api';
+import { readPresale, sendPresale, type PresaleCommand, type PresaleRead, type PresaleResult } from './api';
 
 import './presale.css';
 
+function rolloutWarning(result: PresaleResult) {
+  const { rollout_error, projects_refused } = result;
+  if (!rollout_error && !projects_refused) return null;
+  const refused = projects_refused ? `${projects_refused} project${projects_refused === 1 ? '' : 's'} refused the update.` : '';
+  return ['Check the pre-sale rollout.', rollout_error, refused].filter(Boolean).join(' ');
+}
+
 /** The versions come with this page's own read, whose review buttons follow the shared permission check. */
-const versionSource = (caseId: string): VersionSource => ({
+const versionSource = (caseId: string, report: (warning: string | null) => void): VersionSource => ({
   load: async () => {
     const read = await readPresale(caseId);
     return { caseRevision: read.revision, items: read.versions };
   },
-  review: (id, body) => sendPresale(caseId, { action: 'review', revision: body.case_revision, configuration_id: id, state_id: body.state_id, transition: body.transition }),
+  review: async (id, body) => {
+    const result = await sendPresale(caseId, { action: 'review', revision: body.case_revision, configuration_id: id, state_id: body.state_id, transition: body.transition });
+    report(rolloutWarning(result));
+    return result;
+  },
 });
 const ASSIGN = 'Who assigns a received bid to a project manager';
 const OUTCOME = 'Who records a bid outcome (won or lost)';
@@ -61,6 +72,7 @@ export function stepStatus(read: PresaleRead): { tone: TagTone; label: string } 
 
 function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; refresh: () => Promise<void> }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   useToastWhen(message);
   const done = (text: string) => {
     setMessage(text);
@@ -71,6 +83,7 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
   return (
     <div className="setup-page presale-page">
       <h2 className="people-title">Pre-sale decisions</h2>
+      {warning && <OutcomeNotice notice={{ tone: 'warning', text: warning }} />}
       <p className="setup-help">Who hands a received bid to a project manager, and who records whether the bid was won or lost. Set once for the organisation: when a version is put in force, every project uses it, existing and new.</p>
       <Panel head={<span className="presale-head"><span>1. In force</span><Tag tone={status.tone}>{status.label}</Tag></span>} headingLevel={2} className="presale-step">
         <dl className="presale-facts">
@@ -89,7 +102,7 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
             key={read.revision}
             caseId={caseId}
             label="the pre-sale decisions"
-            source={versionSource(caseId)}
+            source={versionSource(caseId, setWarning)}
             initial={{ caseRevision: read.revision, items: read.versions }}
             onChanged={() => void refresh()}
           />
@@ -98,7 +111,11 @@ function Steps({ caseId, read, refresh }: { caseId: string; read: PresaleRead; r
 
       {read.can.share && (
         <Panel head={<span className="presale-head"><span>3. Use for every project</span></span>} headingLevel={2} className="presale-step">
-          <Publication caseId={caseId} read={read} onDone={done} />
+          <Publication caseId={caseId} read={read} onDone={(text, problem) => {
+            setWarning(problem);
+            if (problem) void refresh();
+            else done(text);
+          }} />
         </Panel>
       )}
     </div>
@@ -171,7 +188,7 @@ function RolePicker({ legend, hint, field, roles, chosen, error, disabled, onTog
   );
 }
 
-function Publication({ caseId, read, onDone }: { caseId: string; read: PresaleRead; onDone: (text: string) => void }) {
+function Publication({ caseId, read, onDone }: { caseId: string; read: PresaleRead; onDone: (text: string, warning: string | null) => void }) {
   const [asked, setAsked] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const { busy, run } = useSetupWrite();
@@ -184,9 +201,9 @@ function Publication({ caseId, read, onDone }: { caseId: string; read: PresaleRe
     setAsked(false);
     if (!result) return;
     if (!result.ok) return setNotice(failureNotice(result.error));
-    const { projects_given: given, projects_refused: refused } = result.value;
+    const { projects_given: given } = result.value;
     const existing = given === 0 ? 'No existing project needed them.' : given === 1 ? '1 existing project was given them.' : `${given} existing projects were given them.`;
-    onDone(`New projects in ${read.organisation} now start with these decisions. ${existing}${refused > 0 ? ` ${refused} could not be given them; check those projects.` : ''}`);
+    onDone(`New projects in ${read.organisation} now start with these decisions. ${existing}`, rolloutWarning(result.value));
   };
 
   return (

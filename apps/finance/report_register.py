@@ -60,7 +60,8 @@ class Selection:
         self.manual = {r['invoice'].casefold() for r in self.rows if r['type'] not in report_invoices.NATIVE}
         self.refs = {r['reference'].casefold() for r in self.rows}
         if payments:
-            self.manual.update(r['invoice'].casefold() for r in payments.records if r['reference']!='none')
+            self.manual.update(r['invoice'].casefold() for r in payments.records
+                               if r['reference']!='none' and not r.get('population_complete'))
         self.can_confirm = not self.manual and (not payments or bool(payments.records[0].get('registered_for')))
         self.confirmed = bool(payments and bills and payments.records[0].get('registered_for') == bills.pk)
 

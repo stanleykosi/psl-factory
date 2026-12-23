@@ -298,12 +298,8 @@ def hub_prepare(request,case_id,period,key,*,body):
 @endpoint(method='POST',request=obj(MAPPING_REVIEW),path_parameters=HUB_PATH,response=obj(dict(mapping_id=ID)),
           summary='Finance confirms the account mapping Chidi drafted for the month, through the mapping service’s own source review')
 def hub_confirm(request,case_id,period,key,*,body):
-    month_hub.period_start(period)
-    if key != 'schedules':
-        raise ValidationError('Only the account mapping is confirmed here.')
-    case = month_hub._case(request.user, case_id)
     try:
-        result = month_books.confirm(request.user, case, period, body)
+        result = month_hub.confirm(request.user, case_id, period, key, body)
     except month_books.MappingChanged:
         raise Problem(409, 'mapping_changed', 'The account mapping changed. Review the latest mapping before confirming.') from None
     return dict(mapping_id=result.pk)
