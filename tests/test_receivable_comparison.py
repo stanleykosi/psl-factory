@@ -201,14 +201,14 @@ class DebtComparison(reports.LedgerReportCase):
         self.client.force_login(self.member)
         result=self.generate('receivables')
         control=next(f for f in result['figures'] if f['key']=='ledger')
-        self.assertIn('GL rows 5, 6 for repeated amounts',control['trace'][0])
-        self.assertIn('GL row 7 for different dates or combined entries',control['trace'][0])
+        self.assertIn('GL rows GL!5, GL!6 for repeated amounts',control['trace'][0])
+        self.assertIn('GL row GL!7 for different dates or combined entries',control['trace'][0])
         url=self.base+'/edition/'+str(result['id'])+'/explain'
         answer=self.post(url,question='Which bill references are missing?').json()['answer']
         self.assertIn('Verify the bill references separately.',answer)
         self.assertNotIn('All listed checks pass',answer)
         summary=self.post(url,question='Report summary').json()['answer']
-        self.assertIn('GL rows 5, 6 for repeated amounts',summary)
+        self.assertIn('GL rows GL!5, GL!6 for repeated amounts',summary)
         self.assertEqual(summary.count('cannot prove which bill was paid'),1)
         self.assertIn('2 unmatched in the schedule and 2 in the books',control['trace'][0])
         book=self.review(result)

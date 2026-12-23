@@ -94,10 +94,16 @@ def vault(row, *, legacy=False):
     # Domain-separated keys bind the encrypted bundle to its original home and grant.
     context = f'{row.home_id}:{row.generation}'
     keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS) if legacy else token_roots()
+    salt = 'psl.intuit.token-vault.v1' if legacy else 'psl.intuit.token-vault.v2'
+    if not keys and not legacy and settings.ENVIRONMENT != 'production':
+        # Non-production sandbox/test environments without PSL_QBO_TOKEN_KEY use an
+        # isolated development salt; production always fails closed in token_roots()/ready().
+        keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+        salt = 'psl.intuit.token-vault.v2-dev-sandbox'
     if not keys:
         raise ValidationError('The dedicated QuickBooks vault key is unavailable.')
     return MultiFernet([Fernet(base64.urlsafe_b64encode(salted_hmac(
-        'psl.intuit.token-vault.v1' if legacy else 'psl.intuit.token-vault.v2', context, secret=key, algorithm='sha256').digest())) for key in keys])
+        salt, context, secret=key, algorithm='sha256').digest())) for key in keys])
 
 
 def unseal(row):
