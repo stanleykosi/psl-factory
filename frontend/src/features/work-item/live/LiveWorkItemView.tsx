@@ -183,6 +183,7 @@ export const plainBlocker = (text: string): string => {
 /** Hold sentences the line's engine words for itself, said the way a person would (never a raw hold code). */
 const HOLD_WORDS: Record<string, string> = {
   'Current configured supplied evidence required': 'Chidi needs a current, checked source for this month before the line can move on.',
+  'Current configured intake evidence required': 'The records this started from are missing or too old, so they have to be read again.',
 };
 /** A finished line is not stuck: its hold text is never shown once the work is verified (Done). */
 const showsBlocker = <T extends { blocker: string | null; state: string }>(item: T): item is T & { blocker: string } => !!item.blocker && item.state !== 'verified';
