@@ -1,12 +1,12 @@
 """Source-backed meetings, retrospectives and project commitments."""
-from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404
 
 from apps.core import client_project_people
+from apps.identity.factory_access import eligible_people
 from apps.core.evidence_access import public_evidence
 from apps.core.views import accessible_case
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import effective_actions, require
 from apps.pmo import meetings
 from apps.pmo.models import ActionItem, Meeting, MeetingActionLink, MeetingVersion
 
@@ -51,8 +51,7 @@ def public_ids(case, ids, *, kind=None):
 
 
 def people(case, action):
-    return get_user_model().objects.filter(is_active=True, grant__case=case, grant__active=True, grant__action=action
-                                           ).order_by('username', 'pk').distinct()
+    return eligible_people(case, action).order_by('username', 'pk')
 
 
 def choices(rows):
@@ -70,7 +69,7 @@ def visible_meetings(case):
 }), query={'kind': KIND, 'page': PAGE}, summary='Browse current meetings and retrospectives with available authoring controls')
 def collection(http, case_id):
     case = workspace(http.user, case_id)
-    grants = {action for _, action in active_case_grants(http.user, [case.pk])}
+    grants = effective_actions(http.user, case, ('meeting.record', 'action.manage'))
     rows = visible_meetings(case).order_by('-current__occurred_at', '-pk')
     kind = http.GET.get('kind')
     if kind is not None:
@@ -90,7 +89,7 @@ def collection(http, case_id):
           summary='Read selectable meeting participants, action owners and public proof')
 def options(http, case_id):
     case = workspace(http.user, case_id)
-    grants = {action for _, action in active_case_grants(http.user, [case.pk])}
+    grants = effective_actions(http.user, case, ('meeting.record', 'action.manage'))
     if not {'meeting.record', 'action.manage'}.intersection(grants):
         raise Problem(403, 'forbidden', 'Meeting or action recording authority is required.')
     number = page_number(http)

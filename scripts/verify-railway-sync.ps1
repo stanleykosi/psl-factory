@@ -46,11 +46,35 @@ $serverFiles = @(
 )
 $worker = Get-SourceDigest ($serverFiles + 'deploy/worker/Dockerfile')
 $api = Get-SourceDigest ($serverFiles + @('Dockerfile','scripts/railway-entrypoint.sh','scripts/run_migrations.py'))
-$client = Get-SourceDigest @('frontend/src','frontend/next.config.ts','frontend/package.json','frontend/package-lock.json') -Client
+$client = Get-SourceDigest @('frontend/src','frontend/scripts','frontend/public','frontend/tsconfig.json','frontend/next.config.ts','frontend/package.json','frontend/package-lock.json') -Client
 $backendProbe = @'
 cd /app && python - <<'PY'
 from pathlib import Path
 from hashlib import sha1, sha256
+from importlib.metadata import distributions
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+import os
+
+if (os.getuid(), os.getgid()) != (10001, 10001) or not os.access('.runtime', os.W_OK | os.X_OK):
+    raise SystemExit('Unexpected runtime identity or volume permissions')
+pins = {}
+for manifest in ('requirements.lock', 'requirements.deploy.txt'):
+    for line in Path(manifest).read_text().splitlines():
+        line = line.partition('#')[0].strip()
+        if not line:
+            continue
+        req = Requirement(line)
+        name = canonicalize_name(req.name)
+        specs = list(req.specifier)
+        if (name in pins or len(specs) != 1 or specs[0].operator != '==' or '*' in specs[0].version
+                or req.marker or req.extras):
+            raise SystemExit('Invalid deployment pin')
+        pins[name] = specs[0].version
+installed = sorted((canonicalize_name(d.name), d.version) for d in distributions()
+                   if canonicalize_name(d.name) != 'pip')
+if sorted(pins.items()) != installed:
+    raise SystemExit('Installed dependency inventory differs from deployment manifests')
 files = [p for root in ('apps','adapters','config','contracts','fixtures','reference')
          for p in Path(root).rglob('*') if p.is_file() and '__pycache__' not in p.parts]
 files += list(map(Path, ('requirements.lock','requirements.deploy.txt','SOURCE-MANIFEST.json','manage.py','railway-worker.sh')))
@@ -67,15 +91,34 @@ $frontendProbe = @'
 cd /app && node --input-type=module <<'JS'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-const files = ['next.config.ts','package.json','package-lock.json']
+const files = ['next.config.ts','tsconfig.json','package.json','package-lock.json']
+const json = path => JSON.parse(readFileSync(path, 'utf8'))
+const lock = json('package-lock.json').packages
+for (const [name, version] of Object.entries(json('package.json').dependencies)) {
+  const key = 'node_modules/'+name
+  if (lock[''].dependencies[name] !== version || lock[key]?.version !== version ||
+      json(key+'/package.json').version !== version) throw Error('Frontend dependency mismatch: '+name)
+}
+const hash = createHash('sha256')
+for (const path of ['.next/BUILD_ID','.next/build-manifest.json','.next/routes-manifest.json',
+                    '.next/server/app-paths-manifest.json']) {
+  const bytes = readFileSync(path)
+  if (!bytes.length) throw Error('Empty Next.js build artifact')
+  if (path.endsWith('.json')) JSON.parse(bytes.toString())
+  hash.update(path).update(bytes)
+}
+console.log('BUILD', hash.digest('hex'))
 function walk(dir) {
   for (const item of readdirSync(dir,{withFileTypes:true})) {
     const path = dir+'/'+item.name
+    if (path === 'public/voice-en-v1') continue // Optional prebuild output
     if (item.isDirectory()) walk(path)
     else if (item.isFile()) files.push(path)
   }
 }
 walk('src')
+walk('scripts')
+walk('public')
 const rows = files.map(path => {
   const bytes = readFileSync(path)
   return path+' '+createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')
@@ -105,11 +148,13 @@ $results = foreach ($item in $before) {
     $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($probe.Replace("`r","")+"`n"))
     $response = railway ssh -s $item.id -e $item.environment "echo $encoded | base64 -d | sh"
     $ok = $LASTEXITCODE -eq 0 -and ($response -contains "SOURCE $expected")
-    [pscustomobject]@{service=$item.name;deployment=$item.deployment;matched=$ok}
+    $build = if ($web) { $response | Where-Object { $_ -cmatch '^BUILD [a-f0-9]{64}$' } }
+    if ($web -and !$build) { $ok = $false }
+    [pscustomobject]@{service=$item.name;deployment=$item.deployment;matched=$ok;build=$build}
 }
 $results | Sort-Object service | Format-Table | Out-Host
 if ($results.Count -ne $before.Count -or $results.matched -contains $false) { throw 'At least one service differs or could not be inspected' }
 $after = @(Get-ReleaseServices)
 if (Compare-Object $before $after -Property id,deployment) { throw 'Deployments changed during verification' }
 if (!$InspectRevision -and (Get-ReleaseHead) -ne $revision) { throw 'Main moved during verification' }
-Write-Host "Verified $($results.Count) service source trees at $revision"
+Write-Host "Verified $($results.Count) service source trees and dependency manifests at $revision"

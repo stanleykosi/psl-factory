@@ -84,6 +84,30 @@ class FactoryWakeRaceTests(TransactionTestCase):
         self.assertEqual((work.status, job.status), ('cancelled', 'finished'))
         self.assertFalse(HumanTask.objects.filter(case=work.case, status='open', factory_key__startswith=f'factory:{work.pk}:').exists())
 
+    def test_expired_cancellation_observer_remains_claimable(self):
+        from apps.workflows import factory
+        from apps.workflows.models import FactoryProgress
+        from unittest.mock import patch
+        data = fixture()
+        work, actor = data['work'], data['actor']
+        factory.claim(work.pk)
+        factory.manage(actor, work.pk, work.revision, 'cancel')
+        work.refresh_from_db()
+        work.lease_until = timezone.now() - timedelta(seconds=1)
+        work.save(update_fields=['lease_until'])
+        with patch.object(timezone, 'now', return_value=timezone.now()) as clock:
+            def expire(execute, sql, params, many, context):
+                if 'FROM "workflows_factorywork"' in sql and 'FOR UPDATE' in sql:
+                    clock.return_value += factory_progress.LEASE
+                return execute(sql, params, many, context)
+            with connection.execute_wrapper(expire):
+                factory_progress.run_once(work_id=work.pk)
+            observer = FactoryProgress.objects.get(work=work)
+            self.assertEqual(observer.status, 'queued')
+            factory_progress.run_once(work_id=work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'cancelled')
+
     def test_stop_survives_worker_crash_and_settles_after_lease_expiry(self):
         from apps.workflows import factory
         data = fixture()

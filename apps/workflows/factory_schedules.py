@@ -225,7 +225,7 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
 
 
 @transaction.atomic
-def confirm_maps(actor,work_id):
+def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapping_id,source_version,review_fingerprint):
     """Finance confirms the account maps (and the mapping drawn with them) where the hold is, through month_books.confirm: the same
     authority-checked review as the monthly page. The review changes the mapping's snapshot, so the work is pointed at the mapping drawn
     again, with the same income detail, and wakes. Refused in words when this person may not record the review."""
@@ -233,12 +233,24 @@ def confirm_maps(actor,work_id):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.start',DEFINITION)
+    w.case = lock_case(actor, w.case_id, 'factory.start')
+    stale = 'STALE_VERSION: The schedule or mapping changed. Refresh before confirming.'
+    if (any(type(value) is not int for value in (work_revision, case_revision, source_head_id, mapping_id, source_version))
+            or (work_revision, case_revision, source_head_id) != (w.revision, w.case.revision, w.source_head_id)):
+        raise ValidationError(stale)
+    if w.cancel_requested or w.status in {'verified', 'cancelled', 'followup_needed', 'waiting_effect'}:
+        raise ValidationError('CONFLICT: Refresh active schedule work')
+    settled(w)
     data,_,parent,_=source(w,actor,False)
     if data['kind']!='income' or not parent:raise ValidationError('This schedule has no account mapping to confirm.')
+    reviewed = dict(mapping_id=mapping_id, source_version=source_version, review_fingerprint=review_fingerprint)
+    current = FinanceRun.objects.filter(case=w.case, kind='mapping', result__period=parent.result['period']).order_by('-pk').first()
+    if not current or current.pk != parent.pk or reviewed != month_books.mapping_review(current):
+        raise ValidationError(stale)
     if not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):raise ValidationError('The account maps are already confirmed.')
-    try:made=month_books.confirm(actor,w.case,parent.result['period'],month_books.mapping_review(parent))
+    try:made=month_books.confirm(actor,w.case,parent.result['period'],reviewed)
     except month_books.MappingChanged:
-        raise ValidationError('The account mapping changed. Refresh the schedule and confirm again.') from None
+        raise ValidationError(stale) from None
     except PermissionDenied as exc:
         raise ValidationError('The review of the account maps must come from someone other than who set them.' if 'different reviewer' in str(exc) else
                                'You may not record the review of the account maps. Ask the Finance Lead.') from None
@@ -247,8 +259,7 @@ def confirm_maps(actor,work_id):
     if made.pk!=parent.pk:
         # Like a correction, but the new head is the work's own intake again (the person who started it holds factory.start, not factory.manage)
         c=lock_case(actor,w.case_id,'evidence.add',w.case.revision);w.case=c
-        if w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active schedule work')
-        settled(w);before=w.source_head_id
+        before=w.source_head_id
         w.source_head=capture(actor,c,dict(data,parent_id=made.pk),'factory.schedules_intake');w.status='ready';w.finding='';w.revision+=1;w.save()
         event(actor,c,'factory.schedules_corrected',work=w.pk,previous=before,current=w.source_head_id,reason='The account maps were confirmed, so the schedule is drawn again on the confirmed mapping.')
         from .factory_progress import wake_waiting

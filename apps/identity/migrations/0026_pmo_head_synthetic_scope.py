@@ -37,6 +37,17 @@ CREATE TRIGGER psl_pmo_head_tenant BEFORE UPDATE OF tenant, synthetic ON core_ca
 """
 
 OLD_GUARD = """
+LOCK TABLE core_case, identity_staffmembership IN SHARE ROW EXCLUSIVE MODE;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT c.tenant FROM identity_staffmembership m JOIN core_case c ON c.id=m.case_id
+        WHERE m.active AND m.role='pmo-lead' AND m.mode='lead'
+        GROUP BY c.tenant HAVING count(DISTINCT m.user_id)>1
+    ) THEN
+        RAISE EXCEPTION 'Reconcile operational and synthetic PMO heads before restoring tenant-wide uniqueness';
+    END IF;
+END $$;
 DROP TRIGGER psl_pmo_head_tenant ON core_case;
 CREATE OR REPLACE FUNCTION psl_pmo_head_tenant_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

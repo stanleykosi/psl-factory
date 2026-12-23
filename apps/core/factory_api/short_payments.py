@@ -1,16 +1,16 @@
 """Scoped human treatment of a short payment with unchanged debt."""
 
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
+from apps.identity.factory_access import eligible_people
 from apps.core.evidence_access import public_evidence
 from apps.core.services import lock_case
 from apps.core.views import accessible_case
 from apps.documents.contracts import digest
 from apps.finance import cash, corrections, short_payments as native
 from apps.finance.rules import number
-from apps.identity.services import active_case_grants
+from apps.identity.services import can
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.short_payment_validators import COMPONENT, TREATMENTS, VALUE
 
@@ -40,9 +40,8 @@ def detail(request, case_id, issue_id):
     pending = corrections.unresolved(issue)
     payments = cash.allocations(issue=issue).select_related('lot__receipt', 'lot__successor').order_by('-pk')[:50]
     setup = None
-    if (case.pk, 'policy.configure') in active_case_grants(actor, [case.pk], actions=['policy.configure']):
-        users = get_user_model().objects.filter(is_active=True, grant__case=case, grant__active=True,
-                                                grant__action='finance.short_payment.decide').order_by('pk')[:50]
+    if can(actor, case, 'policy.configure'):
+        users = eligible_people(case, 'finance.short_payment.decide').order_by('pk')[:50]
         proofs = public_evidence(case.evidence.filter(kind='policy_decision')).only('kind', 'version').order_by('-pk')[:25]
         setup = {'reviewers': [{'id': user.pk, 'label': user.get_full_name() or user.username} for user in users],
                  'evidence': proof_rows(proofs)}

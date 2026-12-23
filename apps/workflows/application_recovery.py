@@ -22,14 +22,18 @@ from .application_recovery_models import ApplicationRecoveryPlan as Plan, Applic
 PLAN = obj({k: REF for k in ['source_ref', 'target_ref', 'key_ref']})
 
 
-def access(actor, case, action='read', locked=False):
+def access(actor, case, action='read', locked=False, *, plan=None):
     if locked:
-        # Serialize plan changes on the recovery workspace only. The exported
-        # snapshot checks the approved case list again before pg_dump.
+        # Reviews are appended under the workspace lock. Acquire every participant's
+        # grants first, including independent reviewers checked later in this transaction.
         Case.objects.select_for_update().get(pk=case.pk)
-        list(get_user_model().objects.select_for_update().filter(pk=actor.pk))
-        list(Grant.objects.select_for_update().filter(user=actor).filter(
+        principals = {actor.pk}
+        if plan is not None:
+            reviews = Review.objects.filter(plan=plan).order_by('phase', '-pk').distinct('phase')
+            principals.update(reviews.values_list('actor_id', flat=True))
+        list(Grant.objects.select_for_update().filter(user_id__in=principals).filter(
             Q(case=case) | Q(action='recovery.database')).order_by('pk'))
+        list(get_user_model().objects.select_for_update().filter(pk__in=principals).order_by('pk'))
         actor.refresh_from_db()
     require(actor, case, 'case.read')
     require(actor, case, 'recovery.' + action)
@@ -143,7 +147,7 @@ def authorization(plan):
     if timezone.now() >= last.created_at + timedelta(seconds=v['authorization_valid_seconds']):
         raise ValidationError('Independent native recovery authorization has expired')
     reviewer = get_user_model().objects.get(pk=last.actor_id)
-    access(reviewer, plan.case, 'review', locked=True)
+    access(reviewer, plan.case, 'review')
     principal(reviewer, plan, 'review', v)
     return {**current, 'authorization_review': last.pk}
 
@@ -151,7 +155,7 @@ def authorization(plan):
 @transaction.atomic
 def reserve(actor, case_id, plan_id, kind):
     p = Plan.objects.select_related('case').get(pk=plan_id, case_id=case_id)
-    case_ids = access(actor, p.case, 'operate', locked=True)
+    case_ids = access(actor, p.case, 'operate', locked=True, plan=p)
     _, v = rules(p)
     principal(actor, p, 'operate', v)
     selected = authorization(p)
@@ -214,7 +218,7 @@ def _owned(job_id, fence):
 
 
 def _authorize_effect(job):
-    ids = access(job.actor, job.plan.case, 'operate', locked=True)
+    ids = access(job.actor, job.plan.case, 'operate', locked=True, plan=job.plan)
     _, rules_now = rules(job.plan)
     principal(job.actor, job.plan, 'operate', rules_now)
     if authorization(job.plan) != job.intent['pin'] or rules_now != job.intent['rules']:
@@ -280,7 +284,7 @@ def finish(job, receipt):
 @transaction.atomic
 def report(actor, case_id, plan_id):
     p = Plan.objects.select_related('case').get(pk=plan_id, case_id=case_id)
-    access(actor, p.case, 'read', locked=True)
+    access(actor, p.case, 'read', locked=True, plan=p)
     result = {'scope': 'native_database_managed_attachments_isolated_only', 'plan': p.pk,
               'production_activation': False, 'external_repositories_included': False,
               'live_authority_restored': False, 'authorization_current': False,
@@ -306,7 +310,7 @@ def report(actor, case_id, plan_id):
             expected = {**pin(p), 'recovery_receipt_sha256': native.digest(recovered.receipt)}
             if human and human.decision == 'approve' and human.pin == expected:
                 _, v = rules(p)
-                access(human.actor, p.case, 'review', locked=True)
+                access(human.actor, p.case, 'review')
                 principal(human.actor, p, 'review', v)
                 result['human_recovery_review_current'] = True
         except (ValidationError, PermissionDenied):

@@ -79,6 +79,15 @@ class StaffRoleSyncTests(CostingSetupThroughTeamRolesTests):
         self.assertIn(trigger, seen)
         self.assertEqual(seen, sorted(seen))
 
+    def test_database_failure_is_audited_after_rollback_without_exception_text(self):
+        from django.db import OperationalError
+        with patch.object(role_sync, 'sync', side_effect=OperationalError('private-database-detail')):
+            role_sync.sync_safely(self.home)
+        failure = Audit.objects.get(case=self.home, action=role_sync.FAILED)
+        self.assertEqual(failure.data['failure_category'], 'database')
+        self.assertEqual(failure.data['retry_status'], 'pending')
+        self.assertNotIn('private-database-detail', str(failure.data))
+
     def test_a_sync_with_nothing_to_change_writes_nothing(self):
         config, _ = in_force(self.home)
         self.assertIsNone(role_sync.sync(self.home))

@@ -8,7 +8,7 @@ from apps.core.views import accessible_case
 from apps.finance import payroll_identity as native
 from apps.finance.hrfinance_models import HRReadSnapshot
 from apps.finance.payroll_models import PayrollInput
-from apps.identity.services import active_case_grants
+from apps.identity.services import effective_actions
 
 from .http import BOOLEAN, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
 
@@ -21,7 +21,8 @@ COMPARISON = obj({'id': ID, 'result': RESULT,
 
 def workspace(actor, case_id):
     case = accessible_case(actor, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
+    grants = effective_actions(actor, case, ('payroll.read', 'hrfinance.read', 'payroll.private.read',
+        'evidence.add', 'payroll.capture', 'hrfinance.capture', 'payroll.hr_correction'))
     if not grants.intersection({'payroll.read', 'hrfinance.read'}):
         raise PermissionDenied
     return case, grants

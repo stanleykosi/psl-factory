@@ -261,7 +261,8 @@ def finance_lead_membership(actor, case):
 
 
 def finance_lead_self_review(actor, case, preparers, independent=True, refusal='A different Finance reviewer is required'):
-    """19 Dec 2026 (design engineer, PSL to confirm): the current Finance Lead may review and approve Finance work she prepared,
+    """H-01, signed off by PSL management on 22 Dec 2026 until a second Finance person joins.
+    The current Finance Lead may review and approve Finance work she prepared,
     confirmed or verified herself.
 
     `preparers` are the people the line's different-person rule keeps out of the review and `independent` is whether that rule
@@ -515,3 +516,57 @@ def project_actions(actor, case):
     if leads(actor).filter(case=case, role='pmo-lead').exists():
         actions.add('team.actions.read')
     return actions
+
+
+def eligible_people(case, action, only=None):
+    """Inverse permission query for the listed selectors, before ordering and pagination.
+
+    Read each named-reader policy once for this project. A PM nomination still
+    needs both the role membership and the stored project grant.
+    """
+    from django.contrib.auth import get_user_model
+    from django.core.exceptions import ValidationError
+    from apps.policy import bu_validators, payroll_validators, role_assignments
+    from apps.policy.services import reference_values, resolve
+    from .models import Grant
+    from .pm_projects import within
+
+    if action not in {'case.read', 'meeting.participate', 'action.own', 'issue.own', 'finance.short_payment.decide',
+                      'finance.reminder.send', 'finance.reminder.confirm', 'document.receive:group'}:
+        raise ValueError('Unsupported people selector')
+    users = get_user_model().objects.filter(is_active=True)
+    if only is not None:
+        users = users.filter(pk__in=only)
+    stored = Grant.objects.filter(case=case, action=action, active=True, user_id=OuterRef('pk'))
+    if case.kind != 'project':
+        return users.filter(Exists(stored))
+
+    history = StaffMembership.objects.filter(user_id=OuterRef('pk'))
+    current = history.filter(active=True, case__kind='project', case__tenant=case.tenant,
+                             case__synthetic=case.synthetic)
+    local = current.filter(case_id=case.pk)
+    legacy = ~Q(Exists(history)) | Q(Exists(local.filter(role__in=('admin', 'cto', 'ceo'))))
+    lead_roles = [role for role, actions in LEAD_ACTIONS.items() if action in actions]
+    departments = [role for role, actions in DEPARTMENT_READS.items() if action in actions]
+    across = set(DEPARTMENT_LEADS).intersection(lead_roles + departments)
+    standalone = [name for name, allowed in (('ceo', CEO_ACTIONS), ('cto', CTO_ACTIONS)) if action in allowed]
+    roles = (Q(role__in=across, mode='lead') | Q(role__in=standalone, mode='standalone')
+             | Q(case=case, role__in=lead_roles, mode='lead') | Q(case=case, role__in=departments))
+
+    def records(component):
+        try:
+            result = resolve(component, case)
+            return reference_values(result.configuration) if result.status == 'ACTIVE' else []
+        except (ValidationError, PermissionDenied):
+            return []
+
+    for component, readers in ((payroll_validators.ACCESS, ('hr', 'ceo')),
+                               (bu_validators.SOURCE, ('finance-lead', 'ceo'))):
+        values = records(component) if action == 'case.read' else []
+        if values:
+            roles |= Q(role__in=readers, user_id__in=values[0].get('reader_ids', []))
+    assignments = records(role_assignments.COMPONENT) if within([action]) else []
+    nominees = {role_assignments.principal_id(row['user_id']) for row in assignments if row['role'] == 'PM'}
+    managers = [pk for pk in nominees if role_assignments.eligibility(case, assignments, pk)['eligible_role_bundle']]
+    managed = current.filter(role='pmo-lead', mode='member', user_id__in=managers)
+    return users.filter(Q(Exists(current.filter(roles))) | (Q(Exists(stored)) & (legacy | Q(Exists(managed)))))

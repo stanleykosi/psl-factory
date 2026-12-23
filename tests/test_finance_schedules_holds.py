@@ -177,22 +177,53 @@ class SchedulesLineTests(TestCase):
         self.assertEqual(read['confirm']['label'], 'Confirm the account maps for October 2026')
         self.assertFalse(read['confirm']['can'])   # no reviewer is named yet: said in words, no button
         self.assertTrue(read['confirm']['why'])
-        refused = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        refused = self.client.post(api + '/schedule-maps/confirmation', read['confirm']['review'], content_type='application/json')
         self.assertEqual(refused.status_code, 422, refused.content[:300])
         self.assertIn('You may not record the review of the account maps', refused.content.decode())
         self.review_rules(self.lead)   # now the Finance Lead is the named reviewer
         read = self.client.get(api + '/schedules-stations').json()
         self.assertTrue(read['confirm']['can'])
         self.assertFalse(any('account maps' in f['text'] for f in read['fixes']), read['fixes'])   # the button replaces that line
-        done = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
+        done = self.client.post(api + '/schedule-maps/confirmation', read['confirm']['review'], content_type='application/json')
         self.assertEqual(done.status_code, 201, done.content[:400])
         work.refresh_from_db()
         run = FinanceRun.objects.get(pk=json.loads(work.source_head.body)['parent_id'])
         self.assertFalse(month_books.maps_unreviewed(self.case))
         self.assertNotIn('Current Finance rule review missing: ' + month_books.MAPS, self.findings(run))
         self.assertIsNone(self.client.get(api + '/schedules-stations').json()['confirm'])
-        again = self.client.post(api + '/schedule-maps/confirmation', {}, content_type='application/json')
-        self.assertEqual(again.status_code, 422)
+        again = self.client.post(api + '/schedule-maps/confirmation', read['confirm']['review'], content_type='application/json')
+        self.assertEqual(again.status_code, 409)
+
+    def test_schedule_confirmation_pins_the_rendered_mapping(self):
+        work, api = self.started_unreviewed()
+        self.review_rules(self.lead)
+        review = self.client.get(api + '/schedules-stations').json()['confirm']['review']
+        url = api + '/schedule-maps/confirmation'
+        self.assertEqual(self.client.post(url, {}, content_type='application/json').status_code, 422)
+        for key, value in review.items():
+            with self.subTest(key=key):
+                stale = dict(review, **{key: '0' * 64 if isinstance(value, str) else value + 1})
+                self.assertEqual(self.client.post(url, stale, content_type='application/json').status_code, 409)
+        self.assertTrue(month_books.maps_unreviewed(self.case))
+
+    def test_replaced_schedule_source_rejects_an_old_confirmation_before_review(self):
+        work, api = self.started_unreviewed()
+        self.review_rules(self.lead)
+        review = self.client.get(api + '/schedules-stations').json()['confirm']['review']
+        work.refresh_from_db()
+        data = json.loads(work.source_head.body)
+        original = FinanceRun.objects.get(pk=review['mapping_id'])
+        replacement = month_books.confirm(self.lead, work.case, original.result['period'], month_books.mapping_review(original))
+        self.assertNotEqual(original.pk, replacement.pk)
+        data['parent_id'] = replacement.pk
+        successor = factory_schedules.capture(work.actor, work.case, data, 'factory.schedules_source')
+        work.source_head = successor
+        work.revision += 1
+        work.save(update_fields=['source_head', 'revision'])
+        result = self.client.post(api + '/schedule-maps/confirmation', review, content_type='application/json')
+        self.assertEqual(result.status_code, 409)
+        work.refresh_from_db()
+        self.assertEqual(work.source_head_id, successor.pk)
 
     def test_the_page_names_the_accounts_that_are_not_placed_and_each_row_in_words(self):
         work, api = self.started_unreviewed()

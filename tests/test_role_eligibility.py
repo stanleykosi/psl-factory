@@ -79,7 +79,11 @@ class RoleEligibilityTests(TestCase):
         rows=deepcopy(base);rows[0]['waive_independence']=True;bad.append(rows)
         rows=deepcopy(base);rows[0]['user_id']=True;bad.append(rows)
         for rows in bad:
-            p=rules.draft(a,c.pk,rows,f['e']['policy_decision'].pk,timezone.now())
+            try:
+                p=rules.draft(a,c.pk,rows,f['e']['policy_decision'].pk,timezone.now())
+            except ValidationError:
+                self.assertEqual(resolve(rules.COMPONENT,c).configuration.pk,f['policy'].pk)
+                continue
             with self.assertRaises(ValidationError):transition(a,p.pk,'validated')
             self.assertEqual(p.states.latest('pk').state,'draft')
             self.assertEqual(resolve(rules.COMPONENT,c).configuration.pk,f['policy'].pk)

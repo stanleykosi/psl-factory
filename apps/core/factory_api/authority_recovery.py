@@ -7,7 +7,7 @@ from apps.agents.authority_recovery import investigate_recovery
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.views import accessible_case
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import effective_actions, require
 from apps.pmo import recoveries
 from apps.pmo.models import AuthorityRecoveryRecord, AuthorityRecoveryRequest
 from apps.policy.document_validators import ROLES
@@ -48,7 +48,7 @@ def summary(row):
 def collection(request, case_id):
     actor = request.user
     case = scope(actor, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
+    grants = effective_actions(actor, case, ACTIONS.values())
     number = page_number(request)
     offset = (number - 1) * 20
     rows = list(AuthorityRecoveryRequest.objects.filter(case=case).only('outcome_id', 'adoption_id', 'created_at')

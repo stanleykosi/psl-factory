@@ -6,7 +6,7 @@ from django.db import transaction
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.finance import schedules
-from apps.identity.services import active_case_grants, can
+from apps.identity.services import can, effective_actions
 from apps.policy.services import active_component, reference_values
 from apps.workflows import factory_schedules as native
 from apps.workflows.factory_execution import can_control
@@ -103,7 +103,8 @@ def detail(request, work_id):
         last = current.reviews.order_by('-pk').first() if current else None
         stage = facts['stage']
         live = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = effective_actions(actor, work.case, ('factory.manage', 'schedules.prepare', 'schedules.report',
+            'finance.calculate', 'evidence.add', 'schedules.adjust', 'finance.adjust'))
         can_fix = live and can_control(actor, work) and {
             'factory.manage', 'schedules.prepare', 'schedules.report', 'finance.calculate', 'evidence.add',
         } <= grants

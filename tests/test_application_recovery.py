@@ -232,6 +232,38 @@ class ApplicationRecoveryPolicyTests(RecoveryFixture, TestCase):
 
 
 class NativeApplicationRecoveryTests(RecoveryFixture, TransactionTestCase):
+    def test_recovery_waits_for_support_grants_before_locking_the_shared_principal(self):
+        from apps.agents.boundary import lock_principals
+        actor, workspace = setup_case(username='recovery-principal')
+        _, support = setup_case(kind='support', username='support-principal')
+        for case in (workspace, support):
+            Grant.objects.get_or_create(user=actor, case=case, action='recovery.database')
+        Grant.objects.get_or_create(user=actor, case=workspace, action='recovery.read')
+        acquiring_grants = Event()
+
+        def observe(execute, sql, params, many, context):
+            if 'FOR UPDATE' in sql and Grant._meta.db_table in sql:
+                acquiring_grants.set()
+            return execute(sql, params, many, context)
+
+        def recover():
+            try:
+                with connection.execute_wrapper(observe), transaction.atomic():
+                    return d.access(actor, workspace, locked=True)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                Case.objects.select_for_update().get(pk=support.pk)
+                list(Grant.objects.select_for_update().filter(case=support).order_by('pk'))
+                result = pool.submit(recover)
+                self.assertTrue(acquiring_grants.wait(15))
+                # Old order held this user while waiting for our grant.
+                get_user_model().objects.select_for_update(nowait=True).get(pk=actor.pk)
+                lock_principals(support)
+            self.assertIn(str(support.pk), result.result(timeout=30))
+
     def test_archive_does_not_lock_case_writes_and_rechecks_revocation_before_confirmation(self):
         self.fixture()
         self.authorize()

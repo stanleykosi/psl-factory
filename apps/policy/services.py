@@ -6,6 +6,7 @@ import hashlib
 import json
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from apps.core.models import Evidence
 from apps.core.read_observation import is_observing, observed_value
@@ -358,8 +359,12 @@ def save_draft(actor, case_id, envelope):
 
 def require_effective_replacement(config):
     # Activation supersedes the predecessor immediately. Scheduling an initial version is safe.
-    if datetime.fromisoformat(config.envelope['effective_from']) > timezone.now():
+    now = timezone.now()
+    if datetime.fromisoformat(config.envelope['effective_from']) > now:
         raise ValidationError('Wait until the new policy takes effect before replacing the active version.')
+    end = config.envelope.get('effective_until')
+    if end and datetime.fromisoformat(end) <= now:
+        raise ValidationError('An expired policy cannot replace the active version.')
 
 
 @transaction.atomic
@@ -383,10 +388,14 @@ def transition(actor, config_id, state):
         latest = Configuration.objects.filter(case=case, component=config.component).order_by('-revision').first()
         if latest.pk != config.pk:
             raise ValidationError('Stale policy draft')
-        for other in Configuration.objects.filter(case=case, component=config.component).exclude(pk=config.pk):
-            if other.states.order_by('-pk').first().state == 'active':
-                require_effective_replacement(config)
-                PolicyState.objects.create(configuration=other, state='superseded', actor=actor)
+        last = PolicyState.objects.filter(configuration_id=OuterRef('pk')).order_by('-pk')
+        active = list(Configuration.objects.filter(case=case, component=config.component).exclude(pk=config.pk)
+                      .alias(current=Subquery(last.values('state')[:1])).filter(current='active')
+                      .order_by('pk').values_list('pk', flat=True))
+        if active:
+            require_effective_replacement(config)
+        for pk in active:
+            PolicyState.objects.create(configuration_id=pk, state='superseded', actor=actor)
     PolicyState.objects.create(configuration=config, state=state, actor=actor)
     event(actor, case, 'policy.' + state, configuration=config.pk)
     if state == 'active' and config.component == 'D05.role_principal_assignments':
@@ -489,6 +498,15 @@ def role_policy(actor, case, role):
 @transaction.atomic
 def register_reference(actor, case_id, ref, schema_ref, content, evidence_id):
     case = lock_case(actor,case_id,'policy.configure')
+    for field, value in (('ref', ref), ('schema_ref', schema_ref)):
+        limit = RegisteredReference._meta.get_field(field).max_length
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValidationError(f'{field} must be a string of at most {limit} characters.')
+    from .role_assignments import SCHEMAS, principal_id
+    if schema_ref in SCHEMAS:
+        if not isinstance(content, dict):
+            raise ValidationError('Supply a role assignment object.')
+        content = dict(content, user_id=principal_id(content.get('user_id')))
     evidence = policy_decisions(case).filter(pk=evidence_id).first()
     if not evidence or not ref.strip() or not schema_ref.startswith('schema:'):
         raise ValidationError('Reference needs a schema identifier and this case owner-decision evidence')

@@ -7,6 +7,10 @@ class Command(BaseCommand):
     def handle(self,*args,**options):
         count=0
         for _ in range(min(max(options['limit'],0),1000)):
-            if not run_report_once():break
+            result = run_report_once(detailed=True)
+            if result != 'processed':
+                if result == 'contended':
+                    self.stdout.write('Due reports are locked. Retry on the next poll.')
+                break
             count+=1
         self.stdout.write(f'Processed {count} report occurrence(s)')

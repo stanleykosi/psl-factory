@@ -9,7 +9,7 @@ from apps.core.read_budget import limit_queries
 from apps.core.read_observation import observation_scope
 from apps.core.views import accessible_case
 from apps.documents.models import PublicationReceipt
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import effective_actions, require
 from apps.pmo import change_applicability, change_deciders, change_register, change_impacts, change_signatures, changes, project_modules, standard_changes
 from apps.pmo.models import ChangeAuthorization, ChangeRequest, ChangeVersion
 from apps.policy.change_validators import REUSABLE_ROLES
@@ -172,7 +172,8 @@ def detail(request, work_id):
         version, selected = panel['version'], panel['data']
         if version.category == 'Emergency':
             raise ValidationError('Open the separate Emergency preauthorization work.')
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = effective_actions(actor, work.case, ('change.decide', 'change.authorize',
+            *(f'change.assess:{name}' for name in changes.CONTRIBUTORS)))
         authorizations = ChangeAuthorization.objects.filter(version=version).order_by('-pk')
         auth = selected['inputs']['authorization_id']
         current = version.change.current_id == version.pk

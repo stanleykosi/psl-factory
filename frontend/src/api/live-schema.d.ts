@@ -23146,6 +23146,14 @@ export interface operations {
                             label: string;
                             can: boolean;
                             why: string | null;
+                            review: {
+                                work_revision: number;
+                                case_revision: number;
+                                source_head_id: number;
+                                mapping_id: number;
+                                source_version: number;
+                                review_fingerprint: string;
+                            };
                         } | null;
                         schedules: {
                             key: string;
@@ -23584,7 +23592,14 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    work_revision: number;
+                    case_revision: number;
+                    source_head_id: number;
+                    mapping_id: number;
+                    source_version: number;
+                    review_fingerprint: string;
+                };
             };
         };
         responses: {
@@ -44849,6 +44864,14 @@ export interface operations {
                     "application/json": {
                         id: number;
                         revision: number;
+                        rollout_error: string | null;
+                        projects: {
+                            /** Format: uuid */
+                            case_id: string;
+                            /** @enum {string} */
+                            status: "applied" | "skipped" | "needs_values" | "refused";
+                            refusal: string | null;
+                        }[];
                     };
                 };
             };
@@ -45167,6 +45190,7 @@ export interface operations {
                         revision: number;
                         projects_given: number;
                         projects_refused: number;
+                        rollout_error: string | null;
                     };
                 };
             };

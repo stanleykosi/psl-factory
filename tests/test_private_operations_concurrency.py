@@ -1,4 +1,4 @@
-import os,sys,subprocess
+import os,re,sys,subprocess
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from pathlib import Path
@@ -61,7 +61,7 @@ class PrivateOperationsConcurrencyTests(TransactionTestCase):
   type(job).objects.filter(pk=job.pk).update(lease_until=timezone.now()-timedelta(seconds=1))
   af.review(f['acceptor'],f['case'].pk,f['owner_package'].pk,'acceptance','revoke','after-restore-commit',f['owner_evidence'].pk,'Retain original committed effect, withdraw current owner approval',None)
   Grant.objects.filter(case=f['case'],user=f['actor'],action='ledger.private.read').update(active=False)
-  self.assertEqual(connection.settings_dict['NAME'], 'test_' + (os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'));self.assertTrue(f['case'].synthetic)
+  self.assertRegex(connection.settings_dict['NAME'], r'^test_' + re.escape(os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl') + r'(?:_\d+)?$');self.assertTrue(f['case'].synthetic)
   env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8')
   result=subprocess.run([sys.executable,str(settings.BASE_DIR/'manage.py'),'work_operator_recovery','--limit','1'],cwd=settings.BASE_DIR,env=env,capture_output=True,text=True,timeout=90)
   self.assertEqual(result.returncode,0,result.stderr);job.refresh_from_db();self.assertEqual(job.status,'confirmed');self.assertEqual(RecoveryArtifact.objects.filter(job=job).count(),1)

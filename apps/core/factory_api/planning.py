@@ -12,7 +12,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.core.services import lock_case
-from apps.identity.services import active_case_grants, visible_cases
+from apps.identity.services import visible_cases
 from apps.pmo import planning as domain, planning_inputs, planning_sources
 from apps.pmo.models import ActionItem
 from apps.pmo.models import DeliveryDossier, DeliverySource

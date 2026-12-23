@@ -427,14 +427,20 @@ USE = {'action': {'const': 'use'}, 'revision': REVISION, 'rule_id': ID}
 
 
 @endpoint(method='POST', request={'oneOf': [obj(SAVE), obj(CONFIRM), obj(USE)]},
-          response=obj({'id': ID, 'revision': REVISION}), status=201,
+          response=obj({'id': ID, 'revision': REVISION, 'rollout_error': nullable(TEXT),
+                        'projects': array(obj({'case_id': UUID, 'status': choice('applied', 'skipped', 'needs_values', 'refused'),
+                                               'refusal': nullable(TEXT)}))}), status=201,
           summary='Change the costing rule (a new draft), confirm it as PMO Lead or Finance, or use it for PSL')
 def command(request, case_id, *, body):
     actor = request.user
     case = workspace(actor, case_id)
-    row = {'save': save, 'confirm': confirm, 'use': use}[body['action']](actor, case, body)
+    projects, error = [], None
+    if body['action'] == 'use':
+        row, projects, error = use(actor, case, body)
+    else:
+        row = {'save': save, 'confirm': confirm}[body['action']](actor, case, body)
     case.refresh_from_db(fields=['revision'])
-    return {'id': row.pk, 'revision': case.revision}
+    return {'id': row.pk, 'revision': case.revision, 'projects': projects, 'rollout_error': error}
 
 
 @transaction.atomic
@@ -528,8 +534,24 @@ def record_sample(actor, case, rule):
                                  previous.pk if previous else None)
 
 
-@transaction.atomic
 def use(actor, case, body):
+    # Commit the home and its source mutexes before taking any target locks.
+    source = _publish(actor, case, body)
+    try:
+        results = organisation_rules.apply_to_existing_projects(
+            case.tenant, case.synthetic, [COMPONENT], requested_by=actor, refresh=[COMPONENT],
+            expected_source=source.pk, include_skipped=True)
+    except (ValidationError, PermissionDenied) as exc:
+        return source, [], '; '.join(getattr(exc, 'messages', [str(exc)])) or 'Rollout refused.'
+    projects = []
+    for project, applied, needing, refusal in results:
+        status = 'refused' if refusal is not None else 'needs_values' if needing else 'applied' if applied else 'skipped'
+        projects.append({'case_id': project.pk, 'status': status, 'refusal': refusal})
+    return source, projects, None
+
+
+@transaction.atomic(durable=True)
+def _publish(actor, case, body):
     """Use for PSL: switch the confirmed rule on for the organisation; the confirmations are its recorded decision."""
     rule = current_draft(case, body['rule_id'])
     rule_set = organisation_rules.current_set(case.tenant, case.synthetic)
@@ -570,8 +592,4 @@ def use(actor, case, body):
     scopes.transition(runner, source.pk, 'validated')
     scopes.transition(runner, source.pk, 'active')
     event(actor, case, 'costing.rule_put_in_use', rule=rule.pk, source=source.pk, run_by=runner.pk)
-    # 6 Dec 2026: the organisation's rule prices every project. Projects that have priced nothing yet follow this version
-    # now; a project with priced work keeps its rule and figures (apps/policy/organisation_rules.has_own).
-    organisation_rules.apply_to_existing_projects(case.tenant, case.synthetic, [COMPONENT], requested_by=actor,
-                                                  refresh=[COMPONENT])
     return source

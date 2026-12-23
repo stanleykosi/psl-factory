@@ -12,7 +12,7 @@ from apps.core.design_views import discoverable_work
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.core.services import add_evidence, lock_case
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import effective_actions, require
 from apps.identity.factory_access import project_actions
 from apps.pmo import delivery, delivery_ui, gates, go_live_attestations, phase_evidence
 from apps.pmo.models import DeliveryDossier, DeliverySource, GateRecord, MeetingVersion
@@ -535,7 +535,7 @@ def support_receipt(http, work_id):
     document = None
     if own:
         require(actor, work.case, 'document.receive:internal')
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = effective_actions(actor, work.case, ('case.read', 'document.read'))
         supporting = []
         if {'case.read', 'document.read'} <= grants:
             binding = version.deliverydocumentbinding

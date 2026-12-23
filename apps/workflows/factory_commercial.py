@@ -116,8 +116,10 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     except (ValidationError,PermissionDenied):return ['ACT08'],'Recalculate from current reviewed rule/oracle versions'
     if row.result['status']!='known':return [],'Declared costing has unknown or invalid operands; correct the source inputs'
     if any(j.status in ['pending','unknown','leased','held'] for j in jobs):
-        publication=Publication.objects.filter(version=document(work)).first()
+        publication=Publication.objects.filter(version=document(work)).exclude(job__status='cancelled').first()
         if publication:
+            if observed_state['sent_record']:
+                return [],'Resolve the conflicting SOW delivery records before proceeding'
             if publication.factory_work_id==work.pk:
                 pending=next((j for j in jobs if j.status in ['pending','unknown']),None)
                 if pending:return ['ACT12' if pending.status=='unknown' else 'ACT11'],'Reconcile original client receipt' if pending.status=='unknown' else 'Deliver the approved client document'
@@ -155,7 +157,7 @@ def eligible(work,value,observed_state,latest,missing,stale,tasks,jobs):
     from apps.documents.controlled import validate_review
     try:validate_review(work.case,version)
     except (ValidationError,PermissionDenied):return [],'Waiting for review of the exact client document version'
-    publication=Publication.objects.filter(version=version).first()
+    publication=Publication.objects.filter(version=version).exclude(job__status='cancelled').first()
     if publication:
         if len(observed_state['receipts'])==len(publication.recipient_ids):return ['ACT13'],'Verify all native recipient receipts and source lineage'
         return [],'The native document delivery remains outstanding; use its controlled publication worker'
@@ -192,12 +194,14 @@ def act(work,choice,value,latest,missing,tasks,jobs):
         row=costing.run(work.execution_actor,case.pk,data['plan'],data['engineering_estimate'],data['security_estimate'],data['inputs'],key)
         return {'head':head.pk,'costing_run':row.pk,'cost_policy':policy.pk,'recorded_status':row.result['status'],'native_workbook_verified':False}
     row=calculation(work);revision=proposal(work);version=document(work)
-    publication=Publication.objects.filter(version=version).first() if version else None
+    publication=Publication.objects.filter(version=version).exclude(job__status='cancelled').first() if version else None
     original_dispatch=publication and any(j.publication_id==publication.pk and j.status in ['pending','unknown'] for j in jobs)
     current_document=version and row and revision and CostingBinding.objects.filter(run=row,costing_id=revision.sources['costing']).exists()
     # ACT11 also prepares a revised proposal. A historical document must not
     # intercept that command after the native costing contract has changed.
     if kind in ['ACT11','ACT12'] and version and (original_dispatch or current_document):
+        from apps.pmo.sow_sent import require_factory_mode
+        require_factory_mode(version)
         if publication:
             pending=next((j for j in jobs if j.publication_id==publication.pk and j.status in ['pending','unknown']),None)
             if not pending or publication.factory_work_id!=work.pk:raise ValidationError('Only the exact bound native publication can be dispatched by this factory work')
@@ -242,7 +246,7 @@ def verify(work,actor=None):
     costing.verify_costing(Evidence.objects.get(case=work.case,pk=revision.sources['costing']),data['plan'])
     from apps.documents.controlled import current_version,validate_review,publication_requirements
     current_version(work.case,version.pk);review=validate_review(work.case,version)
-    publication=Publication.objects.filter(version=version).first()
+    publication=Publication.objects.filter(version=version).exclude(job__status='cancelled').first()
     if not publication:
         from apps.pmo import sow_sent
         sent=sow_sent.for_version(version)
@@ -260,6 +264,8 @@ def verify(work,actor=None):
 
 def publication_scope(actor,case,version,work_id):
     """Current authority for a new dispatch; past receipts are reconciled separately."""
+    from apps.pmo.sow_sent import require_factory_mode
+    require_factory_mode(version)
     from .factory import access,profile
     work=Work.objects.select_related('actor','case').filter(pk=work_id,case=case,definition=DEFINITION).first()
     if not work:raise ValidationError('Exact commercial factory work required')
@@ -346,23 +352,9 @@ def reassess(actor,work_id,expected,reason):
     event(actor,work.case,'factory.reassessment',work=work.pk,reason=reason,spent=work.budget_used)
     return work
 
-def reconcile(actor,work_id,expected):
-    from .factory import access
-    from apps.documents.delivery import run_publication_once
-    with transaction.atomic():
-        work=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id,definition=DEFINITION)
-        access(actor,work.case,'factory.execute',DEFINITION)
-        from .factory_execution import require_control
-        require_control(actor,work)
-        if work.revision!=expected or work.lease_until and work.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh after the current worker stops')
-        job=PublicationJob.objects.filter(publication__factory_work=work).filter(Q(status='unknown') | Q(status='leased', lease_until__lte=timezone.now())).order_by('pk').first()
-        if not job:raise ValidationError('No exact uncertain factory publication to reconcile')
-        event(actor,work.case,'factory.reconciliation_requested',work=work.pk,publication_job=job.pk)
-    # Lookup is first. A missing local receipt still reaches the original native scope
-    # guard before any send; this command grants no replacement authority.
-    run_publication_once(case_id=work.case_id,job_id=job.pk)
-    from .factory import finish_reconciliation
-    return finish_reconciliation(actor, work, job)
+def reconcile(actor, work_id, expected):
+    from .factory import reconcile_publication
+    return reconcile_publication(actor, work_id, expected, DEFINITION)
 
 @transaction.atomic
 def decide(actor,work_id,expected,kind,target,verdict,evidence_id,note):

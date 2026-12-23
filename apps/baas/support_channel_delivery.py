@@ -21,15 +21,40 @@ def claim(case_id):
 def finish(pk,f,status):
  initial=d.Job.objects.get(pk=pk);Case.objects.select_for_update().get(pk=initial.claim.case_id);j=d.Job.objects.select_for_update().get(pk=pk);fence(j,f);j.status=status;j.save(update_fields=['status']);event(j.actor,j.claim.case,'agent.data.support_channel_check_'+status,job=j.pk)
 
-@transaction.atomic
-def execute(pk,f,adapter):
- initial=d.Job.objects.get(pk=pk);c=Case.objects.select_for_update().get(pk=initial.claim.case_id);lock_principals(c);j=d.Job.objects.select_for_update().select_related('claim__case','actor').get(pk=pk);fence(j,f)
- from apps.workflows.readiness import gate
- gate(c,'supportchannel')
- if j.attempts>j.intent['max_attempts']:raise ValidationError('Original channel check attempt budget exhausted')
- if d.intent(j.actor,j.claim)!=j.intent:raise ValidationError('Channel-check source/policy/principal/binding changed')
- value=adapter.verify(j);_,v=d.rules(c);d.validate_result(j.claim,value,v);fence(j,f)
- return d.Receipt.objects.create(job=j,payload=value,sha256=digest(value),binding=j.intent['binding'])
+def authorized_job(pk, token):
+    case_id = d.Job.objects.values_list('claim__case_id', flat=True).get(pk=pk)
+    case = Case.objects.select_for_update().get(pk=case_id)
+    lock_principals(case)
+    job = d.Job.objects.select_for_update(of=('self',)).select_related('claim__case', 'actor').get(pk=pk)
+    fence(job, token)
+    from apps.workflows.readiness import gate
+    gate(case, 'supportchannel')
+    if job.attempts > job.intent['max_attempts']:
+        raise ValidationError('Original channel check attempt budget exhausted')
+    if d.intent(job.actor, job.claim) != job.intent:
+        raise ValidationError('Channel-check source/policy/principal/binding changed')
+    fence(job, token)
+    return job
+
+
+def execute(pk, f, adapter):
+    with transaction.atomic():
+        job = authorized_job(pk, f)
+        if type(adapter) is not SupportChannelAdapter and not job.claim.case.synthetic:
+            raise PermissionDenied('Fault adapters are synthetic only')
+    # Authorization above covers this one exact private GET. Never hold a case,
+    # principal or job lock across the network. Recheck before accepting data.
+    fence(job, f)
+    value = adapter.verify(job)
+    with transaction.atomic():
+        job = authorized_job(pk, f)
+        _, rules = d.rules(job.claim.case)
+        d.validate_result(job.claim, value, rules)
+        fence(job, f)
+        receipt = d.Receipt.objects.create(job=job, payload=value, sha256=digest(value), binding=job.intent['binding'])
+        fence(job, f)
+        return receipt
+
 
 def run_once(case_id, adapter=None):
     adapter = adapter or SupportChannelAdapter()

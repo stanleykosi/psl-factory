@@ -9,7 +9,7 @@ from apps.core.read_budget import limit_queries
 from apps.core.models import Audit
 from apps.agents.models import CaseUpload
 from apps.documents.models import ControlledReview, PublicationJob, Version
-from apps.identity.services import active_case_grants
+from apps.identity.services import can, effective_actions
 from apps.policy.services import decision_authority
 from apps.pmo import meetings
 from apps.pmo.models import ActionItem, Meeting, MeetingActionLink
@@ -168,7 +168,8 @@ def detail(request, work_id):
     # 600: a client meeting with confirmed actions waiting for PMO Lead review needed 309 queries on 9 Dec (cap was 250).
     with limit_queries(600):
         data, notes, _ = factory_minutes.source(work, actor, False)
-        grants = {action for _, action in active_case_grants(actor, [work.case_id])}
+        grants = effective_actions(actor, work.case, ('meeting.read', 'document.read', 'document.publish',
+            'meeting.record', 'factory.manage', 'evidence.add', 'document.request_review'))
         extraction = factory_minutes.extraction(work)
         confirmation = factory_minutes.confirmation(work)
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
@@ -216,8 +217,7 @@ def action_options(request, work_id):
     work = require_line(actor, work_id, factory_minutes.DEFINITION)
     case = work.case
     data, _, _ = factory_minutes.source(work, actor)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
-    if 'meeting.record' not in grants:
+    if not can(actor, case, 'meeting.record'):
         raise PermissionDenied
     proof = public_evidence(case.evidence.all()).values('pk')
     actions = ActionItem.objects.filter(case=case, current__evidence_id__in=proof).select_related('current__owner')
