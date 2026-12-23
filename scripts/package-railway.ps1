@@ -67,4 +67,9 @@ if (-not $ArchiveOnly) {
     tar -xf $client -C $target
     if ($LASTEXITCODE -ne 0) { throw 'Could not extract frontend' }
 }
+$manifest = foreach ($service in 'api','worker','frontend') {
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $target "$service.tar")).Hash
+    "$hash  $service.tar"
+}
+Set-Content -LiteralPath (Join-Path $target 'SHA256SUMS') -Value $manifest -Encoding ascii
 Write-Output "Packaged API, worker and frontend for $commit in $target"
