@@ -218,13 +218,13 @@ def reset_password(request, *, body):
 @sensitive_variables('body')
 def preview_invitation(request, *, body):
     ip = client_ip(request)
-    _check_rate_limit('invite_ip', ip, IP_RATE_LIMIT)
+    slot = _consume('invite_ip', ip, IP_RATE_LIMIT)
     try:
         row = staff.pending(body['token'], role_required=True)
         extra = staff.additional_access(row, row.authority)
     except (PermissionDenied, ValidationError) as exc:
-        _bump_rate_limit('invite_ip', ip)
         raise Problem(422, 'invitation_unavailable', 'This invitation is unavailable.') from exc
+    _release(slot)
     workspaces = [{'name': row.case.title, 'access': teams.describe_pin(row.role_scope)}]
     workspaces.extend({'name': case.title, 'access': profile['label']} for case, profile in extra)
     return {'name': row.name, 'email': row.email, 'expires_at': row.expires_at, 'workspaces': workspaces}
@@ -236,13 +236,13 @@ def preview_invitation(request, *, body):
 @sensitive_variables('body')
 def accept_invitation(request, *, body):
     ip = client_ip(request)
-    _check_rate_limit('invite_ip', ip, IP_RATE_LIMIT)
+    slot = _consume('invite_ip', ip, IP_RATE_LIMIT)
     if body['password'] != body['confirm']:
         raise Problem(422, 'invalid_input', 'The passwords differ.')
     try:
         staff.accept(body['token'], body['password'], role_required=True)
     except PermissionDenied as exc:
-        _bump_rate_limit('invite_ip', ip)
         raise Problem(422, 'invitation_unavailable', 'This invitation is unavailable.') from exc
+    _release(slot)
     next_url = FRONTEND_SIGN_IN + ('?next=%2Fsettings%2Falerts' if body.get('review_alerts') else '')
     return {'complete': True, 'next_url': next_url}
