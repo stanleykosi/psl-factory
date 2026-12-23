@@ -141,8 +141,8 @@ def _discovered(case, period, key):
                 if str(row.payload.get('period_end', ''))[:7] == period]
         field = 'register_reference'
     elif key == 'forecast':
-        refs = [row.reference for row in ForecastScenario.objects.filter(case=case).only('reference', 'payload')
-                if (row.payload.get('months') or [''])[0] == period]
+        refs = [row.reference for row in ForecastScenario.objects.filter(case=case).select_related('evidence').only('reference', 'payload', 'evidence__source')
+                if month_forecast.period_of(row) == period]
         field = 'scenario_reference'
     else:
         return None
@@ -261,13 +261,13 @@ def candidates(case, period, key):
         from apps.finance.forecast_workbook import source_ids
         from apps.workflows.factory_forecast_sources import PROTOCOL as FORECAST
         seen = set()
-        for row in ForecastScenario.objects.filter(case=case).select_related('actor').order_by('-number', '-pk')[:30]:
-            if row.reference in seen or (row.payload.get('months') or [''])[0] != period:
+        for row in ForecastScenario.objects.filter(case=case).select_related('actor', 'evidence').order_by('-number', '-pk')[:30]:
+            if row.reference in seen or month_forecast.period_of(row) != period:
                 continue
             seen.add(row.reference)
             payload = row.payload
             ids = sorted({row.evidence_id, *source_ids(row), *(i['evidence_id'] for i in payload['openings'] + payload['items'])})
-            found.append(_choice(f'f{row.pk}', f'Forecast scenario starting {label}, version {row.number}', row.created_at, row.actor,
+            found.append(_choice(f'f{row.pk}', f'Forecast scenario starting {month_label(payload["months"][0])}, version {row.number}', row.created_at, row.actor,
                                  {'value': {'protocol': FORECAST, 'scenario_id': row.pk, 'as_of': payload['as_of'], 'months': payload['months'],
                                             'source_ids': ids, 'template_id': None, 'audience': 'internal'}}))
     elif key == 'units':

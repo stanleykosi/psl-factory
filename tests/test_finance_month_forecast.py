@@ -14,7 +14,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.core.models import Evidence
-from apps.finance import forecast, intuit_connection as oauth, month_forecast, report_ledger
+from apps.finance import forecast, intuit_connection as oauth, month_forecast, month_hub, report_ledger
 from apps.finance.models import FinanceMonthWork, ForecastRun, ForecastScenario
 from apps.finance.report_calculations import period_after, period_start
 from apps.finance.report_models import ReportLedgerReading
@@ -42,8 +42,9 @@ def account(key, number, name, kind, closing):
     return dict(id=key, name=name, number=number, unique=True, type=kind, opening=None, closing=closing, monthly=[], journal=None)
 
 
-def books(*, complete=True, savings=None):
-    return dict(period=PERIOD, lane='company', start=PERIOD + '-01', through=(CLOSED if complete else CLOSED - timedelta(days=10)).isoformat(),
+def books(*, complete=True, savings=None, period=PERIOD):
+    closed = period_start(period_after(period_start(period), 1)) - timedelta(days=1)
+    return dict(period=period, lane='company', start=period + '-01', through=(closed if complete else closed - timedelta(days=10)).isoformat(),
                 complete=complete, issues={}, counts=dict(trial=3, accounts=3), sales=[], accounts=[
                     account('1', '1010', 'Sample operating account', 'Bank', '1000.00'),
                     account('2', '1020', 'Sample savings account', 'Bank', savings),
@@ -107,8 +108,8 @@ class MonthForecastTests(TestCase):
         self.client.force_login(user or self.lead)
         return self.client.post(f'/api/v1/finance/reports/{self.case.pk}/month/{period}/hub/forecast/start', {}, content_type='application/json')
 
-    def started(self):
-        response = self.start()
+    def started(self, period=PERIOD):
+        response = self.start(period=period)
         self.assertEqual(response.status_code, 200, response.content[:500])
         return FactoryWork.objects.get(pk=response.json()['work_id'])
 
@@ -206,6 +207,32 @@ class MonthForecastTests(TestCase):
         self.assertIsNone(card['action'])
         self.assertIn('Read the books again', card['text'])
         self.assert_nothing_recorded(self.start(), 'Read the books again')
+
+    # --- which month a forecast belongs to --------------------------------------------------------------------------------------------
+
+    def test_the_next_month_offers_its_own_start_and_a_supplied_forecast_is_found_as_before(self):
+        earlier = period_after(period_start(PERIOD), -1)
+        self.read(books(period=earlier))
+        first = self.started(earlier)
+        # the draft starts in PERIOD's month, and still belongs to the month it was made on
+        scenario = ForecastScenario.objects.get()
+        self.assertEqual((scenario.payload['months'][0], month_forecast.period_of(scenario)), (PERIOD, earlier))
+        card = self.card()
+        self.assertIsNone(card.get('work_id'))
+        self.assertIn('once it has read them', card['text'])
+        self.read()
+        card = self.card()
+        self.assertEqual((card['state'], card['action']['label']), ('ready_to_start', 'Start the forecast'))
+        second = self.started()
+        self.assertNotEqual(second.pk, first.pk)
+        self.assertEqual(self.card(period=earlier)['action']['work_id'], first.pk)
+        self.assertEqual(self.card()['action']['work_id'], second.pk)
+        # the same figures supplied by a person belong to the month they start in
+        proof = evidence(self.lead, self.case, 'forecast_input', json.dumps(scenario.payload))
+        supplied = forecast.capture(self.lead, self.case.pk, 'sample-supplied', proof.pk, 'Synthetic supplied forecast', rev(self.case))
+        self.assertEqual(month_forecast.period_of(supplied), PERIOD)
+        self.assertIn(f'f{supplied.pk}', [c['ref'] for c in month_hub.candidates(self.case, PERIOD, 'forecast')])
+        self.assertNotIn(f'f{supplied.pk}', [c['ref'] for c in month_hub.candidates(self.case, earlier, 'forecast')])
 
     # --- the rows Finance adds -----------------------------------------------------------------------------------------------------------
 

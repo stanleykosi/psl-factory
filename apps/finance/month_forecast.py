@@ -196,6 +196,13 @@ def drafted(scenario):
     return month_books.made_by_chidi(scenario.evidence)
 
 
+def period_of(scenario):
+    """The monthly page a scenario belongs to. Chidi's draft starts the month after the page it was made on, so it belongs to the
+    month before its first month; a supplied forecast belongs to the month it starts in. Every month lookup uses this."""
+    first = (scenario.payload.get('months') or [''])[0]
+    return period_after(period_start(first), -1) if first and drafted(scenario) else first
+
+
 # --- months nothing is recorded for -------------------------------------------------------------------------------------------------------
 
 def unrecorded(payload):
