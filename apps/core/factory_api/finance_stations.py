@@ -409,7 +409,7 @@ def inputs_summary(payload, labels=None, accounts=None, added=(), own=False):
         'items': [{'key': i['key'], 'label': labels.get(i['key'], i['key']), 'added': i['key'] in added, 'kind': i['kind'],
                    'owner': '' if own or i['key'] in added else i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
                    'commitment': i['commitment'], 'uncertainty': i.get('uncertainty'), 'changed': sorted(i.get('was', {})),
-                   'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': i.get('why')} for i in items[:100]],
+                   'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': added[i['key']]['why'] if i['key'] in added else i.get('why')} for i in items[:100]],
         'openings': [{'account': o['account'], 'label': accounts.get(o['account'], o['account']), 'amount': o['amount'], 'observed_on': o['observed_on'], 'changed': 'was' in o,
                       'was_amount': o.get('was', {}).get('amount'), 'why': o.get('why')} for o in payload['openings']],
         'opening_total': dec_sum([o['amount'] for o in payload['openings']]) if all(o['amount'] is not None for o in payload['openings']) else None,

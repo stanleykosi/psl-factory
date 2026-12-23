@@ -264,7 +264,9 @@ class MonthForecastTests(TestCase):
         self.assertEqual(self.flows(work, 'outflow'), ['250', None, None])
         closing = self.flows(work, 'closing')
         self.assertEqual((float(closing[0]), closing[1:]), (1500 + invoice - 250, [None, None]))
-        asks = self.stations(work)['asks']
+        read = self.stations(work)
+        self.assertEqual([i['why'] for i in read['inputs']['items'] if i['added']], [rent['why']])  # the page sends it back on the next save
+        asks = read['asks']
         names = [f'{period_start(m):%B %Y}' for m in month_forecast.months(PERIOD)[1:]]
         self.assertIn(f'No money out recorded for {names[0]} and {names[1]}. Add a payment for each, or add ₦0 where you expect none.', asks)
         # nothing expected in the second month, both ways: that month is 0 and its closing known; the third stays unknown
