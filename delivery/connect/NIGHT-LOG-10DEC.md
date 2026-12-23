@@ -255,3 +255,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 23 Dec 21:48 Design engineer approved: set PSL_TRUSTED_PROXIES=100.64.0.0/10 on psl-production-api only (P64). It was not set before; the API restarted by itself (deployment 37da0ed3). To undo: remove the variable. The backend developer should confirm or narrow the range. #466 (cash forecast) deployed to production at 21:01.
 - 23 Dec 21:53 Production is back (P64). Opened #472 so browsers that saved the bad redirect recover on refresh (P65); I merge it when green. Decided: leave the ₦0 button on work 51 until #469 is live, then ask the design engineer.
 - 23 Dec 22:07 Merged #472 (requests skip saved redirects, P65) on 13 green checks.
+- 23 Dec 22:15 Reviewed and merged #469 (Schedules finish: P51, P52, P54, P61; 12 green checks). Asked the reports build to prove or rule out P66 (year so far shown as the month).
