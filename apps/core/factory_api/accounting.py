@@ -228,7 +228,7 @@ def map_source(request, case_id, source_id, *, body):
 
 
 MAPPED_ROW = obj({'account': TEXT, 'amount': nullable(AMOUNT), 'source_line': {'anyOf': [ID, TEXT, {'type': 'null'}]},
-                  'source_evidence_id': ID, 'report_line': nullable(TEXT), 'origin': TEXT})
+                  'source_evidence_id': ID, 'report_line': nullable(TEXT), 'unit': nullable(TEXT), 'origin': TEXT})
 
 
 @endpoint(response=obj({'id': ID, 'source_id': ID, 'entity': TEXT, 'period': PERIOD, 'currency': CCY,
@@ -251,7 +251,8 @@ def mapping(request, case_id, mapping_id):
         result = row.result
         selected = result['rows'][offset:offset + 101]
         rows = [{'account': item['account'], 'amount': item['amount'], 'source_line': item['source_line'],
-                 'source_evidence_id': item['source_evidence'], 'report_line': item['report_line'], 'origin': item['origin']}
+                 'source_evidence_id': item['source_evidence'], 'report_line': item['report_line'],
+                 'unit': item.get('bu') or None, 'origin': item['origin']}
                 for item in selected[:100]]
         return {'id': row.pk, 'source_id': row.source_id,
                 **{key: result[key] for key in ('entity', 'period', 'currency', 'unit', 'status', 'findings')},

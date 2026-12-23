@@ -8,6 +8,11 @@ Branch `fix/no-postings-zero`. An income or cost account with nothing posted was
 - A mapping drafted before the rule is never edited. It is not labelled, and the schedule's work page names its accounts and offers "Count these N accounts as ₦0 and confirm the mapping" (the maps confirmation endpoint, with what was listed). The press keeps the pinned review fields and mapping inspection that #462 and #464 require. The press draws the month again from the current read, refuses unless only those accounts went from no figure to 0, confirms it under the same source review check, and points the work at it, all or nothing. Without a current read (for example QuickBooks not connected) there is no button and a press records nothing.
 - Tests: `tests/test_finance_month_books.py`, `tests/test_finance_schedules_holds.py`, `frontend/tests/finance-line-stations.test.tsx`.
 
+## 23 December 2026 - Final verification polish
+
+Addressed the 22 final rescan items, including QuickBooks and tracker deadlines, shared strings, malformed streams, accounting and forecast recovery, audited worker and role retries, assistant controls, payroll access, amount precision and rollout warnings. Added the Railway ingress checks and ignored local Excel workbooks. Fixed Windows date formatting on the tested month-review path.
+
+
 ## 22 December 2026 - PSL business decisions (H-01, M3, M4)
 
 Recorded formal management sign-off for `H-01` (Finance Lead self-review stays active until a secondary Finance reviewer joins). Implemented `M3` and `M4` synthetic/operational isolation on `fix/m3-m4-synthetic-separation` with appended PostgreSQL migrations `core.0010_client_workspace_link_synthetic` and `identity.0026_pmo_head_synthetic_scope`, runtime guards and regression tests. Bumped `sqlparse` from `0.6.0` to `0.6.1` in `requirements.lock` for `CVE-2026-112307` caught by `pip-audit --strict`.

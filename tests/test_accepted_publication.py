@@ -27,6 +27,18 @@ class AcceptedPublicationTests(TestCase):
  @classmethod
  def setUpTestData(cls):
   cls.enterClassContext(endpoint());cls.f=ready()
+ def test_expiry_after_policy_evaluation_blocks_receipt(self):
+  f=self.f;v=reviewed(f);p=d.publish(f['acceptor'],f['case'].pk,v.pk);lease=claim_publication()
+  from apps.documents.delivery import check_fence
+  checks=[]
+  def expire(job,fence):
+   if checks:job.lease_until=timezone.now()-timedelta(seconds=1)
+   checks.append(fence)
+   check_fence(job,fence)
+  with patch('apps.documents.delivery.check_fence',side_effect=expire),self.assertRaisesMessage(ValidationError,'Expired publication'):
+   d.deliver(*lease)
+  self.assertFalse(PublicationReceipt.objects.filter(publication=p).exists())
+
  def test_full_separate_review_publication_and_exact_recipient_inbox(self):
   f=self.f;c=f['case'];v=draft(f)
   self.assertEqual(AgentRun.objects.count(),0)

@@ -147,6 +147,21 @@ class AccountingRecoveryTests(TestCase):
         self.assertEqual(work.budget_used,spent);self.assertEqual(Publication.objects.filter(factory_work=work).count(),1)
         self.assertEqual(list(PublicationReceipt.objects.filter(publication=job.publication).values_list('pk',flat=True)),receipts)
 
+    def test_authoritative_accounting_inbox_absence_is_held_without_redelivery(self):
+        from unittest.mock import patch
+        from adapters.publications import InternalPublicationAdapter
+        from apps.documents.models import PublicationJob
+        a, c, e, source, work, accounting, task = self.output_wait()
+        task = accounting.claim(a, task.pk, task.revision)
+        accounting.decide(a, task.pk, task.revision, 'approve', e['finance_review'].pk, 'Reviewed the output')
+        with patch.object(InternalPublicationAdapter, 'deliver', side_effect=TimeoutError) as send:
+            factory.run_until_wait(work.pk)
+            work.refresh_from_db()
+            accounting.reconcile(a, work.pk, work.revision)
+            send.assert_called_once()
+        self.assertEqual(PublicationJob.objects.get(publication__factory_work=work).status, 'held')
+        self.assertFalse(PublicationReceipt.objects.filter(publication__factory_work=work).exists())
+
     def test_missing_receipt_remains_uncertain_without_a_second_delivery(self):
         from adapters.publications import InternalPublicationAdapter
         from apps.documents.models import PublicationJob,Publication

@@ -128,7 +128,7 @@ def receipt_only_recovery(publication):
     """Recovery contract from immutable native bindings, never request payload."""
     if publication.factory_work_id and publication.factory_work.definition in {
         'pmo-escalation/v1','pmo-weekly-report/v1','pmo-leadership-report/v1','pmo-minutes/v1',
-        'finance-forecast/v1','delivery-handover/v1'}:
+        'finance-forecast/v1','finance-accounts/v1','delivery-handover/v1'}:
         return True
     if publication.factory_work_id:
         from apps.workflows.models import FactoryProgress

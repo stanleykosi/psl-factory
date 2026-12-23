@@ -25011,6 +25011,7 @@ export interface operations {
                             source_line: number | string | null;
                             source_evidence_id: number;
                             report_line: string | null;
+                            unit: string | null;
                             origin: string;
                         }[];
                         has_more_rows: boolean;

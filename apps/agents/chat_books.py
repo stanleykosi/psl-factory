@@ -399,9 +399,9 @@ def _bounds(q, previous):
     return book_periods.bounds(q, previous, _day(), period_bounds)
 
 
-def _snapshot(conversation, requests, fresh, cache_only):
+def _snapshot(conversation, requests, fresh, cache_only, *, deadline=None):
     try:
-        return books.observe(conversation, requests, fresh=fresh, cache_only=cache_only)
+        return books.observe(conversation, requests, fresh=fresh, cache_only=cache_only, deadline=deadline)
     except PermissionDenied:
         return Reply('Company-wide QuickBooks figures require a Finance Lead conversation for this organisation. '
                      'I can still check the Finance work and reports in your scope.',
@@ -842,7 +842,7 @@ def _insight(by_label):
     return lines
 
 
-def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, original='', focus=''):
+def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, original='', focus='', deadline=None):
     names = ('ProfitAndLoss', 'BalanceSheet', 'CashFlow', 'AgedReceivables', 'AgedPayables', 'TrialBalance') if (
         view == 'summary') else (view,)
     # A customer or supplier question needs the net balance and the entries behind it.
@@ -854,7 +854,7 @@ def _summarise(conversation, key, view, periods, q, fresh, cache_only, *, origin
         requests['chart'] = ('chart',)
     if view in ('AgedReceivables', 'AgedReceivableDetail'):
         requests['Invoice'] = ('count', 'Invoice')
-    result = _snapshot(conversation, requests, fresh, cache_only)
+    result = _snapshot(conversation, requests, fresh, cache_only, deadline=deadline)
     if isinstance(result, Reply):
         return result
     metrics, lines, details, lists, titles = [], [], [], [], []

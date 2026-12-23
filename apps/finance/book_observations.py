@@ -9,7 +9,7 @@ from datetime import timedelta
 import json
 from random import uniform
 from threading import Event
-from time import sleep
+from time import monotonic, sleep
 
 from cryptography.fernet import InvalidToken
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -125,17 +125,19 @@ def _count_group(company, token, names):
             {'error': 'unexpected_reply', 'reason': issues.get(key, 'missing_count')} for key in names}
 
 
-def _read_group(company, token, names, single, *, retry_errors=None, pause=None):
+def _read_group(company, token, names, single, *, retry_errors=None, pause=None, deadline=None):
     """One retry of a fixed, read-only operation after a transient transport failure."""
     interactive = single is None or single[0] not in ('files', 'company_close')
 
     def attempt():
-        if not interactive:
-            return fetch()
-        scope = qb.read_timeout.set(2)
+        if deadline is not None and monotonic() >= deadline:
+            raise TimeoutError('QuickBooks read deadline expired')
+        scope = qb.read_timeout.set(2 if interactive else qb.read_timeout.get())
+        budget = qb.read_deadline.set(deadline)
         try:
             return fetch()
         finally:
+            qb.read_deadline.reset(budget)
             qb.read_timeout.reset(scope)
 
     def fetch():
@@ -156,7 +158,10 @@ def _read_group(company, token, names, single, *, retry_errors=None, pause=None)
     if ((single is not None and single[0] in ('files', 'company_close')) or not result or len(result) != len(names)
             or not all(temporary(packet) for packet in result.values()) or (pause is not None and pause.is_set())):
         return result, False
-    sleep(uniform(0.15, 0.35))
+    delay = uniform(0.15, 0.35)
+    if deadline is not None and monotonic() + delay >= deadline:
+        return result, False
+    sleep(delay)
     # A peer read may have reported a hold during backoff. Never wait for other requests here.
     if pause is not None and pause.is_set():
         return result, False
@@ -184,7 +189,7 @@ class ReadRequired(Exception):
     """A complete answer requires the worker to contact Intuit."""
 
 
-def observe(conversation, requests, *, fresh=False, cache_only=False):
+def observe(conversation, requests, *, fresh=False, cache_only=False, deadline=None):
     """Fetch independent, bounded reads in parallel without passing the ORM or user input to threads."""
     if not requests or len(requests) > 36:
         raise ValueError('Choose a smaller accounting view.')
@@ -211,14 +216,16 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
     retried = []
     retry_errors = Counter()
     if missing:
-        token = connection.access_token(home, config, str(grant.generation))
+        if deadline is not None and monotonic() >= deadline:
+            raise TimeoutError('QuickBooks read deadline expired')
+        token = connection.access_token(home, config, str(grant.generation), deadline=deadline)
         company = config['environment'], config['realm']
         pause = Event()
         with ThreadPoolExecutor(max_workers=4) as pool:
             tasks = []
             for names, single in _groups(missing, requests):
                 codes = Counter()
-                task = pool.submit(_read_group, company, token, names, single, retry_errors=codes, pause=pause)
+                task = pool.submit(_read_group, company, token, names, single, retry_errors=codes, pause=pause, deadline=deadline)
                 tasks.append((task, codes))
             for task, codes in tasks:
                 packets, repeated = task.result()
@@ -227,6 +234,8 @@ def observe(conversation, requests, *, fresh=False, cache_only=False):
                     retry_errors.update(codes)
                 for name, packet in packets.items():
                     results[name] = dict(packet, key=keys[name], at=timezone.now().isoformat())
+    if deadline is not None and monotonic() >= deadline:
+        raise TimeoutError('QuickBooks read deadline expired')
     if access(conversation)[3] != pin:
         raise PermissionDenied
     writes = []

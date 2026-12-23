@@ -19,7 +19,7 @@ type Topic = 'report_coverage' | 'business_unit_basis' | 'staff_source_review';
 
 export function Questions({ caseId, reportId, onDenied }: { onDenied: (error: ApiError) => void; caseId: string; reportId: number }) {
   const read = useCallback(() => readQuestions(caseId, reportId), [caseId, reportId]);
-  const { state, reload } = useLoad<PayrollQuestions>(read);
+  const { state, reload } = useLoad<PayrollQuestions>(read, onDenied);
   const writes = usePayrollWrites(`${caseId}:questions:${reportId}`, reload, onDenied);
   const [topic, setTopic] = useState<string | undefined>(undefined);
   useToastWhen(writes.notice?.kind === 'success' ? writes.notice.text : null);

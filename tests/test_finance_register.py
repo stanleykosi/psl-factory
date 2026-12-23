@@ -146,7 +146,8 @@ class CompanyRegisterTests(TestCase):
 
     def test_manual_bills_payments_and_existing_references_are_preserved(self):
         self.supply('bills',self.period+'-01,A1,Other,R1,'+self.period+'-07,invoice,20,1',self.period)
-        self.supply('settlements',self.period+'-08,C1,Other,R1,receipt,5',self.period)
+        end = report_inputs.closing_date(period_start(self.period))
+        self.supply('settlements',f'{self.period}-08,C1,Other,R1,receipt,5\n{end},complete',self.period)
         data=self.selection()
         self.assertEqual(self.post(self.url_register,**data).status_code,422)
         self.assertEqual(self.post(self.url_register,**dict(data,all_recorded=False)).status_code,201)

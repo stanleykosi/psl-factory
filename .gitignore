@@ -8,6 +8,8 @@ __pycache__/
 staticfiles/
 *.log
 # Machine state and credential material never belong in source history.
+*.xlsx
+PSL_Factory_Production_QA_Logins.xlsx
 *.sqlite
 *.sqlite3
 *.dump

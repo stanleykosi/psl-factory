@@ -1,5 +1,9 @@
 # Build decisions
 
+## 23 December 2026 - Final verification polish
+
+For settlement uploads with activity, a month-end `YYYY-MM-DD,complete` row declares full coverage. A dated `none` row still declares no activity. Transactions alone leave the total unknown. Only the native inbox with recorded dispatch evidence can establish absence. Accounting can reuse standalone receipts only for the current source, policy and exact reviewed document.
+
 ## 22 December 2026 - PSL sign-off on Finance Lead self-review (H-01) and real/sample separation (M3, M4)
 
 - **H-01 (management sign-off):** PSL confirmed management sign-off for the single Finance Lead reviewing and approving her own Finance work while she is the only Finance reviewer (`self_review: true` stays recorded on each self-review). When a secondary Finance person joins later, self-approval will be locked back down. No code change to `FINANCE_LEAD_REVIEWS`.

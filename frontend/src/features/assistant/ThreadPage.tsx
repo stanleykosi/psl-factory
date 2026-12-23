@@ -116,9 +116,16 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
   const [stopping, setStopping] = useState(false);
   const stopGeneration = useCallback(async () => {
     if (stopping) return;
+    const active = conversation.messages.find(message => isWorking([message]));
+    if (!active) {
+      await reload();
+      return;
+    }
     setStopping(true);
     try {
-      const outcome = await postMessage(conversation.conversation_id, { text: '/stop', idempotency_key: crypto.randomUUID() });
+      const outcome = await postMessage(conversation.conversation_id, {
+        text: '/stop', idempotency_key: crypto.randomUUID(), turn_id: active.id, expected_claim: active.started_at ?? null,
+      });
       if (outcome.kind === 'ok' && outcome.data.message) {
         append(outcome.data.message);
         list.refresh();
@@ -129,7 +136,7 @@ function Open({ conversation, refreshFailed, gaveUp, reload, loadSources, append
     } finally {
       setStopping(false);
     }
-  }, [stopping, conversation.conversation_id, append, list, reload]);
+  }, [stopping, conversation.conversation_id, conversation.messages, append, list, reload]);
   return (
     <>
       <div className="as__center">

@@ -30,7 +30,7 @@ def sum_known(values):
 
 
 def records(batch):
-    return [r for r in batch.records if r['reference']!='none'] if batch else []
+    return [r for r in batch.records if r['reference']!='none' and not r.get('population_complete')] if batch else []
 
 
 def prior_debt(case, period, *, historical=False):
@@ -64,6 +64,8 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
     invalid = inputs.off_date_balances(active,start)
     if invalid and not historical:
         links['off_date_balances'] = invalid
+    if kind == 'receivables' and not historical and period not in inputs.settlement_coverage(active.get('settlements')):
+        links['settlement_coverage_missing'] = period
     ledger, marker = report_ledger.linkage(case,period,kind,active)
     if ledger:
         links['company_books'] = marker
@@ -191,7 +193,10 @@ class Run:
             if s in self.withheld_ledger:
                 self.coverage[s] = set()
                 continue
-            months = {r['date'][:7] for r in b.records} if b else set()
+            if s == 'settlements':
+                months = inputs.settlement_coverage(b)
+            else:
+                months = {r['date'][:7] for r in b.records} if b else set()
             self.coverage[s] = months
             if b:
                 self.no_activity[s] = {r['date'][:7] for r in b.records if r['reference']=='none'}
@@ -202,7 +207,7 @@ class Run:
                 if absent:
                     self.need(s,'Supply records or confirm no activity for '+', '.join(absent)+'.')
             elif s == 'settlements' and period not in months:
-                self.need(s, f'Supply all settlements through {period} or confirm no activity for that month.')
+                self.need(s, f'Confirm all settlements through {period} with a month-end complete row or confirm no activity.')
             elif s == 'bills' and b and not self.rows[s] and period not in self.no_activity[s]:
                 self.need(s, f'Confirm invoice coverage for {period}.')
             elif not b:

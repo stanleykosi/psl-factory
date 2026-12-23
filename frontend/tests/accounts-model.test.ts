@@ -157,7 +157,7 @@ describe('failures', () => {
 });
 
 describe('mapping words', () => {
-  const row = (source_line: number | string | null) => ({ account: 'a', amount: null, source_line, source_evidence_id: 1, report_line: null, origin: 'source' });
+  const row = (source_line: number | string | null) => ({ account: 'a', amount: null, source_line, source_evidence_id: 1, report_line: null, unit: null, origin: 'source' });
   it('pages only from a numeric last source_line', () => {
     expect(nextAfterRow([row(1), row(14)])).toBe(14);
     expect(nextAfterRow([row(1), row(null)])).toBeNull();

@@ -53,11 +53,19 @@ def token_roots():
     return keys
 
 
+def use_legacy_vault():
+    if token_roots():
+        return False
+    if settings.ENVIRONMENT != 'development':
+        raise ValidationError('Set PSL_QBO_TOKEN_KEY before storing accounting credentials.')
+    return True
+
+
 def ready(cfg):
     try:
-        keys = token_roots()
+        legacy = use_legacy_vault()
         if cfg['environment'] == 'production' and (
-                settings.DEBUG or settings.ENVIRONMENT != 'production' or not keys):
+                settings.DEBUG or settings.ENVIRONMENT != 'production' or legacy):
             return False
         url = urlsplit(cfg['redirect'])
         origin = f'{url.scheme}://{url.netloc}'
@@ -116,9 +124,7 @@ def unseal(row):
 
 
 def seal(row, tokens):
-    legacy = not token_roots()
-    if legacy and settings.ENVIRONMENT != 'development':
-        raise ValidationError('Set PSL_QBO_TOKEN_KEY before storing accounting credentials.')
+    legacy = use_legacy_vault()
     return ('' if legacy else 'v2.') + vault(row, legacy=legacy).encrypt(json.dumps(tokens).encode()).decode()
 
 
@@ -323,7 +329,7 @@ def managed_row(case, binding, *, lock=False):
     return cfg, row
 
 
-def access_token(case, binding, generation):
+def access_token(case, binding, generation, *, deadline=None):
     with transaction.atomic():
         cfg, row = managed_row(case, binding, lock=True)
         if str(row.generation) != generation:
@@ -332,7 +338,8 @@ def access_token(case, binding, generation):
         if row.access_until > timezone.now() + timedelta(seconds=60):
             return access
         try:
-            issued = provider.tokens(cfg['client'], cfg['secret'], {'grant_type': 'refresh_token', 'refresh_token': refresh})
+            issued = provider.tokens(cfg['client'], cfg['secret'],
+                                     {'grant_type': 'refresh_token', 'refresh_token': refresh}, deadline=deadline)
         except provider.ProviderError as exc:
             if exc.code != 'invalid_grant':
                 raise ValidationError('Intuit is unavailable. Check the read before trying again.') from None

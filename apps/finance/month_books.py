@@ -106,7 +106,7 @@ def checked_at(evidence):
 
 
 def label(evidence):
-    return 'Read from QuickBooks by Chidi, ' + timezone.localtime(checked_at(evidence)).strftime('%-d %b %H:%M')
+    return 'Read from QuickBooks by Chidi, ' + timezone.localtime(checked_at(evidence)).strftime('%d %b %H:%M').lstrip('0')
 
 
 def _made(case, kind, read):
