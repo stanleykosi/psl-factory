@@ -323,3 +323,4 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - **P59 One unsplit shared cost blanks every unit figure, and the split set in Setup is ignored.** Where: apps/finance/report_statements.py. In the reports build.
 - **P60 Approving a report with gaps says "You do not have permission"** when the reason is missing figures. In the reports build.
 - **P61 The Finance Lead cannot correct or replace a held schedule or asset register** (no manage action).
+- **P62 (found in review of #466, not live) A cash forecast month with nothing recorded shows ₦0.** Why: one payment in January makes February and March read ₦0 out, so their closing balances look too high. Where: apps/finance/forecast.py, calculate. What: a month with no record is unknown until Finance adds a row, or adds ₦0 to say none is expected. #466 is held until this is fixed.
