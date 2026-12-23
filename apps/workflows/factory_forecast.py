@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 from apps.core.models import Audit
 from apps.core.services import lock_case, add_evidence, event
-from apps.identity.services import require
+from apps.identity.services import can, require
 from apps.documents.contracts import digest
 from apps.documents.models import Publication, PublicationJob, PublicationReceipt
 from apps.finance import forecast, forecast_documents
@@ -40,7 +40,11 @@ def source(work, actor=None, current=True):
     if not audit or scenario.reference != work.request['scenario_reference']:
         raise ValidationError('Exact native scenario intake provenance required')
     if current:
-        for action in ['case.read', 'finance.read', 'evidence.add', 'factory.start' if audit.action == 'factory.forecast_intake' else 'factory.manage']:
+        # who may have written this intake: the starter; or, for a later source, the person who corrects sources or Finance adding rows on
+        # the forecast page (the database guard knows these two audit actions only)
+        wrote = 'factory.start' if audit.action == 'factory.forecast_intake' else (
+            'factory.manage' if can(audit.actor, work.case, 'factory.manage') else 'finance.forecast.capture')
+        for action in ['case.read', 'finance.read', 'evidence.add', wrote]:
             require(e.created_by, work.case, action)
     return scenario, value
 
