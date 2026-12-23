@@ -290,7 +290,7 @@ def count_offer(actor, case, parent, names):
     return {'label': f'Count {what} as ₦0 and confirm the mapping' + (' and account maps' if maps else ''), 'can': can_do,
             'why': None if can_do else 'Ask the Finance Lead: they can count these as ₦0 and confirm the mapping.',
             'accounts': [names.get(k) or k for k in keys], 'covers_maps': maps,
-            'fingerprint': month_books.counted_fingerprint(parent, read, keys)}
+            'fingerprint': month_books.counted_fingerprint(parent, read, keys), 'said': None}
 
 
 def maps_to_confirm(actor, case, parent, body, names):
@@ -300,13 +300,15 @@ def maps_to_confirm(actor, case, parent, body, names):
     offer = count_offer(actor, case, parent, names) if parent.kind == 'mapping' else None
     if offer:
         return offer
-    if not (month_books.maps_unreviewed(case) or month_books.unconfirmed(case, parent)):
+    latest = month_books.latest_mapping(case, parent.result['period']) or parent
+    if not (latest.pk != parent.pk or month_books.maps_unreviewed(case) or month_books.unconfirmed(case, latest)):
         return None
-    pending = month_books.rules_pending(actor, case, parent) or month_books.unconfirmed(case, parent)
+    pending = latest.pk != parent.pk or month_books.rules_pending(actor, case, latest) or month_books.unconfirmed(case, latest)
     can_do = month_books.can_confirm(actor, case) and bool(pending)
     return {'label': f'Confirm the account maps for {month}', 'can': can_do,
             'why': None if can_do else 'Only the Finance Lead, or the reviewer Finance names for the account maps, confirms them.',
-            'accounts': [], 'covers_maps': True, 'fingerprint': None}
+            'accounts': [], 'covers_maps': True, 'fingerprint': None,
+            'said': month_books.why_again(case, latest)}
 
 
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
@@ -316,7 +318,7 @@ def maps_to_confirm(actor, case, parent, body, names):
     'no_postings': array(obj({'account': TEXT, 'basis': choice('no_postings')}), limit=30), 'no_postings_total': {'type': 'integer'},
     'no_postings_words': TEXT,
     'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
-                             'fingerprint': nullable(TEXT),
+                             'fingerprint': nullable(TEXT), 'said': nullable(TEXT),
                              'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
@@ -397,7 +399,8 @@ def schedules_read(request, work_id):
     answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
     if confirm:
         confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
-                             'source_head_id': work.source_head_id, **month_books.mapping_review(parent)}
+                             'source_head_id': work.source_head_id, **month_books.mapping_review(
+                                 parent if confirm['fingerprint'] else month_books.latest_mapping(work.case, parent.result['period']) or parent)}
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
@@ -572,6 +575,7 @@ def station_record(request, work_id, *, body):
                   'hold is, then the schedule is drawn again on them')
 def schedule_confirm_maps(request, work_id, *, body):
     require_line(request.user, work_id, factory_schedules.DEFINITION)
+    factory_schedules.redraw_before_confirming(request.user, work_id)
     factory_schedules.confirm_maps(request.user, work_id, **body)
     return {'confirmed': True}
 

@@ -622,7 +622,8 @@ def _confirming(actor, case, period, item, run, stations):
     label = month_label(period)
     first = month_books.unconfirmed(case, run)
     need = _need(f'Confirm the account mapping for {label}',
-                 (f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
+                 ((again + ' Check the mapping first.') if (again := month_books.why_again(case, run)) else
+                  f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
                   if first else f'The review of the account maps is not recorded for {label}. Check the mapping, then confirm it so the schedules can start.')
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
                  [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
@@ -798,6 +799,7 @@ def confirm(actor, case_id, period, key, reviewed):
     if key != 'schedules':
         raise ValidationError('Only the account mapping is confirmed here.')
     case = _case(actor, case_id)
+    month_books.redraw_if_changed(actor, case, period)
     return month_books.confirm(actor, case, period, reviewed)
 
 

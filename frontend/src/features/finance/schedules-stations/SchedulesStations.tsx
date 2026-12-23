@@ -271,7 +271,7 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
             </Fact>
           ))}
           {st.confirm && (
-            <Fact tone="held" lead={<strong>{st.confirm.accounts.length ? 'Some accounts had nothing posted, so their amount can be ₦0.' : 'The account maps are waiting for Finance to confirm them.'}</strong>} mark="!">
+            <Fact tone="held" lead={<strong>{st.confirm.said ?? (st.confirm.accounts.length ? 'Some accounts had nothing posted, so their amount can be ₦0.' : 'The account maps are waiting for Finance to confirm them.')}</strong>} mark="!">
               {st.confirm.accounts.map((name, i) => (
                 <span key={`${name}-${i}`} className="fls-aside">{name} · {st.no_postings_words}<br /></span>
               ))}

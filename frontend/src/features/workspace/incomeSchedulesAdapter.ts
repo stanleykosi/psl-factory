@@ -109,7 +109,7 @@ export function scheduleSections(s: LiveSchedule): Section[] {
       items: [
         { id: 'status', label: 'Result', value: res.status === 'ready' ? 'Ready' : res.status === 'held' ? 'Held' : codeText(res.status), tag: res.status === 'ready' ? { label: 'Ready', tone: 'verified' } : { label: res.status === 'held' ? 'Held' : codeText(res.status), tone: 'uncertain' } },
         { id: 'adjusted', label: 'Adjusted total', value: amountText(res.adjusted_total, unit) },
-        { id: 'parent', label: 'Parent amount', value: amountText(res.parent_amount, unit) },
+        { id: 'parent', label: res.parent_label ?? 'Parent amount', value: amountText(res.parent_amount, unit) },
         { id: 'additive', label: 'Additive total', value: amountText(res.additive_total, unit) },
         { id: 'reclass', label: 'Reclassification total', value: amountText(res.reclassification_total, unit) },
       ],

@@ -37,6 +37,7 @@ from apps.policy.services import reference_values, resolve
 from . import report_ledger
 from .models import FinanceRun, FinancialImport
 from .report_models import ReportLedgerReading
+from .rules import number, total
 
 ORIGIN = 'chidi:quickbooks-read:'
 READ_KIND = 'qbo_month_read'
@@ -320,6 +321,32 @@ def mapped_without_postings(run):
             if r['origin'] == 'import' and r['account'] in keys and r['amount'] is not None and Decimal(r['amount']) == 0}
 
 
+MONTH_ACTIVITY = 'month_activity'
+
+
+def month_activity(run, line):
+    """What the month itself added on one report line of a mapping drafted from the books, from the same read's month-by-month profit and
+    loss (debit positive, as the mapping is). The mapping's own amounts are the trial balance's, which for income is the year so far.
+    None: the mapping is not from the books. amount None: a month's figure is not known (never zero, except the no-postings rule)."""
+    read = read_of(run)
+    if read is None:
+        return None
+    index = int(read.period[5:7]) - 1
+    accounts = {account_key(a): a for a in read.payload['accounts']}
+    nothing = {a['id'] for a in no_postings(read.payload)}
+
+    def of(row):
+        if row['origin'] != 'import':  # a reporting adjustment is already the month's own
+            return row['amount']
+        account = accounts.get(row['account'])
+        monthly = (account or {}).get('monthly') or []
+        value = monthly[index] if len(monthly) > index else None
+        return '0' if value is None and account and account['id'] in nothing else value
+    amounts = [of(r) for r in run.result['rows'] if r['report_line'] == line]
+    return {'amount': number(total(amounts)) if amounts else None,
+            'label': f'Income in {month_label(read.period)}, from QuickBooks'}
+
+
 def countable(run, read):
     """The account keys a mapping drawn from the books still has no figure for although `read` shows no postings for them."""
     if run.kind != 'mapping' or read_of(run) is None or read is None or read.period != run.result['period']:
@@ -430,7 +457,11 @@ def mapping(actor, case, read):
             source__evidence__source=origin(read), source__evidence__body=context_body,
         ).order_by('-pk').first()
         if run is not None:
-            return run
+            if is_current(run):
+                return run
+            # A rule changed since the draft on hand: the same source, drawn again.
+            case.refresh_from_db(fields=['revision'])
+            return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
     else:
         raw = add_evidence(actor, case.pk, 'financial_input', text, origin(read))
         case.refresh_from_db(fields=['revision'])
@@ -614,6 +645,69 @@ def needs_confirming(actor, case, run):
     return unconfirmed(case, run) or bool(rules_pending(actor, case, run))
 
 
+def is_current(run):
+    from . import analysis
+    try:
+        analysis.ensure_current(run)
+    except (ValidationError, PermissionDenied):
+        return False
+    return True
+
+
+def latest_mapping(case, period):
+    return FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
+        'source__batch__evidence', 'actor').order_by('-pk').first()
+
+
+def _same_rows(actor, run):
+    """Whether drawing the run again from its source on the rules now in force would give every account the same line, unit and amount."""
+    from adapters.finance_analysis import LocalFinanceSourceAdapter
+
+    from . import analysis
+    from .mapping import map_rows
+    try:
+        _, configs = analysis.stage_snapshot(actor, run.source, 'mapping', None, run.request)
+        result = map_rows(run.source, LocalFinanceSourceAdapter().read(run.source), configs, run.request['adjustment_ids'])
+    except (ValidationError, PermissionDenied):
+        return False
+    return json.loads(json.dumps(result['rows'])) == run.result['rows']
+
+
+@transaction.atomic
+def redraw_if_changed(actor, case, period):
+    """Called before a confirmation, in its own transaction: when the rules now give different lines or amounts, the new draft is kept, so
+    the page shows it and the next press confirms what is on screen."""
+    from . import analysis
+    case = Case.objects.select_for_update().get(pk=case.pk)
+    run = latest_mapping(case, period)
+    if run is None or not can_confirm(actor, case) or is_current(run) or _same_rows(actor, run):
+        return
+    with _scope(actor, case, run):
+        analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
+
+
+def why_again(case, run):
+    """Why a confirmed mapping asks to be confirmed again, in words, or None when it never was confirmed or still is."""
+    from apps.policy.models import Configuration
+
+    from .models import FinanceReview
+    review = FinanceReview.objects.filter(case=case, purpose='source', source=run.source, verdict='approve').order_by('-pk').first()
+    now = resolve(CONVENTION, case).configuration
+    if not review or not now or not unconfirmed(case, run):
+        return None
+    before = Configuration.objects.filter(case=case, pk=(review.authority or {}).get(CONVENTION)).first()
+    if before is None or before.pk == now.pk:
+        return None
+    try:
+        old, new = (dict(reference_values(c)[0]) for c in (before, now))
+    except ValidationError:
+        return None
+    checks = old.pop('report_controls', None) != new.pop('report_controls', None)
+    changed = 'The source-total check was' if checks and old == new else 'The finance rules for the month were'
+    day = timezone.localtime(now.created_at)
+    return f'{changed} changed on {day.day} {day:%B}. Confirm the maps again.'
+
+
 class MappingChanged(Exception):
     """The reviewed mapping is no longer the one Finance can approve."""
 
@@ -639,15 +733,16 @@ def confirm(actor, case, period, reviewed):
     case = Case.objects.select_for_update().get(pk=case.pk)
     if not can_confirm(actor, case):
         raise PermissionDenied
-    run = FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
-        'source__batch__evidence', 'actor').order_by('-pk').first()
+    run = latest_mapping(case, period)
     if run is None or mapping_review(run) != reviewed:
         raise MappingChanged
-    try:
-        analysis.ensure_current(run)
-    except (ValidationError, PermissionDenied) as exc:
-        raise MappingChanged from exc
+    # A draft made before a rule change can still be what the rules give: confirming it then records exactly what was shown.
+    stale = not is_current(run)
+    if stale and not _same_rows(actor, run):
+        raise MappingChanged
     if not needs_confirming(actor, case, run):
+        if stale:
+            return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
         return run
     with transaction.atomic():
         who = actor.get_full_name() or actor.get_username()

@@ -26,7 +26,7 @@ ROW_KEY = schedules.ROW['properties']['key']
 REVIEW = choice('approve', 'return', 'reject', 'revoke')
 AMOUNT = nullable({'type': 'string', 'maxLength': 128})
 RESULT = obj({'status': choice('ready', 'held'), 'findings': array(TEXT), 'held': array(TEXT),
-              'adjusted_total': AMOUNT, 'parent_amount': AMOUNT, 'additive_total': AMOUNT,
+              'adjusted_total': AMOUNT, 'parent_amount': AMOUNT, 'parent_label': nullable(TEXT), 'additive_total': AMOUNT,
               'reclassification_total': AMOUNT, 'target_unit': nullable(TEXT),
               'coverage': nullable(choice('partial', 'declared_complete')), 'complete_inventory': nullable(BOOLEAN),
               'missing_required': array(ROW_KEY),
@@ -65,7 +65,7 @@ def review_hold(case, kind, stage):
 
 def summary(result):
     keys = ('status', 'adjusted_total', 'parent_amount', 'additive_total', 'reclassification_total', 'target_unit',
-            'coverage', 'complete_inventory')
+            'coverage', 'complete_inventory', 'parent_label')
     return {**{key: result.get(key) for key in keys}, 'findings': result['findings'], 'held': native.finding_words(result),
             'missing_required': result.get('missing_required', []),
             'included_schedules': [{key: row[key] for key in ('key', 'included', 'gaps')}

@@ -86,7 +86,14 @@ def income_result(case,parent,payload):
  if analysis.certification_findings(parent):findings.append('parent_not_certifiable')
  selected=[r for r in data['rows'] if r['report_line']==payload['report_line']]
  if not selected:findings.append('parent_line_missing')
- amount=number(total(r['amount'] for r in selected));converted=scale(amount,rule['factor'])
+ amount=number(total(r['amount'] for r in selected))
+ from .month_books import MONTH_ACTIVITY,month_activity
+ month=month_activity(parent,payload['report_line'])
+ if month is not None:
+  # Like with like: the sales lines are one month's, the mapping's income is the year so far.
+  amount=month['amount'];result.update(parent_basis=MONTH_ACTIVITY,parent_label=month['label'])
+  if amount is None:findings.append('month_amount_unknown')
+ converted=scale(amount,rule['factor'])
  children=[];additive=[];reclasses=[];accounts={r['account'] for r in selected}
  seen=set()
  for r in rows:
@@ -185,6 +192,9 @@ def prepare(actor,case_id,kind,reference,parent_id,payload,evidence_id,expected=
  pins=inputs(actor,c,kind,parent,payload)
  result=income_result(c,parent,payload) if kind=='income' else inventory_result(c,payload,pins)
  intent={'case':str(c.pk),'actor':actor.pk,'kind':kind,'reference':reference,'payload':payload,'evidence':evidence.pk,'snapshot':pins}
+ # A version drawn when the comparison was with the year so far is kept; where the month differs, this is a new one.
+ if result.get('parent_basis') and result['parent_amount']!=number(total(r['amount'] for r in parent.result['rows'] if r['report_line']==payload['report_line'])):
+  intent['comparison']=result['parent_amount']
  key=digest(intent);old=ScheduleWork.objects.filter(operation_key=key).first()
  if old:
   if ScheduleWork.objects.filter(case=c,kind=kind,reference=reference,version__gt=old.version).exists():raise ValidationError('Historical intent cannot replace the current version; supply revised evidence')
@@ -192,6 +202,12 @@ def prepare(actor,case_id,kind,reference,parent_id,payload,evidence_id,expected=
  version=(ScheduleWork.objects.filter(case=c,kind=kind,reference=reference).order_by('-version').values_list('version',flat=True).first() or 0)+1
  w=ScheduleWork.objects.create(case=c,reference=reference,version=version,kind=kind,parent=parent,payload=payload,snapshot=pins,result=result,sha256=digest({'intent':intent,'result':result}),operation_key=key,evidence=evidence,actor=actor)
  event(actor,c,'finance.schedule_prepared',work=w.pk,kind=kind,status=result['status'],ledger_posted=False);bump(c);return w
+
+def stale_comparison(w):
+ """Whether this held income schedule was compared with the year so far although its mapping can say what the month itself added."""
+ if not w or w.kind!='income' or w.result['status']!='held' or w.result.get('parent_basis'):return False
+ from .month_books import month_activity
+ return month_activity(w.parent,w.payload['report_line']) is not None
 
 def current(w):
  if ScheduleWork.objects.filter(case=w.case,kind=w.kind,reference=w.reference,version__gt=w.version).exists():raise ValidationError('Work was superseded; preserve historical review and create a successor')

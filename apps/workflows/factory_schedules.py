@@ -1,6 +1,7 @@
 """Selected F12/F13 native preparation. Finance owns treatment, inclusion and reviews."""
 import hashlib,json,re
 from datetime import timedelta
+from decimal import Decimal
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Q
@@ -38,6 +39,7 @@ HOLD_WORDS = {
     'parent_line_missing': 'The accounting note has no line for this report line.',
     'income_rule_unconfigured': 'The income schedule rule is not set up yet. PSL to confirm.',
     'inventory_rule_unconfigured': 'The schedule inventory rule is not set up yet. PSL to confirm.',
+    'month_amount_unknown': 'QuickBooks has no profit and loss figure for the month on an account in this line, so the month\'s income is not known.',
     'native_workbook_missing': 'The workbook is not attached.',
     'workbook_coverage_partial': 'The workbook does not claim to cover every schedule.',
 }
@@ -48,7 +50,12 @@ def finding_words(result):
     words=[]
     for code in result['findings']:
         key,_,k=code.partition(':')
-        if key=='child_parent_difference':
+        if key=='child_parent_difference' and result.get('parent_basis'):
+            child,parent=result.get('child_total'),result.get('converted_parent')
+            # Sales are credit entries; said as money earned.
+            money=lambda v:('-' if Decimal(v)>0 else '')+'₦'+format(abs(Decimal(v)),',.2f')
+            words.append('The breakdown rows add up to '+money(child)+' but '+result['parent_label'][0].lower()+result['parent_label'][1:]+' is '+money(parent)+', a difference of ₦'+format(abs(Decimal(child)-Decimal(parent)),',.2f')+', more than is allowed. Correct the breakdown amounts or the treatment of a row so they add up.' if None not in (child,parent) else 'The breakdown rows cannot be compared because the income for the month is not known.')
+        elif key=='child_parent_difference':
             child,parent,gap=result.get('child_total'),result.get('converted_parent'),result.get('child_residual')
             known=None not in (child,parent,gap)
             words.append('The breakdown rows add up to '+child+unit+' but the parent is '+parent+unit+', a difference of '+gap+unit+', more than is allowed. Correct the breakdown amounts or the treatment of a row so they add up to the parent.' if known else 'The breakdown rows cannot be added up to the parent because an amount is not known.')
@@ -216,12 +223,24 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
             if not s:raise ValidationError('No prepared output')
             native.current(s)
         except (ValidationError,PermissionDenied):pass
-        else:raise ValidationError('Current target awaits human review or has already been reviewed; do not rebuild that wait')
+        else:
+            if not native.stale_comparison(s):raise ValidationError('Current target awaits human review or has already been reviewed; do not rebuild that wait')
     before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.schedules_source');w.status='ready';w.finding='';w.revision+=1;w.save()
     event(actor,c,'factory.schedules_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason)
     from .factory_progress import wake_waiting
     wake_waiting(w.pk)
     return w
+
+
+def redraw_before_confirming(actor, work_id):
+    """Kept even when the confirmation that follows is refused: where the rules now give other figures, the page needs the new draft."""
+    from apps.finance import month_books
+    from .factory import access
+    w=Work.objects.select_related('case','source_head','actor').filter(pk=work_id,definition=DEFINITION).first()
+    if not w:return
+    access(actor,w.case,'factory.start',DEFINITION)
+    data,_,parent,_=source(w,actor,False)
+    if data['kind']=='income' and parent:month_books.redraw_if_changed(actor,w.case,parent.result['period'])
 
 
 @transaction.atomic
@@ -253,8 +272,8 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
                               'again, then confirm.')
     keys=month_books.countable(parent,read) if fingerprint else []
     # Counting adopts the month's newest draft, so it pins the mapping on the page; confirming alone also needs that to be the newest.
-    current = parent if keys else FinanceRun.objects.filter(case=w.case, kind='mapping', result__period=parent.result['period']).order_by('-pk').first()
-    if not current or current.pk != parent.pk or reviewed != month_books.mapping_review(current):
+    current = parent if keys else month_books.latest_mapping(w.case, parent.result['period'])
+    if not current or reviewed != month_books.mapping_review(current):
         raise ValidationError(stale)
     target=parent
     if keys:
@@ -268,7 +287,7 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
                                   'Check the month on the monthly reports page.')
         w.case.refresh_from_db(fields=['revision'])
     elif fingerprint:raise ValidationError('These accounts are already counted. Refresh the schedule.')
-    elif not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):
+    elif current.pk==parent.pk and not month_books.maps_unreviewed(w.case) and not month_books.unconfirmed(w.case,parent):
         raise ValidationError('The account maps are already confirmed.')
     try:made=month_books.confirm(actor,w.case,parent.result['period'],month_books.mapping_review(target) if keys else reviewed)
     except month_books.MappingChanged:
