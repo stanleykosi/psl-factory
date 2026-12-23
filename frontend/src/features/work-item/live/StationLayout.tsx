@@ -3,11 +3,14 @@
 // 7 Dec 2026 (CON-SP-F, "Live receipt"): the one layout every station of a line uses. On the left the station's work (Tola's proposal as
 // editable rows); on the right a receipt that updates live and holds the one primary action, with the reason beside it while the
 // action is not yet possible. On a phone the receipt follows the work. Buttons never wrap their text; rows wrap instead.
-import { createContext, useContext, useId, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useState, type ReactNode } from 'react';
 
 import { Button, useIsPhone } from '@/components';
 
+import { MoneyValidity } from '@/components/MoneyField';
 import './station-layout.css';
+
+const InvalidAmounts = createContext(false);
 
 /** What the page's last press could not do: drawn as one line under the receipt's button (7 Dec 2026: never a card on the page). */
 export const ReceiptProblem = createContext<ReactNode>(null);
@@ -48,7 +51,9 @@ export function Receipt({ title = 'Updates as you change', lines, children, acti
   const id = useId();
   const pageProblem = useContext(ReceiptProblem);
   problem = problem ?? pageProblem;
-  const buttons = [...(action ? [action] : []), ...(more ?? [])];
+  const invalid = useContext(InvalidAmounts);
+  const buttons = [...(action ? [action] : []), ...(more ?? [])].map(a =>
+    invalid ? { ...a, reason: 'Correct the invalid amount before continuing.' } : a);
   const reasons = [...new Set(buttons.map((a) => a.reason).filter((r): r is string => r !== null))];
   const describedBy = reasons.length > 0 ? `${id}-reason` : undefined;
   const phone = useIsPhone();
@@ -116,7 +121,17 @@ export function Receipt({ title = 'Updates as you change', lines, children, acti
 
 /** The work on the left, the receipt on the right. */
 export function StationLayout({ id, label, title, badge, work, receipt, cards }: { id?: string; label: string; title: ReactNode; badge?: ReactNode; work: ReactNode; receipt: ReactNode; /** On a phone the work is separate cards, with no frame or title bar of its own (the bid outcome board). */ cards?: boolean }) {
+  const [invalid, setInvalid] = useState<Set<string>>(() => new Set());
+  const report = useCallback((id: string, bad: boolean) => setInvalid(previous => {
+    if (previous.has(id) === bad) return previous;
+    const next = new Set(previous);
+    if (bad) next.add(id);
+    else next.delete(id);
+    return next;
+  }), []);
   return (
+    <MoneyValidity.Provider value={report}>
+    <InvalidAmounts.Provider value={invalid.size > 0}>
     <div className={cards ? 'sl sl--cards' : 'sl'} id={id}>
       <section className="sl-work" aria-label={label}>
         <div className="sl-work__head">
@@ -127,5 +142,7 @@ export function StationLayout({ id, label, title, badge, work, receipt, cards }:
       </section>
       {receipt}
     </div>
+    </InvalidAmounts.Provider>
+    </MoneyValidity.Provider>
   );
 }

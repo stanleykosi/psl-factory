@@ -258,3 +258,37 @@ describe('the live error table', () => {
     expect((await getMeError()).fields).toEqual([]);
   });
 });
+
+describe('viewer-bound recovery', () => {
+  const viewer = { ...meBody, destinations: [], startable_lines: [], positions: [], assistant_agents: [], viewer_scope: 'A', authorization_revision: '1' };
+  it.each([{ viewer_scope: 'B' }, { authorization_revision: '2' }, { csrf_token: '' }])('discards the token if /me changes (%j)', async patch => {
+    const denied = vi.fn();
+    client.bindViewer(viewer, denied);
+    fetchStub.mockResolvedValueOnce(json(403, { code: 'csrf_failed', message: 'Stale' }))
+      .mockResolvedValueOnce(json(200, { signed_in: true, csrf_token: 'replacement', next_url: '/' }))
+      .mockResolvedValueOnce(json(200, { ...viewer, ...patch }));
+    await expect(client.call(liveWrite())).rejects.toMatchObject({ code: 'session_changed' });
+    expect(denied).toHaveBeenCalledOnce();
+    await expect(client.call(liveWrite())).rejects.toMatchObject({ code: 'csrf_unavailable' });
+    expect(fetchStub.mock.calls.map(([r]) => r.method)).toEqual(['POST', 'GET', 'GET']);
+  });
+
+  it('blocks a second write until the same viewer is reverified and never replays', async () => {
+    client.bindViewer(viewer, vi.fn());
+    let finish!: (value: Response) => void;
+    fetchStub.mockResolvedValueOnce(json(200, { signed_in: true, csrf_token: 'unverified' }))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const recovery = client.refreshSession();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    await expect(client.call(liveWrite())).rejects.toMatchObject({ code: 'csrf_unavailable' });
+    finish(json(200, { ...viewer, csrf_token: 'verified' }));
+    await recovery;
+    fetchStub.mockResolvedValueOnce(json(200, {}));
+    await client.call(liveWrite());
+    expect(requestsTo('/api/v1/me/alert-preferences')[0].headers.get('X-CSRFToken')).toBe('verified');
+  });
+
+  it('rejects a missing successful response body', async () => {
+    await expect(client.call(Promise.resolve({ data: undefined, response: new Response(null) }))).rejects.toMatchObject({ code: 'invalid_response' });
+  });
+});

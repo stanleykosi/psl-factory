@@ -6,13 +6,14 @@
 // never from the 200/202 alone. Words for errors come from ApiError; the server's own message is shown as given.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { liveApi, refreshSession } from '@/api/client';
+import { liveApi, recoverCsrf, sessionEpoch } from '@/api/client';
+import { expectResponse, record, revision } from '@/api/validate';
 import { ApiError, errorFromResponse, networkError } from '@/api/errors';
 import type { LiveWorkItem } from '@/api/types';
 import { STATE_TAGS } from '@/features/work-item/labels';
 
 import { isPanelUrl, type CommandDescriptor } from './adapter';
-import { useScopedWriteLock } from './useWriteLock';
+import { readStamp, useScopedWriteLock } from './useWriteLock';
 
 export const WORK_COMMAND_TEXT = {
   noVersion: 'We don’t have this item’s current version yet. Reload and try again.',
@@ -26,7 +27,7 @@ export const WORK_COMMAND_TEXT = {
 } as const;
 
 /** What the page draws under the controls: success is a status, everything else an alert. */
-export type CommandNotice = { kind: 'success' | 'error'; text: string; detail?: string };
+export type CommandNotice = { kind: 'success' | 'error'; commandId?: string; text: string; detail?: string };
 
 type Args = {
   /** The item (or line context) the commands were described from; only its `revision` is read. A new object means a new read landed. */
@@ -39,7 +40,7 @@ type Args = {
 
 /** How a press ended, for a caller that must remember it (the invoice release): 'sent' the write was accepted, 'refused' it was
  *  answered and did not happen, 'unknown' it may or may not have happened, 'skipped' nothing was sent. */
-export type WorkCommandOutcome = 'sent' | 'refused' | 'unknown' | 'skipped';
+export type WorkCommandOutcome = 'pending_verification' | 'sent' | 'refused' | 'unknown' | 'skipped';
 
 /** A lookup sends nothing to the client, so an unknown result never locks it. */
 const LOOKUPS = new Set(['work.reconcile', 'escalation.check_original_delivery']);
@@ -59,6 +60,7 @@ export function toFormData(body: Record<string, unknown>): FormData {
 async function send(command: CommandDescriptor, inputs: Record<string, unknown>): Promise<number> {
   // The CSRF token goes with every write, so only an API path of this site is ever posted to.
   if (!isPanelUrl(command.url)) throw new ApiError(0, 'invalid', 'refused_before_sending', 'We couldn’t send that. Nothing was changed.');
+  const ticket = sessionEpoch();
   const body = command.body(inputs);
   const multipart = command.contentType === 'multipart/form-data';
   let result;
@@ -71,16 +73,22 @@ async function send(command: CommandDescriptor, inputs: Record<string, unknown>)
   const { response } = result as { response: Response; error?: unknown };
   if (response.ok) {
     if (!(command.successStatuses as number[]).includes(response.status)) throw new ApiError(response.status, 'server', 'unexpected_status', 'Something went wrong.');
+    const data: unknown = result.data;
+    expectResponse(record(data));
+    if (command.id === 'schedules.maps') expectResponse(data.confirmed === true);
+    for (const name of ['revision', 'work_revision', 'case_revision']) {
+      if (name in data && data[name] !== null) expectResponse(revision(data[name]));
+    }
     return response.status;
   }
   const error = errorFromResponse(response.status, (result as { error?: unknown }).error);
-  if (error.kind === 'csrf') await refreshSession().catch(() => undefined);
+  if (error.kind === 'csrf') await recoverCsrf(ticket);
   throw error;
 }
 
 export function useWorkCommand({ item, reload, onAccessLost }: Args) {
   // Locks live per work item, above the components: they survive History and back, and a failed panel re-read.
-  const { pending, locked, unread: unreadAt, begin, end, lock, setUnread: setUnreadAt } = useScopedWriteLock(String(item.workId ?? item.id ?? 'item'));
+  const { pending, locked, unread: unreadAt, begin, end, lock, setUnread: setUnreadAt } = useScopedWriteLock(String(item.workId ?? item.id ?? 'item'), item);
   const [notice, setNotice] = useState<CommandNotice | null>(null);
   // The send worked but the re-read did not: nothing may be pressed until a read lands (a new `item`).
 
@@ -89,7 +97,7 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
   useEffect(() => {
     latest.current = item;
   });
-  const busy = pending !== null || unreadAt === item;
+  const busy = pending !== null || unreadAt === readStamp(item);
   /** A command locked after an unknown result stays locked while the item's revision is the one it was sent with. */
   const lockKey = (id: string, revision: number | null) => `${id}@${revision}`;
   const lockedReason = (id: string) => (locked.has(lockKey(id, item.revision)) ? WORK_COMMAND_TEXT.lockedBeside : null);
@@ -102,14 +110,15 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
       const sentRevision = item.revision;
       try {
         await send(command, inputs);
-        const fresh = await reload();
+        const fresh = await reload().catch(() => null);
         if (!fresh) {
           setUnreadAt(latest.current);
           setNotice({ kind: 'error', text: command.id === 'invoice.release' ? 'Issue requested. We couldn’t reload the invoice. Refresh the page to check its status.' : WORK_COMMAND_TEXT.unreadable });
-          return 'sent';
+          if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision), command.idempotency.value ?? undefined);
+          return 'pending_verification';
         }
         const now = STATE_TAGS[fresh.state]?.text ?? fresh.status_label;
-        setNotice({ kind: 'success', text: command.id === 'work.reconcile' ? `Checked. This item is now: ${now}.` : `Done. This item is now: ${now}.` });
+        setNotice({ kind: 'success', commandId: command.id, text: command.id === 'work.reconcile' ? `Checked. This item is now: ${now}.` : `Done. This item is now: ${now}.` });
         return 'sent';
       } catch (caught) {
         const error = caught instanceof ApiError ? caught : networkError();

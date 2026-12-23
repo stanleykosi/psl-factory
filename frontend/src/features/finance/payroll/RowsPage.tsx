@@ -7,7 +7,7 @@ import type { PayrollWorkingRows } from '@/api/types';
 import { Button, Callout, Panel, Table } from '@/components';
 
 import { readOperations, readRows } from './api';
-import { asError, transient, useLoad } from './hooks';
+import { asError, transient, useLoad, type Protect } from './hooks';
 import { matchCounts, matchingRun, parseId, runRowView, TEXT, type RunRowView } from './model';
 import { NameChecks } from './NameChecks';
 import { PayrollFrame } from './PayrollFrame';
@@ -25,12 +25,12 @@ function mismatch() {
 function PrivateRows({ caseId, kind, idSegment, workSegment }: Props) {
   const id = parseId(idSegment);
   const workId = workSegment === null ? null : parseId(workSegment);
-  const read = useCallback(async () => {
+  const read = useCallback(async (protect: Protect) => {
     if (id === null) throw new ApiError(404, 'not_found', 'not_found', TEXT.notFound);
     if (workSegment !== null && (kind !== 'run' || workId === null)) throw mismatch();
     const [page, ops] = await Promise.all([
-      readRows(caseId, kind, id, 'all'),
-      workId === null ? null : readOperations(workId, id),
+      protect(readRows(caseId, kind, id, 'all')),
+      workId === null ? null : protect(readOperations(workId, id)),
     ]);
     if (page.record_id !== id || (ops && !matchingRun(ops, id, page.request_id))) throw mismatch();
     return { page, ops };

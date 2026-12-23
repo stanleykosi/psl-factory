@@ -5,6 +5,7 @@
 // read back after every press; nothing is said from the press alone.
 import { useCallback, useState } from 'react';
 
+import type { ApiError } from '@/api/errors';
 import type { PayrollQuestion, PayrollQuestions } from '@/api/types';
 import { Button, Callout, Panel, Select, Tag, useToastWhen } from '@/components';
 
@@ -16,10 +17,10 @@ const STATE_WORDS: Record<PayrollQuestion['state'], string> = { recorded: 'Not s
 type Reply = 'staff_basis_confirmed' | 'source_review_needed' | 'more_detail_needed';
 type Topic = 'report_coverage' | 'business_unit_basis' | 'staff_source_review';
 
-export function Questions({ caseId, reportId }: { caseId: string; reportId: number }) {
+export function Questions({ caseId, reportId, onDenied }: { onDenied: (error: ApiError) => void; caseId: string; reportId: number }) {
   const read = useCallback(() => readQuestions(caseId, reportId), [caseId, reportId]);
   const { state, reload } = useLoad<PayrollQuestions>(read);
-  const writes = usePayrollWrites(`${caseId}:questions:${reportId}`, reload);
+  const writes = usePayrollWrites(`${caseId}:questions:${reportId}`, reload, onDenied);
   const [topic, setTopic] = useState<string | undefined>(undefined);
   useToastWhen(writes.notice?.kind === 'success' ? writes.notice.text : null);
   if (state.status === 'loading') return null;
@@ -35,7 +36,7 @@ export function Questions({ caseId, reportId }: { caseId: string; reportId: numb
   }
 
   const act = (item: PayrollQuestion, action: 'dispatched' | 'received' | 'cancelled' | { reply: Reply }, done: string, token: string) =>
-    void writes.run(`${token}-${item.id}`, () => actOnQuestion(caseId, item.id, q.revision, item.head, action), (_made, fresh) => (stateOf(item.id)(fresh) ? done : null));
+    void writes.run(`${token}-${item.id}`, () => actOnQuestion(caseId, item.id, q.revision, item.head, action), (_made, fresh) => (stateOf(item.id)(fresh)?.state === (typeof action === 'string' ? action : 'answered') ? done : null));
 
   return (
     <Panel head="Questions to HR" headingLevel={2} bodyClassName="pr-stack">

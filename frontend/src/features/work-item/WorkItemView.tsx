@@ -14,7 +14,6 @@ import { SampleLabel } from '@/shell/SampleLabel';
 import { useWorkspacePage, type WorkspacePage } from '@/features/workspace/usePageReload';
 
 import { RfpFrame } from '@/features/rfp/RfpFrame';
-import { rememberedRfpFrame } from '@/features/rfp/frameMemory';
 import { statusTone } from '@/features/rfp/labels';
 import { SEVERITY_WORDS, tagTone } from '@/features/workspace/labels';
 import { screenHeading } from '@/features/workspace/Workspace';
@@ -285,20 +284,7 @@ export function WorkItemFrame({ id, tab, children }: { id: string; tab: WorkItem
   const deliveryId = item?.workspace?.line_key === 'delivery_handover' ? item.workspace.context?.project?.case_id : undefined;
   usePhoneBack(tab === 'history' ? { label: view?.back_label ?? 'Work item', href: base } : deliveryId ? { label: 'Delivery', href: `/projects/${encodeURIComponent(deliveryId)}/delivery` } : projectId ? { label: 'Project', href: `/projects/${encodeURIComponent(projectId)}` } : rfpBack?.work_id ? { label: 'RFP', href: `/work/${encodeURIComponent(rfpBack.work_id)}` } : { label: 'Queue', href: '/my-work' });
 
-  if (state.status === 'loading') {
-    const kept = !phone && tab === 'overview' ? rememberedRfpFrame(id) : undefined;
-    if (!kept) return <LoadingState />;
-    return (
-      <>
-        <RfpFrame id={id} item={kept.item} rfp={kept.rfp} fallback={kept.fallback} current={kept.current} end={
-            <Link className="psl-link rfp-history" href={`${base}/history`}>
-              History
-            </Link>
-          } />
-        <LoadingState />
-      </>
-    );
-  }
+  if (state.status === 'loading') return <LoadingState />;
   if (state.status === 'error') {
     const { error } = state;
     if (error.kind === 'unauthenticated') return <SignedOutState pathname={tab === 'history' ? `${base}/history` : base} />;

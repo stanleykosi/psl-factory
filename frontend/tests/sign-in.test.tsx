@@ -22,7 +22,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const FAILED = { code: 'sign_in_failed', message: 'Check the sign-in details.' };
 const csrf = { code: 'csrf_failed', message: 'SERVER TEXT about the token' };
 const signedOut = (token = 'out-1') => json(200, { csrf_token: token, signed_in: false, next_url: '/accounts/login/' });
-const me = { ...JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.finance_lead.json'), 'utf8')), csrf_token: 't' };
+const me = { ...JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.finance_lead.json'), 'utf8')), positions: [{ name: 'PMO Lead' }], csrf_token: 't' };
 const dashboard = { positions: [{ name: 'PMO Lead' }], actions: [], decisions: [], team_decisions: [], limited: false, workspace_decisions: [], approval_desks: [], has_teams: false, page: 1, has_next: false, as_of: '2026-11-23T09:00:00Z' };
 
 type Handler = (request: Request) => Response | Promise<Response>;
