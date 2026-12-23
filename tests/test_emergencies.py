@@ -351,6 +351,26 @@ class EmergencyTests(EmergencyFixture,TestCase):
 
 
 class EmergencyProcessTests(EmergencyFixture,TransactionTestCase):
+    def test_revoked_scan_permission_is_a_durable_case_failure(self):
+        from apps.core.models import Audit
+        from apps.identity.models import Grant
+        from apps.pmo import emergency_obligations as scanner
+        from django.db import connection
+        row = self.outcome()
+        actor, case = row.profile.actor, row.profile.version.change.case
+        Grant.objects.filter(user=actor, case=case, action='emergency.manage').update(active=False)
+        boundaries = []
+        def observe(execute, sql, params, many, context):
+            if 'FROM "core_case"' in sql and 'FOR UPDATE' in sql:
+                boundaries.append(len(connection.savepoint_ids))
+            return execute(sql, params, many, context)
+        with connection.execute_wrapper(observe):
+            self.assertEqual(scanner.scan_due(), 0)
+        failure = Audit.objects.get(case=case, action='emergency.obligation_check_failed')
+        self.assertEqual(failure.data['outcome'], row.pk)
+        self.assertEqual(failure.data['error'], 'MissingGrant')
+        self.assertEqual(boundaries, [0])
+
     def test_actual_repeated_process_resumes_cursor_without_duplicate_signal(self):
         outcome=self.outcome()
         for _ in range(2):

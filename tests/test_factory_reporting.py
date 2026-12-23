@@ -1464,6 +1464,104 @@ class FactoryReportingTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, 'unknown')
 
+    def test_partial_inbox_is_never_confirmed_absent_or_retried(self):
+        from apps.core.models import Audit
+        from apps.documents.delivery import claim_publication
+        second = get_user_model().objects.create_user('partial-weekly-recipient')
+        Grant.objects.create(case=self.case, user=second, action='document.receive:client')
+        reference = register_reference(self.actor, self.case.pk, 'weekly:partial-recipient',
+            'schema:psl/document-recipient/v1', {'audience': 'client', 'user_id': second.pk}, self.owner.pk)
+        current = active_component('D11.recipient_grant_refs', self.case)
+        activate(self.actor, self.case, 'D11.recipient_grant_refs', current.envelope['value'] + [reference.ref], self.owner)
+        job = self.reserve_native_report()
+        claim_publication(job_id=job.pk)
+        p = job.publication
+        PublicationReceipt.objects.create(publication=p, recipient=second, payload=p.version.payload,
+            payload_sha256=p.version.payload_sha256, operation_key=f'{p.operation_key}:user:{second.pk}')
+        PublicationJob.objects.filter(pk=job.pk).update(lease_until=timezone.now() - timedelta(seconds=1))
+        self.work.refresh_from_db()
+        work = reporting.reconcile(self.actor, self.work.pk, self.work.revision)
+        job.refresh_from_db()
+        self.assertEqual((work.status, job.status), ('waiting_effect', 'unknown'))
+        self.assertEqual(PublicationReceipt.objects.filter(publication=p).count(), 1)
+        self.assertFalse(Audit.objects.filter(case=self.case, action='document.inbox_absence_reconciled').exists())
+
+    def test_background_acknowledges_committed_original_after_interruption(self):
+        from apps.documents.delivery import run_publication_once
+        from apps.workflows import factory_progress
+        from apps.workflows.models import FactoryProgress
+        job, receipt = self.uncertain_publication()
+        self.work.status = 'waiting_effect'
+        self.work.save(update_fields=['status'])
+        observer, _ = FactoryProgress.objects.update_or_create(work=self.work, defaults={
+            'status': 'held', 'requested_by': self.actor, 'available_at': timezone.now(), 'token': None})
+        self.assertTrue(run_publication_once(job_id=job.pk, lookup_only=True))
+        self.assertEqual(factory_progress.run_once(work_id=self.work.pk), observer.pk)
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.status, 'ready')
+        self.assertEqual(PublicationReceipt.objects.get(publication=job.publication).pk, receipt.pk)
+
+    def test_confirmed_local_absence_invalidates_fence_and_requires_an_operator(self):
+        from apps.core.models import Audit
+        from apps.documents.delivery import claim_publication, deliver_internal, run_publication_once
+        job = self.reserve_native_report()
+        _, token = claim_publication(job_id=job.pk)
+        PublicationJob.objects.filter(pk=job.pk).update(lease_until=timezone.now() - timedelta(seconds=1))
+        self.work.refresh_from_db()
+        work = factory.reconcile(self.actor, self.work.pk, self.work.revision)
+        job.refresh_from_db()
+        self.assertEqual((work.status, job.status), ('blocked', 'held'))
+        self.assertGreater(job.fence, token)
+        self.assertTrue(Audit.objects.filter(case=self.case, action='document.inbox_absence_reconciled',
+                                             data__job=job.pk, data__next_fence=job.fence).exists())
+        with self.assertRaises(ValidationError):
+            deliver_internal(job.pk, token)
+        self.assertFalse(run_publication_once(job_id=job.pk))
+        reporting.operate(self.actor, work.pk, work.revision, rev(self.case), job.pk, 'retry', 'Retry this exact inbox')
+        self.assertTrue(run_publication_once(job_id=job.pk))
+        self.assertEqual(PublicationReceipt.objects.filter(publication=job.publication).count(), 1)
+
+    def test_native_confirmation_crash_acknowledges_the_same_receipt_once(self):
+        from apps.documents.delivery import run_publication_once
+        job, receipt = self.uncertain_publication()
+        self.work.status = 'waiting_effect'
+        self.work.save(update_fields=['status'])
+        self.assertTrue(run_publication_once(job_id=job.pk, lookup_only=True))
+        spent = self.work.budget_used
+        work = factory.reconcile(self.actor, self.work.pk, self.work.revision)
+        self.assertEqual((work.status, work.budget_used), ('ready', spent))
+        with self.assertRaises(ValidationError):
+            factory.reconcile(self.actor, work.pk, self.work.revision)
+        self.assertEqual(PublicationReceipt.objects.get(publication=job.publication).pk, receipt.pk)
+
+    def test_internal_delivery_rollback_when_validation_crosses_deadline(self):
+        from apps.documents import delivery
+        job = self.reserve_native_report()
+        _, token = delivery.claim_publication(job_id=job.pk)
+        job.refresh_from_db()
+        original = delivery.publication_requirements
+        with patch.object(timezone, 'now', return_value=timezone.now()) as clock:
+            def delayed(*args):
+                result = original(*args)
+                clock.return_value = job.lease_until
+                return result
+            with patch.object(delivery, 'publication_requirements', delayed), self.assertRaisesMessage(ValidationError, 'Expired'):
+                delivery.deliver_internal(job.pk, token)
+        self.assertFalse(PublicationReceipt.objects.filter(publication=job.publication).exists())
+
+    def test_corrected_report_can_use_manual_send_despite_historical_publication(self):
+        from apps.workflows import factory_reporting_sent
+        job = self.reserve_native_report()
+        self.work.refresh_from_db()
+        reporting.operate(self.actor, self.work.pk, self.work.revision, rev(self.case), job.pk, 'cancel',
+                          'Correct the weekly report before sending')
+        self.correct()
+        self.advance()
+        version = self.review()
+        self.assertNotEqual(version.pk, job.publication.version_id)
+        transition(self.actor, active_component('D11.recipient_grant_refs', self.case).pk, 'revoked')
+        self.assertTrue(factory_reporting_sent.uses_record(self.work))
+
     def test_generic_expired_lease_is_uncertain_not_operator_cancellable_or_resendable(self):
         from apps.documents.delivery import claim_publication, operate_publication
         job = self.reserve_native_report()

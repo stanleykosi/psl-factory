@@ -249,7 +249,16 @@ def run_once(job_id=None, *, actor=None, adapter=None, lookup_only=False, expect
             outcome = 'found' if receipt is not None else 'missing'
         else:
             data = source_bytes(file)
-            authorize_file(file, operator, lookup=False)
+            with transaction.atomic():
+                current = ArchiveCopyJob.objects.select_for_update(of=('self',)).select_related(
+                    'file__plan__work__case', 'file__plan__configuration').get(pk=job.pk)
+                operator.refresh_from_db()
+                authorize_file(current.file, operator, lookup=False)
+                if (current.status != 'leased' or current.lease_token != token or current.lease_operation != 'copy'
+                        or not current.lease_until or current.lease_until <= timezone.now()):
+                    return False
+            if current.lease_until <= timezone.now():
+                return False
             receipt = transport.copy(file, data)
             outcome = 'found' if receipt is not None else 'uncertain'
         if receipt is not None and receipt != {'object_key': project_archive.object_key(file), 'sha256': file.sha256, 'size': file.size}:

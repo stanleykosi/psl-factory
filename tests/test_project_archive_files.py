@@ -167,6 +167,22 @@ class ArchiveFileTests(TestCase):
             f.e['requirements'].pk, 'Support received corrected documents', rev(f.case))
         self.assertEqual(handover.snapshot['file_archive']['plan_id'], successor.pk)
 
+    def test_pending_archive_prevents_cancellation_and_expiry_prevents_copy(self):
+        plan = reserve(self.f)
+        job = ArchiveCopyJob.objects.get(file=plan.files.order_by('pk').first())
+        self.assertEqual(factory.cancellation_status(plan.work), 'waiting_effect')
+        original = archive_transfer.source_bytes
+        with patch.object(timezone, 'now', return_value=timezone.now()) as clock:
+            def delayed(file):
+                data = original(file)
+                clock.return_value = ArchiveCopyJob.objects.get(pk=job.pk).lease_until
+                return data
+            store = SyntheticObjectArchive()
+            with patch.object(archive_transfer, 'source_bytes', delayed), patch.object(store, 'copy') as copy:
+                self.assertFalse(archive_transfer.run_once(job.pk, adapter=store))
+                copy.assert_not_called()
+        self.assertFalse(job.attempts.exists())
+
     def test_copy_finishing_at_expiry_waits_for_fenced_lookup(self):
         plan = reserve(self.f)
         job = ArchiveCopyJob.objects.get(file=plan.files.order_by('pk').first())

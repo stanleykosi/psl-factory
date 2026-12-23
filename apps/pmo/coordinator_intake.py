@@ -30,6 +30,8 @@ def publication(actor, version):
     accept(actor,case,version,"P52","P53")
     statement = CommercialDocumentBinding.objects.filter(version=version).first()
     if statement:
+        from .sow_sent import require_factory_mode
+        require_factory_mode(version)
         accept(actor,case,statement,"P01")
     report = MinutesReportBinding.objects.filter(version=version,report__isnull=False).first()
     if report:

@@ -10,7 +10,6 @@ from .models import ReportSchedule, ReportOccurrence
 from .clocks import report_window, aware, REPORT_KINDS
 from .reporting import draft_period_report
 
-REPORT_SCAN_LIMIT = 200
 
 
 @transaction.atomic
@@ -54,15 +53,13 @@ def pause_schedule(actor,case_id,schedule_id,reason,expected):
 
 
 @transaction.atomic
-def run_report_once(at=None):
+def run_report_once(at=None, *, detailed=False):
     at=at or timezone.now()
-    # Bound the candidate set before SKIP LOCKED. A busy case or schedule
-    # should not hide a ready occurrence further down the queue.
+    # PostgreSQL applies LIMIT after skipping locked schedules and projects.
     due = ReportSchedule.objects.filter(status='active', next_due_at__lte=at).order_by('next_due_at', 'pk')
-    schedule = (due.filter(pk__in=due.values('pk')[:REPORT_SCAN_LIMIT])
-                .select_related('case').select_for_update(of=('case', 'self'), skip_locked=True).first())
+    schedule = due.select_related('case').select_for_update(of=('case', 'self'), skip_locked=True).first()
     if schedule is None:
-        return False
+        return ('contended' if due.exists() else 'empty') if detailed else False
     case = schedule.case
     actor=schedule.actor
     try:
@@ -88,4 +85,4 @@ def run_report_once(at=None):
         event(actor,case,'report.schedule_held',schedule=schedule.pk,error=schedule.error)
     case.refresh_from_db()
     bump(case)
-    return True
+    return 'processed' if detailed else True

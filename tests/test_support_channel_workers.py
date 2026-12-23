@@ -31,6 +31,32 @@ class SupportChannelConcurrencyTests(TransactionTestCase):
     try:return d.attest(f['actor'],f['case'].pk,r.pk,f['e']['support_response'].pk).pk
     except ValidationError:return None
    ids=self.parallel(attest);self.assertEqual(len([x for x in ids if x]),1);self.assertEqual(d.Attestation.objects.count(),1)
+ def test_gateway_releases_all_locks_and_rejects_a_superseded_claim(self):
+  f=self.f;claim(f)
+  with gateway() as remote:
+   remote['receipts'][f['claim'].payload['receipt_key']]=output(f)
+   job=d.reserve(f['actor'],f['case'].pk,f['claim'].pk,'unlocked')
+   def supersede():
+    try:
+     with transaction.atomic():
+      Case.objects.select_for_update(nowait=True).get(pk=f['case'].pk)
+      list(Grant.objects.select_for_update(nowait=True).filter(case=f['case']))
+      current=d.Job.objects.select_for_update(nowait=True).get(pk=job.pk)
+      current.lease_until=timezone.now()-timedelta(seconds=1)
+      current.save(update_fields=['lease_until'])
+     return worker.claim(f['case'].pk)
+    finally:connection.close()
+   class Probe(SupportChannelAdapter):
+    def verify(probe, snapshot):
+     self.assertFalse(connection.in_atomic_block)
+     with ThreadPoolExecutor(max_workers=1) as pool:
+      self.assertGreater(pool.submit(supersede).result(timeout=20)[1],snapshot.fence)
+     return super().verify(snapshot)
+   self.assertTrue(worker.run_once(f['case'].pk,Probe()))
+   job.refresh_from_db()
+   self.assertEqual(job.status,'leased')
+   self.assertFalse(d.Receipt.objects.filter(job=job).exists())
+
  def test_source_revocation_commits_before_gateway_read(self):
   f=self.f;claim(f);locked=Event();proceed=Event()
   with gateway() as remote:

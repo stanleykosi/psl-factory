@@ -3,31 +3,27 @@ from django.core.exceptions import ValidationError
 from .models import FactoryWork
 
 
-def publication_scope(actor,case,version,work_id):
-    name=FactoryWork.objects.filter(pk=work_id,case=case).values_list('definition',flat=True).first()
-    if name=='pmo-minutes/v1':
-        from .factory_minutes import publication_scope as check
-    elif name=='pmo-escalation/v1':
-        from .factory_escalation import publication_scope as check
-    elif name=='pmo-leadership-report/v1':
-        from .factory_leadership import publication_scope as check
-    elif name=='pmo-weekly-report/v1':
-        from .factory_reporting import publication_scope as check
-    elif name=='finance-forecast/v1':
-        from .factory_forecast import publication_scope as check
-    elif name=='pmo-emergency/v1':
-        from .factory_emergency import publication_scope as check
-    elif name=='pmo-change/v1':
-        from .factory_change import publication_scope as check
-    elif name=='rfp-response/v1':
-        from .factory_rfp import publication_scope as check
-    elif name=='commercial/v1':
-        from .factory_commercial import publication_scope as check
-    elif name=='finance-accounts/v1':
-        from .factory_accounting import publication_scope as check
-    elif name=='delivery-handover/v1':
-        from .factory_handover import publication_scope as check
-    elif name=='delivery-go-live/v1':
-        from .factory_go_live import publication_scope as check
-    else:raise ValidationError('No registered factory publication contract for this work')
-    return check(actor,case,version,work_id)
+# Closed registry. Lazy imports keep native station dependencies acyclic.
+PUBLICATION_MODULES = {
+    'pmo-minutes/v1': '.factory_minutes',
+    'pmo-escalation/v1': '.factory_escalation',
+    'pmo-leadership-report/v1': '.factory_leadership',
+    'pmo-weekly-report/v1': '.factory_reporting',
+    'finance-forecast/v1': '.factory_forecast',
+    'pmo-emergency/v1': '.factory_emergency',
+    'pmo-change/v1': '.factory_change',
+    'rfp-response/v1': '.factory_rfp',
+    'commercial/v1': '.factory_commercial',
+    'finance-accounts/v1': '.factory_accounting',
+    'delivery-handover/v1': '.factory_handover',
+    'delivery-go-live/v1': '.factory_go_live',
+}
+
+
+def publication_scope(actor, case, version, work_id):
+    from importlib import import_module
+    name = FactoryWork.objects.filter(pk=work_id, case=case).values_list('definition', flat=True).first()
+    module = PUBLICATION_MODULES.get(name)
+    if not module:
+        raise ValidationError('No registered factory publication contract for this work')
+    return import_module(module, __package__).publication_scope(actor, case, version, work_id)

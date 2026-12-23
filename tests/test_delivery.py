@@ -307,6 +307,26 @@ class DeliveryTests(DeliveryFixture,TestCase):
 
 class DeliveryConcurrencyTests(DeliveryFixture,TransactionTestCase):
     def setUp(self):self.setup_delivery()
+    def test_revoked_scan_permission_is_a_durable_case_failure(self):
+        from apps.core.models import Audit
+        from apps.identity.models import Grant
+        from apps.pmo import delivery_obligations as scanner
+        from django.db import connection
+        row = self.d
+        actor, case = row.actor, row.case
+        Grant.objects.filter(user=actor, case=case, action='delivery.manage').update(active=False)
+        boundaries = []
+        def observe(execute, sql, params, many, context):
+            if 'FROM "core_case"' in sql and 'FOR UPDATE' in sql:
+                boundaries.append(len(connection.savepoint_ids))
+            return execute(sql, params, many, context)
+        with connection.execute_wrapper(observe):
+            self.assertEqual(scanner.scan_due(), 0)
+        failure = Audit.objects.get(case=case, action='delivery.obligation_check_failed')
+        self.assertEqual(failure.data['dossier'], row.pk)
+        self.assertEqual(failure.data['error'], 'MissingGrant')
+        self.assertEqual(boundaries, [0])
+
     def test_two_real_connections_record_one_actual_outcome(self):
         ready=self.ready();expected=rev(self.case);instant=timezone.now()
         def work():
