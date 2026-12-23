@@ -46,6 +46,17 @@ def suite_weights():
     return json.loads(Path(__file__).with_name("suite-seconds.json").read_text())
 
 
+def check_required_suites(labels):
+    # Read the index, including paths outside the scope job's sparse checkout.
+    files = subprocess.check_output([
+        "git", "ls-files", "-z", "--", "tests/test_*concurrency*.py", "tests/test_*audit*.py",
+    ]).decode().split("\0")
+    required = {"tests.test_client_workspace_link", "tests.test_rescan_ops", "tests.test_screen_map_coverage"}
+    required.update(path[:-3].replace("/", ".") for path in files if path)
+    if missing := required.difference(labels):
+        raise ValueError(f"Missing mandatory full CI modules: {sorted(missing)}")
+
+
 def distribute(labels, weights, slots, upgrade):
     if not labels or len(labels) != len(set(labels)) or not all(
         re.fullmatch(r"tests\.test_\w+(?:\.\w+)*", label) for label in labels
@@ -97,7 +108,11 @@ if __name__ == "__main__":
     slots, tasks = allocation(count, rank)
     if sys.argv[1] == "backend":
         weights = suite_weights()
-        rows = distribute(os.environ["SUITES"].split(), weights, slots, bool(os.environ.get("PARENT")))
+        labels = os.environ["SUITES"].split()
+        check_required_suites(labels)
+        rows = distribute(labels, weights, slots, bool(os.environ.get("PARENT")))
+        if not rows[0]["verify"] or sum(row["verify"] for row in rows) != 1:
+            raise ValueError("Expected one migration verifier in group one")
         matrix = {"include": rows}
     else:
         matrix = {"task": tasks}

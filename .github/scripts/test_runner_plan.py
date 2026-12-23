@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from runner_plan import allocation, position, distribute, suite_weights
+from runner_plan import check_required_suites, allocation, position, distribute, suite_weights
 
 
 class PlannerTests(unittest.TestCase):
@@ -53,6 +53,16 @@ class PlannerTests(unittest.TestCase):
                 groups = [row["suites"].split() for row in rows]
                 self.assertTrue(all(len(group) >= 4 for group in groups))
                 self.assertCountEqual(labels, sum(groups, []))
+
+    def test_mandatory_modules_cannot_be_replaced_by_partial_selectors(self):
+        labels = os.environ["SUITES"].split()
+        check_required_suites(labels)
+        for name in ("client_workspace_link", "audit_p1b", "identity_policy_audit",
+                     "private_file_concurrency", "migration_concurrency", "factory_execution_concurrency",
+                     "finance_acceptance_concurrency"):
+            module = "tests.test_" + name
+            with self.subTest(module=module), self.assertRaisesRegex(ValueError, module):
+                check_required_suites([label for label in labels if label != module] + [module + ".SomeClass"])
 
     def test_reject_invalid_selectors(self):
         for labels in ([], ["tests.test_a"] * 2, ["tests.test_a", "--failfast"]):

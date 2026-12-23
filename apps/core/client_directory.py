@@ -3,6 +3,10 @@
 from django.core.paginator import Paginator
 from django.db.models import Case, Count, Exists, F, Min, OuterRef, Q, Subquery, Value, When
 
+from django.db.models import CharField, Func, JSONField, TextField
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast, Concat
+
 from apps.finance.client_billing import current_coverages
 from apps.finance.models import BillingPreparation
 
@@ -22,12 +26,23 @@ def visible_links(actor):
     return ClientWorkspaceLink.objects.filter(case__in=granted(actor, ['finance.read']))
 
 
+def read_key():
+    # 0010 changed the write key. Rebuild the synthetic key from the immutable,
+    # trigger-validated evidence so old and new links group before filtering/paging.
+    facts = Cast('evidence__body', JSONField())
+    parts = Concat('tenant', Value('\x1fsynthetic\x1f'), KeyTextTransform('issuer', facts),
+                   Value('\x1f'), KeyTextTransform('reference', facts), output_field=TextField())
+    digest = Func(parts, template="encode(sha256(convert_to(%(expressions)s, 'UTF8')), 'hex')",
+                  output_field=CharField())
+    return Case(When(case__synthetic=True, then=digest), default=F('group_key'), output_field=CharField())
+
+
 def active_links(query):
     later = ClientWorkspaceLink.objects.filter(case_id=OuterRef('case_id'), number__gt=OuterRef('number'))
     current_coverage = current_coverages(OuterRef('case_id')).filter(pk=OuterRef('coverage_id'))
     private_cases = BillingPreparation.objects.filter(case_id=OuterRef('case_id'), kind='fixed_contract')
     return query.filter(tenant=F('case__tenant'), case__kind='project').exclude(group_key='').filter(
-        ~Exists(later), Exists(current_coverage), ~Exists(private_cases))
+        ~Exists(later), Exists(current_coverage), ~Exists(private_cases)).annotate(read_key=read_key())
 
 
 def page(actor, search, billing, number, links=None):
@@ -83,11 +98,11 @@ def grouped_page(links, search, billing, number):
     if search:
         matches = links.filter(
             Q(client_label__icontains=search) | Q(case__title__icontains=search),
-            group_key=OuterRef('group_key'),
+            read_key=OuterRef('read_key'),
             case__synthetic=OuterRef('case__synthetic'),
         )
         links = links.filter(Exists(matches))
-    groups = contact_status(links).values('group_key', 'case__synthetic').annotate(
+    groups = contact_status(links).values('read_key', 'case__synthetic').annotate(
         label=Min('client_label'), project_count=Count('pk'),
         contacts_needed=Count('pk', filter=Q(billing_status='needed')),
     )
@@ -97,13 +112,11 @@ def grouped_page(links, search, billing, number):
         groups = groups.filter(contacts_needed=0)
     elif billing == 'unknown':
         groups = groups.none()
-    return Paginator(groups.order_by('label', 'group_key', 'case__synthetic'), 25).get_page(number)
+    return Paginator(groups.order_by('label', 'read_key', 'case__synthetic'), 25).get_page(number)
 
 
-def group_members(links, group_key, number, *, synthetic=None):
-    filtered = links.filter(group_key=group_key)
-    if synthetic is not None:
-        filtered = filtered.filter(case__synthetic=synthetic)
+def group_members(links, group_key, number, *, synthetic):
+    filtered = links.filter(read_key=group_key, case__synthetic=synthetic)
     members = contact_status(filtered).select_related('case').only(
         'client_label', 'case__title', 'case__kind', 'case__synthetic')
     title = members.order_by('client_label', 'pk').values_list('client_label', flat=True).first()

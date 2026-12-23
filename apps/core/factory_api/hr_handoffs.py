@@ -18,7 +18,7 @@ from apps.core.views import accessible_case
 from apps.finance import hr_scope, hrfinance as native
 from apps.finance.hrfinance_models import HRDisclosure, HRFinanceNeed, HRHandoffRecord, HRReadSnapshot
 from apps.finance.hrfinance_recipient import recipient_scope
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, effective_actions, require
 from apps.policy.hrfinance_drafts import draft_hrfinance_policy
 from apps.policy.hrfinance_validators import DISCLOSURE, EXTENDED_DISCLOSURE_SCHEMA, EXTENDED_FIELDS, MONTH, SCHEMAS
 from apps.policy.services import active_component
@@ -139,7 +139,7 @@ def visible_corrections(actor, case):
 def options(request, case_id):
     actor = request.user
     case = workspace(request, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
+    grants = effective_actions(actor, case, (*GRANTS.values(), 'policy.configure'))
     actions = admitted_actions(actor, case, grants)
     number = page_number(request)
     offset = (number - 1) * 25
@@ -197,7 +197,7 @@ def detail(request, case_id, contract_id):
 
 def question_payload(actor, task):
     can_cancel = (task.status == 'open' and task.created_by_id == actor.pk
-                  and (task.case_id, 'agent.hrfinance') in active_case_grants(actor, [task.case_id]))
+                  and can(actor, task.case, 'agent.hrfinance'))
     return {**hr_scope.projection(actor, task), 'can_cancel': can_cancel}
 
 

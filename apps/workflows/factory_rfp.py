@@ -416,18 +416,6 @@ def publication_scope(actor,case,version,work_id):
     rfp_documents.dispatch_requirements(version)
     return {'factory_work_id':work.pk,'factory_policy_id':config.pk,'factory_source_id':work.source_head_id}
 
-def reconcile(actor,work_id,expected):
-    from .factory import access
-    from .factory_execution import require_control
-    from apps.documents.delivery import run_publication_once
-    with transaction.atomic():
-        work=Work.objects.select_for_update(of=('self',)).select_related('case','actor').get(pk=work_id,definition=DEFINITION)
-        access(actor,work.case,'factory.execute',DEFINITION);require_control(actor,work)
-        if work.revision!=expected:raise ValidationError('STALE_VERSION: refresh current work')
-        if work.lease_until and work.lease_until>timezone.now():raise ValidationError('Current worker owns this work')
-        job=pending_jobs(work).filter(Q(status='unknown')|Q(status='leased',lease_until__lte=timezone.now())).first()
-        if not job:raise ValidationError('No uncertain original RFP delivery')
-        event(actor,work.case,'factory.reconciliation_requested',work=work.pk,job=job.pk)
-    run_publication_once(case_id=work.case_id,job_id=job.pk,lookup_only=True)
-    from .factory import finish_reconciliation
-    return finish_reconciliation(actor, work, job)
+def reconcile(actor, work_id, expected):
+    from .factory import reconcile_publication
+    return reconcile_publication(actor, work_id, expected, DEFINITION)

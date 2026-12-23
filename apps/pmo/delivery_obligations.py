@@ -37,18 +37,26 @@ def scan_delivery(actor,case_id,dossier_id):
     return [signal] if created else []
 
 
-@transaction.atomic
 def scan_due(limit=100):
-    if type(limit) is not int or not 1<=limit<=1000:raise ValidationError('Delivery scan limit must be 1–1000')
-    cursor,_=DeliveryScanCursor.objects.get_or_create(name='delivery-hypercare-v1')
-    cursor=DeliveryScanCursor.objects.select_for_update().get(pk=cursor.pk)
-    rows=list(DeliveryDossier.objects.filter(pk__gt=cursor.last_dossier_id).select_related('actor').order_by('pk')[:limit])
-    if not rows and cursor.last_dossier_id:
-        cursor.last_dossier_id=0;rows=list(DeliveryDossier.objects.select_related('actor').order_by('pk')[:limit])
-    total=0
-    for d in rows:
+    if type(limit) is not int or not 1 <= limit <= 1000:
+        raise ValidationError('Delivery scan limit must be 1-1000')
+    with transaction.atomic():
+        cursor, _ = DeliveryScanCursor.objects.select_for_update().get_or_create(name='delivery-hypercare-v1')
+        query = DeliveryDossier.objects.order_by('pk')
+        ids = list(query.filter(pk__gt=cursor.last_dossier_id).values_list('pk', flat=True)[:limit])
+        if not ids and cursor.last_dossier_id:
+            ids = list(query.values_list('pk', flat=True)[:limit])
+        cursor.last_dossier_id = ids[-1] if ids else 0
+        cursor.save(update_fields=['last_dossier_id'])
+
+    total = 0
+    for row in query.filter(pk__in=ids).select_related('actor', 'case'):
+        actor, case = row.actor, row.case
         try:
-            with transaction.atomic():total+=len(scan_delivery(d.actor,d.case_id,d.pk))
-        except (ValidationError,PermissionDenied):pass
-        cursor.last_dossier_id=d.pk
-    cursor.save(update_fields=['last_dossier_id']);return total
+            total += len(scan_delivery(actor, case.pk, row.pk))
+        except (ValidationError, PermissionDenied) as exc:
+            # The per-record transaction rolled back. Retain a safe, case-scoped
+            # failure for the responsible manager. The next cursor cycle retries it.
+            event(actor, case, 'delivery.obligation_check_failed', dossier=row.pk,
+                  recovery_permission='delivery.manage', error=type(exc).__name__)
+    return total

@@ -3,7 +3,6 @@
 from datetime import datetime
 from io import BytesIO
 
-from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.http import FileResponse, Http404
@@ -14,6 +13,7 @@ from django.utils import timezone
 from adapters import case_uploads
 from adapters.pmo_issue_workbook import MAX_XLSX_BYTES, build_blank_template, detect_image
 from apps.agents.upload_views import upload_file
+from apps.identity.factory_access import eligible_people
 from apps.core.evidence_access import public_evidence
 from apps.core.services import bump, event, lock_case
 from apps.core.views import accessible_case
@@ -167,8 +167,7 @@ def register(request, case_id):
             raise ValidationError('Choose the previous issue page.')
         issues = issues.filter(pk__lt=int(before))
     rows = list(issues[:51])
-    owners = get_user_model().objects.filter(is_active=True, grant__case=case, grant__action='issue.own',
-                                             grant__active=True).distinct().order_by('pk')[:100]
+    owners = eligible_people(case, 'issue.own').order_by('pk')[:100]
     evidence = public_evidence(case.evidence.all()).only('id', 'kind', 'version').order_by('-pk')[:40]
     jira_tickets = visible_jira_tickets(request.user, case)
     return {'case_revision': case.revision, 'issues': [state(issue, jira_tickets=jira_tickets) for issue in rows[:50]],

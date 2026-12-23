@@ -2,19 +2,19 @@
 from datetime import datetime
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import Http404
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.identity.factory_access import eligible_people
 from apps.core.evidence_access import public_evidence
 from apps.core.models import ClientContactRevision
 from apps.core.services import lock_case
 from apps.core.views import accessible_case
 from apps.finance import invoice_numbers, reminders
 from apps.finance.reminder_views import DraftForm
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import require
 from apps.policy import impact
 from apps.policy.models import Configuration
 from apps.policy.operator_drafts import draft_operator_policy
@@ -53,8 +53,7 @@ def rule_options(request, case_id):
     contacts = ClientContactRevision.objects.filter(case=case, purpose='billing').exclude(email='').order_by('-pk')[:100]
     choices = {}
     for key, action in (('senders', 'finance.reminder.send'), ('receipt_recorders', 'finance.reminder.confirm')):
-        people = get_user_model().objects.filter(is_active=True, grant__case=case, grant__active=True,
-                                                  grant__action=action).order_by('pk')[:100]
+        people = eligible_people(case, action).order_by('pk')[:100]
         choices[key] = [{'id': person.pk, 'label': person.get_full_name() or person.username} for person in people]
     proofs = public_evidence(case.evidence.filter(kind='policy_decision')).only('version').order_by('-pk')[:25]
     return {'revision': case.revision, 'latest_id': record.pk if record else None,

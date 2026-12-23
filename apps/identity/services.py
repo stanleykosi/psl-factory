@@ -51,6 +51,11 @@ def can(actor, case, action):
         return False
 
 
+def effective_actions(actor, case, actions):
+    """Project only requested capabilities through the same check used at execution."""
+    return {action for action in set(actions) if can(actor, case, action)}
+
+
 def _legacy_actions(actor, case):
     # Keep managed projects, role grants and protected payroll reads on their
     # individual action paths. Only plain grants for this one case are shared.

@@ -310,24 +310,39 @@ def name_pm(actor, case, person, decision):
 SYNC_ERRORS = (ValidationError, PermissionDenied, ObjectDoesNotExist, OperationalError)
 
 
-def sync_safely(case):
-    """Sync one case in its own savepoint; a failure is recorded on the case and never undoes the caller's change.
+def _warning(case, category, status, *, deferred=False):
+    log.warning('Staff role synchronisation needs attention', extra={
+        'event_type': 'staff_role_sync_deferred' if deferred else 'staff_role_sync_failed',
+        'operation_ref': str(case.pk), 'failure_category': category, 'retry_status': status,
+    })
 
-    A departed lead's rows stay until a later sync succeeds, but their staff membership (and with it the role's actions
-    on the project) is already gone, so the leftover row alone lets them decide nothing.
-    """
+
+def _failure(case, exc):
+    """Run after rolling back the sync savepoint. Never persist database messages."""
+    from .organisation_rules import current_set
+
+    category = ('database' if isinstance(exc, OperationalError) else
+                'permission' if isinstance(exc, PermissionDenied) else
+                'missing_record' if isinstance(exc, ObjectDoesNotExist) else 'validation')
+    status = 'pending' if category == 'database' else 'manual_review'
+    _warning(case, category, status)
+    try:
+        with transaction.atomic():
+            rule_set = current_set(case.tenant, case.synthetic)
+            if rule_set is not None:
+                event(rule_set.applier, case, FAILED, failure_category=category, retry_status=status,
+                      reason='Review the project and retry with sync_staff_roles.')
+    except OperationalError:
+        _warning(case, category, 'record_failed')
+
+
+def sync_safely(case):
+    """A failed sync cannot restore the membership or grant a departed lead authority."""
     try:
         with transaction.atomic():
             return sync(case)
     except SYNC_ERRORS as exc:
-        message = '; '.join(getattr(exc, 'messages', [str(exc)]))[:1000]
-        log.warning('Staff role sync failed for case %s: %s', case.pk, message)
-        if not isinstance(exc, OperationalError):
-            from .organisation_rules import current_set
-
-            rule_set = current_set(case.tenant, case.synthetic)
-            if rule_set is not None:
-                event(rule_set.applier, case, FAILED, reason=message)
+        _failure(case, exc)
         return None
 
 
@@ -346,12 +361,47 @@ def sync_tenant(tenant, synthetic, *, first_case_id=None):
     return results
 
 
+def _retry_tenant(origin, pending_id):
+    from .organisation_rules import current_set
+
+    try:
+        sync_tenant(origin.tenant, origin.synthetic)
+        rule_set = current_set(origin.tenant, origin.synthetic)
+        if rule_set:
+            event(rule_set.applier, origin, 'policy.staff_roles_retry_processed', request=pending_id)
+    except SYNC_ERRORS as exc:
+        _failure(origin, exc)
+
+
 def membership_saved(sender, instance, **kwargs):
-    """A staff membership was created, deactivated or changed: bring the organisation's projects in line."""
+    """Never wait for another project while holding an originating membership lock.
+
+    Retain immediate propagation when the entire scope is available. A conflicting
+    writer rolls back only the NOWAIT lock batch. Its durable request survives
+    a crash before the on-commit retry and sync_staff_roles can replay it.
+    """
+    from .organisation_rules import current_set
+
     if kwargs.get('raw'):
         return
     case = Case.objects.only('tenant', 'synthetic').get(pk=instance.case_id)
-    sync_tenant(case.tenant, case.synthetic)
+    rule_set = current_set(case.tenant, case.synthetic)
+    if rule_set is None:
+        return
+    with transaction.atomic():
+        try:
+            with transaction.atomic():
+                projects = list(Case.objects.select_for_update(nowait=True).filter(
+                    tenant=case.tenant, synthetic=case.synthetic, kind='project').order_by('pk'))
+        except OperationalError as exc:
+            category = 'contention' if getattr(exc.__cause__, 'sqlstate', None) == '55P03' else 'database'
+            _warning(case, category, 'pending', deferred=True)
+            pending = event(rule_set.applier, case, 'policy.staff_roles_sync_pending',
+                            failure_category=category, retry_status='pending')
+            transaction.on_commit(lambda: _retry_tenant(case, pending.pk))
+        else:
+            for project in projects:
+                sync_safely(project)
 
 
 def staff_rows(case, values):

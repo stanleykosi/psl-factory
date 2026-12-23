@@ -266,23 +266,10 @@ def review(actor,work_id,expected,case_expected,version_id,verdict,note):
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.lease_until and w.lease_until>timezone.now() or version_id not in [d.pk for d in [document(w,'notice'),document(w,'go_live')] if d]:raise ValidationError('STALE_VERSION: select the exact current change document')
     return review_version(actor,w.case_id,version_id,verdict,note,case_expected)
 
-def reconcile(actor,work_id,expected,adapter=None):
-    from .factory import access,cancellation_status
-    from apps.documents.delivery import run_publication_once
-    with transaction.atomic():
-        w=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id,definition=DEFINITION)
-        access(actor,w.case,'factory.execute',DEFINITION)
-        if actor.pk!=w.actor_id:require(actor,w.case,'factory.manage')
-        if type(expected) is not int or w.revision!=expected or w.lease_until and w.lease_until>timezone.now():raise ValidationError('STALE_VERSION: refresh original change delivery')
-        job=PublicationJob.objects.filter(publication__factory_work=w).filter(Q(status='unknown')|Q(status='leased',lease_until__lte=timezone.now())).order_by('pk').first()
-        if not job:raise ValidationError('No original uncertain change delivery needs reconciliation')
-        event(actor,w.case,'factory.reconciliation_requested',work=w.pk,publication_job=job.pk)
-    run_publication_once(adapter,case_id=w.case_id,job_id=job.pk)
-    with transaction.atomic():
-        w=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        w.status=cancellation_status(w) if w.cancel_requested else 'waiting_effect' if job.status=='unknown' else 'blocked' if job.status=='held' else 'ready'
-        w.finding=job.error if job.status in ['held','unknown'] else '';w.observation_hash='';w.revision+=1;w.save()
-    return w
+def reconcile(actor, work_id, expected, adapter=None):
+    from .factory import reconcile_publication
+    return reconcile_publication(actor, work_id, expected, DEFINITION, adapter)
+
 
 @transaction.atomic
 def operate(actor,work_id,expected,case_expected,job_id,action,reason):

@@ -22,6 +22,9 @@ GROUPS = {
     'uploads': ('work_agent_uploads',),
     'documents': ('work_pmo_document_checks',),
     'specialist': ('work_specialist_readings --watch',),
+    'specialist_2': ('work_specialist_readings --watch',),
+    'assistant_2': ('work_assistant --watch',),
+    'weekly': ('work_weekly --watch',),
     'finance': ('work_finance_reports --watch',),
     'assistant': ('work_assistant --watch',),
 }
@@ -41,11 +44,79 @@ def positive(name, default):
     return value
 
 
+PENDING = 75
+
+
+def setup_django():
+    import django
+    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+    django.setup()
+
+
+def migration_status():
+    """Only a valid plan with outstanding migrations is retryable."""
+    setup_django()
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    executor.loader.check_consistent_history(connection)
+    if executor.loader.detect_conflicts():
+        raise RuntimeError('Conflicting migrations')
+    return PENDING if executor.migration_plan(executor.loader.graph.leaf_nodes()) else 0
+
+
+def consumer(command):
+    """Run one warm consumer per process so each lease has its own deadline."""
+    stop = Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    setup_django()
+    from django.db import close_old_connections, connections
+    if command == 'work_specialist_readings':
+        from apps.agents.management.commands.work_specialist_readings import run_once
+    elif command == 'work_finance_reports':
+        from apps.finance.preparation import process as run_once
+    elif command == 'work_weekly':
+        from apps.agents.weekly_writer import worker_once as run_once
+    elif command == 'work_assistant':
+        from apps.agents.assistant import worker_once as run_once
+    else:
+        raise ValueError('Unknown consumer')
+    cleanup_at = 0
+    try:
+        while not stop.is_set():
+            close_old_connections()
+            if command == 'work_assistant' and monotonic() >= cleanup_at:
+                # Preserve work_assistant's abandoned-turn and expired-cache cleanup.
+                from datetime import timedelta
+                from django.utils import timezone
+                from apps.agents.assistant_models import AssistantBookCache, AssistantTurn
+                now = timezone.now()
+                AssistantTurn.objects.filter(status='running', started_at__lt=now - timedelta(minutes=5)).update(
+                    status='held', finished_at=now)
+                AssistantBookCache.objects.filter(expires_at__lte=now).delete()
+                cleanup_at = monotonic() + 60
+            if stop.is_set():
+                break
+            handled = run_once()
+            watch_progress()
+            if handled:
+                Path(os.environ['PSL_WORKER_PROGRESS_FILE']).with_suffix('.handled').touch()
+            else:
+                stop.wait(0.3 if command == 'work_assistant' else 3)
+    finally:
+        connections.close_all()
+
+
 class Supervisor:
     def __init__(self):
         self.stop = Event()
         self.timeout = positive('PSL_WORKER_CMD_TIMEOUT', 180)
         self.limit = positive('PSL_WORKER_MAX_CONSECUTIVE_FAILURES', 10)
+        self.startup_limit = positive('PSL_WORKER_STARTUP_ATTEMPTS', self.limit)
+        self.recovery = positive('PSL_WORKER_RECOVERY_SECONDS', 60)
+        self.grace = positive('PSL_WORKER_GRACE_SECONDS', 120)
         self.interval = positive('PSL_WORKER_POLL_SECONDS', 30)
         self.directory = Path(os.getenv('PSL_WORKER_STATE_DIR', '/tmp/psl-worker'))
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -58,14 +129,12 @@ class Supervisor:
 
     def command(self, args, watch=None, on_progress=None):
         env = os.environ.copy()
-        if watch is None:
-            args = ['timeout', '--kill-after=5s', str(self.timeout), *args]
-        else:
+        deadline = monotonic() + self.timeout
+        if watch is not None:
             # --watch never normally exits. Give it a renewable deadline.
             watch.unlink(missing_ok=True)
             env['PSL_WORKER_PROGRESS_FILE'] = str(watch.resolve())
             seen = None
-            deadline = monotonic() + self.timeout
         if self.stop.is_set():
             return 0
         with subprocess.Popen(args, start_new_session=True, env=env) as child:
@@ -79,23 +148,24 @@ class Supervisor:
                             stamp = watch.stat().st_mtime_ns
                         except FileNotFoundError:
                             stamp = None
-                        if stamp != seen:
+                        if stamp is not None and stamp != seen:
                             seen = stamp
                             deadline = monotonic() + self.timeout
                             on_progress()
-                        if monotonic() >= deadline:
-                            return 124
+                    if monotonic() >= deadline:
+                        return 124
                 return 0
             finally:
                 if child.poll() is None:
-                    # Signal the whole command, including its subprocesses. Bound shutdown.
+                    # Warm consumers stop claiming and finish the active operation.
+                    # Batch commands may have descendants and need group forwarding.
                     try:
-                        if watch is None:
-                            child.terminate()  # GNU timeout forwards TERM to its process group.
+                        if watch is not None and self.stop.is_set():
+                            child.terminate()
                         else:
                             os.killpg(child.pid, signal.SIGTERM)
                         try:
-                            child.wait(timeout=5)
+                            child.wait(timeout=self.grace if self.stop.is_set() else 5)
                         except subprocess.TimeoutExpired:
                             os.killpg(child.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -105,6 +175,21 @@ class Supervisor:
         failures = 0
         self.record(name, 'failures', 0)
         (self.directory / f'{name}.last_success').unlink(missing_ok=True)
+
+        (self.directory / f'{name}.last_progress').unlink(missing_ok=True)
+        (self.directory / f'{name}.handled').unlink(missing_ok=True)
+
+        def progress():
+            nonlocal failures, first_progress
+            now = monotonic()
+            if first_progress is None:
+                first_progress = now
+            self.record(name, 'heartbeat', int(time()))
+            self.record(name, 'last_progress', int(time()))
+            # Only sustained progress in this process can clear a restart streak.
+            if failures and now - first_progress >= self.recovery:
+                failures = 0
+                self.record(name, 'failures', 0)
 
         def success():
             nonlocal failures
@@ -120,7 +205,11 @@ class Supervisor:
                     return
                 self.record(name, 'heartbeat', int(time()))
                 watch = self.directory / f'{name}.progress' if '--watch' in command else None
-                status = self.command(['python', 'manage.py', *command.split()], watch, success)
+                first_progress = None
+                args = ['python', '-m', 'config.worker'] if watch else ['python', 'manage.py']
+                status = self.command([*args, *command.split()], watch, progress)
+                if watch and not status:
+                    status = 1  # A watcher must stay alive until shutdown.
                 if self.stop.is_set():
                     return
                 if status:
@@ -136,29 +225,68 @@ class Supervisor:
                 success()
             self.stop.wait(self.interval)
 
-    def run(self):
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            signal.signal(sig, lambda *_: self.stop.set())
+    def health(self, state, failures):
+        self.record('startup', 'heartbeat', int(time()))
+        self.record('startup', 'failures', failures)
+        self.record('startup', 'state', state)
+
+    def startup(self):
+        self.health('checking_settings', 0)
         status = self.command(['python', '-c', 'import config.settings'])
         if status:
+            self.health('fatal_settings', 1)
             return status
-        while self.command(['python', 'manage.py', 'migrate', '--check']):
+        for attempt in range(1, self.startup_limit + 1):
+            if self.stop.is_set():
+                return 0
+            self.health('checking_migrations', attempt - 1)
+            status = self.command(['python', '-m', 'config.worker', 'check-migrations'])
+            if not status:
+                return 0
+            if status != PENDING:
+                self.health('fatal_migrations', attempt)
+                return status
+            if attempt == self.startup_limit:
+                self.health('exhausted', attempt)
+                return PENDING
+            self.health('pending_migrations', attempt)
             if self.stop.wait(10):
                 return 0
 
+    def run(self):
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: self.stop.set())
+        status = self.startup()
+        if status:
+            print(f'Worker startup failed with status {status}', file=sys.stderr)
+            return status
+        if self.stop.is_set():
+            self.health('stopped', 0)
+            return 0
         groups = dict(GROUPS)
         if os.getenv('PSL_PMO_TRACKERS') or os.getenv('PSL_JIRA_CONNECTIONS'):
             groups['trackers'] = ('sync_pmo_trackers',)
         with ThreadPoolExecutor(max_workers=len(groups)) as pool:
             workers = [pool.submit(self.poll, name, commands) for name, commands in groups.items()]
-            done, _ = wait(workers, return_when=FIRST_COMPLETED)
-            self.stop.set()
-            for worker in done:
-                worker.result()
+            try:
+                self.health('ready', 0)
+                done, _ = wait(workers, return_when=FIRST_COMPLETED)
+                for worker in done:
+                    worker.result()
+            except BaseException:
+                self.health('failed', 0)
+                raise
+            finally:
+                self.stop.set()
+        self.health('stopped', 0)
         return 0
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['check-migrations']:
+        sys.exit(migration_status())
+    if len(sys.argv) == 3 and sys.argv[2] == '--watch':
+        sys.exit(consumer(sys.argv[1]))
     try:
         sys.exit(Supervisor().run())
     except (OSError, RuntimeError, ValueError) as error:

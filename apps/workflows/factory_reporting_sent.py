@@ -32,7 +32,8 @@ def uses_record(work):
     if sent_record(work):
         return True
     from apps.documents.models import Publication
-    return by_record(work.case) and not Publication.objects.filter(factory_work=work).exists()
+    return by_record(work.case) and not Publication.objects.filter(
+        factory_work=work, version=reporting.document(work), factory_source_id=work.source_head_id).exists()
 
 
 def sent_record(work, version=None):

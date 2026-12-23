@@ -1,4 +1,5 @@
 import os
+from ipaddress import ip_network
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -33,7 +34,24 @@ def _environment():
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-ENVIRONMENT = _environment()
+PSL_ENV = ENVIRONMENT = _environment()
+PSL_PUBLIC_OPENAPI = os.getenv('PSL_PUBLIC_OPENAPI', '0') == '1'
+
+
+def _trusted_proxies():
+    raw = os.getenv('PSL_TRUSTED_PROXIES', '')
+    if not raw:
+        return ()
+    try:
+        networks = tuple(ip_network(item.strip(), strict=True) for item in raw.split(','))
+    except ValueError as exc:
+        raise RuntimeError('Set PSL_TRUSTED_PROXIES to exact ingress IP addresses or canonical CIDRs.') from exc
+    if any(network.prefixlen == 0 for network in networks):
+        raise RuntimeError('PSL_TRUSTED_PROXIES cannot trust all addresses.')
+    return networks
+
+
+PSL_TRUSTED_PROXIES = _trusted_proxies()
 DEBUG = ENVIRONMENT == 'development'
 LOGGING = {
     'version': 1,
@@ -70,7 +88,8 @@ if not DEBUG:
             host.startswith('.') or split_domain_port(host) != (host.lower().rstrip('.'), '')
             for host in ALLOWED_HOSTS):
         raise RuntimeError('Set PSL_ALLOWED_HOSTS to exact API hosts in production.')
-    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    if PSL_TRUSTED_PROXIES:
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_SSL_REDIRECT = True
     SECURE_REDIRECT_EXEMPT = [r'^health/$']
     SECURE_HSTS_SECONDS = 31536000
@@ -79,7 +98,7 @@ if not DEBUG:
 INSTALLED_APPS = ['django.contrib.auth', 'django.contrib.contenttypes', 'django.contrib.sessions',
                   'django.contrib.messages'] + [
     f'apps.{name}' for name in ['core', 'identity', 'policy', 'workflows', 'pmo', 'finance', 'baas', 'documents', 'agents']]
-MIDDLEWARE = ['config.observability.RequestIDMiddleware',
+MIDDLEWARE = ['apps.core.ingress.TrustedIngressMiddleware', 'config.observability.RequestIDMiddleware',
               'django.middleware.security.SecurityMiddleware', 'django.contrib.sessions.middleware.SessionMiddleware',
               'django.middleware.common.CommonMiddleware', 'django.middleware.csrf.CsrfViewMiddleware',
               'django.contrib.auth.middleware.AuthenticationMiddleware', 'apps.identity.staff_sessions.StaffSessionMiddleware',

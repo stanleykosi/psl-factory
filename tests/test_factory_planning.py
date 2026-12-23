@@ -224,6 +224,24 @@ class FactoryPlanningTests(TestCase):
         factory.run_until_wait(f['work'].pk)
         self.assertNotIn(f['work'].pk, [item['id'] for item in factory_api.queue(self, 'decisions')])
 
+    def test_routing_deadline_is_checked_again_after_validating_intent(self):
+        from unittest.mock import patch
+        from apps.pmo import approval_routing
+        f = setup()
+        factory.run_once(f['work'].pk)
+        factory.run_once(f['work'].pk)
+        pk, token = approval_routing.claim(case_id=f['c'].pk)
+        job = ApprovalRouteJob.objects.get(pk=pk)
+        original = approval_routing.intent
+        with patch.object(timezone, 'now', return_value=timezone.now()) as clock:
+            def delayed(*args):
+                value = original(*args)
+                clock.return_value = job.lease_until
+                return value
+            with patch.object(approval_routing, 'intent', delayed), self.assertRaisesMessage(ValidationError, 'Expired'):
+                approval_routing.deliver_local(pk, token)
+        self.assertFalse(ApprovalRouteReceipt.objects.filter(job=job).exists())
+
     def test_expired_pre_delivery_lease_reconciles_absence_then_reuses_original_key(self):
         from datetime import timedelta
         from apps.pmo import approval_routing
@@ -348,6 +366,8 @@ class FactoryPlanningTests(TestCase):
     def test_cancelled_factory_cannot_dispatch_reserved_department_requests(self):
         f=setup();w=f['work'];factory.run_once(w.pk);factory.run_once(w.pk);w.refresh_from_db()
         factory.manage(f['a'],w.pk,w.revision,'cancel')
+        w.refresh_from_db()
+        self.assertEqual(w.status, 'waiting_effect')
         from apps.pmo import approval_routing
         for job in ApprovalRouteJob.objects.filter(request__case=f['c']):
             approval_routing.run_once(case_id=f['c'].pk,job_id=job.pk);job.refresh_from_db();self.assertEqual(job.status,'held')

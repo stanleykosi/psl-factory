@@ -9,7 +9,7 @@ from adapters.costing import ORACLE, RULE, VALUE
 from apps.agents.costing import investigate
 from apps.core.evidence_access import public_evidence
 from apps.core.views import accessible_case
-from apps.identity.services import active_case_grants
+from apps.identity.services import can
 from apps.pmo import costing as native, costing_proposals, costing_studio
 from apps.pmo.costing_models import CostingOracle, CostingReview, CostingRule, CostingRun
 from apps.pmo.costing_proposal_models import CostingProposal
@@ -69,9 +69,8 @@ def read_version(row):
 def options(request, case_id):
     actor = request.user
     case = scope(actor, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
-    private = 'costing.source.read' in grants
-    actions = [name for name, (grant, _) in COMMANDS.items() if grant in grants and (private or name == 'investigate')]
+    private = can(actor, case, 'costing.source.read')
+    actions = [name for name, (grant, _) in COMMANDS.items() if can(actor, case, grant) and (private or name == 'investigate')]
     page = page_number(request)
     offset = (page - 1) * 20
     window = slice(offset, offset + 21)

@@ -234,7 +234,7 @@ class FactoryHandoverTests(TestCase):
         self.assertEqual(f.work.status,'verified',f.work.finding);self.assertTrue(PublicationReceipt.objects.filter(pk=old.pk).exists())
         self.assertEqual(Publication.objects.filter(factory_work=f.work).count(),2);self.assertEqual(f.work.budget_limit,20000)
 
-    def test_cancelled_expired_delivery_lookup_miss_retains_stop_and_uncertain_original(self):
+    def test_cancelled_expired_local_delivery_requires_audited_absence_before_cancellation(self):
         from apps.documents.delivery import claim_publication
         f=setup();ready(f)
         for _ in range(12):
@@ -247,10 +247,18 @@ class FactoryHandoverTests(TestCase):
         url = f'work/{f.work.pk}'
         self.assertIn('reconcile', factory_api.read(self, url)['actions'])
         factory_api.send(self, url + '/actions', {'action': 'reconcile', 'expected_revision': f.work.revision}, status=202)
-        f.work.refresh_from_db();job.refresh_from_db();self.assertEqual(job.status,'unknown');self.assertFalse(PublicationReceipt.objects.filter(publication=job.publication).exists())
-        with self.assertRaisesMessage(ValidationError, 'receipt-only reconciliation'):
-            handover.operate(f.actor,f.work.pk,f.work.revision,rev(f.case),job.pk,'cancel','A missing receipt cannot settle the original')
-        f.work.refresh_from_db();self.assertTrue(f.work.cancel_requested);self.assertEqual(f.work.status,'waiting_effect');self.assertEqual(f.work.budget_used,spent)
+        from apps.core.models import Audit
+        f.work.refresh_from_db()
+        job.refresh_from_db()
+        self.assertEqual((f.work.status, job.status), ('waiting_effect', 'held'))
+        self.assertFalse(PublicationReceipt.objects.filter(publication=job.publication).exists())
+        self.assertTrue(Audit.objects.filter(case=f.case, action='document.inbox_absence_reconciled',
+                                             data__job=job.pk, data__next_fence=job.fence).exists())
+        handover.operate(f.actor, f.work.pk, f.work.revision, rev(f.case), job.pk, 'cancel', 'Verified absent')
+        f.work.refresh_from_db()
+        self.assertTrue(f.work.cancel_requested)
+        self.assertEqual(f.work.status, 'cancelled')
+        self.assertEqual(f.work.budget_used, spent)
 
     def test_agent_prepares_and_delivers_then_waits_for_actual_gaps_and_recipient_receipt(self):
         self.assertEqual(connection.vendor,'postgresql');f=setup();ready(f);factory.run_until_wait(f.work.pk);f.work.refresh_from_db()

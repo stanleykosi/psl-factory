@@ -276,6 +276,8 @@ class FactoryEmergencyTests(native_tests.EmergencyFixture,TestCase):
             if PublicationJob.objects.filter(publication__factory_work=self.work,status='unknown').exists():break
         job=PublicationJob.objects.get(publication__factory_work=self.work);receipt=PublicationReceipt.objects.get(publication=job.publication);self.assertEqual(job.status,'unknown')
         with self.assertRaises(ValidationError):emergency.correct(self.actor,self.work.pk,self.work.revision,rev(self.case),self.profile.pk,self.inputs,'Cannot replace unresolved effect')
+        from tests.factory_reconciliation_checks import assert_competing_claim_preserved
+        assert_competing_claim_preserved(self, self.actor, self.work, job)
         emergency.cancel(self.actor,self.work.pk,self.work.revision);self.work.refresh_from_db();spent=self.work.budget_used
         emergency.reconcile(self.actor,self.work.pk,self.work.revision);self.work.refresh_from_db();job.refresh_from_db()
         self.assertEqual(job.status,'confirmed');self.assertEqual(self.work.status,'followup_needed');self.assertEqual(self.work.budget_used,spent);self.assertEqual(PublicationReceipt.objects.get(publication=job.publication).pk,receipt.pk);self.assertEqual(Publication.objects.filter(factory_work=self.work).count(),1)

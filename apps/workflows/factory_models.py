@@ -89,7 +89,11 @@ class FactoryAttempt(AppendOnly):
     agent_run=models.ForeignKey('agents.AgentRun',null=True,on_delete=models.PROTECT)
     created_at=models.DateTimeField(auto_now_add=True)
     class Meta:
-        constraints=[models.UniqueConstraint(fields=['activity','number','phase'],name='factory_attempt_event_identity')]
+        constraints=[
+            models.UniqueConstraint(fields=['activity','number','phase'],name='factory_attempt_event_identity'),
+            models.UniqueConstraint(fields=['activity', 'number'], condition=models.Q(phase__in=['observed', 'failed']),
+                                    name='factory_attempt_one_terminal'),
+        ]
         indexes=[
             models.Index(fields=['activity','-id'],name='wf_fattempt_act_id_idx'),
             models.Index(fields=['phase','-created_at'],name='wf_fattempt_phase_ts_idx'),

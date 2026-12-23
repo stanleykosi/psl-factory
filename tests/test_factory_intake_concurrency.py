@@ -9,6 +9,8 @@ from apps.identity.models import Grant
 from apps.workflows import factory,factory_delivery as delivery
 from apps.agents import factory_coordinator as coordinator
 from tests import test_factory_intake_authority as helpers
+from apps.policy.services import active_component
+from tests.factory_coordinator_helpers import historical_request
 from tests.factory_delivery_provider_helpers import planning_provider
 from tests.readiness_helpers import endpoint
 from tests.helpers import rev
@@ -18,8 +20,9 @@ class IntakeReceiptDependencyTests(TestCase):
     def test_unknown_original_planning_receipt_must_be_reconciled_before_fresh_instruction(self):
         with endpoint() as state:
             f=helpers.IntakeAuthorityTests.setup_work(self,delivery);w=f.work
-            planning_provider(f,state,'PMO Lead');state['lose_planning_response']=True
-            factory.run_once(w.pk);w.refresh_from_db();self.assertEqual(w.status,'waiting_effect',w.finding)
+            planning_provider(f,state,'PMO Lead')
+            historical_request({'work':w,'coordination':active_component('OPS.factory_coordinator',f.case)},state)
+            w.refresh_from_db();self.assertEqual(w.status,'waiting_effect',w.finding)
             spent=w.budget_used;head=w.source_head_id;self.assertEqual(state['planning_calls'],1)
             Grant.objects.filter(case=f.case,user=f.starter,action='factory.start').update(active=False)
             with self.assertRaisesMessage(ValidationError,'original planning response'):delivery.reaffirmation(f.actor,w)

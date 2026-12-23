@@ -263,6 +263,8 @@ class FactoryChangeTests(TestCase):
         job=PublicationJob.objects.get(publication__factory_work=self.work);receipt=PublicationReceipt.objects.get(publication=job.publication)
         self.assertEqual(job.status,'unknown')
         with self.assertRaises(ValidationError):change.correct(self.actor,self.work.pk,self.work.revision,rev(self.case),self.cv.pk,self.inputs,'No replacement while receipt is uncertain')
+        from tests.factory_reconciliation_checks import assert_competing_claim_preserved
+        assert_competing_claim_preserved(self, self.actor, self.work, job)
         change.cancel(self.actor,self.work.pk,self.work.revision);self.work.refresh_from_db();spent=self.work.budget_used
         change.reconcile(self.actor,self.work.pk,self.work.revision);self.work.refresh_from_db();job.refresh_from_db()
         self.assertEqual(job.status,'confirmed');self.assertEqual(self.work.status,'followup_needed');self.assertEqual(self.work.budget_used,spent)
