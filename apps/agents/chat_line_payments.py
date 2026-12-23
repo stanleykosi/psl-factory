@@ -177,6 +177,13 @@ def proof(f):
     return uploaded, locator
 
 
+def _capture(f, operation, *ids, body, files):
+    # The bank service owns a durable transaction for staged statement objects.
+    from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+    begin_effect(EXTERNAL_RESERVATION, ids[0])
+    return invoke(f.actor, operation, *ids, body=body, files=files)
+
+
 def report(f, options):
     if not options['can_report']:
         raise Unavailable(options['reporting_hold'] or 'Ask an authorised Finance recorder to record the receipt.')
@@ -195,7 +202,7 @@ def report(f, options):
     body = dict(revision=options['revision'], customer=options['customer'], amount=value, currency=currency,
                 amount_basis=basis, received_at=received, source=source, transaction_ref=ref, locator=locator)
     f.confirm('Confirm receipt', body, 'I’ll record the bank report. Verification and invoice allocation are separate.', durable=True)
-    return invoke(f.actor, bank.report, f.state['case_id'], options['issue_id'], body=body, files={'file': file_for(uploaded)})
+    return _capture(f, bank.report, f.state['case_id'], options['issue_id'], body=body, files={'file': file_for(uploaded)})
 
 
 def update(f, data, action):
@@ -219,7 +226,7 @@ def update(f, data, action):
         body['reason'] = f.field('reason', 'Reason', 'How did the missing amount become known?')
         uploaded, body['locator'] = proof(f)
         f.confirm('Confirm amount', body, 'I’ll add this amount and its supporting statement to the original receipt.', durable=True)
-        return invoke(f.actor, bank.supply_amount, *ids, body=body, files={'file': file_for(uploaded)})
+        return _capture(f, bank.supply_amount, *ids, body=body, files={'file': file_for(uploaded)})
     if action != 'verify' or not data['verification_roles']:
         raise Unavailable(data['verification_hold'] or 'There’s no verification available to you on this receipt.')
     body['role'] = f.choose('role', 'Verification role', [(role, role) for role in data['verification_roles']])
@@ -232,7 +239,7 @@ def update(f, data, action):
     f.confirm('Confirm verification', body,
               'Confirm only if you personally checked the exact facts against the bank statement. '
               'I’ll record that verification under your name. Allocation stays separate.', durable=True)
-    return invoke(f.actor, bank.verify, *ids, body=body, files={'file': file_for(uploaded)} if uploaded else None)
+    return _capture(f, bank.verify, *ids, body=body, files={'file': file_for(uploaded)} if uploaded else None)
 
 
 def result_state(f, receipt_id):

@@ -46,6 +46,31 @@ class ChatDocIntakeTests(TestCase):
             turn.refresh_from_db()
         return turn
 
+    @patch.dict(os.environ, PSL_FINANCE_REASONING='0')
+    def test_document_inspection_can_stop_during_read_without_dispatch_fence(self):
+        upload = upload_views.upload_file(self.lead, self.case, SimpleUploadedFile(
+            'preview.txt', b'Draft private notes', content_type='text/plain'))
+        turn = assistant.reserve(self.lead, self.chat.pk, uuid4(), 'Read this document', file_upload_ids=[upload.pk])
+        claimed = assistant.claim_turn(turn.pk)
+        self.assertEqual(claimed.operation['tool'], 'documents')
+        inspect = chat_doc_intake.inspect_uploads
+        observed = []
+
+        def stop_before_read(*args, **kwargs):
+            turn.refresh_from_db()
+            observed.append(turn.operation.get('dispatching', False))
+            assistant.reserve(self.lead, self.chat.pk, uuid4(), '/stop', turn_id=turn.pk,
+                              expected_claim=claimed.started_at)
+            return inspect(*args, **kwargs)
+
+        with patch.object(chat_doc_intake, 'inspect_uploads', side_effect=stop_before_read):
+            self.assertFalse(assistant.answer_claim(claimed, 'mock/flash'))
+        self.assertEqual(observed, [False])
+        turn.refresh_from_db()
+        self.assertTrue(turn.operation['stopped'])
+        self.assertNotIn('private notes', turn.answer)
+        self.assertFalse(Evidence.objects.filter(kind='finance_domain_document').exists())
+
     def test_finance_lead_freeform_upload_inspect_confirm_admin_visibility_and_reuse(self):
         csv_bytes = b'unit,month,amount\nBaaS,2026-12,1250000\nSaaS,2026-12,840000\n'
         upload = upload_views.upload_file(

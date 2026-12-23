@@ -9276,6 +9276,7 @@ export interface operations {
                         connected_by: string | null;
                         connected_at: string | null;
                         access_until: string | null;
+                        refresh_until: string | null;
                         waiting_at_intuit: boolean;
                         disconnected_by: string | null;
                         disconnected_at: string | null;
@@ -9405,6 +9406,7 @@ export interface operations {
                         connected_by: string | null;
                         connected_at: string | null;
                         access_until: string | null;
+                        refresh_until: string | null;
                         waiting_at_intuit: boolean;
                         disconnected_by: string | null;
                         disconnected_at: string | null;
@@ -49455,6 +49457,9 @@ export interface operations {
                                 };
                             } | null;
                             file_upload_ids?: number[];
+                            reconciliation_required: boolean;
+                            reconciliation_url: string | null;
+                            reconciliation_summary: string | null;
                         }[];
                         earlier_before?: string | null;
                         available_sources: {
@@ -49510,6 +49515,9 @@ export interface operations {
                     file_upload_ids?: number[];
                     /** @enum {string} */
                     open_with?: "tola" | "chidi" | "zainab" | "ops";
+                    /** Format: uuid */
+                    turn_id?: string;
+                    expected_claim?: string | null;
                 };
             };
         };
@@ -49577,6 +49585,9 @@ export interface operations {
                                 };
                             } | null;
                             file_upload_ids?: number[];
+                            reconciliation_required: boolean;
+                            reconciliation_url: string | null;
+                            reconciliation_summary: string | null;
                         } | null;
                         conversation?: {
                             /** Format: uuid */
@@ -49766,6 +49777,9 @@ export interface operations {
                             };
                         } | null;
                         file_upload_ids?: number[];
+                        reconciliation_required: boolean;
+                        reconciliation_url: string | null;
+                        reconciliation_summary: string | null;
                     };
                 };
             };

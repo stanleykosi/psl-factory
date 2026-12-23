@@ -149,7 +149,10 @@ def capture(f, authority):
     else:
         effect += ' You may add a prospect, submission method, submission target or note before confirming.'
     f.confirm(phrase, body, effect, durable=True)
-    receipt = invoke(f.actor, received_bids.record, body=body, files={'document': file_for(upload)})
+    from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+    original = file_for(upload)
+    begin_effect(EXTERNAL_RESERVATION, f.conversation.case_id)
+    receipt = invoke(f.actor, received_bids.record, body=body, files={'document': original})
     case_id = receipt['case_id']
     if f.conversation.scope != 'department' or not cases(f.conversation).filter(pk=case_id).exists():
         return Reply('I registered the bid in a separate project. Open the receipt there to continue with PM assignment.',

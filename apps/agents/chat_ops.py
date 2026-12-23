@@ -22,6 +22,7 @@ from apps.policy.models import Configuration
 from apps.workflows.models import FactoryProgress, FactoryWork
 from .assistant_models import AssistantTurn
 from .chat_types import Reply, link
+from .chat_operations import unresolved as unresolved_effect
 from .models import AgentJob
 
 _CONFIRM_RE = re.compile(r'^(?:confirm\s+recovery\s+action|yes,?\s*confirm\s+recovery|confirm\s+ops\s+recovery)$', re.I)
@@ -34,6 +35,8 @@ Use system_health for an organisation-wide status check (projects, staff, stuck/
 and integration readiness).
 Use audit_search to investigate immutable Audit logs across the organisation and all projects (filter by action,
 actor, project, or days).
+Delayed turns (over three minutes since submission) may still be healthy. Only held turns or running claims older
+than five minutes without unresolved dispatches can be cleared.
 Use stuck_work to inspect held/waiting FactoryWork, held FactoryProgress jobs, held AssistantTurns, held/interrupted
 AgentJobs, and uncertain/held AccountDeliveries.
 Use permission_debug whenever asked why a user can or cannot perform an action, or who has access to a project.
@@ -119,12 +122,13 @@ def system_health(conversation, *, receipt_turns=()):
     )
     open_work = FactoryWork.objects.filter(case_id__in=case_ids).exclude(status__in=['verified', 'cancelled'])
     held_progress = FactoryProgress.objects.filter(work__case_id__in=case_ids, status='held').count()
-    held_turns = AssistantTurn.objects.filter(conversation__case_id__in=case_ids, status='held').count()
-    stuck_running_turns = AssistantTurn.objects.filter(
-        conversation__case_id__in=case_ids,
-        status__in=['queued', 'running'],
-        created_at__lt=now - timedelta(minutes=3),
-    ).count()
+    turns = AssistantTurn.objects.filter(conversation__case_id__in=case_ids)
+    delayed = turns.filter(status__in=['queued', 'running'], created_at__lt=now - timedelta(minutes=3))
+    expired = turns.filter(_recoverable(now))
+    delayed = delayed.exclude(pk__in=expired)
+    unresolved = expired.filter(operation__dispatching=True).exclude(
+        operation__tool='documents', operation__files__0__isnull=False, operation__reviewed__isnull=True)
+    recoverable = expired.exclude(pk__in=unresolved)
     held_agent_jobs = AgentJob.objects.filter(upload__case_id__in=case_ids, status__in=['held', 'interrupted']).count()
     failed_pubs = PublicationJob.objects.filter(
         publication__version__document__case_id__in=case_ids, status__in=['failed', 'uncertain'],
@@ -154,8 +158,12 @@ def system_health(conversation, *, receipt_turns=()):
         'open_factory_work': open_work.count(),
         'waiting_or_held_work': open_work.filter(status__in=['waiting', 'held']).count(),
         'held_background_jobs': held_progress,
-        'held_assistant_turns': held_turns,
-        'stuck_running_turns_over_3m': stuck_running_turns,
+        'held_assistant_turns': turns.filter(status='held').count(),
+        'delayed_queued_turns_over_3m': delayed.filter(status='queued').count(),
+        'delayed_running_turns_over_3m': delayed.filter(status='running').count(),
+        'recoverable_held_turns': recoverable.filter(status='held').count(),
+        'recoverable_running_claims_over_5m': recoverable.filter(status='running').count(),
+        'reconciliation_required_turns': unresolved.count(),
         'held_or_interrupted_agent_jobs': held_agent_jobs,
         'failed_or_uncertain_publications': failed_pubs,
         'held_or_uncertain_deliveries': held_deliveries,
@@ -164,24 +172,32 @@ def system_health(conversation, *, receipt_turns=()):
     }
 
 
-# Deliberately shared across event types. Adding a new audit field does not
-# make it model-visible, even if its name happens to end in "_id".
-_SAFE_AUDIT_KEYS = frozenset({
-    'id', 'case_id', 'project_case_id', 'actor_id', 'user_id', 'work', 'work_id', 'job', 'job_id',
-    'turn', 'turn_id', 'record', 'record_id', 'version', 'version_id', 'revision', 'configuration',
-    'evidence', 'evidence_id', 'manifest_evidence_id', 'attempt_id', 'file_id', 'schedule', 'receipt',
-    'count', 'filed_count', 'milestones_count', 'missing_count', 'attempts',
-    'status', 'previous_status', 'state', 'outcome', 'phase', 'current_phase', 'transition',
-    'created_at', 'updated_at', 'started_at', 'finished_at', 'due_at', 'recorded_at', 'timestamp',
-    'action', 'event', 'event_name', 'tool', 'recovery_action',
-})
+# Opt in exact producer actions. Unknown actions have only the audit envelope.
+AUDIT_PROJECTIONS_V1 = {
+    'assistant.answered': {'turn'},
+    'assistant.operation': {'turn', 'tool', 'work'},
+    'ops.recovery_executed': {'recovery_action', 'turn_id', 'previous_status'},
+    'pmo.project_migrated': {'project_case_id', 'manifest_evidence_id', 'current_phase',
+                             'filed_count', 'milestones_count', 'missing_count'},
+    'policy.staff_roles_synced': {'configuration'},
+}
 
 
-def _safe_audit_data(data):
+def _safe_audit_data(data, action=''):
     if not isinstance(data, dict):
         return {}
-    return {k: v for k, v in data.items() if k in _SAFE_AUDIT_KEYS and (
+    fields = AUDIT_PROJECTIONS_V1.get(action, ())
+    return {k: v for k, v in data.items() if k in fields and (
         type(v) is int or (isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9_.:+/-]{1,100}', v)))}
+
+
+def _audit_projection(row):
+    envelope = dict(id=row.pk, at=row.created_at.isoformat(), action=row.action,
+                    actor_id=row.actor_id, case_id=str(row.case_id))
+    if row.action in AUDIT_PROJECTIONS_V1:
+        envelope.update(actor=_actor_label(row.actor), project=workspace_name(row.case),
+                        project_url=f'/projects/{row.case_id}', data=_safe_audit_data(row.data, row.action))
+    return envelope
 
 
 def audit_search(conversation, *, action='', actor='', project='', days=7, limit=20, receipt_turns=()):
@@ -207,18 +223,8 @@ def audit_search(conversation, *, action='', actor='', project='', days=7, limit
     return {
         'window_days': days,
         'count': len(rows),
-        'events': [
-            {
-                'id': row.pk,
-                'at': row.created_at.isoformat(),
-                'action': row.action,
-                'actor': _actor_label(row.actor),
-                'project': workspace_name(row.case),
-                'project_url': f'/projects/{row.case_id}',
-                'data': _safe_audit_data(row.data),
-            }
-            for row in rows
-        ],
+        'projection': 'psl.ops.audit/v1',
+        'events': [_audit_projection(row) for row in rows],
     }
 
 
@@ -277,6 +283,8 @@ def stuck_work(conversation, *, limit=15):
         'stuck_assistant_turns': [
             {
                 'turn_id': str(t.pk),
+                'reconciliation_required': unresolved_effect(t.operation),
+                'recoverable': not unresolved_effect(t.operation),
                 'status': t.status,
                 'agent': t.conversation.persona,
                 'user': _actor_label(t.conversation.actor),
@@ -460,9 +468,9 @@ def domain_documents(conversation, *, limit=15):
     }
 
 
-def _recoverable():
+def _recoverable(now=None):
     from .assistant import CLAIM_TIMEOUT
-    return Q(status='held') | Q(status='running', started_at__lt=timezone.now() - CLAIM_TIMEOUT)
+    return Q(status='held') | Q(status='running', started_at__lt=(now or timezone.now()) - CLAIM_TIMEOUT)
 
 
 def _claim_identity(turn):
@@ -475,7 +483,7 @@ def propose_release_held_turn(conversation, *, turn_id, reason=''):
         pk=turn_id,
         conversation__case__in=cases,
     ).filter(_recoverable()).select_related('conversation__actor', 'conversation__case').first()
-    if turn is None or (turn.operation or {}).get('dispatching'):
+    if turn is None or unresolved_effect(turn.operation):
         raise ValidationError('Only a held or expired turn without an unresolved action can be cleared.')
     clean_reason = (reason or '').strip()[:240]
     lines = [
@@ -517,7 +525,7 @@ def confirm_recovery(conversation, state):
         pk=state['turn_id'],
         conversation__case__in=cases,
     ).filter(_recoverable()).select_related('conversation__case', 'conversation__actor').first()
-    if (turn is None or (turn.operation or {}).get('dispatching') or state.get('claim') != _claim_identity(turn)):
+    if (turn is None or unresolved_effect(turn.operation) or state.get('claim') != _claim_identity(turn)):
         return Reply(
             'That turn changed or is already settled — no change was needed.',
             title='Already settled',

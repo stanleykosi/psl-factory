@@ -11,14 +11,14 @@ STATUS = obj({'configured': BOOLEAN, 'status': choice('connected', 'disconnected
               'organisation': TEXT, 'environment': nullable(TEXT), 'company_ending': nullable(TEXT),
               'redirect_uri': nullable(TEXT), 'missing': array(TEXT), 'invoice_read_binding': TEXT,
               'can_manage': BOOLEAN, 'sample': BOOLEAN, 'company_name': nullable(TEXT), 'connected_by': nullable(TEXT),
-              'connected_at': nullable(DATETIME), 'access_until': nullable(DATETIME), 'waiting_at_intuit': BOOLEAN,
+              'connected_at': nullable(DATETIME), 'access_until': nullable(DATETIME), 'refresh_until': nullable(DATETIME), 'waiting_at_intuit': BOOLEAN,
               'disconnected_by': nullable(TEXT), 'disconnected_at': nullable(DATETIME),
               'reads': nullable(obj({name: nullable(READ) for name in ('invoices', 'company', 'receivables')}))})
 
 
 @endpoint(response=STATUS, summary='Read the QuickBooks connection status (read only unless the person is an organisation Admin)')
 def status(request):
-    return connection.describe(request.user)
+    return connection.describe(request.user, include_refresh=True)
 
 
 @endpoint(method='POST', request=obj({}), response=obj({'authorize_url': TEXT}),
@@ -30,7 +30,7 @@ def start(request, *, body):
 @endpoint(method='POST', request=obj({}), response=STATUS, summary='Pause accounting reads and revoke the Intuit grant')
 def disconnect(request, *, body):
     connection.disconnect(request.user)
-    return connection.describe(request.user)
+    return connection.describe(request.user, include_refresh=True)
 
 
 @require_GET

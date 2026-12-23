@@ -37,6 +37,14 @@ class ControlledDocumentTests(TestCase):
         with self.assertRaises(ValidationError):
             revise_report(self.actor,self.case,old.version,rev(self.case),{'status':'Revised'})
         operate_publication(self.actor,self.case.pk,job.pk,'cancel','No receipt, replace this edition',rev(self.case))
+        self.client.force_login(self.actor)
+        url = f'/api/v1/projects/{self.case.pk}/document-reviews/{old.version_id}/publication'
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.content)
+        controls = response.json()
+        self.assertIn('status', [field['key'] for field in controls['editable']])
+        self.assertIsNone(controls['publication'])
+        self.assertEqual(controls['delivery']['state'], 'cancelled')
         new = revise_report(self.actor,self.case,old.version,rev(self.case),{'status':'Revised'})
         self.assertEqual(new.number,old.version.number+1)
         with self.assertRaises(ValidationError):
