@@ -22840,6 +22840,7 @@ export interface operations {
                             held: string[];
                             adjusted_total: string | null;
                             parent_amount: string | null;
+                            parent_label?: string | null;
                             additive_total: string | null;
                             reclassification_total: string | null;
                             target_unit: string | null;
@@ -23069,6 +23070,8 @@ export interface operations {
                         correction: {
                             register_id: number;
                             prior_id: number | null;
+                            ledger_id: number | null;
+                            newer_version: number | null;
                             notes: {
                                 id: number;
                                 label: string;
@@ -23152,6 +23155,39 @@ export interface operations {
                         }[];
                         no_postings_total: number;
                         no_postings_words: string;
+                        correction: {
+                            label: string;
+                            source: {
+                                /** @enum {string} */
+                                kind: "income" | "inventory";
+                                parent_id: number | null;
+                                evidence_id: number;
+                                payload: {
+                                    entity: string;
+                                    period: string;
+                                    currency: string;
+                                    report_line: string;
+                                    source_unit: string;
+                                    target_unit: string;
+                                    rows: {
+                                        key: string;
+                                        /** @enum {unknown} */
+                                        relationship: "disaggregation" | "reclassification" | "additive";
+                                        amount: string | null;
+                                        unit: string;
+                                        source_accounts: string[];
+                                        evidence_id: number;
+                                        /** @enum {unknown} */
+                                        duplicate_state: "not_assessed" | "already_represented" | "separately_justified";
+                                        duplicate_resolution_evidence_id: number | null;
+                                        adjustment_lines: {
+                                            account: string;
+                                            amount: string;
+                                        }[];
+                                    }[];
+                                } | null;
+                            };
+                        } | null;
                         confirm: {
                             label: string;
                             can: boolean;
@@ -23159,6 +23195,7 @@ export interface operations {
                             accounts: string[];
                             covers_maps: boolean;
                             fingerprint: string | null;
+                            said: string | null;
                             review: {
                                 work_revision: number;
                                 case_revision: number;
@@ -45467,6 +45504,19 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        reviewers: {
+                            title: string;
+                            anchor: string;
+                            lead: string[];
+                            can_set: boolean;
+                            note: string | null;
+                            rows: {
+                                key: string;
+                                label: string;
+                                set: boolean;
+                                who: string[];
+                            }[];
+                        };
                         organisation: string;
                         can_set: boolean;
                         set_note: string | null;
@@ -45618,6 +45668,10 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @constant */
+                    rule: "reviewers";
+                    missing: string[];
+                } | {
+                    /** @constant */
                     rule: "ledger";
                     version: number | null;
                     treatment: number | null;
@@ -45674,6 +45728,19 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        reviewers: {
+                            title: string;
+                            anchor: string;
+                            lead: string[];
+                            can_set: boolean;
+                            note: string | null;
+                            rows: {
+                                key: string;
+                                label: string;
+                                set: boolean;
+                                who: string[];
+                            }[];
+                        };
                         organisation: string;
                         can_set: boolean;
                         set_note: string | null;

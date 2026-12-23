@@ -380,6 +380,7 @@ def read(actor, case):
 
 
 def _read(actor, case):
+    from . import reviewers
     require_home(case)
     allowed = may_set(actor, case)
     ledger, rules = ledger_state(case)
@@ -401,7 +402,7 @@ def _read(actor, case):
     targets = sorted({*months, *([next_month(period)] if period else [])} - {period}, reverse=True)[:6] if period else []
     reader = bool(finance_lead_membership(actor, case))
     return {
-        'organisation': case.tenant, 'can_set': allowed,
+        'organisation': case.tenant, 'can_set': allowed, 'reviewers': reviewers.state(actor, case),
         'set_note': None if allowed else 'Only the Finance Lead or an administrator sets these rules. You can read them.',
         # The company is filled in from the connection and never shown (design engineer, 18 Dec 2026).
         'connection': {'provider': 'QuickBooks'} if live else None,
@@ -758,7 +759,13 @@ def set_pools(actor, case, body):
     return made
 
 
-SAVES = {'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'controls': set_controls, 'income': set_income, 'pools': set_pools}
+def set_reviewers(actor, case, body):
+    from . import reviewers
+    with transaction.atomic():
+        reviewers.set_missing(actor, case, body)
+
+
+SAVES = {'reviewers': set_reviewers, 'ledger': set_ledger, 'maps': set_maps, 'carry': carry, 'controls': set_controls, 'income': set_income, 'pools': set_pools}
 
 
 def save(actor, case, body):

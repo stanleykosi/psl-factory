@@ -18,11 +18,11 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { Chain, chidi, DecisionFields, Fact, Figures, Foot, Handover, LOCKED, millions, naira, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, useDecision, when, dayOf, type ChainRow } from '../line-stations/common';
-import { NOTE, RECORD, reviewFormsOf, STATIONS, stationOf, TEXT, type PpeRead, type PpeStation, type Readback } from './model';
+import { NEWER, NOTE, RECORD, reviewFormsOf, STATIONS, stationOf, TEXT, type PpeRead, type PpeStation, type Readback } from './model';
 
 import '@/features/stations/stations.css';
 
-const IDS = [RECORD, NOTE, ...Object.values(ASSET_IDS)];
+const IDS = [RECORD, NOTE, NEWER, ...Object.values(ASSET_IDS)];
 type Register = NonNullable<PpeRead['register']>;
 const KEEP = [
   { value: 'leave', label: 'Leave unknown' },
@@ -75,6 +75,11 @@ export function PpeStations({ readback: r, ctx, commands, reload, onAccessLost }
   return (
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
+        {byId(NEWER) && (
+          <Fact tone="held" lead={<strong>A newer register was recorded for this month.</strong>} mark="!">
+            <Button busy={send.pending === NEWER} disabled={send.busy || locked} onClick={() => void send.run(byId(NEWER)!)}>{byId(NEWER)!.label}</Button>
+          </Fact>
+        )}
         {station === 'register' && (
           <RegisterStation
             {...common}
@@ -385,7 +390,7 @@ function PrepareStation({ st, phone, reference, send, note, pressAction }: Commo
   const returned = st.stage === 'returned';
   const sched = st.schedule;
   const unknown = reg ? reg.undated.length : 0;
-  const fix = st.correction;
+  const fix = st.correction?.newer_version ? null : st.correction;
   const [chosen, setChosen] = useState('');
   const [why, setWhy] = useState('');
   const notePress =
