@@ -130,6 +130,9 @@ class FinanceLeadGuardTests(TestCase):
     def test_the_review_migration_goes_back_and_forward(self):
         case = self.f['case']
         with connection.schema_editor(atomic=False) as editor:
+            FORECAST.backwards(None, editor)
+        self.assertFalse(guard('psl_schedules_grants', case, self.lead, ['finance.forecast.capture']))
+        with connection.schema_editor(atomic=False) as editor:
             MONTH_FINISH.backwards(None, editor)
         self.assertFalse(guard('psl_schedules_grants', case, self.lead, ['ledger.private.read']))
         with connection.schema_editor(atomic=False) as editor:
@@ -150,6 +153,11 @@ class FinanceLeadGuardTests(TestCase):
         # 0145: the Finance Lead's role reads the private ledger source in the database too, as in the application.
         self.assertTrue(guard('psl_schedules_grants', case, self.lead, ['ledger.private.read']))
         self.assertFalse(guard('psl_schedules_grants', case, self.member, ['ledger.private.read']))
+        with connection.schema_editor(atomic=False) as editor:
+            FORECAST.forwards(None, editor)
+        for action in ['finance.forecast.capture', 'finance.forecast.calculate']:
+            self.assertTrue(guard('psl_schedules_grants', case, self.lead, [action]), action)
+            self.assertFalse(guard('psl_schedules_grants', case, self.member, [action]), action)
 
     def test_invoice_authority_is_specific_to_the_active_lead_and_the_schedules_guard(self):
         draft = ['case.read', 'finance.read', 'finance.invoice.draft']

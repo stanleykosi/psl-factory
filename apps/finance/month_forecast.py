@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
+from apps.identity.services import require
 
 from . import cash, month_books, report_register, signed_billing
 from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
@@ -147,6 +148,7 @@ def prepare(actor, case, period):
     from . import forecast
 
     case = Case.objects.select_for_update().get(pk=case.pk)
+    require(actor, case, 'finance.forecast.capture')
     offered = offer(actor, case, period)
     if offered is None:
         raise ValidationError(f'Chidi has not read the books for {month_books.month_label(period)}, so it cannot start the forecast.')
@@ -291,7 +293,7 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
     case.refresh_from_db(fields=['revision'])
     _, selected = flow.source(work, actor, False)
     ids = selection_of(made)['value']['source_ids']
-    work.source_head = flow.capture(actor, case, dict(selected, scenario_id=made.pk, source_ids=ids), 'factory.forecast_rows')
+    work.source_head = flow.capture(actor, case, dict(selected, scenario_id=made.pk, source_ids=ids), 'factory.forecast_source')
     work.status, work.finding = 'ready', ''
     case.refresh_from_db(fields=['revision'])
     work.case = case
