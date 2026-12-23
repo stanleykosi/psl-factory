@@ -290,3 +290,5 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - **P50:** the Cash forecast button text, "Add it in the Finance workspace", spills out of its card on desktop.
 - Checked and working: monthly page loads, work 18 all 5 steps Done, work 51 opens.
 - P45: all 8 held accounts on work 51 are income or cost accounts with no figure in any month, so the ₦0 rule covers all of them once QuickBooks is back.
+
+- **P47 fixed 23 Dec 14:31:** key set on the API and worker, saved login re-encrypted, books and account names back. A fresh QuickBooks read is not tested yet.
