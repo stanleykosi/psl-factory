@@ -486,7 +486,7 @@ describe('reading a thread', () => {
     expect(await writes()[0][0].clone().json()).toMatchObject({ text: '/stop', turn_id: id(9), expected_claim: started });
   });
 
-  it.each(['/work/456', 'javascript:alert(1)'])('uses only a safe reconciliation target from %s', async url => {
+  it.each(['/work/456', 'https://example.org/receipts/456', 'javascript:alert(1)'])('uses only a safe reconciliation target from %s', async url => {
     override = (_request, route) => {
       if (route.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
       const base = assistantLive({ method: 'get', url: route, persona: 'pm' })[1];
@@ -496,7 +496,26 @@ describe('reading a thread', () => {
     thread(id(1));
     await screen.findByText('Check this dispatch receipt.');
     const link = screen.queryByRole('link', { name: 'Check the original action' });
-    expect(link?.getAttribute('href')).toBe(url.startsWith('/') ? url : undefined);
+    expect(link?.getAttribute('href')).toBe(url.startsWith('javascript:') ? undefined : url);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it.each([null, `/assistant/${id(1)}?assistant_turn=${turn(1)}`])('refreshes status without a separate reconciliation destination (%s)', async url => {
+    const path = `/api/v1/assistant/conversations/${id(1)}`;
+    let requests = 0;
+    override = (_request, route) => {
+      if (route.pathname !== path) return undefined;
+      requests++;
+      const base = assistantLive({ method: 'get', url: route, persona: 'pm' })[1];
+      return json(200, { ...base, messages: [{ ...base.messages[0], id: turn(1), status: 'held', result: null,
+        started_work_id: null, reconciliation_required: true, reconciliation_url: url }] });
+    };
+    thread(id(1));
+    const check = await screen.findByRole('button', { name: 'Check action status' });
+    expect(screen.queryByRole('link', { name: 'Check the original action' })).toBeNull();
+    const before = requests;
+    fireEvent.click(check);
+    await waitFor(() => expect(requests).toBe(before + 1));
     expect(writes()).toHaveLength(0);
   });
 

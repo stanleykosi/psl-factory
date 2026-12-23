@@ -135,6 +135,35 @@ class GenerationTests(TestCase):
         self.assertEqual(complete.result['debts'][0]['amount'], '650.00')
         self.assertEqual(len(complete.rows['settlements']), 1)
 
+    def test_settlement_declaration_does_not_use_a_transaction_slot(self):
+        from apps.finance.generation import Run
+        self.supply('bills', '2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')
+        self.supply('control', '2026-01-31,L,120,950')
+        payments = '\n'.join(f'2026-01-08,P{i},Example,I1,receipt,0.01' for i in range(10_000))
+        declaration = '2026-01-31,complete,,,,'
+        prior = self.supply('settlements', payments + '\n' + declaration)
+        extra = payments + '\n2026-01-08,extra,Example,I1,receipt,0.01'
+        for suffix in ('', '\n' + declaration):
+            self.supply('settlements', extra + suffix, prior=prior, expect=422)
+        run = Run(self.case, '2026-01', 'receivables', self.member).calculate()
+        self.assertEqual(len(run.rows['settlements']), 10_000)
+        self.assertFalse(run.missing['settlements'])
+        self.assertEqual(run.result['debts'][0]['amount'], '950.00')
+        self.assertTrue(all(check['passed'] for check in run.result['checks']))
+
+    def test_complete_is_a_payment_reference_when_payment_fields_are_present(self):
+        from apps.finance.generation import Run
+        self.supply('bills', '2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')
+        self.supply('control', '2026-01-31,L,120,650')
+        payment = '2026-01-31,Complete,Example,I1,receipt,400'
+        prior = self.supply('settlements', payment)
+        partial = Run(self.case, '2026-01', 'receivables', self.member).calculate()
+        self.assertTrue(partial.missing['settlements'])
+        self.supply('settlements', payment + '\n2026-01-31,complete', prior=prior)
+        run = Run(self.case, '2026-01', 'receivables', self.member).calculate()
+        self.assertEqual([row['reference'] for row in run.rows['settlements']], ['Complete'])
+        self.assertEqual(run.result['debts'][0]['amount'], '650.00')
+
     def test_four_files_through_independent_approval(self):
         self.finances()
         self.bills()

@@ -117,12 +117,13 @@ const withRow = (patch: Item, index = 0): Body => {
 };
 
 describe('model', () => {
-  it('knownAmountText: only a two-decimal string is an amount; null and malformed are never 0', () => {
+  it('keeps up to eight decimal places and never treats unknown amounts as zero', () => {
     expect(knownAmountText('3500000.00', 'NGN')).toBe('₦3,500,000.00');
     expect(knownAmountText('12000.00', 'USD')).toBe('USD 12,000.00');
     expect(knownAmountText('32.25000000', 'NGN')).toBe('₦32.25');
     expect(knownAmountText('0.00000000', 'NGN')).toBe('₦0.00');
-    expect(knownAmountText('32.25010000', 'NGN')).toBeUndefined();
+    expect(knownAmountText('32.25010000', 'NGN')).toBe('₦32.2501');
+    expect(knownAmountText('125.500000010', 'NGN')).toBeUndefined();
     for (const bad of [null, undefined, '', 'abc', '12', '1.5', '1,000.00', '-']) expect(knownAmountText(bad as string, 'NGN')).toBeUndefined();
     expect(figureText(null, 'NGN', 'gross')).toBeUndefined();
     expect(figureText('0.00', 'NGN', 'gross')).toBe('₦0.00 gross');
@@ -255,6 +256,14 @@ describe('rows (AC 7, 11, 12)', () => {
 });
 
 describe('the strip (AC 7, 8, 9)', () => {
+  it('shows all eight decimal places of a known receipt', async () => {
+    const body = board();
+    (body.received_this_month as { totals: { amount: string }[] }).totals[0].amount = '125.50000001';
+    serve(body);
+    await open();
+    expect(cellValues('RECEIVED THIS MONTH')).toEqual(['₦125.50000001 gross']);
+  });
+
   it('shows known part plus Unknown with the count when the owed total is incomplete', async () => {
     await open();
     expect(cellValues('OWED TO PSL')).toEqual(['₦7,300,000.00 gross + Unknown1 invoice has no known balance']);

@@ -415,6 +415,32 @@ describe('the report and the questions (Finance)', () => {
     expect(urls().some((u) => /working-rows|name-checks|hr-disclosures/.test(u))).toBe(false);
   });
 
+  it.each([403, 404])('rechecks a readable report only once when questions keep returning %i', async status => {
+    const send = fetchStub.getMockImplementation()!;
+    let resume!: () => void;
+    const refresh = new Promise<void>(resolve => { resume = resolve; });
+    let questions = 0;
+    fetchStub.mockImplementation(async request => {
+      // Let the loading state unmount Questions before the refreshed aggregate arrives.
+      if (questions && request.url.endsWith('/reports/501')) await refresh;
+      if (!request.url.includes('/payroll/questions')) return send(request);
+      // Bound the failure path too, so a regression cannot spin the test runner.
+      if (++questions > 2) return json(503, {});
+      return json(status, { code: status === 403 ? 'forbidden' : 'not_found', message: 'Unavailable' });
+    });
+    persona = 'finance_lead';
+    wrap(<ReportPage caseId={CASE} publicationSegment="501" />);
+    await waitFor(() => expect(urls().filter(url => url.endsWith('/reports/501'))).toHaveLength(2));
+    expect(screen.queryByText('Total (eligible)')).toBeNull();
+    await act(async () => resume());
+    await screen.findByText(status === 403 ? /Payroll is restricted/ : /This payroll record wasn’t found/);
+    await quiet();
+    expect(urls().filter(url => url.endsWith('/reports/501'))).toHaveLength(2);
+    expect(questions).toBe(2);
+    expect(screen.getByText('44,100,000.00')).toBeTruthy();
+    expect(screen.queryByText('Questions to HR')).toBeNull();
+  });
+
   it('clears the report when the verification read after a question is denied', async () => {
     await report();
     await screen.findByText('Questions to HR');

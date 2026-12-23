@@ -156,7 +156,11 @@ def reconcile(actor, work_id, expected, adapter=None, job_id=None):
         if original_job(work, jobs) != job:
             return work
         current = next(item for item in jobs if item.pk == job.pk)
-        if current.status == 'held':
+        # A competing worker can also hold the job. Only a fenced inbox check
+        # establishes that the original delivery had no effect.
+        if current.status == 'held' and Audit.objects.filter(
+                case=work.case, action='document.inbox_absence_reconciled', data__job=current.pk,
+                data__publication=current.publication_id, data__next_fence=current.fence).exists():
             work.status = 'blocked'
             work.finding = current.error[:300]
             work.revision += 1

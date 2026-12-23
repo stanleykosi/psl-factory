@@ -12,7 +12,7 @@ export { UNKNOWN };
 export const PAYMENTS_PATH = '/finance/payments';
 // The ledger preserves up to eight decimal places. Remove padding only, never round a fraction away.
 export const unpadAmount = (amount: string) => amount.replace(/(\.\d{2}\d*?)0+$/, '$1');
-const DECIMAL = /^-?\d+\.\d{2}$/;
+const DECIMAL = /^-?\d+\.\d{2,8}$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** The five states the list can be narrowed to, in the order the filter shows them (the contract's `state` values). */
@@ -24,11 +24,10 @@ export const STATES = [
   { value: 'unknown', label: 'Unknown' },
 ] as const;
 
-/** A known amount in full (two decimals, never rounded; another currency with its code), or undefined when it is not known. */
+/** Keep two to eight decimals without rounding. Other currencies carry their code. */
 export function knownAmountText(amount: string | null | undefined, currency: string): string | undefined {
-  if (typeof amount !== 'string') return undefined;
+  if (typeof amount !== 'string' || !DECIMAL.test(amount)) return undefined;
   const value = unpadAmount(amount);
-  if (!DECIMAL.test(value)) return undefined;
   return currency === 'NGN' ? formatAmount(value) : `${currency} ${groupDigits(value)}`;
 }
 
