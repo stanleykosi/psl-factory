@@ -110,7 +110,8 @@ class ConsentTests(GrantFixture, TestCase):
         connection = IntuitConnection.objects.get()
         self.assertEqual(oauth.describe(self.admin)['access_until'], connection.access_until)
         self.assertEqual(connection.refresh_until - connection.access_until, timedelta(seconds=8640000 - 3600))
-        self.assertNotIn('refresh_until', status)
+        self.assertEqual(timezone.datetime.fromisoformat(status['refresh_until']).replace(microsecond=0),
+                         connection.refresh_until.replace(microsecond=0))
         self.assertEqual(timezone.datetime.fromisoformat(status['access_until']).replace(microsecond=0),
                          connection.access_until.replace(microsecond=0))
         self.assertTrue(status['connected_at'])

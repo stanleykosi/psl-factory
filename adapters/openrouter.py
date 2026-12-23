@@ -12,6 +12,50 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 MAX_STREAM_LINE_BYTES = 64 * 1024
 MAX_COMPLETION_TOKENS = 16384
 _RECEIPT = ContextVar('openrouter_receipt', default=None)
+_DEADLINE = ContextVar('openrouter_deadline', default=None)
+_METER = ContextVar('openrouter_meter', default=None)
+
+
+@contextmanager
+def execution(deadline, *, meter=None):
+    """Carry the original absolute deadline through nested handlers and retries."""
+    outer = _DEADLINE.get()
+    token = _DEADLINE.set(min(outer, deadline) if outer is not None else deadline)
+    usage = _METER.set(meter if meter is not None else _METER.get())
+    try:
+        check_deadline()
+        yield _DEADLINE.get()
+        check_deadline()
+    finally:
+        _METER.reset(usage)
+        _DEADLINE.reset(token)
+
+
+def check_deadline():
+    deadline = _DEADLINE.get()
+    if deadline is not None and monotonic() >= deadline:
+        raise TimeoutError('Assistant execution deadline expired')
+
+
+def _remaining(deadline, inactivity):
+    left = deadline - monotonic()
+    if left <= 0:
+        raise TimeoutError('OpenRouter execution deadline expired')
+    return min(inactivity, left)
+
+
+@contextmanager
+def _generation(body):
+    check_deadline()
+    meter = _METER.get()
+    details = {}
+    if meter is None:
+        yield details
+    else:
+        with meter(body, details):
+            yield details
+    check_deadline()
+
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -153,11 +197,11 @@ def _retry_delay(headers):
     return None
 
 
-def open_completion(request, timeout):
+def open_completion(request, timeout, *, deadline=None):
     """Retry one explicit refusal before generation, within the original time allowance."""
-    deadline = monotonic() + timeout
+    deadline = deadline if deadline is not None else monotonic() + timeout
     try:
-        return urlopen(request, timeout=timeout)
+        return urlopen(request, timeout=_remaining(deadline, timeout) if _DEADLINE.get() is not None else timeout)
     except HTTPError as exc:
         if exc.code not in (404, 429, 503):
             raise
@@ -166,7 +210,7 @@ def open_completion(request, timeout):
             raise
         exc.close()
     sleep(wait)
-    return urlopen(request, timeout=max(1, deadline - monotonic()))
+    return urlopen(request, timeout=_remaining(deadline, timeout))
 
 
 def completion(model, instructions, data, *, timeout=150, plugins=None, with_receipt=False,
@@ -233,7 +277,29 @@ def completion(model, instructions, data, *, timeout=150, plugins=None, with_rec
     return result
 
 
+def _read_body(response, deadline, inactivity):
+    sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
+    read = getattr(response, 'read1', None) or response.read
+    data = bytearray()
+    while True:
+        left = _remaining(deadline, inactivity)
+        if sock is not None:
+            sock.settimeout(left)
+        chunk = read(min(8192, MAX_RESPONSE_BYTES + 1 - len(data)))
+        _remaining(deadline, inactivity)
+        if not chunk:
+            return bytes(data)
+        data.extend(chunk)
+        if len(data) > MAX_RESPONSE_BYTES:
+            raise ValueError('OpenRouter response exceeded maximum size')
+
+
 def _request(body, timeout, response_schema=None):
+    with _generation(body) as details:
+        return _read_completion(body, timeout, response_schema, details)
+
+
+def _read_completion(body, timeout, response_schema, measured):
     if body['model'] == 'deepseek/deepseek-v4.1-flash-1017':
         # Repeated design readings on this route exhausted 5,000 tokens on short factual checks.
         body['provider']['ignore'] = ['wafer']
@@ -242,16 +308,16 @@ def _request(body, timeout, response_schema=None):
         'Content-Type': 'application/json',
     })
     started = monotonic()
-    with open_completion(request, timeout) as response:
-        raw_body = response.read(MAX_RESPONSE_BYTES + 1)
-    if len(raw_body) > MAX_RESPONSE_BYTES:
-        raise ValueError('OpenRouter response exceeded maximum size')
+    deadline = _DEADLINE.get() or started + timeout
+    with open_completion(request, timeout, deadline=deadline) as response:
+        raw_body = _read_body(response, deadline, timeout)
     try:
         payload = json.loads(raw_body, object_pairs_hook=_unique_fields)
     except (ValueError, RecursionError) as exc:
         raise IncompleteResponse('Invalid OpenRouter response') from exc
     if not isinstance(payload, dict) or payload.get('error') is not None:
         raise IncompleteResponse('OpenRouter returned an error payload')
+    measured.update(id=payload.get('id'), model=payload.get('model'), usage=payload.get('usage'))
     choices = payload.get('choices')
     if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
         raise IncompleteResponse('OpenRouter returned no completion choices')
@@ -280,7 +346,7 @@ def _unique_fields(pairs):
     return value
 
 
-def _stream_lines(response, deadline):
+def _stream_lines(response, deadline, inactivity=float('inf')):
     """Read at most one buffered chunk at a time, even on an unterminated line."""
     # urllib's timeout is normally renewed on every recv inside readline().
     # Use read1 and shrink the socket timeout as the absolute budget is spent.
@@ -293,7 +359,7 @@ def _stream_lines(response, deadline):
         if remaining <= 0:
             raise TimeoutError('OpenRouter stream deadline expired')
         if sock is not None:
-            sock.settimeout(remaining)
+            sock.settimeout(min(inactivity, remaining))
         size = min(8192, MAX_STREAM_LINE_BYTES - len(line) + 1, MAX_RESPONSE_BYTES - total + 1)
         chunk = read(size)
         if monotonic() >= deadline:
@@ -365,6 +431,11 @@ def _merge_calls(calls, fragments):
 
 
 def _request_stream(body, timeout, on_delta):
+    with _generation(body) as details:
+        return _read_stream(body, timeout, on_delta, details)
+
+
+def _read_stream(body, timeout, on_delta, measured):
     """Stream an OpenRouter chat completion over SSE, flushing text deltas to on_delta."""
     if body['model'] == 'deepseek/deepseek-v4.1-flash-1017':
         body['provider']['ignore'] = ['wafer']
@@ -383,9 +454,9 @@ def _request_stream(body, timeout, on_delta):
     gen_id, actual_model, provider_name, usage = None, None, None, {}
     last_flush = started
     flushed_len = 0
-    deadline = started + timeout
-    with open_completion(request, timeout) as response:
-        for raw_line in _stream_lines(response, deadline):
+    deadline = _DEADLINE.get() or started + timeout
+    with open_completion(request, timeout, deadline=deadline) as response:
+        for raw_line in _stream_lines(response, deadline, timeout):
             chunk = _stream_event(raw_line)
             if chunk is None:
                 continue
@@ -397,6 +468,7 @@ def _request_stream(body, timeout, on_delta):
             provider_name = provider_name or chunk.get('provider')
             if isinstance(chunk.get('usage'), dict):
                 usage = chunk['usage']
+            measured.update(id=gen_id, model=actual_model, usage=usage)
             choices = chunk.get('choices', [])
             if any(key in chunk for key in ('content','tool_calls','delta','message')):
                 raise IncompleteResponse('Unexpected content outside stream choices')

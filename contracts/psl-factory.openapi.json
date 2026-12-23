@@ -7815,6 +7815,17 @@
                         }
                       ]
                     },
+                    "refresh_until": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "waiting_at_intuit": {
                       "type": "boolean"
                     },
@@ -7970,6 +7981,7 @@
                     "connected_by",
                     "connected_at",
                     "access_until",
+                    "refresh_until",
                     "waiting_at_intuit",
                     "disconnected_by",
                     "disconnected_at",
@@ -8251,6 +8263,17 @@
                         }
                       ]
                     },
+                    "refresh_until": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "waiting_at_intuit": {
                       "type": "boolean"
                     },
@@ -8406,6 +8429,7 @@
                     "connected_by",
                     "connected_at",
                     "access_until",
+                    "refresh_until",
                     "waiting_at_intuit",
                     "disconnected_by",
                     "disconnected_at",
@@ -167071,6 +167095,31 @@
                             },
                             "maxItems": 3,
                             "uniqueItems": true
+                          },
+                          "reconciliation_required": {
+                            "type": "boolean"
+                          },
+                          "reconciliation_url": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "reconciliation_summary": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -167085,7 +167134,10 @@
                           "image_upload_ids",
                           "started_work_id",
                           "draft_url",
-                          "transfer_url"
+                          "transfer_url",
+                          "reconciliation_required",
+                          "reconciliation_url",
+                          "reconciliation_summary"
                         ],
                         "additionalProperties": false
                       },
@@ -167537,6 +167589,31 @@
                               },
                               "maxItems": 3,
                               "uniqueItems": true
+                            },
+                            "reconciliation_required": {
+                              "type": "boolean"
+                            },
+                            "reconciliation_url": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reconciliation_summary": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -167551,7 +167628,10 @@
                             "image_upload_ids",
                             "started_work_id",
                             "draft_url",
-                            "transfer_url"
+                            "transfer_url",
+                            "reconciliation_required",
+                            "reconciliation_url",
+                            "reconciliation_summary"
                           ],
                           "additionalProperties": false
                         },
@@ -167752,6 +167832,21 @@
                       "chidi",
                       "zainab",
                       "ops"
+                    ]
+                  },
+                  "turn_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "expected_claim": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   }
                 },
@@ -168277,6 +168372,31 @@
                       },
                       "maxItems": 3,
                       "uniqueItems": true
+                    },
+                    "reconciliation_required": {
+                      "type": "boolean"
+                    },
+                    "reconciliation_url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reconciliation_summary": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -168291,7 +168411,10 @@
                     "image_upload_ids",
                     "started_work_id",
                     "draft_url",
-                    "transfer_url"
+                    "transfer_url",
+                    "reconciliation_required",
+                    "reconciliation_url",
+                    "reconciliation_summary"
                   ],
                   "additionalProperties": false
                 }

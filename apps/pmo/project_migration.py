@@ -13,6 +13,8 @@ from apps.core.models import Audit
 from apps.core.services import add_evidence, event
 from apps.documents.contracts import digest
 from apps.identity import intake as identity
+from apps.identity.services import require
+from .models import ProjectMigrationReceipt
 from apps.identity.factory_access import department_memberships
 from apps.policy import organisation_rules
 
@@ -127,7 +129,6 @@ def _provisioning(case):
     }
 
 
-@transaction.atomic
 def migrate_project(
     actor,
     *,
@@ -154,6 +155,16 @@ def migrate_project(
     if not uploads_with_slots or len(uploads_with_slots) > 12:
         raise ValidationError('Attach between 1 and 12 project documents to migrate.')
 
+    if not operation_key or len(str(operation_key)) > 200:
+        raise ValidationError('A migration operation key is required.')
+    key = dict(actor=actor, tenant=tenant, operation_key=str(operation_key))
+    fingerprint = digest(dict(synthetic=synthetic, project_name=project_name, current_phase=current_phase,
+                              client_name=client_name, milestones=milestones, missing_items=missing_items,
+                              summary=summary, uploads=uploads_with_slots))
+    existing = _replay(key, fingerprint)
+    if existing is not None:
+        return existing
+
     readable = file_workspaces(actor).filter(tenant=tenant, synthetic=synthetic)
     resolved = []
     seen_ids = set()
@@ -163,7 +174,7 @@ def migrate_project(
         if slot not in SLOTS:
             raise ValidationError(f'Unknown project document slot: {slot}')
         if upload_id in seen_ids:
-            continue
+            raise ValidationError('Classify each upload once.')
         seen_ids.add(upload_id)
         upload = CaseUpload.objects.select_related('case').filter(
             pk=upload_id, actor_id=actor.pk, case__in=readable,
@@ -179,8 +190,43 @@ def migrate_project(
     if not resolved:
         raise ValidationError('At least one verified document is required for project migration.')
 
+    prepared = {upload.pk: _extract_bounded(upload.name, case_uploads.read(upload), limit=EVIDENCE_TEXT_LIMIT)
+                for upload, _, _ in resolved}
+    return _commit(key, fingerprint, synthetic, title, current_phase, resolved, prepared,
+                   client_name, milestones, missing_items, summary)
+
+
+def _replay(key, fingerprint):
+    receipt = ProjectMigrationReceipt.objects.select_related('project').filter(**key).first()
+    if receipt is None:
+        return None
+    if receipt.input_digest != fingerprint:
+        raise ValidationError('IDEMPOTENCY_CONFLICT: This key already identifies a different migration.')
+    require(key['actor'], receipt.project, 'case.read')
+    return receipt.result
+
+
+@transaction.atomic
+def _commit(key, fingerprint, synthetic, title, current_phase, resolved, prepared,
+            client_name, milestones, missing_items, summary):
+    actor, tenant, operation_key = key['actor'], key['tenant'], key['operation_key']
+    # Match native intake lock ordering, including the first concurrent insert.
+    identity.lock_users([actor.pk])
+    if not can_migrate(actor, tenant=tenant, synthetic=synthetic):
+        raise PermissionDenied
+    existing = _replay(key, fingerprint)
+    if existing is not None:
+        return existing
+    readable = file_workspaces(actor).filter(tenant=tenant, synthetic=synthetic)
+    for upload, _, _ in resolved:
+        if not CaseUpload.objects.select_for_update().filter(
+                pk=upload.pk, actor=actor, case_id=upload.case_id, case__in=readable,
+                name=upload.name, size=upload.size, sha256=upload.sha256).first():
+            raise ValidationError('Migration source changed. Review the files again.')
     start_reference = 'pmo-migration:' + digest([actor.pk, str(operation_key)])[:40]
     case = identity.create_case(actor, tenant, start_reference, title, 'project')
+    if case.evidence.filter(kind='project_migration_manifest').exists():
+        raise ValidationError('An earlier migration has no execution receipt. Reconcile the original manifest.')
     provisioning = _provisioning(case)
     actor_name = _actor_label(actor)
     client = (client_name or '').strip()[:160]
@@ -190,8 +236,7 @@ def migrate_project(
 
     filed = []
     for upload, slot, note in resolved:
-        raw = case_uploads.read(upload)
-        excerpt, truncated = _extract_bounded(upload.name, raw, limit=EVIDENCE_TEXT_LIMIT)
+        excerpt, truncated = prepared[upload.pk]
         slot_label = SLOTS[slot][0]
         header = [
             f'Migrated Document: {upload.name}',
@@ -260,7 +305,7 @@ def migrate_project(
     if rule_set is not None and rule_set.home_id and rule_set.home_id != case.pk:
         event(actor, rule_set.home, 'pmo.project_migrated', **audit_data)
 
-    return {
+    result = {
         'case_id': str(case.pk),
         'title': case.title,
         'provisioning': provisioning,
@@ -273,3 +318,6 @@ def migrate_project(
         'milestones': clean_milestones,
         'missing_items': clean_missing,
     }
+    ProjectMigrationReceipt.objects.create(**key, synthetic=synthetic, input_digest=fingerprint,
+                                           project=case, manifest=manifest_ev, result=result)
+    return result
