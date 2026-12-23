@@ -78,6 +78,9 @@ const LINES: Record<string, Line> = {
       fixes: [],
       accounts: [],
       accounts_total: 0,
+      no_postings: [],
+      no_postings_total: 0,
+      no_postings_words: 'No postings in QuickBooks this month',
       confirm: null,
       stage: 'preparation',
       investigated: true,
@@ -326,7 +329,7 @@ describe('FL5 Schedules, an income schedule that is held before it is prepared',
 
 describe('FL5 Schedules, holds you can act on', () => {
   const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
-  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null };
+  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null };
   it('confirms the account maps from the held line and posts to the confirmation', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'From QuickBooks', period: 'November 2026' }, holds: [], fixes: [], confirm, schedules: [] });
     expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);
@@ -365,6 +368,25 @@ describe('FL5 Schedules, holds you can act on', () => {
     expect(screen.getByText(/1 of 3/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Setup › Finance rules › Management accounts' }).getAttribute('href')).toBe('/setup/rules/finance#management-accounts');
     expect(screen.getByText(/Sales · −₦1,200 · A breakdown row\./)).toBeTruthy();
+  });
+});
+
+describe('FL5 Schedules, accounts with no postings', () => {
+  it('counts them as ₦0 and says why', async () => {
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts: [], accounts_total: 0, no_postings: [{ account: 'Training', basis: 'no_postings' }], no_postings_total: 1, schedules: [] });
+    expect(screen.getByText('Training')).toBeTruthy();
+    expect(screen.getByText(/₦0 · No postings in QuickBooks this month/)).toBeTruthy();
+  });
+  it('names the accounts before offering to count them as ₦0', async () => {
+    const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
+    const confirm = { ...reviewed, label: 'Count this account as ₦0 and confirm the mapping', can: true, why: null, accounts: ['Training'], covers_maps: false, fingerprint: 'f'.repeat(64) };
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
+    expect(screen.getByText(/Training · No postings in QuickBooks this month/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Review the account mapping'));
+    await screen.findByText('Travel');
+    fireEvent.click(screen.getByRole('button', { name: confirm.label }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toEqual({ ...reviewed, fingerprint: confirm.fingerprint });
   });
 });
 

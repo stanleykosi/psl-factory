@@ -197,6 +197,8 @@ def ppe_read(request, work_id):
 
 
 SCHEDULE_CONFIRMATION = obj({'work_revision': REVISION, 'case_revision': REVISION, 'source_head_id': ID, **MAPPING_REVIEW})
+# A press that counts accounts with no postings as ₦0 also says what the page listed.
+COUNTING_CONFIRMATION = obj({**SCHEDULE_CONFIRMATION['properties'], 'fingerprint': TEXT}, optional=('fingerprint',))
 
 # --- FL5 Schedules ------------------------------------------------------------------------------------------------------------
 
@@ -270,21 +272,52 @@ def income_amount(amount, currency):
     return ('−' if value < 0 and money(currency, abs(value)) != money(currency, Decimal(0)) else '') + money(currency, abs(value))
 
 
-def maps_to_confirm(actor, case, parent, body):
-    """The hold "the review of the account maps isn't recorded" has an action where it is: confirm the maps for the month (month_books.confirm)."""
+def count_offer(actor, case, parent, names):
+    """The ₦0 button for a mapping drafted before accounts with no postings counted as 0. Offered only on the month's current read; a
+    person who is not the Finance Lead is told who can, from the read the mapping was drawn from."""
+    from apps.identity.factory_access import finance_lead_membership
+    read = month_books.current_read(actor, case, parent)
+    lead = bool(finance_lead_membership(actor, case))
+    if read is None and lead:
+        return None   # no current read (QuickBooks not connected, or not read since): nothing to count on
+    read = read or month_books.read_of(parent)
+    keys = month_books.countable(parent, read)
+    if not keys:
+        return None
+    can_do = month_books.can_count(actor, case, parent)
+    maps = can_do and month_books.maps_unreviewed(case) and bool(month_books.rules_pending(actor, case, parent))
+    what = 'this account' if len(keys) == 1 else f'these {len(keys)} accounts'
+    return {'label': f'Count {what} as ₦0 and confirm the mapping' + (' and account maps' if maps else ''), 'can': can_do,
+            'why': None if can_do else 'Ask the Finance Lead: they can count these as ₦0 and confirm the mapping.',
+            'accounts': [names.get(k) or k for k in keys], 'covers_maps': maps,
+            'fingerprint': month_books.counted_fingerprint(parent, read, keys)}
+
+
+def maps_to_confirm(actor, case, parent, body, names):
+    """The hold on the mapping has an action where it is (factory_schedules.confirm_maps): confirm the account maps for the month, or, for
+    a mapping still missing figures for accounts with no postings, count them as ₦0 and confirm it, naming each one first."""
+    month = month_name(body.get('period') or '') or 'the month'
+    offer = count_offer(actor, case, parent, names) if parent.kind == 'mapping' else None
+    if offer:
+        return offer
     if not (month_books.maps_unreviewed(case) or month_books.unconfirmed(case, parent)):
         return None
     pending = month_books.rules_pending(actor, case, parent) or month_books.unconfirmed(case, parent)
     can_do = month_books.can_confirm(actor, case) and bool(pending)
-    return {'label': f"Confirm the account maps for {month_name(body.get('period') or '') or 'the month'}", 'can': can_do,
-            'why': None if can_do else 'Only the Finance Lead, or the reviewer Finance names for the account maps, confirms them.'}
+    return {'label': f'Confirm the account maps for {month}', 'can': can_do,
+            'why': None if can_do else 'Only the Finance Lead, or the reviewer Finance names for the account maps, confirms them.',
+            'accounts': [], 'covers_maps': True, 'fingerprint': None}
 
 
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
     'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40),
     'fixes': array(obj({'text': TEXT, 'url': TEXT, 'where': TEXT}), limit=20),
     'accounts': array(obj({'account': TEXT, 'why': TEXT, 'url': TEXT, 'where': TEXT}), limit=30), 'accounts_total': {'type': 'integer'},
-    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
+    'no_postings': array(obj({'account': TEXT, 'basis': choice('no_postings')}), limit=30), 'no_postings_total': {'type': 'integer'},
+    'no_postings_words': TEXT,
+    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
+                             'fingerprint': nullable(TEXT),
+                             'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
@@ -356,7 +389,12 @@ def schedules_read(request, work_id):
         except (ValidationError, PermissionDenied):
             policy = 'undecided'
     held_accounts, held_total = finding_words.accounts(parent.result['rows'], names) if parent is not None and kind == 'income' else ([], 0)
-    confirm = maps_to_confirm(actor, work.case, parent, body) if parent is not None and kind == 'income' else None
+    empty = month_books.mapped_without_postings(parent) if parent is not None and kind == 'income' else set()
+    nothing = [{'account': names.get(r['account']) or r['account'], 'basis': month_books.NO_POSTINGS}
+               for r in (parent.result['rows'] if empty else []) if r['account'] in empty]
+    confirm = maps_to_confirm(actor, work.case, parent, body, names) if parent is not None and kind == 'income' else None
+    # The maps hold stays said when the button on offer does not cover it.
+    answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
     if confirm:
         confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
                              'source_head_id': work.source_head_id, **month_books.mapping_review(parent)}
@@ -366,7 +404,9 @@ def schedules_read(request, work_id):
             'texts': texts, 'header': header(work, plain_entity(body.get('entity')), month_name(body.get('period') or '') or None),
             'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
             'holds': factory_schedules.finding_words(held) if held and kind == 'income' else [],
-            'fixes': [f for f in (panel['native'] or {}).get('fixes') or [] if not (confirm and f['text'] in finding_words.CONFIRMED_HERE)], 'accounts': held_accounts, 'accounts_total': held_total,
+            'fixes': [f for f in (panel['native'] or {}).get('fixes') or [] if not (answered and f['text'] in finding_words.CONFIRMED_HERE)], 'accounts': held_accounts, 'accounts_total': held_total,
+            'no_postings': nothing[:finding_words.ACCOUNT_LIMIT], 'no_postings_total': len(nothing),
+            'no_postings_words': month_books.NO_POSTINGS_WORDS,
             'confirm': confirm,
             'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
             'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},
@@ -527,8 +567,9 @@ def station_record(request, work_id, *, body):
     return result(work)
 
 
-@endpoint(method='POST', request=SCHEDULE_CONFIRMATION, response=obj({'confirmed': BOOLEAN}), status=201,
-          summary='Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them')
+@endpoint(method='POST', request=COUNTING_CONFIRMATION, response=obj({'confirmed': BOOLEAN}), status=201,
+          summary='Finance confirms the account maps (or counts accounts with no postings as ₦0 and confirms the mapping) where the schedules '
+                  'hold is, then the schedule is drawn again on them')
 def schedule_confirm_maps(request, work_id, *, body):
     require_line(request.user, work_id, factory_schedules.DEFINITION)
     factory_schedules.confirm_maps(request.user, work_id, **body)
