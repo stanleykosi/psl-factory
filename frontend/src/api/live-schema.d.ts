@@ -2635,7 +2635,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them */
+        /** Finance confirms the account maps (or counts accounts with no postings as ₦0 and confirms the mapping) where the schedules hold is, then the schedule is drawn again on them */
         post: operations["finance_stations_schedule_confirm_maps"];
         delete?: never;
         options?: never;
@@ -23152,6 +23152,9 @@ export interface operations {
                             label: string;
                             can: boolean;
                             why: string | null;
+                            accounts: string[];
+                            covers_maps: boolean;
+                            fingerprint: string | null;
                         } | null;
                         schedules: {
                             key: string;
@@ -23585,7 +23588,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    fingerprint?: string;
+                };
             };
         };
         responses: {

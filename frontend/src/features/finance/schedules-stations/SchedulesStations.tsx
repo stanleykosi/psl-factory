@@ -34,8 +34,8 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const station: SchedStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
   const [pressed, setPressed] = useState('');
   const byId = (id: string) => commands.find((c) => c.id === id);
-  const [mapsConfirmed, setMapsConfirmed] = useState(false);
-  useToastWhen(send.notice?.kind === 'success' ? (mapsConfirmed ? 'Account maps confirmed.' : 'Recorded.') : null);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  useToastWhen(send.notice?.kind === 'success' ? (confirmed ?? 'Recorded.') : null);
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
 
@@ -72,7 +72,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
         {st.kind === 'income' && !['review', 'verify', 'export'].includes(station) && (
-          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} onConfirmed={() => setMapsConfirmed(true)} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
+          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} onConfirmed={setConfirmed} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
         )}
         {st.kind === 'inventory' && station === 'inventory' && (
           <StationLayout
@@ -253,7 +253,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
 type Send = ReturnType<typeof useWorkCommand>;
 
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
-function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, onConfirmed }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; onConfirmed: () => void }) {
+function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, onConfirmed }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; onConfirmed: (said: string) => void }) {
   const held = st.holds.length > 0 || st.fixes.length > 0;
   return (
     <StationLayout
@@ -269,9 +269,12 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
             </Fact>
           ))}
           {st.confirm && (
-            <Fact tone="held" lead={<strong>The account maps are waiting for Finance to confirm them.</strong>} mark="!">
+            <Fact tone="held" lead={<strong>{st.confirm.accounts.length ? 'Some accounts had nothing posted, so their amount can be ₦0.' : 'The account maps are waiting for Finance to confirm them.'}</strong>} mark="!">
+              {st.confirm.accounts.map((name, i) => (
+                <span key={`${name}-${i}`} className="fls-aside">{name} · No postings in QuickBooks this month<br /></span>
+              ))}
               {confirmMaps ? (
-                <Button kind="primary" busy={send.busy} busyLabel="Confirming…" onClick={() => { onConfirmed(); void send.run(confirmMaps, {}); }}>{st.confirm.label}</Button>
+                <Button kind="primary" busy={send.busy} busyLabel="Confirming…" onClick={() => { onConfirmed(st.confirm?.accounts.length ? 'Counted as ₦0 and confirmed.' : 'Account maps confirmed.'); void send.run(confirmMaps, {}); }}>{st.confirm.label}</Button>
               ) : (
                 <span className="fls-aside">{st.confirm.why}</span>
               )}

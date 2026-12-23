@@ -59138,12 +59138,37 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "accounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "maxItems": 500
+                            },
+                            "covers_maps": {
+                              "type": "boolean"
+                            },
+                            "fingerprint": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
                             "label",
                             "can",
-                            "why"
+                            "why",
+                            "accounts",
+                            "covers_maps",
+                            "fingerprint"
                           ],
                           "additionalProperties": false
                         },
@@ -61099,7 +61124,7 @@
     },
     "/api/v1/work/{work_id}/schedule-maps/confirmation": {
       "post": {
-        "summary": "Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them",
+        "summary": "Finance confirms the account maps (or counts accounts with no postings as \u20a60 and confirms the mapping) where the schedules hold is, then the schedule is drawn again on them",
         "operationId": "finance_stations_schedule_confirm_maps",
         "parameters": [
           {
@@ -61195,7 +61220,12 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "fingerprint": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
                 "required": [],
                 "additionalProperties": false
               }

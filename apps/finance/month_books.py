@@ -296,17 +296,90 @@ def counted_as_nothing(data):
             and all(v is None for v in a.get('monthly') or [])}
 
 
-def mapped_without_postings(run):
-    """The account keys a drafted mapping counts as ₦0 because QuickBooks has no postings for them, so a page can say so beside the
-    figure (a zero QuickBooks or a person gave carries no such label)."""
-    source = run.source.batch.evidence.source
+def read_of(run):
+    """The stored read a mapping was drawn from (named by its own source context), or None for one that did not come from the books."""
+    source = run.source.evidence.source
     if not source.startswith(ORIGIN):
-        return set()
-    read = ReportLedgerReading.objects.filter(case=run.case, pk=source[len(ORIGIN):].split(':', 1)[0]).first()
-    if read is None:
-        return set()
+        return None
+    return ReportLedgerReading.objects.filter(case=run.case, pk=source[len(ORIGIN):].split(':', 1)[0]).first()
+
+
+def _counted_keys(read):
     empty = counted_as_nothing(read.payload)
     return {account_key(a) for a in read.payload['accounts'] if a['id'] in empty}
+
+
+def mapped_without_postings(run):
+    """The account keys this mapping counts as ₦0 because QuickBooks has no postings for them, so a page can say so beside the figure (a
+    zero QuickBooks or a person gave carries no such label, and a mapping drafted before the rule still has no figure, so none)."""
+    read = read_of(run)
+    if read is None:
+        return set()
+    keys = _counted_keys(read)
+    return {r['account'] for r in run.result['rows']
+            if r['origin'] == 'import' and r['account'] in keys and r['amount'] is not None and Decimal(r['amount']) == 0}
+
+
+def countable(run, read):
+    """The account keys a mapping drawn from the books still has no figure for although `read` shows no postings for them."""
+    if run.kind != 'mapping' or read_of(run) is None or read is None or read.period != run.result['period']:
+        return []
+    counted = _counted_keys(read)
+    return sorted({r['account'] for r in run.result['rows']
+                   if r['origin'] == 'import' and r['amount'] is None and r['account'] in counted})
+
+
+def current_read(actor, case, run):
+    """The month's current read for this person, or None: QuickBooks is not connected, the month is not read since it was connected, or
+    they may not read it."""
+    try:
+        found = current(actor, case, run.result['period'])
+    except (PermissionDenied, ValidationError):
+        return None
+    return found[1] if found else None
+
+
+def only_counted(old, new, keys):
+    """Whether the new draft differs from the old one only in the accounts `keys` going from no figure to 0."""
+    unknown = 'Unknown or invalid exact source amount; not zero'
+    # Line numbers and evidence ids are the new input version's own.
+    def row(r, *also):
+        return {k: v for k, v in r.items() if k not in ('source_line', 'source_evidence', *also)}
+    before = {(r['origin'], r['account'], r['source_line'] is None): r for r in old.result['rows']}
+    after = {(r['origin'], r['account'], r['source_line'] is None): r for r in new.result['rows']}
+    if (len(before) != len(old.result['rows']) or len(after) != len(new.result['rows']) or before.keys() != after.keys()
+            or any(old.result[k] != new.result[k] for k in ('entity', 'period', 'currency', 'sign_convention', 'reporting_adjustment_ids'))):
+        return False
+    for key, was in before.items():
+        now = after[key]
+        if key[0] == 'import' and key[1] in keys:
+            if (was['amount'] is not None or now['amount'] is None or Decimal(now['amount']) != 0
+                    or now['findings'] != [f for f in was['findings'] if f != unknown]
+                    or row(was, 'amount', 'raw_amount', 'findings') != row(now, 'amount', 'raw_amount', 'findings')):
+                return False
+        elif row(was) != row(now):
+            return False
+    return True
+
+
+def can_count(actor, case, run):
+    """Whether this person may draw the mapping again and confirm it: the drawing is their own, so the source review's own authority
+    check is asked with them as the preparer."""
+    from . import analysis
+    from apps.identity.services import can
+    if not can_confirm(actor, case) or not all(can(actor, case, a) for a in ('finance.import', 'finance.source', 'finance.calculate')):
+        return False
+    try:
+        with _scope(actor, case, run):
+            analysis.review_authority(actor, case, 'source', 'Finance', 'approve', actor.pk, source=run.source)
+    except PermissionDenied:
+        return False
+    return True
+
+
+def counted_fingerprint(run, read, keys):
+    """Binds a press to what the page listed."""
+    return digest({'mapping': run.pk, 'read': read.pk, 'accounts': keys})
 
 
 def trial_balance_csv(read):

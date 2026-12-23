@@ -487,6 +487,20 @@ class MonthBooksTests(TestCase):
         # only the account with no postings is labelled; a zero QuickBooks gave is just a zero
         self.assertEqual(month_books.mapped_without_postings(mapping), {'quiet_cost'})
 
+    def test_a_mapping_drafted_before_the_rule_is_not_labelled_and_is_drawn_again_from_the_same_read(self):
+        self.ledger_rules()
+        self.read(self.quiet_books())
+        with patch.object(month_books, 'counted_as_nothing', return_value=set()):   # as the books were drawn before the rule
+            old = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        self.assertIsNone(self.amounts(old)['quiet_cost'][0])
+        self.assertEqual(month_books.mapped_without_postings(old), set())
+        new = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        self.assertNotEqual(new.source_id, old.source_id)
+        self.assertEqual(month_books.mapped_without_postings(new), {'quiet_cost'})
+        self.assertTrue(FinanceRun.objects.filter(pk=old.pk).exists())
+        self.assertTrue(month_books.only_counted(old, new, {'quiet_cost'}))
+        self.assertFalse(month_books.only_counted(old, new, set()))
+
     def test_no_postings_is_not_assumed_when_the_read_does_not_say_so(self):
         for data in (self.quiet_books(complete=False),                      # partial month
                      self.quiet_books(issues={'income': 'unavailable'}),    # the profit and loss failed
