@@ -47,6 +47,24 @@ class AccountingReceiptReuseTests(TestCase):
         Grant.objects.filter(case=c, user=a, action='factory.execute').update(active=False)
         cls.actor, cls.case, cls.version, cls.publication, cls.work, cls.value = a, c, version, publication, work, f['value']
 
+    def test_confirmed_standalone_report_settles_the_current_wait_only(self):
+        work = self.work
+        work.refresh_from_db()
+        worker = work.execution_actor
+        config, _ = factory.profile(work, recovery=True)
+        work.policy = config
+        work.status = 'waiting_effect'
+        work.save()
+        recovered = factory.reconcile_publication(worker, work.pk, work.revision, work.definition, confirmed_only=True)
+        self.assertEqual(recovered.status, 'ready')
+        self.assertEqual(PublicationReceipt.objects.count(), 1)
+        self.assertIsNone(self.publication.factory_work_id)
+        create_version(self.actor, self.case.pk, self.version.template_id, self.version.document.title,
+                       self.version.audience, self.version.fields, rev(self.case), document_id=self.version.document_id)
+        recovered.status = 'waiting_effect'
+        recovered.save()
+        self.assertIsNone(factory.reconcile_publication(worker, work.pk, recovered.revision, work.definition, confirmed_only=True))
+
     def test_bound_worker_reuses_original_native_report_and_receipt_without_another_effect(self):
         before = (FinanceRun.objects.count(), FinanceDocumentBinding.objects.count(), Publication.objects.count(), PublicationReceipt.objects.count())
         receipt = PublicationReceipt.objects.get(publication=self.publication)

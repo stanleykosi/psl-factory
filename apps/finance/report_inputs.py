@@ -62,7 +62,7 @@ SPECS = {
     'bills': ('Customer invoices and opening debts','customer invoice due type amount tax',
               'Use one opening balance or new invoice per customer and invoice number. For new bills give the fee before tax and tax separately. For a Factory invoice enter type factory, customer, issue date and the printed invoice number or original work reference. Leave amount, tax and due blank. Corrections and applied payments are included automatically.'),
     'settlements': ('Payments and corrections','customer invoice type amount',
-                    'Include all activity through the cutoff. Supply a dated none row if the reporting month has no activity. Enter positive amounts against the original bill. Separate cash applied, accepted withholding and corrections.'),
+                    'Include all activity through the cutoff. Add a row with the month-end date and reference complete to confirm the full population. Use a dated none row if the reporting month has no activity. Enter positive amounts against the original bill. Separate cash applied, accepted withholding and corrections.'),
     'control': ('Customer debt in the ledger','account amount',
                 'List the separate month-end balances of the receivable accounts. These are an independent check.'),
     'banks': ('Available opening cash','account amount','Enter the spendable opening balance of each account on the first day of the plan.'),
@@ -182,11 +182,12 @@ def parse(source,period,file,raw):
         raise ValidationError('Use the exact headings and 1 to 10,000 rows. For no activity use a dated none record.')
     seen = set()
     parsed = []
+    markers = ('none', 'complete') if source == 'settlements' else ('none',)
     for n,row in enumerate(records[1:],2):
         def require(ok, message):
             if not ok:
                 raise ValidationError(f'Row {n}. {message}')
-        if 2<=len(row)<len(header) and row[1].strip().lower()=='none' and not any(row[2:]):
+        if 2<=len(row)<len(header) and row[1].strip().lower() in markers and not any(row[2:]):
             row += ['']*(len(header)-len(row))
         if source=='sales' and len(row)==len(header)-1:
             row.append('')
@@ -215,8 +216,12 @@ def parse(source,period,file,raw):
         else:
             require(month<=period and (day.year==start.year or source in ('bills','settlements')),
                     'This item is outside the period.')
-        marker = d['reference'].lower()=='none'
-        if marker:
+        marker = d['reference'].lower() in markers
+        if marker and d['reference'].lower() == 'complete':
+            require(d['date'] == end and not any(row[2:]), 'Confirm coverage with just the month-end date and complete.')
+            d['reference'] = 'complete'
+            d['population_complete'] = True
+        elif marker:
             require(source not in ('banks','position','control','split') and not any(row[2:]),
                     'A none row only needs date and reference.')
             require(source not in ('bills','settlements') or month == period,
@@ -272,7 +277,15 @@ def parse(source,period,file,raw):
     months = {r['date'][:7] for r in parsed if r['reference']=='none'}
     if any(r['date'][:7] in months and r['reference']!='none' for r in parsed):
         raise ValidationError('Remove the none marker from months with records.')
+    if any(r.get('population_complete') for r in parsed) and not any(
+            r['date'][:7] == period and not r.get('population_complete') for r in parsed):
+        raise ValidationError('Use a dated none row for a month with no activity.')
     return parsed
+
+
+def settlement_coverage(batch):
+    return {r['date'][:7] for r in batch.records
+            if r['reference'] == 'none' or r.get('population_complete')} if batch else set()
 
 
 @transaction.atomic

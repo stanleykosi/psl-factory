@@ -108,7 +108,7 @@ def transport(url, token):
     except urllib.error.HTTPError as error:
         # Do not read or expose provider error bodies/headers.
         code = error.code
-        delay = retry_seconds(error.headers) if code == 429 else None
+        delay = retry_seconds(error.headers, 60 if code == 429 else None) if code in {429, 503} else None
         error.close()
         return (code, '', b'', delay) if delay else (code, '', b'')
 
@@ -170,7 +170,7 @@ def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
     if status == 404:
         return result('not_observed')  # Not proof of business nonexistence.
     if status >= 500:
-        return result('unavailable')
+        return result('unavailable', retry_after_seconds=delay[0] if status == 503 and delay else None)
     if status != 200:
         return result('request_rejected')
     try:

@@ -88,6 +88,16 @@ class StaffRoleSyncTests(CostingSetupThroughTeamRolesTests):
         self.assertEqual(failure.data['retry_status'], 'pending')
         self.assertNotIn('private-database-detail', str(failure.data))
 
+    def test_pending_retry_records_only_successful_projects_including_noops(self):
+        from django.db import OperationalError
+        intake.create_case(self.ada, 'acme', 'ACME-RETRY', 'Retry project', 'project')
+        processed = Audit.objects.filter(action='policy.staff_roles_retry_processed', data__request=123)
+        with patch.object(role_sync, 'sync', side_effect=[None, OperationalError('unavailable')]):
+            role_sync._retry_tenant(self.home, 123)
+        self.assertFalse(processed.exists())
+        role_sync._retry_tenant(self.home, 123)
+        self.assertTrue(processed.exists())
+
     def test_a_sync_with_nothing_to_change_writes_nothing(self):
         config, _ = in_force(self.home)
         self.assertIsNone(role_sync.sync(self.home))

@@ -65,6 +65,14 @@ class QuickBooksReadTests(unittest.TestCase):
             reply = q.transport('https://sandbox-quickbooks.api.intuit.com/v3/company/123/invoice/42?minorversion=75','synthetic')
         self.assertEqual(reply,(429,'',b'',137))
 
+    def test_503_preserves_retry_after_without_inventing_a_delay(self):
+        for headers, delay in [({'Retry-After': '173'}, 173), ({}, None)]:
+            with patch.object(q.urllib.request, 'build_opener') as build:
+                build.return_value.open.side_effect = q.urllib.error.HTTPError(
+                    'https://example.invalid', 503, 'private', headers, None)
+                observed = q.read(self.intent, self.binding, self.secrets, lambda _: 'synthetic')
+            self.assertEqual((observed.status, observed.retry_after_seconds), ('unavailable', delay))
+
     def test_statuses(self):
         for code, expected in [(401,'authentication_required'),(403,'authentication_required'),
                                (404,'not_observed'),(429,'throttled'),(500,'unavailable'),

@@ -1,5 +1,13 @@
 # Actual test execution ledger
 
+## 23 December 2026 - Final verification polish
+
+All 156 distinct targeted backend tests passed across runs. The 60 unit tests passed. Of the first 72 Django tests, three hit a Windows date-format error. After the portability fix all three passed in a 31-test PostgreSQL follow-up, and a final three-test rerun passed. The database runs covered 96 distinct tests on local PostgreSQL with all 536 migrations applied. Provider responses and failures were synthetic. No live provider or Railway verification ran.
+
+All 46 edited Python files compiled. Django check, migration dry run, byte-for-byte OpenAPI re-export, workbook exclusions and git diff checks passed. Confirmed the contract and TypeScript declaration add the same nullable mapping unit. Parsed all 20 changed TypeScript files and exercised isolated amount precision, rollout warning and paginated unit logic.
+
+Frontend verification is partial. The registry timed out and the local cache lacked required packages. The partial typecheck had unresolved dependencies. ESLint, Vitest and live schema drift require a full install.
+
 ## 22 December 2026 - PSL business decisions (H-01, M3, M4)
 
 Added PostgreSQL regression tests `test_synthetic_and_operational_client_groups_stay_separate` (`tests/test_client_workspace_link.py`) and `test_pmo_head_uniqueness_separates_synthetic_and_operational_workspaces` (`tests/test_role_scoped_work.py`), and updated `tests/railway_client_workspace_link_seed.py` for the synthetic group key. Local `py_compile` verifies syntax; full PostgreSQL migration clean-install vs. upgrade and regression verification run in GitHub Actions cloud CI on the PR.

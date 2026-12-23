@@ -108,7 +108,7 @@ class GenerationTests(TestCase):
     def bills(self,control='650'):
         self.supply('bills','2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')
         self.supply('settlements','2026-01-08,P,Example,I1,receipt,400\n2026-01-10,R,Example,I1,reversal,30\n'
-                    '2026-01-13,C,Example,I1,credit,20\n2026-01-14,W,Example,I1,withholding,10')
+                    '2026-01-13,C,Example,I1,credit,20\n2026-01-14,W,Example,I1,withholding,10\n2026-01-31,complete')
         return self.supply('control','2026-01-31,L,120,'+control)
 
     def cash_plan(self):
@@ -116,6 +116,24 @@ class GenerationTests(TestCase):
         self.supply('plan','2026-02-01,E1,in,8,Expected application fees,,0,Example,I1\n'
                     '2026-02-20,E2,out,17,Salary,250,50,,\n'+'\n'.join(
             f'2026-{m:02d}-01,none,,,,,,' for m in range(3,7)),'2026-02')
+
+    def test_payment_row_does_not_declare_the_settlement_population(self):
+        from apps.finance.generation import Run
+        self.supply('bills','2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')
+        self.supply('control','2026-01-31,L,120,650')
+        payment = '2026-01-08,P,Example,I1,receipt,400'
+        prior = self.supply('settlements', payment)
+        def calculate():
+            return Run(self.case, '2026-01', 'receivables', self.member).calculate()
+        partial = calculate()
+        self.assertTrue(partial.missing['settlements'])
+        self.assertIsNone(partial.result['debts'][0]['amount'])
+        self.supply('settlements', payment+'\n2026-01-30,complete', prior=prior, expect=422)
+        self.supply('settlements', payment+'\n2026-01-31,complete', prior=prior)
+        complete = calculate()
+        self.assertFalse(complete.missing['settlements'])
+        self.assertEqual(complete.result['debts'][0]['amount'], '650.00')
+        self.assertEqual(len(complete.rows['settlements']), 1)
 
     def test_four_files_through_independent_approval(self):
         self.finances()
