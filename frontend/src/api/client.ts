@@ -61,6 +61,9 @@ const csrfMiddleware: Middleware = {
 const clientOptions = {
   baseUrl: '',
   credentials: 'include',
+  // The server marks every answer no-store. Without this a browser still replays a permanent redirect it saved while the
+  // API was misconfigured, and the account never loads again on that browser.
+  cache: 'no-store',
   // Looked up per call so the current global fetch is used.
   fetch: (request: Request) => globalThis.fetch(request),
 } as const;
