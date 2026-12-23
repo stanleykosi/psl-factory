@@ -69,6 +69,15 @@ class OpenRouterToolTests(TestCase):
                 list(openrouter._stream_lines(Drip(b': trickle without newline'), 3))
         self.assertEqual(timeouts, [3, 2, 1])
 
+    def test_material_delta_cannot_disappear(self):
+        for invalid in [{'content': ['not ']}, {'tool_calls': [False]}, {'tool_calls': {}},
+                        {'tool_calls': [{'index': 0, 'function': {'arguments': []}}]}, []]:
+            frames = [({'content': 'Payment is '}, None), (invalid, None), ({'content': 'confirmed'}, 'stop')]
+            raw = ''.join('data: '+json.dumps({'choices':[dict(delta=d,finish_reason=f)]})+'\n' for d,f in frames)
+            with patch.object(openrouter, 'open_completion', return_value=BytesIO((raw+'data: [DONE]\n').encode())):
+                with self.assertRaises(openrouter.IncompleteResponse):
+                    openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda text: True)
+
     def test_valid_stream_still_flushes_the_last_delta(self):
         delta = dict(content='Ready')
         data = json.dumps(dict(choices=[dict(delta=delta, finish_reason='stop')]))

@@ -42,7 +42,7 @@ class ReportComparisonTests(SimpleTestCase):
         workbook = Calculation(None, '2026-01')
         generated = Run.__new__(Run)
         generated.result = {'checks': []}
-        for amount, passed, shown in ((Decimal('10.004'), False, '0.00'), (Decimal('9.996'), False, '-0.00'),
+        for amount, passed, shown in ((Decimal('10.004'), False, '0.004'), (Decimal('9.996'), False, '-0.004'),
                                       (Decimal('10.00'), True, '0.00'), (None, False, None)):
             for run, checks in ((workbook, workbook.checks), (generated, generated.result['checks'])):
                 run.check('Control', amount, Decimal('10.00'), 'Review')

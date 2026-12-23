@@ -24,6 +24,28 @@ def issue(ref, owner='Engineer', category='indeterminate'):
 
 
 class TrackerReaderTests(SimpleTestCase):
+    def test_jira_total_bytes_and_slow_reader(self):
+        from io import BytesIO
+        from types import SimpleNamespace
+        config = {'site':'example','project_id':'101','auth_env':'PSL_PMO_FEED_AUTH_EXAMPLE'}
+        pages = iter([{'issues':[], 'nextPageToken':'x'}, {'issues':[], 'isLast':True}])
+        with patch.object(pmo_trackers, 'MAX_JIRA_BYTES', 42), self.assertRaises(ValidationError):
+            pmo_trackers.jira(config, lambda *args: next(pages))
+        clock, timeouts = [0], []
+        class Slow(BytesIO):
+            fp = SimpleNamespace(raw=SimpleNamespace(_sock=SimpleNamespace(settimeout=timeouts.append)))
+
+            def read1(self, size):
+                clock[0] += 1
+                return super().read1(1)
+
+        with patch.dict('os.environ',PSL_PMO_FEED_AUTH_EXAMPLE='Bearer example'), patch.object(
+                pmo_trackers,'build_opener') as opener, patch.object(pmo_trackers,'monotonic',side_effect=lambda:clock[0]):
+            opener.return_value.open.return_value = Slow(b'{"valid":true}')
+            with self.assertRaises(ValidationError):
+                pmo_trackers.read_json('https://example.test',config['auth_env'],timeout=3)
+        self.assertEqual(timeouts,[3,2,1])
+
     def test_project_and_issue_security_pagination(self):
         config = {'site':'psl-example', 'project_id':'101', 'auth_env':'PSL_PMO_FEED_AUTH_EXAMPLE'}
         hidden = issue('ENG-2')

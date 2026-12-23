@@ -31,6 +31,7 @@ MAX_XLSX_BYTES = 25 * 1024 * 1024
 MAX_EXPANDED_BYTES = 65_000_000
 MAX_XML_ENTRY_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_COLUMNS = 128
 MAX_ROWS = 1000
 MAX_IMAGES = 120
 MAX_SHEETS = 30
@@ -351,7 +352,10 @@ def _xml(data):
 class _WorkbookArchive(zipfile.ZipFile):
     def __enter__(self):
         files = self.infolist()
-        if sum(item.file_size for item in files) > MAX_EXPANDED_BYTES:
+        if (len(files) > 750 or len({item.filename.casefold() for item in files}) != len(files)
+                or any(item.flag_bits & 1 or '\\' in item.filename or item.filename.startswith('/')
+                       or '..' in item.filename.split('/') for item in files)
+                or sum(item.file_size for item in files) > MAX_EXPANDED_BYTES):
             self.close()
             raise ValidationError('The workbook exceeds the safe size limit.')
         self.remaining = MAX_EXPANDED_BYTES
@@ -372,18 +376,34 @@ def _read_zip_member(archive, path, limit=MAX_XML_ENTRY_BYTES):
     return data
 
 
-def _col_to_index(letters):
-    total = 0
-    for ch in letters.upper():
-        if 'A' <= ch <= 'Z':
-            total = total * 26 + (ord(ch) - ord('A') + 1)
-    return total - 1
+def _number(value, maximum, minimum=0):
+    if not isinstance(value, str) or not re.fullmatch('[0-9]{1,9}', value) or not minimum <= int(value) <= maximum:
+        raise ValidationError('Invalid worksheet coordinate or numeric metadata.')
+    return int(value)
 
 
-def _resolve_rel_target(base_dir, target):
-    if target.startswith('/'):
-        return target.lstrip('/')
-    return posixpath.normpath(posixpath.join(base_dir, target))
+def _relationships(root, base, kind, names):
+    folders = {'worksheet': 'worksheets', 'image': 'media', 'drawing': 'drawings'}
+    seen, paths = set(), {}
+    if root.tag != f'{{{PKG_REL_NS}}}Relationships':
+        raise ValidationError('Invalid workbook relationship list.')
+    for rel in root:
+        rid, target = rel.get('Id'), rel.get('Target', '')
+        if not rid or rid in seen or rel.tag != f'{{{PKG_REL_NS}}}Relationship':
+            raise ValidationError('Duplicate or missing workbook relationship.')
+        seen.add(rid)
+        if rel.get('Type') != REL_NS + '/' + kind:
+            if (not rel.get('Type') or rel.get('Type').endswith('/'+kind)
+                    or posixpath.basename(posixpath.dirname(target)) == folders[kind]):
+                raise ValidationError('Invalid workbook relationship type.')
+            continue
+        path = posixpath.normpath(posixpath.join(base, target)).lstrip('/')
+        if (rel.get('TargetMode', 'Internal') != 'Internal' or not target or '\\' in target
+                or posixpath.dirname(path) != 'xl/' + folders[kind] or path not in names
+                or kind != 'image' and not path.endswith('.xml')):
+            raise ValidationError('Invalid workbook relationship target.')
+        paths[rid] = path
+    return paths
 
 
 def _load_rich_cell_images(archive, names):
@@ -403,7 +423,7 @@ def _load_rich_cell_images(archive, names):
         if fm.attrib.get('name') == 'XLRICHVALUE':
             for bk in fm.findall(f'{{{SHEET_NS}}}bk'):
                 rvb = bk.find(f'.//{{{RICH_NS}}}rvb')
-                rvb_indices.append(int(rvb.attrib['i']) if rvb is not None and 'i' in rvb.attrib else None)
+                rvb_indices.append(_number(rvb.attrib['i'], 100000) if rvb is not None and 'i' in rvb.attrib else None)
             break
     # Map valueMetadata 1-based vm -> futureMetadata index (fall back to direct index if valueMetadata missing)
     vm_to_rv = {}
@@ -412,7 +432,7 @@ def _load_rich_cell_images(archive, names):
         for vm_idx, bk in enumerate(vm_block.findall(f'{{{SHEET_NS}}}bk'), start=1):
             rc = bk.find(f'{{{SHEET_NS}}}rc')
             if rc is not None and 'v' in rc.attrib:
-                fm_idx = int(rc.attrib['v'])
+                fm_idx = _number(rc.attrib['v'], 100000)
                 if 0 <= fm_idx < len(rvb_indices) and rvb_indices[fm_idx] is not None:
                     vm_to_rv[vm_idx] = rvb_indices[fm_idx]
     else:
@@ -436,10 +456,7 @@ def _load_rich_cell_images(archive, names):
     for rv in rv_root.findall(f'{{{RICH_NS}}}rv'):
         vals = rv.findall(f'{{{RICH_NS}}}v')
         if image_key_slot < len(vals) and vals[image_key_slot].text is not None:
-            try:
-                rv_to_rel_idx.append(int(vals[image_key_slot].text))
-            except ValueError:
-                rv_to_rel_idx.append(None)
+            rv_to_rel_idx.append(_number(vals[image_key_slot].text, 100000))
         else:
             rv_to_rel_idx.append(None)
 
@@ -449,11 +466,9 @@ def _load_rich_cell_images(archive, names):
         for rel in rel_list_root.findall(f'{{{RICH_REL_NS}}}rel')
     ]
     rels_root = _xml(_read_zip_member(archive, 'xl/richData/_rels/richValueRel.xml.rels'))
-    rid_to_path = {
-        rel.attrib['Id']: _resolve_rel_target('xl/richData', rel.attrib['Target'])
-        for rel in rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
-        if 'Id' in rel.attrib and 'Target' in rel.attrib
-    }
+    rid_to_path = _relationships(rels_root, 'xl/richData', 'image', names)
+    if any(rid not in rid_to_path for rid in rel_ids):
+        raise ValidationError('Invalid rich image relationship.')
 
     vm_to_media = {}
     for vm_idx, rv_idx in vm_to_rv.items():
@@ -473,11 +488,7 @@ def _load_drawing_images(archive, names, sheet_path):
     if rels_path not in names:
         return {}
     rels_root = _xml(_read_zip_member(archive, rels_path))
-    drawing_targets = [
-        _resolve_rel_target(sheet_dir, rel.attrib['Target'])
-        for rel in rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
-        if rel.attrib.get('Type', '').endswith('/drawing') and 'Target' in rel.attrib
-    ]
+    drawing_targets = _relationships(rels_root, sheet_dir, 'drawing', names).values()
     result = {}
     for drawing_path in drawing_targets:
         if drawing_path not in names:
@@ -487,11 +498,7 @@ def _load_drawing_images(archive, names, sheet_path):
         if draw_rels_path not in names:
             continue
         draw_rels_root = _xml(_read_zip_member(archive, draw_rels_path))
-        rid_to_media = {
-            rel.attrib['Id']: _resolve_rel_target(draw_dir, rel.attrib['Target'])
-            for rel in draw_rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
-            if 'Id' in rel.attrib and 'Target' in rel.attrib
-        }
+        rid_to_media = _relationships(draw_rels_root, draw_dir, 'image', names)
         draw_root = _xml(_read_zip_member(archive, drawing_path))
         for tag in ('twoCellAnchor', 'oneCellAnchor'):
             for anchor in draw_root.findall(f'{{{DRAW_NS}}}{tag}'):
@@ -505,9 +512,11 @@ def _load_drawing_images(archive, names, sheet_path):
                 if row_el is None or col_el is None or not rid:
                     continue
                 media_path = rid_to_media.get(rid)
-                if media_path and media_path in names:
+                if not media_path:
+                    raise ValidationError('Invalid drawing image relationship.')
+                if media_path in names:
                     # Drawing anchors are 0-based; rows in sheetData are 1-based.
-                    result[(int(row_el.text) + 1, int(col_el.text))] = media_path
+                    result[(_number(row_el.text, 1048575) + 1, _number(col_el.text, MAX_COLUMNS-1))] = media_path
     return result
 
 
@@ -525,17 +534,17 @@ def parse_xlsx(data, *, project_reference=None):
             shared_strings = []
             if 'xl/sharedStrings.xml' in names:
                 ss_root = _xml(_read_zip_member(archive, 'xl/sharedStrings.xml'))
+                if len(ss_root) > (MAX_ROWS + 20*MAX_SHEETS)*MAX_COLUMNS:
+                    raise ValidationError('Too many workbook strings.')
                 for si in ss_root.findall(f'{{{SHEET_NS}}}si'):
                     shared_strings.append(''.join(t.text or '' for t in si.findall(f'.//{{{SHEET_NS}}}t')))
 
             vm_to_media = _load_rich_cell_images(archive, names)
 
             wb_rels_root = _xml(_read_zip_member(archive, 'xl/_rels/workbook.xml.rels'))
-            rid_to_sheet = {
-                rel.attrib['Id']: _resolve_rel_target('xl', rel.attrib['Target'])
-                for rel in wb_rels_root.findall(f'{{{PKG_REL_NS}}}Relationship')
-                if 'Id' in rel.attrib and 'Target' in rel.attrib
-            }
+            rid_to_sheet = _relationships(wb_rels_root, 'xl', 'worksheet', names)
+            seen_sheets = set()
+            row_budget = MAX_ROWS + MAX_SHEETS * 20
             wb_root = _xml(_read_zip_member(archive, 'xl/workbook.xml'))
             sheets = wb_root.findall(f'.//{{{SHEET_NS}}}sheet')
             if not sheets:
@@ -567,43 +576,55 @@ def parse_xlsx(data, *, project_reference=None):
                 sheet_name = sheet_el.attrib.get('name', '').strip() or 'Sheet'
                 rid = sheet_el.attrib.get(f'{{{REL_NS}}}id')
                 sheet_path = rid_to_sheet.get(rid)
-                if not sheet_path or sheet_path not in names:
-                    continue
+                if not sheet_path or sheet_path in seen_sheets:
+                    raise ValidationError('Missing or duplicate worksheet relationship.')
+                seen_sheets.add(sheet_path)
                 drawing_images = _load_drawing_images(archive, names, sheet_path)
                 ws_root = _xml(_read_zip_member(archive, sheet_path))
-                xml_rows = ws_root.findall(f'.//{{{SHEET_NS}}}sheetData/{{{SHEET_NS}}}row')
-                if not xml_rows:
-                    continue
-
+                grid = ws_root.find(f'{{{SHEET_NS}}}sheetData')
+                if ws_root.tag != f'{{{SHEET_NS}}}worksheet' or grid is None:
+                    raise ValidationError('Invalid worksheet structure.')
+                row_budget -= len(grid)
+                if row_budget < 0:
+                    raise ValidationError('Too many worksheet rows.')
+                last_row = 0
+                xml_rows = grid.iterfind(f'{{{SHEET_NS}}}row')
                 header_row_idx = None
                 columns = {}
                 sheet_row_count = 0
 
                 for row_el in xml_rows:
-                    row_num = int(row_el.attrib.get('r', '0') or '0')
+                    row_num = _number(row_el.get('r'), 1048576, last_row+1)
+                    last_row = row_num
+                    if len(row_el) > MAX_COLUMNS or (header_row_idx and len(parsed_rows) >= MAX_ROWS):
+                        raise ValidationError('Too many issue rows or columns.')
                     cells = {}
                     cell_vm = {}
                     max_col = -1
                     for c_el in row_el.findall(f'{{{SHEET_NS}}}c'):
                         ref = c_el.attrib.get('r', '')
-                        col_letters = ''.join(ch for ch in ref if ch.isalpha())
-                        if not col_letters:
-                            continue
-                        col_idx = _col_to_index(col_letters)
+                        match = re.fullmatch(r'([A-Z]{1,3})([1-9][0-9]{0,6})', ref)
+                        if not match or int(match[2]) != row_num:
+                            raise ValidationError('Invalid worksheet cell address.')
+                        col_idx = 0
+                        for ch in match[1]:
+                            col_idx = col_idx * 26 + ord(ch) - 64
+                        col_idx -= 1
+                        if col_idx >= MAX_COLUMNS or col_idx in cells:
+                            raise ValidationError('Duplicate or oversized issue column.')
                         max_col = max(max_col, col_idx)
                         c_type = c_el.attrib.get('t')
                         vm = c_el.attrib.get('vm')
-                        if vm and vm.isdigit():
-                            cell_vm[col_idx] = int(vm)
+                        if vm is not None:
+                            cell_vm[col_idx] = _number(vm, 100000, 1)
                         value = None
                         if c_type == 'inlineStr':
                             value = ''.join(t.text or '' for t in c_el.findall(f'.//{{{SHEET_NS}}}t'))
                         else:
                             v_el = c_el.find(f'{{{SHEET_NS}}}v')
                             raw_v = v_el.text if v_el is not None else None
-                            if c_type == 's' and raw_v is not None:
-                                idx = int(raw_v)
-                                value = shared_strings[idx] if 0 <= idx < len(shared_strings) else ''
+                            if c_type == 's':
+                                value = shared_strings[_number(raw_v, len(shared_strings)-1)]
                             elif c_type == 'e' and raw_v == '#VALUE!' and col_idx in cell_vm:
                                 value = None
                             elif c_type == 'b':
@@ -660,10 +681,10 @@ def parse_xlsx(data, *, project_reference=None):
                     'No worksheet matched the PSL issue tracker columns (ISSUE/ INCIDENT, DETAILED DESCRIPTION, TYPE, STATUS).'
                 )
             return {'sheets': sheet_summaries, 'rows': parsed_rows}
-    except zipfile.BadZipFile as exc:
-        raise ValidationError('Upload a valid Excel (.xlsx) workbook.') from exc
     except (ET.ParseError, DefusedXmlException) as exc:
         raise ValidationError('The uploaded workbook XML could not be read.') from exc
+    except (zipfile.BadZipFile, ValueError, OverflowError, TypeError, KeyError, RuntimeError, OSError) as exc:
+        raise ValidationError('Upload a valid Excel (.xlsx) workbook.') from exc
 
 
 def _col_letter(index_0based):

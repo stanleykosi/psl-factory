@@ -91,7 +91,7 @@ def compiled(case,period,selected,*,manual_numbers=()):
         inv = issued.invoice
         due = signed_billing.due(inv,issued) if inv.preparation.kind==signed_billing.KIND else inv.due_date
         if (inv.currency!='NGN' or inv.amount_basis!='gross_including_tax' or due is None or
-                inv.preparation.coverage.customer!=r['customer'] or Decimal(money(inv.amount))!=inv.amount or
+                inv.preparation.coverage.customer!=r['customer'] or
                 issued.created_at.astimezone(ZONE).date().isoformat()!=r['date']):
             problems.append('Check the issue date, customer, due date and gross naira basis for '+r['reference']+'.')
             continue
@@ -107,11 +107,8 @@ def compiled(case,period,selected,*,manual_numbers=()):
         row = included.get(issue_id)
         if not row:
             return
-        if Decimal(money(signed))!=signed:
-            problems.append('Review sub-kobo precision for '+ref+'.')
-            return
         events.append(dict(customer=row['customer'],invoice=row['invoice'],type=kind,
-                           reference=ref,date=when.astimezone(ZONE).date().isoformat(),amount=money(abs(signed))))
+                           reference=ref,date=when.astimezone(ZONE).date().isoformat(),amount=money(signed.copy_abs())))
 
     for item in InvoiceCorrectionAcceptance.objects.filter(correction__case=F('correction__issue__invoice__case'),correction__issue_id__in=ids,
             created_at__lt=end).select_related('correction').order_by('pk'):

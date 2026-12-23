@@ -13,6 +13,10 @@ from .report_inputs import IN, OUT
 def receivables(run):
     layout = run.layout
     end = run.start.replace(day=calendar.monthrange(run.start.year,run.start.month)[1])
+    layout.paginate('Open invoices', 9)
+    layout.paginate('Invoice Report', 8)
+    layout.paginate('GL', 8, headers=3)
+    layout.paginate('SUMMARY', 7, headers=3)
     layout.row('SUMMARY',1,['Customer debt',end.isoformat(),'NGN'],True)
     layout.row('SUMMARY',3,['Customer','Outstanding','Current','1–30 days','31–60 days','61–90 days','Over 90 days'],True)
     layout.row('GL',1,['Transaction date','Reference','Amount','Running balance','Customer','Invoice','Type'],True)
@@ -54,6 +58,9 @@ def receivables(run):
         if left<0 or item['paid']<0 or (kind=='void' and left!=0):
             run.need('settlements','Check unapplied cash, reversal or void on '+row['reference']+'.')
         ledger.append((row,amount if kind in ('debit','reversal') else -amount))
+    if run.period not in run.coverage.get('settlements', set()):
+        run.need('settlements', f'Confirm payment coverage through {run.period}.')
+    complete = all(run.batches[s] and not run.missing.get(s) for s in ('bills','settlements'))
     groups = defaultdict(lambda:[Decimal(0)]*6)
     debt = []
     invoice_refs = defaultdict(list)
@@ -65,6 +72,8 @@ def receivables(run):
         group = groups[customer]
         group[0] += outstanding
         group[1+sum(days>limit for limit in (0,30,60,90))] += outstanding
+        if not complete:
+            paid = held = adjust = outstanding = None
         layout.row('Open invoices',n,[customer,bill,due,gross,paid,held,adjust,outstanding,days])
         debt.append(dict(customer=customer,invoice=bill,due=due,amount=money(outstanding)))
         invoice_refs[customer].append(('Invoice '+bill,
@@ -74,11 +83,11 @@ def receivables(run):
     ledger.sort(key=lambda item:item[0]['date'])
     for i,(row,value) in enumerate(ledger,4):
         balance += value
-        layout.row('GL',i,[row['date'],row['reference'],value,balance,row['customer'],row['invoice'],row['type']])
-    complete = all(run.batches[s] and not run.missing.get(s) for s in ('bills','settlements'))
+        layout.row('GL',i,[row['date'],row['reference'],value,balance if complete else None,row['customer'],row['invoice'],row['type']])
     for i,(customer,group) in enumerate(sorted(groups.items()),4):
         layout.row('SUMMARY',i,[customer,*(group if complete else [None]*6)])
-        run.figure('customer'+str(i),customer,'SUMMARY',f'B{i}',group[0] if complete else None,'Customers',
+        tab, n = layout.page('SUMMARY', i)
+        run.figure('customer'+str(i),customer,tab,f'B{n}',group[0] if complete else None,'Customers',
                    'Original debt plus debits less payments, credits, withholding and approved reductions.',
                    invoice_refs[customer])
     total_row = max(168,len(groups)+5)
@@ -88,13 +97,15 @@ def receivables(run):
     control = sum_known(Decimal(r['amount']) for r in run.rows['control']) if run.rows['control'] else None
     layout.set('SUMMARY','A'+str(total_row),'Total receivables')
     layout.set('SUMMARY','A'+str(total_row+1),'Ledger control')
-    run.figure('outstanding','Total customer debt','SUMMARY',f'B{total_row}',total,'Customer schedule',
+    tab, n = layout.page('SUMMARY', total_row)
+    run.figure('outstanding','Total customer debt',tab,f'B{n}',total,'Customer schedule',
                'Sum of the outstanding amounts by customer. See Open invoices for each calculation.')
     explanation = 'Sum of the independent closing account balances.'
     comparison = compare(run, ledger, complete)
     if comparison:
         explanation += ' ' + comparison
-    run.figure('ledger','Ledger control','SUMMARY',f'B{total_row+1}',control,'Ledger',
+    tab, n = layout.page('SUMMARY', total_row+1)
+    run.figure('ledger','Ledger control',tab,f'B{n}',control,'Ledger',
                explanation,[(r['account'],r['reference']) for r in run.rows['control']])
     run.check('Ledger less customer schedule',control,total,'Match invoices, credits, withholding and applied receipts at '+end.isoformat()+'.')
     run.check('Running balance less customer debt',balance if complete else None,total,'Review the signed entries on GL.')

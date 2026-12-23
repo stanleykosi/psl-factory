@@ -45,6 +45,58 @@ class QBOFixtureMixin:
 
 
 class NativeQBOReadTests(QBOFixtureMixin, TransactionTestCase):
+    def test_credential_failure_after_claim_is_terminal_and_not_replayed(self):
+        intent = self.reserve()
+        original = service.claim
+        def claim(*args):
+            result = original(*args)
+            import os
+            os.environ['SYNTHETIC_QBO_TEST'] = 'different'
+            return result
+        with patch.object(service, 'claim', side_effect=claim), patch.object(service, 'read') as read:
+            result = service.execute(self.f['actor'],self.f['case'].pk,intent.pk)
+            read.assert_not_called()
+        self.assertEqual(json.loads(result.body)['observation']['status'],'credential_failure_before_dispatch')
+        self.assertNotIn('different', result.body)
+        with self.assertRaises(ValidationError):
+            self.execute(intent)
+
+    def test_history_query_count_is_independent_of_population(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        def measure():
+            with CaptureQueriesContext(connection) as queries:
+                rows = service.visible(self.f['actor'],self.f['case'])
+            return len(queries), len(rows)
+        self.execute(self.reserve())
+        first, size = measure()
+        for _ in range(4):
+            self.execute(self.reserve())
+        second, more = measure()
+        self.assertEqual((size, more), (2,10))
+        self.assertLessEqual(second, first)
+
+    def test_atomic_company_budget_shared_by_http_and_invoice_reads(self):
+        from apps.finance import quickbooks_budget as budget
+        from adapters.quickbooks_limits import CompanyBudget
+        from concurrent.futures import ThreadPoolExecutor
+        from django.db import connections
+        company = ('sandbox','123')
+        def acquire(_):
+            try:
+                return budget.acquire(company)
+            finally:
+                connections.close_all()
+        with patch.object(budget, 'REQUESTS_PER_MINUTE', 2), ThreadPoolExecutor(4) as pool:
+            self.assertEqual(list(pool.map(acquire,range(4))).count(0),2)
+        self.assertEqual(budget.acquire(('production','123')),0)
+        handler = CompanyBudget(company, ValidationError)
+        from types import SimpleNamespace
+        handler.https_response(None, SimpleNamespace(status=429,headers={'Retry-After':'137'}))
+        self.assertGreater(budget.acquire(company),130)
+        with self.assertRaises(ValidationError):
+            self.execute(self.reserve())
+
     def test_read_link_is_not_finance_verification(self):
         intent = self.reserve()
         result = self.execute(intent)

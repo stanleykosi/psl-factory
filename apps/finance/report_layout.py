@@ -8,14 +8,14 @@ from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.core.exceptions import ValidationError
-from .report_books import MAIN, REL, Book
+from .report_books import MAIN, REL, Book, CELL_LIMIT
 from .report_export import pack, NS, CONTENT
 
 # Only widths and row emphasis from the four Finance files. Never retain source data or relationships.
 FORMAT = json.loads(Path(__file__).with_name('report_format.json').read_text(encoding='utf8'))
 
 STYLES = b'''<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00;[Red](#,##0.00);0.00"/></numFmts>
+<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00#########;[Red](#,##0.00#########);0.00"/></numFmts>
 <fonts count="3"><font><sz val="10"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF233B50"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
@@ -36,12 +36,36 @@ class Layout:
         self.sheets = defaultdict(lambda:defaultdict(dict))
         self.heading = set()
         self.choices = defaultdict(dict)
+        self.pages = {}
+
+    def paginate(self, sheet, width, headers=1):
+        # Reserve space for all header rows, even when some cells are blank.
+        self.pages[sheet] = (CELL_LIMIT // width - headers, headers)
+
+    def page(self, sheet, n):
+        if sheet not in self.pages:
+            return sheet, n
+        capacity, headers = self.pages[sheet]
+        if n <= headers:
+            return sheet, n
+        page, offset = divmod(n - headers - 1, capacity)
+        if not page:
+            return sheet, n
+        target = f'{sheet} {page+1}'
+        if target not in self.sheets:
+            for row in range(1, headers+1):
+                self.sheets[target][row] = self.sheets[sheet][row].copy()
+                if (sheet, row) in self.heading:
+                    self.heading.add((target, row))
+        return target, offset + headers + 1
 
     def set(self, sheet, address, value):
         column = address.rstrip('0123456789')
-        self.sheets[sheet][int(address[len(column):])][column] = value
+        sheet, n = self.page(sheet, int(address[len(column):]))
+        self.sheets[sheet][n][column] = value
 
     def row(self, sheet, n, values, header=False):
+        sheet, n = self.page(sheet, n)
         if header:
             self.heading.add((sheet,n))
         for i,v in enumerate(values,1):

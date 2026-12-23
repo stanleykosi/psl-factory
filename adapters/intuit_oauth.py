@@ -7,6 +7,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
+from .quickbooks_limits import CompanyBudget
 from .quickbooks_online import ID, NoRedirect, ORIGINS
 
 AUTHORIZE = 'https://appcenter.intuit.com/connect/oauth2'
@@ -27,7 +28,14 @@ def authorize(client, redirect, state):
 
 
 def fetch(request):
-    opener = build_opener(ProxyHandler({}), NoRedirect())
+    handlers = [ProxyHandler({}), NoRedirect()]
+    if request.get_method() == 'GET':
+        for environment, origin in ORIGINS.items():
+            if request.full_url.startswith(origin+'/v3/company/'):
+                realm = request.full_url.split('/')[5]
+                handlers.append(CompanyBudget((environment, realm), lambda delay: ProviderError('rate_limit')))
+                break
+    opener = build_opener(*handlers)
     try:
         with opener.open(request, timeout=8) as response:
             raw = response.read(65537)

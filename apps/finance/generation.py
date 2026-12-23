@@ -17,7 +17,7 @@ from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
 
 ACTIVITY_RULES = 'service-sales/v3'
-CLASSIFICATION_RULES = 'explicit-inventory/v2'
+CLASSIFICATION_RULES = 'explicit-inventory/v3'
 
 
 def label(code):
@@ -57,7 +57,7 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
     start = period_start(period)
     active = active_inputs(case,period,kind)
     links = {k:v.sha256 if v else None for k,v in active.items()}
-    if kind in ('accounts','units','forecast') and classification_rules:
+    if classification_rules and (kind != 'receivables' or classification_rules == CLASSIFICATION_RULES):
         links['classification_rules'] = classification_rules
     # Change the pin only for affected legacy work. A valid monthly extract
     # retains its original identity, as does a frozen historical approval.
@@ -111,7 +111,7 @@ def outdated(row,*,for_new_report=False):
     # Reading an old sign-off keeps its original evidence. A new forecast
     # must instead pass the current closing-date checks on the prior debt.
     current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report,
-                      classification_rules=row.result.get('classification_rules') if approved else CLASSIFICATION_RULES)
+                      classification_rules=row.result.get('classification_rules') if approved and not for_new_report else CLASSIFICATION_RULES)
     return row.result['source_pin']!=current[3]
 
 
@@ -201,6 +201,10 @@ class Run:
                 absent = sorted(set(target)-months)
                 if absent:
                     self.need(s,'Supply records or confirm no activity for '+', '.join(absent)+'.')
+            elif s == 'settlements' and period not in months:
+                self.need(s, f'Supply all settlements through {period} or confirm no activity for that month.')
+            elif s == 'bills' and b and not self.rows[s] and period not in self.no_activity[s]:
+                self.need(s, f'Confirm invoice coverage for {period}.')
             elif not b:
                 self.need(s,inputs.SPECS[s][2])
 

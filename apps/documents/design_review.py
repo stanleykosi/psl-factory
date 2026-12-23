@@ -11,7 +11,7 @@ from apps.workflows.models import HumanTask
 
 from . import controlled
 from .contracts import digest
-from .models import PublicationJob, Version
+from .models import Publication, Version
 
 
 def visible_reports(case):
@@ -49,9 +49,11 @@ def revise_report(actor, case, version, revision, changes):
     task = HumanTask.objects.filter(version=version).first()
     if version.document.current_id != version.pk:
         raise ValidationError('STALE_VERSION: Open the current report before revising it.')
-    if PublicationJob.objects.filter(publication__version=version).exists() or (
-        task and task.status not in {'returned', 'rejected', 'withdrawn'}
-    ):
+    publication = Publication.objects.filter(version=version).first()
+    if publication:
+        controlled.ensure_replaceable(publication)
+    if task and task.status not in {'returned', 'rejected', 'withdrawn'} and not (
+            publication and task.status == 'completed'):
         raise ValidationError('Only a report with no outstanding review or delivery can be revised here.')
     allowed = version.fields.keys() & set(version.template.definition['audience_fields'].get(version.audience, []))
     if not changes or set(changes) - allowed:

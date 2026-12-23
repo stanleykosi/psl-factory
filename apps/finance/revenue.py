@@ -148,7 +148,10 @@ def period_entries(case,period):
 
 
 def total(values):
-    priced = [Decimal(v) for v in values if v is not None]
+    values = list(values)
+    if None in values:
+        return None
+    priced = [Decimal(v) for v in values]
     with localcontext() as ctx:
         ctx.prec = 50
         return money(sum(priced)) if priced else None
