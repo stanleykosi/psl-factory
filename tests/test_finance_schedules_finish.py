@@ -1,22 +1,20 @@
 """Schedules can be finished (P51, P52, P61) and Finance's reviewers are set on screen (P54). Real services, PostgreSQL and the real
 policy lifecycle; the month's QuickBooks read is stored as the report preparation stores it. Made-up figures only."""
-import json
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase, override_settings
 
-from apps.core.models import Audit, Evidence
-from apps.finance import month_books, reviewers, schedules
+from apps.core.models import Audit
+from apps.finance import month_books, reviewers
 from apps.finance.models import FinanceRun
 from apps.identity.services import can
-from apps.workflows import factory_ppe, factory_schedules
+from apps.workflows import factory, factory_ppe, factory_schedules
 from apps.workflows.models import FactoryWork
 
 from . import test_finance_schedules_holds as holds
 from . import test_intuit_connection as grants
-from .helpers import rev
 from .test_finance_month_books import PERIOD, item
 
 Base = holds.SchedulesLineTests
@@ -47,12 +45,12 @@ class SchedulesFinishTests(TestCase):
         return work, f'/api/v1/work/{work.pk}'
 
     def draw(self, work):
-        """The schedule as the factory's preparation step draws it from the work's current source."""
-        parent = self.parent(work)
-        detail = Evidence.objects.get(pk=json.loads(work.source_head.body)['evidence_id'])
-        self.case.refresh_from_db()
-        return schedules.prepare(self.lead, self.case.pk, 'income', work.request['reference'], parent.pk, json.loads(detail.body), detail.pk,
-                                 rev(self.case))
+        """The factory's own steps, up to the next wait for a person; the schedule it drew from the work's current source."""
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        drawn = factory_schedules.schedule(work)
+        self.assertIsNotNone(drawn, work.finding)
+        return drawn
 
     def test_the_month_is_compared_with_the_month_after_counting_accounts_as_nothing(self):
         with patch.object(month_books, 'counted_as_nothing', return_value=set()):

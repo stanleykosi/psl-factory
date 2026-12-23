@@ -82,6 +82,7 @@ const LINES: Record<string, Line> = {
       no_postings_total: 0,
       no_postings_words: 'No postings in QuickBooks this month',
       confirm: null,
+      correction: null,
       stage: 'preparation',
       investigated: true,
       texts: {},
@@ -256,7 +257,7 @@ describe('FL4 Fixed assets, a schedule held for want of an accounting note', () 
   const HELD = {
     stage: 'calculation',
     hold: 'The schedule has to be compared with an accounting note, and none is chosen yet. Choose the accounting note to use.',
-    correction: { register_id: 7, prior_id: null, notes: [{ id: 31, label: 'Mapping notes for PSL Group, 3 Nov 2026' }] },
+    correction: { register_id: 7, prior_id: null, ledger_id: null, newer_version: null, notes: [{ id: 31, label: 'Mapping notes for PSL Group, 3 Nov 2026' }] },
   };
   it('says why in plain words and lets the person choose the note, with a reason, as a correction', async () => {
     await open('ppe', /The schedule is held/, HELD, 'prepare');
@@ -329,7 +330,7 @@ describe('FL5 Schedules, an income schedule that is held before it is prepared',
 
 describe('FL5 Schedules, holds you can act on', () => {
   const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
-  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null };
+  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null, accounts: [], covers_maps: true, fingerprint: null, said: null };
   it('confirms the account maps from the held line and posts to the confirmation', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'From QuickBooks', period: 'November 2026' }, holds: [], fixes: [], confirm, schedules: [] });
     expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);

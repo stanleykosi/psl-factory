@@ -17,8 +17,8 @@ export const NO_TOKEN = 'We don’t have this schedule’s current version yet. 
 export const NO_EVIDENCE_REASON = 'There is no evidence on this schedule to cite yet.';
 export const NO_SCHEDULE = 'There is no schedule to review yet.';
 export const HOLD_TEXT = {
-  reviewer_missing: 'Nobody is set to review schedules yet. The review starts when an admin sets who reviews schedules.',
-  review_rule_missing: 'The schedule review rule isn’t set up yet. The review starts when an admin sets it up.',
+  reviewer_missing: 'Nobody is set to review schedules yet. The review starts when an admin sets who reviews schedules, in Setup › Finance rules, Who reviews Finance work.',
+  review_rule_missing: 'The schedule review rule isn’t set up yet. The review starts when an admin sets it in Setup › Finance rules, Who reviews Finance work.',
 } as const;
 
 export const VERDICTS = [
