@@ -2858,7 +2858,7 @@ From the dry run on AMG, then the design engineer's revision: plain refusal for 
 
 18 December 2026 (API 1.144.0, same branch). Hub gaps closed. A line starts from a month's source only when exactly one record matches that month (ledger reading, fixed asset register, income detail, accounting source, forecast scenario, published payroll costs); several matches show a pick list with plain names, dates and who added each, and the person picks; none shows the missing record and, for the ledger reading, register and income detail, a file upload in the panel (`POST .../hub/{key}/source`, through `add_evidence` and `ppe.capture`; a file for another month is refused). Start takes an optional `source` chosen from that list. Board 4 "What just changed" lists the last five events (started, finished, reviewed, reminded) from the month links, finished lines and the reminder audit. HR's Start work tile for Payroll shows "{month} · Finance is waiting for this" once Finance has reminded that HR person and nothing is published (HR still needs to be named in the payroll access rule to be offered the line). Boards 2 and 3 show the month as a glance with the item's panel below; board 1 and 4 the full hub.
 
-## 23 December 2026 · Finance starts the month's cash forecast from the books (API 1.155.0, migration `workflows.0146`)
+## 23 December 2026 · Finance starts the month's cash forecast from the books (API 1.155.0, migration `workflows.0147`)
 
 Branch `feature/forecast-start`. The forecast's six stations existed but nothing made a forecast; the hub card led to a page with nowhere to add one.
 

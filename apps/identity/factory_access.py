@@ -89,7 +89,7 @@ LEAD_ACTIONS = {
         # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
         'agent.ppe', 'agent.schedules', 'ppe.prepare', 'ppe.capture', 'ppe.report', 'schedules.prepare', 'schedules.report',
         # Dec 2026 (design engineer): the cash forecast's stations. She saves its inputs, opening cash and roll (capture), it is
-        # calculated in her name (calculate), and she records the actuals and matches them (actual, match). Migration 0146 lets
+        # calculated in her name (calculate), and she records the actuals and matches them (actual, match). Migration 0147 lets
         # the database guards accept the role. Releasing a forecast keeps its own publish grant and PSL's approver rule.
         'finance.forecast.capture', 'finance.forecast.calculate', 'finance.forecast.actual', 'finance.forecast.match',
         # Finance Leads can explicitly approve and then send their own and team invoices.

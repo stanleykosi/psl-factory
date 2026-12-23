@@ -26,5 +26,5 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [('workflows', '0145_ledger_month_reading_finish')]
+    dependencies = [('workflows', '0146_factory_attempt_one_terminal')]
     operations = [migrations.RunPython(forwards, backwards)]

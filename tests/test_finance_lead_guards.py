@@ -25,7 +25,7 @@ from .helpers import admit_department, rev
 
 MIGRATION = import_module('apps.workflows.migrations.0105_finance_lead_role_guards')
 LATEST = import_module('apps.workflows.migrations.0144_finance_lead_reviews_all')
-FORECAST = import_module('apps.workflows.migrations.0146_finance_lead_forecast')
+FORECAST = import_module('apps.workflows.migrations.0147_finance_lead_forecast')
 MONTH_FINISH = import_module('apps.workflows.migrations.0145_ledger_month_reading_finish')
 INVOICE = import_module('apps.workflows.migrations.0107_finance_lead_invoice_draft')
 # Reinstalls the whole schedules guard as 0137 left it (invoice authority), whatever later migrations added.
