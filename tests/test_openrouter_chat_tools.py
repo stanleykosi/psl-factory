@@ -26,6 +26,35 @@ def response(finish, **fields):
 
 @patch.dict(os.environ, OPENROUTER_API_KEY='test-key')
 class OpenRouterToolTests(TestCase):
+    def test_non_streaming_drip_shrinks_socket_across_nested_deadlines(self):
+        from types import SimpleNamespace
+        clock, timeouts = [10], []
+
+        class Drip(BytesIO):
+            fp = SimpleNamespace(raw=SimpleNamespace(_sock=SimpleNamespace(settimeout=timeouts.append)))
+
+            def read1(self, size):
+                clock[0] += 1
+                return super().read1(min(size, 1))
+
+        with patch.object(openrouter, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                openrouter, 'urlopen', return_value=Drip(b'{"choices":[]}')) as send:
+            with self.assertRaises(TimeoutError), openrouter.execution(13), openrouter.execution(99):
+                openrouter.chat_step('sample', MESSAGES, TOOLS, timeout=2)
+        self.assertEqual(send.call_args.kwargs['timeout'], 2)
+        self.assertEqual(timeouts, [2, 2, 1])
+
+    def test_retry_cannot_start_after_original_deadline(self):
+        from urllib.error import HTTPError
+        clock = [0]
+        refusal = HTTPError(openrouter.URL, 429, 'busy', {'Retry-After': '1'}, None)
+        with patch.object(openrouter, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                openrouter, 'urlopen', side_effect=refusal) as send, patch.object(
+                openrouter, 'sleep', side_effect=lambda _: clock.__setitem__(0, 4)):
+            with self.assertRaises(TimeoutError), openrouter.execution(3):
+                openrouter.chat_step('sample', MESSAGES, TOOLS)
+        self.assertEqual(send.call_count, 1)
+
     def test_stream_bounds_each_line_even_without_a_newline(self):
         class CheckedStream(BytesIO):
             def read1(self, size=-1):

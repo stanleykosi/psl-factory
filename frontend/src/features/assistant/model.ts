@@ -21,6 +21,7 @@ export function badgeState(lastStatus: string | null | undefined): BadgeState | 
       return 'working';
     case 'answered':
       return 'answered';
+    case 'reconciliation_required':
     case 'held':
     case 'source_changed':
       return 'cant';
@@ -34,13 +35,23 @@ export const CHANGED_TEXT = 'The records changed since I answered. Review your m
 export const CANT_TEXT = 'I can’t answer this.';
 
 export type MessageState =
+  | { kind: 'reconciliation_required'; text: string }
   | { kind: 'working'; phase: 'waiting' | 'running' }
   | { kind: 'answered'; answer: string }
   | { kind: 'drafted'; answer: string }
   | { kind: 'cant'; text: string; askAgain?: boolean };
 
 /** One card's state from a message (A-30). `held` never shows the `answer`: the backend gives no public reason. */
-export function messageState(message: Pick<Message, 'status' | 'answer' | 'draft_url'>): MessageState {
+export function messageState(message: Pick<Message, 'status' | 'answer' | 'draft_url'> & {
+  result?: { kind?: string; status?: string; reconciliation_required?: boolean } | null;
+  reconciliation_required?: boolean;
+}): MessageState {
+  const result = message.result;
+  if (message.reconciliation_required || result?.reconciliation_required ||
+      [message.status, result?.kind, result?.status].some(value =>
+        /^(reconciliation_required|uncertain_effect|outcome uncertain\b)/i.test(value?.trim() ?? ''))) {
+    return { kind: 'reconciliation_required', text: 'Outcome uncertain. Reconcile the original action. Check its history and receipt with the responsible team before submitting anything again.' };
+  }
   switch (message.status?.trim().toLowerCase()) {
     case 'queued':
       return { kind: 'working', phase: 'waiting' };
@@ -73,7 +84,7 @@ export function activity(message?: Message): Activity {
   if (!message) return 'idle';
   const state = messageState(message);
   if (state.kind === 'working') return 'working';
-  if (state.kind === 'cant') return 'cant';
+  if (state.kind === 'cant' || state.kind === 'reconciliation_required') return 'cant';
   if (state.kind === 'drafted' || needsInput(message.result?.status ?? '')) return 'waiting';
   return message.result?.refresh ? 'working' : 'idle';
 }

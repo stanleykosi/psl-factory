@@ -4,6 +4,7 @@
 // A lost response triggers a read. Only the person can retry a write.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { positiveId } from '@/api/validate';
 import { ApiError } from '@/api/errors';
 
 import { fetchConversation, postMessage, uploadAttachment } from './api';
@@ -105,8 +106,11 @@ export function useSend(props: Props) {
       const id = 'attachment-' + counter.current++;
       added.push({ id, kind, name: file.name, src: document ? '' : URL.createObjectURL(file), state: 'uploading', caseId: target });
       void uploadAttachment(target, file).then((done) => {
-        if (done.kind === 'ok') return patch(id, { state: 'ready', uploadId: done.data.upload_id });
+        if (!present.current) return;
+        if (done.kind === 'ok' && positiveId(done.data?.upload_id)) return patch(id, { state: 'ready', uploadId: done.data.upload_id });
         patch(id, { state: 'error', error: done.kind === 'refused' ? done.error.message : IMAGE_UNSURE });
+      }).catch(() => {
+        if (present.current) patch(id, { state: 'error', error: IMAGE_UNSURE });
       });
     }
     setImages((all) => [...all, ...added]);
@@ -131,11 +135,12 @@ export function useSend(props: Props) {
     setSetup(false);
     setLimit(undefined);
     const files = again === undefined ? images.filter((file) => file.state === 'ready') : [];
-    const documents = files.filter((file) => file.kind === 'document').map((file) => file.uploadId!);
+    const uploadIds = (kind: Attachment['kind']) => files.filter(file => file.kind === kind).map(file => file.uploadId).filter(positiveId);
+    const documents = uploadIds('document');
     const sent = {
       text: again === undefined ? trimmed : again.trim(),
       source_keys: again === undefined ? sources : [],
-      image_upload_ids: files.filter((file) => file.kind === 'image').map((file) => file.uploadId!),
+      image_upload_ids: uploadIds('image'),
       ...(documents.length ? { file_upload_ids: documents } : {}),
       ...(home ? { open_with: home.agent } : {}),
     };

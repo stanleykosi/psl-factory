@@ -7,7 +7,7 @@ import { ApiError } from '@/api/errors';
 import type { operations } from '@/api/live-schema';
 import { Button, FileUpload } from '@/components';
 import { uploadErrorMessage } from '@/features/workspace/evidence';
-import { useScopedWriteLock } from '@/features/workspace/useWriteLock';
+import { readStamp, useScopedWriteLock } from '@/features/workspace/useWriteLock';
 
 type ChangeCheckRead = Pick<operations['changes_detail']['responses'][200]['content']['application/json'],
   'case_revision' | 'change_version_id' | 'can_upload_document_check' | 'document_checks'>;
@@ -19,6 +19,7 @@ type Reload = () => Promise<unknown> | void;
 const saved = { message: 'File saved. Refresh the work to see it before uploading another file.' };
 const unconfirmed = { message: 'We could not confirm the upload. Refresh the work and check the files before trying again.' };
 const stale = { message: 'This work has changed. Refresh it before attaching a file.' };
+const holds = [saved, unconfirmed, stale];
 
 export function DocumentUpload({ label, scope, upload, reload }: {
   label: string; scope: string; upload: (file: File) => Promise<void>; reload: Reload;
@@ -37,12 +38,13 @@ export function DocumentUpload({ label, scope, upload, reload }: {
     }
     setUnread(hold);
   };
-  if (unread && 'message' in unread && typeof unread.message === 'string') {
+  const held = unread ? holds.find((item) => readStamp(item) === unread) : undefined;
+  if (held) {
     return (
       <div className="wr-block">
-        <p className="wr-line" role="alert">{unread.message}</p>
+        <p className="wr-line" role="alert">{held.message}</p>
         <Button kind="secondary" busy={pending !== null} busyLabel="Refreshing…" onClick={() => {
-          if (begin('refresh')) void refresh(unread).finally(end);
+          if (begin('refresh')) void refresh(held).finally(end);
         }}>Refresh work</Button>
       </div>
     );

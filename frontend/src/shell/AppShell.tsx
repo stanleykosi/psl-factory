@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { call, liveApi, refreshSession, setCsrfToken } from '@/api/client';
+import { bindViewer, call, liveApi, refreshSession, setCsrfToken, unbindViewer, viewerKey } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
 import type { Me } from '@/api/types';
 import { PageShapeContext, RouteSkeleton, shapeForPath, ToastProvider, useIsPhone } from '@/components';
@@ -17,6 +17,8 @@ import { ForbiddenState, LoadErrorState, NoSectionsState, SignedOutState } from 
 import { PhoneBar, type PhoneBack } from './PhoneBar';
 import { TopNav } from './TopNav';
 import { SessionCheck } from './SessionCheck';
+import { clearReportHistory, bindReportHistory } from '@/features/finance/reports/seen';
+import { clearUnreadLocks } from '@/features/workspace/useWriteLock';
 import { useRoleWords } from './useRoleWords';
 
 type MeState = { status: 'loading' } | { status: 'ready'; me: Me } | { status: 'error'; error: ApiError };
@@ -71,25 +73,30 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
   const [state, setState] = useState<MeState>({ status: 'loading' });
   const [generation, setGeneration] = useState(0);
   const scope = useRef<string | null>(null);
-  const accept = useCallback((fresh: Me) => {
-    // Even two people with the same name and role must never share a mounted
-    // draft, transcript, alert feed or conversation. Older servers fail closed.
-    const nextScope = JSON.stringify([fresh.viewer_scope, fresh.authorization_revision]);
-    if (scope.current !== null && (!fresh.viewer_scope || scope.current !== nextScope)) {
-      setGeneration((n) => n + 1);
-    }
-    scope.current = nextScope;
-    setCsrfToken(fresh.csrf_token);
-    setState({ status: 'ready', me: fresh });
-  }, []);
   const denied = useCallback((error: ApiError) => {
     scope.current = null;
-    setCsrfToken(null);
-    setGeneration((n) => n + 1);
+    unbindViewer();
+    clearReportHistory();
+    clearUnreadLocks();
+    setGeneration(n => n + 1);
     setState({ status: 'error', error });
   }, []);
+  const accept = useCallback((fresh: Me) => {
+    const nextScope = viewerKey(fresh);
+    if (scope.current !== null && (!fresh.viewer_scope || !fresh.authorization_revision || scope.current !== nextScope)) {
+      clearReportHistory();
+      clearUnreadLocks();
+      setGeneration(n => n + 1);
+    }
+    bindReportHistory(fresh.viewer_scope, fresh.authorization_revision);
+    scope.current = nextScope;
+    bindViewer(fresh, denied);
+    setState({ status: 'ready', me: fresh });
+  }, [denied]);
 
+  const requests = useRef(0);
   const load = useCallback(async () => {
+    const ticket = ++requests.current;
     setState({ status: 'loading' });
     try {
       let me: Me;
@@ -105,8 +112,11 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
         // csrf: call() has already refreshed the token. One more read, never more.
         me = await call(liveApi.GET('/api/v1/me'));
       }
-      accept(me);
+      if (ticket === requests.current) accept(me);
     } catch (error) {
+      if (ticket !== requests.current) return;
+      clearReportHistory();
+      clearUnreadLocks();
       const apiError = error instanceof ApiError ? error : networkError();
       // Signed out and csrf keep the token the session read just stored.
       if (apiError.kind !== 'unauthenticated' && apiError.kind !== 'csrf') setCsrfToken(null);
@@ -118,12 +128,14 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
     // One /me call per page load; the effect only starts the request.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { requests.current++; unbindViewer(); };
   }, [load]);
 
   return (
     <>
-      {state.status === 'ready' && <SessionCheck accept={accept} denied={denied} />}
-      <SessionFrame key={generation} pathname={pathname} state={state} load={load}>{children}</SessionFrame>
+      {state.status === 'ready' && <SessionCheck key={`check-${generation}`} accept={accept} denied={denied} />}
+      <SessionFrame key={`frame-${generation}`} pathname={pathname} state={state} load={load}>{children}</SessionFrame>
     </>
   );
 }
@@ -132,8 +144,8 @@ function SessionFrame({ pathname, children, state, load }: {
   pathname: string; children: ReactNode; state: MeState; load: () => Promise<void>;
 }) {
   const [phoneBack, setPhoneBack] = useState<PhoneBack | null>(null);
-  const roleWords = useRoleWords();
   const me = state.status === 'ready' ? state.me : null;
+  const roleWords = useRoleWords(me?.positions);
   const destinations = me ? visibleDestinations(me.destinations) : [];
   const current = destinations.find((d) => d.key === destinationForPath(pathname)?.key);
 

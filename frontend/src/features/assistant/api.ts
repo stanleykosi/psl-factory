@@ -1,7 +1,8 @@
 // The assistant operations on the live API. Reads throw ApiError (client.ts `call`); writes return an outcome instead, so a
 // definitive answer (the server read the request) and an uncertain one (network, 5xx) are never confused: an uncertain
 // write is never resent by this code. Every message and conversation write carries the key made when the person pressed.
-import { call, csrfHeader, liveApi } from '@/api/client';
+import { call, csrfHeader, liveApi, recoverCsrf, sessionEpoch } from '@/api/client';
+import { nonempty, positiveId, record, revision } from '@/api/validate';
 import { ApiError, errorFromResponse, networkError } from '@/api/errors';
 
 import type { AgentName, Conversation, ConversationRow, DraftRead, DraftSubmission, HistoryChange, Message, MessageBody, MessageResult, NewConversationBody } from './types';
@@ -78,12 +79,38 @@ export type WriteOutcome<T> =
   /** Network failure or 5xx: it may or may not have been written. */
   | { kind: 'unsure' };
 
-async function write<T>(send: (signal: AbortSignal) => Promise<{ response: Response; data?: unknown; error?: unknown }>, timeout = SEND_TIMEOUT_MS): Promise<WriteOutcome<T>> {
+function conversationRow(value: unknown): value is ConversationRow {
+  return record(value) && nonempty(value.conversation_id) && nonempty(value.agent) &&
+    nonempty(value.scope) && typeof value.title === 'string';
+}
+
+function messageResult(value: unknown): value is MessageResult {
+  if (!record(value) || !nonempty(value.message_id) || !nonempty(value.status)) return false;
+  if (value.conversation !== undefined && !conversationRow(value.conversation)) return false;
+  const message = value.message;
+  if (message === undefined) return true;
+  if (!record(message) || message.id !== value.message_id || !nonempty(message.status) ||
+      typeof message.question !== 'string' || !Array.isArray(message.sources) || !Array.isArray(message.image_upload_ids) ||
+      !(message.answer === null || typeof message.answer === 'string')) return false;
+  const result = message.result;
+  return result == null || (record(result) && typeof result.status === 'string' &&
+    Array.isArray(result.links) && Array.isArray(result.suggestions) && Array.isArray(result.metrics));
+}
+
+function draftRead(value: unknown): value is DraftRead {
+  return record(value) && nonempty(value.line) && nonempty(value.case_id) && revision(value.case_revision) &&
+    (value.draft_version === null || revision(value.draft_version)) && (value.draft === null || record(value.draft));
+}
+
+async function write<T>(validate: (value: unknown) => value is T, send: (signal: AbortSignal) => Promise<{ response: Response; data?: unknown; error?: unknown }>, timeout = SEND_TIMEOUT_MS): Promise<WriteOutcome<T>> {
   try {
+    const ticket = sessionEpoch();
     const { response, data, error } = await bounded(send, undefined, timeout);
-    if (response.ok) return { kind: 'ok', data: data as T };
+    if (response.ok) return validate(data) ? { kind: 'ok', data } : { kind: 'unsure' };
     if (response.status >= 500) return { kind: 'unsure' };
-    return { kind: 'refused', error: errorFromResponse(response.status, error) };
+    const refusal = errorFromResponse(response.status, error);
+    if (refusal.kind === 'csrf') await recoverCsrf(ticket);
+    return { kind: 'refused', error: refusal };
   } catch (thrown) {
     // Thrown before sending (no CSRF token) is a definitive "nothing sent"; anything else may have reached the server.
     if (thrown instanceof ApiError && thrown.kind === 'unauthenticated') return { kind: 'refused', error: thrown };
@@ -92,30 +119,30 @@ async function write<T>(send: (signal: AbortSignal) => Promise<{ response: Respo
 }
 
 export const createConversation = (body: NewConversationBody) =>
-  write<ConversationRow>((signal) => liveApi.POST('/api/v1/assistant/conversations', { signal, params: { header: csrfHeader.header }, body }));
+  write(conversationRow, (signal) => liveApi.POST('/api/v1/assistant/conversations', { signal, params: { header: csrfHeader.header }, body }));
 
 export const organizeConversation = (id: string, body: HistoryChange) =>
-  write<ConversationRow>((signal) => liveApi.POST('/api/v1/assistant/conversations/{conversation_id}/organize', {
+  write(conversationRow, (signal) => liveApi.POST('/api/v1/assistant/conversations/{conversation_id}/organize', {
     signal, params: { path: { conversation_id: id }, header: csrfHeader.header }, body,
   }));
 
 export const postMessage = (id: string, body: MessageBody) =>
-  write<MessageResult>((signal) =>
+  write(messageResult, (signal) =>
     liveApi.POST('/api/v1/assistant/conversations/{conversation_id}/messages', { signal, params: { path: { conversation_id: id }, header: csrfHeader.header }, body }),
   );
 
 export const transferTurn = (turnId: string, agent: AgentName) =>
-  write<ConversationRow>((signal) => liveApi.POST('/api/v1/assistant/turns/{turn_id}/transfer', { signal, params: { path: { turn_id: turnId }, header: csrfHeader.header }, body: { agent } }));
+  write(conversationRow, (signal) => liveApi.POST('/api/v1/assistant/turns/{turn_id}/transfer', { signal, params: { path: { turn_id: turnId }, header: csrfHeader.header }, body: { agent } }));
 
 export const saveDraft = (turnId: string, body: DraftSubmission) =>
-  write<DraftRead>((signal) => liveApi.POST('/api/v1/assistant/turns/{turn_id}/draft', { signal, params: { path: { turn_id: turnId }, header: csrfHeader.header }, body }));
+  write(draftRead, (signal) => liveApi.POST('/api/v1/assistant/turns/{turn_id}/draft', { signal, params: { path: { turn_id: turnId }, header: csrfHeader.header }, body }));
 
 export const startDraft = (turnId: string, body: DraftSubmission) =>
-  write<{ work_id: number }>((signal) => liveApi.POST('/api/v1/assistant/turns/{turn_id}/start', { signal, params: { path: { turn_id: turnId }, header: csrfHeader.header }, body }));
+  write((value): value is { work_id: number } => record(value) && positiveId(value.work_id), (signal) => liveApi.POST('/api/v1/assistant/turns/{turn_id}/start', { signal, params: { path: { turn_id: turnId }, header: csrfHeader.header }, body }));
 
 /** One private attachment to a designated case, multipart. Like every write it is never resent. */
 export const uploadAttachment = (caseId: string, file: File) =>
-  write<{ upload_id: number }>((signal) => {
+  write((value): value is { upload_id: number } => record(value) && positiveId(value.upload_id), (signal) => {
     const form = new FormData();
     form.append('file', file);
     // The body is multipart; the browser sets its Content-Type with the boundary.

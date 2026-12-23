@@ -150,3 +150,10 @@ describe('invoice payment record', () => {
     expect(proofLink(path, verified, 'verification')).toBe(`${base}/31/proof/verification`);
   });
 });
+
+it('uses the actual invoice currency for the editable amount', async () => {
+  invoice = { ...initial, currency: 'USD' };
+  open();
+  const control = await screen.findByLabelText('Amount received');
+  expect(control.closest('.psl-input')?.querySelector('.psl-affix')?.textContent).toBe('USD');
+});

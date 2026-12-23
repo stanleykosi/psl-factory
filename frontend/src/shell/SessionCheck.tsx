@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { call, liveApi } from '@/api/client';
+import { call, liveApi, sessionEpoch } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import type { Me } from '@/api/types';
 
@@ -38,6 +38,7 @@ export function SessionCheck({ accept, denied }: {
       setCheck('checking');
       if (document.visibilityState === 'hidden') return;
       const read = new AbortController();
+      const ticket = sessionEpoch();
       active = read;
       timer = setTimeout(() => {
         cancel();
@@ -47,13 +48,15 @@ export function SessionCheck({ accept, denied }: {
         .then((fresh) => {
           if (read.signal.aborted) return;
           clearTimeout(timer);
+          if (ticket !== sessionEpoch()) { setCheck(null); return; }
           accept(fresh);
           setCheck(null);
         })
         .catch((error: unknown) => {
           if (read.signal.aborted) return;
           clearTimeout(timer);
-          if (error instanceof ApiError && (error.kind === 'unauthenticated' || error.kind === 'forbidden')) {
+          if (ticket !== sessionEpoch()) { setCheck(null); return; }
+          if (error instanceof ApiError && (error.kind === 'unauthenticated' || error.kind === 'forbidden' || error.kind === 'not_found' || error.code === 'invalid_response')) {
             denied(error);
             setCheck(null);
           } else {

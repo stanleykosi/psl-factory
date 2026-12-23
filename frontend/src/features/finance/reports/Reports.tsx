@@ -101,6 +101,11 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
   const [saving, setSaving] = useState(false);
   const me = useMe();
   const changes = useChanges(me.viewer_scope, scope, period, board?.hub);
+  const openGenerated = useCallback((id: number) => {
+    setKind(null);
+    open(id);
+    reload();
+  }, [open, reload]);
   if (error) return <>{head(null)}<Callout kind="problem" announce={false}>{error}</Callout></>;
   if (!board) return <>{head(null)}<Loading>Reading the selected month…</Loading></>;
   const existing = board.reports.find(r => r.kind === kind);
@@ -145,7 +150,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
       <h2 className="fr-title">{names[kind]}</h2>
       <Generate scope={scope} period={period} kind={kind} prior={existing?.id ?? 0} submitted={existing?.state==='submitted'}
         monitor={monitor}
-        open={id=>{setKind(null);open(id);reload();}} />
+        open={openGenerated} />
       <Disclosure summary="Check a completed workbook instead">
       <form className="fr-stack" onSubmit={async e => {
         e.preventDefault();
@@ -163,7 +168,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
       </form>
       </Disclosure>
     </section>}
-    {!!edition && <ReportReader key={edition} scope={scope} edition={edition} reload={reload}
+    {!!edition && <ReportReader key={edition} scope={scope} period={period} edition={edition} reload={reload}
       replace={k => { open(0); setMonitor(false); setKind(k); }} />}
     {board.checks.length>0 && !edition && <section className="fr-section"><h2 className="fr-title">Company and unit checks</h2>{board.checks.map(c => <p key={c.label}>{c.label} · {c.passed ? 'Matches' : naira(c.difference)}</p>)}</section>}
     {evidence && data ? <ActivityForm data={data} board={board} scope={scope} period={period} reload={reload} />

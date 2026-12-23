@@ -14,7 +14,6 @@ import { SampleLabel } from '@/shell/SampleLabel';
 import { useWorkspacePage, type WorkspacePage } from '@/features/workspace/usePageReload';
 
 import { RfpFrame } from '@/features/rfp/RfpFrame';
-import { rememberedRfpFrame } from '@/features/rfp/frameMemory';
 import { statusTone } from '@/features/rfp/labels';
 import { SEVERITY_WORDS, tagTone } from '@/features/workspace/labels';
 import { screenHeading } from '@/features/workspace/Workspace';
@@ -264,8 +263,8 @@ export function WorkItemHistoryPane() {
 
 /**
  * The work item's frame: the header (with the tabs) and the refresh notice, around the tab's content. It is the layout
- * of Overview and History, so changing tab keeps it and reads the item once. An RFP item that follows another item of
- * the same RFP keeps that RFP's frame on screen while it loads (the item's own read still decides what it shows).
+ * of Overview and History, so changing tab keeps it and reads the item once. Changing item, even within one RFP,
+ * waits for the new item's authorized read before showing its frame.
  */
 export function WorkItemFrame({ id, tab, children }: { id: string; tab: WorkItemTab; children: ReactNode }) {
   const { state, retry } = useWorkItem(id);
@@ -285,20 +284,7 @@ export function WorkItemFrame({ id, tab, children }: { id: string; tab: WorkItem
   const deliveryId = item?.workspace?.line_key === 'delivery_handover' ? item.workspace.context?.project?.case_id : undefined;
   usePhoneBack(tab === 'history' ? { label: view?.back_label ?? 'Work item', href: base } : deliveryId ? { label: 'Delivery', href: `/projects/${encodeURIComponent(deliveryId)}/delivery` } : projectId ? { label: 'Project', href: `/projects/${encodeURIComponent(projectId)}` } : rfpBack?.work_id ? { label: 'RFP', href: `/work/${encodeURIComponent(rfpBack.work_id)}` } : { label: 'Queue', href: '/my-work' });
 
-  if (state.status === 'loading') {
-    const kept = !phone && tab === 'overview' ? rememberedRfpFrame(id) : undefined;
-    if (!kept) return <LoadingState />;
-    return (
-      <>
-        <RfpFrame id={id} item={kept.item} rfp={kept.rfp} fallback={kept.fallback} current={kept.current} end={
-            <Link className="psl-link rfp-history" href={`${base}/history`}>
-              History
-            </Link>
-          } />
-        <LoadingState />
-      </>
-    );
-  }
+  if (state.status === 'loading') return <LoadingState />;
   if (state.status === 'error') {
     const { error } = state;
     if (error.kind === 'unauthenticated') return <SignedOutState pathname={tab === 'history' ? `${base}/history` : base} />;

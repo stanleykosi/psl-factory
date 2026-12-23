@@ -5,9 +5,9 @@
 // trial balance is accepted as a source (never posted); transactions are placed in business units; the BU reviewer reviews the totals.
 // Whatever PSL has not set (the accounting basis, who may accept a difference, the unit list, the shared-cost shares, whether totals can be
 // approved with transactions still without a unit) says "PSL to confirm" and holds only the step that needs it. Unknown is never 0.
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 
-import { Button, Callout, FileUpload, formatDayTime, MonthField, Tag, useIsPhone } from '@/components';
+import { Button, Callout, FileUpload, type FileState, formatDayTime, MonthField, Tag, useIsPhone } from '@/components';
 import { naira } from '@/features/finance/naira';
 import { ChoiceGroup, ColHead, FieldRow, RowInput, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
@@ -33,19 +33,38 @@ const CSV_LIMIT = 100_000;
 const XLSX_LIMIT = 300_000;
 
 /** The trial balance or transactions the person adds, read in the browser: a CSV as its text, an Excel (.xlsx) file as base64 for the server to read. */
-function useCsv() {
-  const [file, setFile] = useState<Added | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const take = (f: File) => {
-    setError(null);
-    const excel = f.name.toLowerCase().endsWith('.xlsx');
-    if (!excel && f.size > CSV_LIMIT) return setError('A CSV can be up to 100 KB. Use the Excel export for a larger file.');
-    const read = excel
-      ? f.arrayBuffer().then((buffer) => ({ xlsx: btoa(Array.from(new Uint8Array(buffer), (b) => String.fromCharCode(b)).join('')) }))
-      : f.text().then((csv) => ({ csv }));
-    void read.then((body) => setFile({ name: f.name, size: f.size, body })).catch(() => setError('The file could not be read.'));
-  };
-  return { file, error, take, clear: () => setFile(null), fields: () => ({ filename: file?.name ?? '', ...(file?.body ?? { csv: '' }) }) };
+export function useCsv() {
+  const generation = useRef(0);
+  const [selection, setSelection] = useState<{ ticket: number; state: FileState; file?: Added }>();
+  function clear() {
+    generation.current++;
+    setSelection(undefined);
+  }
+  async function take(f: File) {
+    const ticket = ++generation.current;
+    const { name, size } = f;
+    const fail = (message: string) => {
+      if (generation.current === ticket) setSelection({ ticket, state: { status: 'error', name, message, remove: true } });
+    };
+    setSelection({ ticket, state: { status: 'uploading', name } });
+    const excel = name.toLowerCase().endsWith('.xlsx');
+    if (size > (excel ? XLSX_LIMIT : CSV_LIMIT)) return fail('Choose a CSV up to 100 KB or Excel file up to 300 KB.');
+    try {
+      const body = excel
+        ? { xlsx: btoa(Array.from(new Uint8Array(await f.arrayBuffer()), b => String.fromCharCode(b)).join('')) }
+        : { csv: await f.text() };
+      if (generation.current !== ticket) return;
+      if (!(body.csv ?? body.xlsx)?.trim()) return fail('Choose a non-empty file.');
+      setSelection({ ticket, state: { status: 'uploaded', name, size }, file: { name, size, body } });
+    } catch {
+      fail('The file could not be read.');
+    }
+  }
+  const file = selection?.file;
+  function fields() {
+    return file && selection?.ticket === generation.current ? { filename: file.name, ...file.body } : null;
+  }
+  return { file, state: selection?.state, take, clear, fields };
 }
 
 const upload = (label: string, csv: ReturnType<typeof useCsv>) => (
@@ -54,7 +73,9 @@ const upload = (label: string, csv: ReturnType<typeof useCsv>) => (
       label={label}
       accept={['.xlsx', '.csv']}
       maxBytes={XLSX_LIMIT}
-      state={csv.error ? { status: 'error', name: 'file', message: csv.error } : csv.file ? { status: 'uploaded', name: csv.file.name, size: csv.file.size } : { status: 'empty' }}
+      state={csv.state}
+      onRefused={csv.clear}
+      onCancel={csv.clear}
       onFile={csv.take}
       onRemove={csv.clear}
     />
@@ -133,7 +154,7 @@ function TrialStation({ r, name, send, problem, cmd, phone, reference, layout, w
         title="Trial balance"
         card={phone}
         lines={[line('file', 'File', csv.file ? csv.file.name : 'Not added yet'), line('basis', 'Accounting basis', PSL)]}
-        action={press(send, cmd(IDS.add), 'Add the trial balance', held, { ...csv.fields(), company: company.trim(), period })}
+        action={press(send, cmd(IDS.add), 'Add the trial balance', held, () => { const file = csv.fields(); return file && { ...file, company: company.trim(), period }; })}
         problem={<Problem text={problem} />}
         note={`Records ${name} and the time. Nothing is posted to QuickBooks.`}
         back={replacing ? <Button kind="text" onClick={() => setReplacing(false)}>{t?.source === 'quickbooks' ? 'Back to Chidi’s read' : 'Back to the extract'}</Button> : null}
@@ -296,7 +317,7 @@ function UnitsStation({ r, name, send, problem, cmd, phone, reference, layout, w
         title="Business units"
         card={phone}
         lines={[line('file', 'File', csv.file ? csv.file.name : 'Not added yet')]}
-        action={press(send, cmd(IDS.transactions), 'Add the transactions', !can ? 'Only the Finance preparer can add them.' : !csv.file ? 'Choose the transactions file.' : null, csv.fields())}
+        action={press(send, cmd(IDS.transactions), 'Add the transactions', !can ? 'Only the Finance preparer can add them.' : !csv.file ? 'Choose the transactions file.' : null, csv.fields)}
         problem={<Problem text={problem} />}
         note={`Records ${name} and the time. Nothing is changed in QuickBooks.`}
         reference={reference}

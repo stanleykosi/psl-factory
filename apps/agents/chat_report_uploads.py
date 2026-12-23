@@ -369,6 +369,8 @@ def receive(actor, case, state, previous, question):
         if not _confirmed(state, question):
             return _describe(state, case)
         raw = [_raw(item) for item in uploads]
+        from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+        begin_effect(EXTERNAL_RESERVATION, case.pk)
         with transaction.atomic():
             prior, corrects = _locked(actor, case, state, preview=False)
             versions, saved = [], []
@@ -446,6 +448,8 @@ def _workbook(actor, case, state, uploads, previous, question):
         if not _confirmed(state, question):
             return _workbook_preview(case, state)
         raw = _raw(upload)
+        from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+        begin_effect(EXTERNAL_RESERVATION, case.pk)
         with transaction.atomic():
             old, corrects = _locked(actor, case, state, preview=False)
             prior = old.pk if old else 0

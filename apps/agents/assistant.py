@@ -2,7 +2,9 @@
 import hashlib
 import os
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
+from functools import partial
+from time import monotonic
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -18,11 +20,13 @@ from apps.documents.contracts import digest
 from apps.identity.factory_access import PERSONA_ROLES, assistant_cases, department_cases, role_managed
 
 from .assistant_links import record_href
-from .assistant_models import AssistantConversation, AssistantStop, AssistantTurn
-from . import assistant_access, assistant_images
+from .assistant_models import AssistantConversation, AssistantExecution, AssistantStop, AssistantTurn
+from . import assistant_access, assistant_budget, assistant_images
 
 
 CLAIM_TIMEOUT = timedelta(minutes=5)
+EXECUTION_SECONDS = 105
+UNSPECIFIED = object()
 PERSONAS = {
     'tola': ('Tola', 'Project management', 'factory.read'),
     'chidi': ('Chidi', 'Finance', 'finance.read'),
@@ -591,7 +595,17 @@ def turn_context(turn, *, pending=True, cached=False):
 
 @transaction.atomic
 def reserve(actor, conversation_id, operation_key, question, focus='', *, publication_id=None, image_upload_ids=None,
-            file_upload_ids=None, opening=False):
+            file_upload_ids=None, opening=False, turn_id=None, expected_claim=UNSPECIFIED):
+    if (turn_id is not None or expected_claim is not UNSPECIFIED) and question.strip() != '/stop':
+        raise ValidationError('Only a stop request can specify a target.')
+    if isinstance(expected_claim, str):
+        expected_claim = datetime.fromisoformat(expected_claim)
+
+    def check_target(pk, started_at):
+        if ((turn_id is not None and str(turn_id).lower() != str(pk))
+                or (expected_claim is not UNSPECIFIED and expected_claim != started_at)):
+            raise ValidationError('STALE_VERSION: This is not the displayed assistant claim. Refresh before stopping.')
+
     keys = [focus] if isinstance(focus, str) and focus else [] if focus == '' else focus
     if not isinstance(keys, list) or len(keys) > 5 or any(
             not isinstance(key, str) or not re.fullmatch('[0-9a-f]{64}', key) for key in keys):
@@ -618,6 +632,7 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         if (question.strip() != '/stop' or stop.turn.conversation_id != conversation.pk
                 or keys or images or file_upload_ids):
             raise ValidationError('This request key has already been used.')
+        check_target(stop.turn_id, stop.claimed_at)
         return stop.turn
     previous = AssistantTurn.objects.filter(pk=operation_key).first()
     if previous is not None:
@@ -639,8 +654,10 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         target = conversation.turns.select_for_update().order_by('-created_at', '-pk').first()
         if target is None:
             raise ValidationError('Nothing is currently running to stop.')
+        check_target(target.pk, target.started_at)
         AssistantStop.objects.create(pk=operation_key, turn=target, claimed_at=target.started_at)
-        if target.status in ('queued', 'running') and not (target.operation or {}).get('dispatching'):
+        from .chat_operations import unresolved
+        if target.status in ('queued', 'running') and not unresolved(target.operation):
             target.status = 'answered'
             target.answer = 'Stopped before finishing.'
             target.operation = {'stopped': True, 'files': (target.operation or {}).get('files', [])}
@@ -659,6 +676,8 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
         from . import chat_operations
         turn = chat_operations.reserve(conversation, operation_key, question, file_upload_ids)
         if turn is not None:
+            if turn.status == 'queued':
+                assistant_budget.admit(conversation)
             return turn
     if file_upload_ids:
         raise ValidationError('Attach a document to the step that requested it, separately from photos and selected sources.')
@@ -706,8 +725,16 @@ def reserve(actor, conversation_id, operation_key, question, focus='', *, public
             or (turn.selected_sources or ([turn.focus] if turn.focus else [])) != keys
             or turn.image_upload_ids != image_upload_ids):
         raise ValidationError('This request key has already been used. Reload and try again.')
+    assistant_budget.admit(conversation)
     conversation.save(update_fields=['updated_at'])
     return turn
+
+
+@transaction.atomic
+def expire_claims(turns, now):
+    expired = turns.filter(status='running', started_at__lt=now - CLAIM_TIMEOUT)
+    for turn in expired.select_for_update(skip_locked=True).order_by('started_at')[:100]:
+        hold(turn, expired.filter(pk=turn.pk), 'lease_expired')
 
 
 @transaction.atomic
@@ -718,8 +745,11 @@ def claim_turn(turn_id=None, *, operational_only=False):
     if turn_id is not None:
         turns = turns.filter(pk=turn_id)
     now = timezone.now()
-    turns.filter(status='running', started_at__lt=now - CLAIM_TIMEOUT).update(status='held', finished_at=now)
-    turn = turns.select_for_update(skip_locked=True).filter(status='queued').order_by('created_at', 'pk').first()
+    expire_claims(turns, now)
+    queued = turns.filter(status='queued')
+    if turn_id is None:
+        queued = assistant_budget.fair_queue(queued)
+    turn = queued.select_for_update(of=('self',), skip_locked=True).first()
     if turn is not None:
         turn.status = 'running'
         turn.started_at = timezone.now()
@@ -751,17 +781,46 @@ def conversation_history(turn, handles, context_hash, *, report_only):
 @transaction.atomic
 def record_answer(turn, claim, values, *, tool=None, work=None):
     """Commit the fenced answer and its audit receipt together."""
+    openrouter.check_deadline()
     changed = claim.update(**values)
     if changed == 0:
         return False
     if changed != 1:
         raise ValidationError('Expected exactly one Assistant turn claim.')
     metadata = {'turn': str(turn.pk), 'answer_sha256': hashlib.sha256(values['answer'].encode()).hexdigest()}
+    metadata.update(_execution(turn))
     if tool is not None:
         metadata.update(tool=tool, work=work)
     event(turn.conversation.actor, turn.conversation.case,
           'assistant.operation' if tool is not None else 'assistant.answered', **metadata)
+    openrouter.check_deadline()
     return True
+
+
+def _execution(turn, failure=None):
+    start = getattr(turn, '_execution_start', None)
+    elapsed = round((monotonic() - start) * 1000) if start is not None else None
+    usage = assistant_budget.usage(turn)
+    AssistantExecution.objects.create(turn=turn, elapsed_ms=elapsed, failure_category=failure, usage=usage)
+    return dict(elapsed_ms=elapsed, failure_category=failure, **usage)
+
+
+@transaction.atomic
+def hold(turn, claim, category):
+    if not claim.update(status='held', answer='', finished_at=timezone.now()):
+        return False
+    event(turn.conversation.actor, turn.conversation.case, 'assistant.held',
+          turn=str(turn.pk), **_execution(turn, category))
+    return True
+
+
+def _category(exc):
+    for kind, name in ((TimeoutError, 'timeout'), (assistant_budget.BudgetExceeded, 'budget'),
+                       (PermissionDenied, 'permission'), (openrouter.IncompleteResponse, 'incomplete_response'),
+                       (ValidationError, 'validation'), (OSError, 'transport')):
+        if isinstance(exc, kind):
+            return name
+    return 'internal'
 
 
 def answer_claim(turn, model):
@@ -770,83 +829,90 @@ def answer_claim(turn, model):
     claim = AssistantTurn.objects.filter(pk=turn.pk, status='running', started_at=turn.started_at)
     if not claim.exists():
         return False
-    conversation = turn.conversation
+    turn._execution_start = monotonic()
     try:
-        if turn.operation:
-            from . import chat_operations
-            return chat_operations.execute(turn, claim)
-        if role_managed(conversation.actor):
-            check(conversation.actor, conversation)
-            if model != os.getenv('OPENROUTER_MODEL'):
-                raise PermissionDenied('Use the configured assistant model.')
-        elif not conversation.case.synthetic:
-            rule = assistant_access.model_rule(conversation.case, conversation.persona)
-            if not rule or rule.envelope['value']['model'] != model:
-                raise PermissionDenied('The current provider and model need project approval.')
-        sources, next_work = turn_context(turn)
-        report_only = payroll_report_only(conversation) or any(
-            source.get('record', {}).get('field') == 'payroll_report' for source in sources)
-        if report_only and (turn.question not in PAYROLL_REPORT_QUESTIONS or
-                            turn.question not in payroll_questions_for(conversation)):
-            raise ValidationError('A received-report conversation uses the listed payroll questions.')
-        context_hash = digest(sources)
-        if not sources:
-            return record_answer(turn, claim, dict(
-                status='answered', answer=INSUFFICIENT_EVIDENCE, sources=[], context_hash=context_hash, next_work='',
-                finished_at=timezone.now(),
-            ))
-        handles = {f'S{index}': source for index, source in enumerate(sources, start=1)}
-        context = [{'handle': handle, 'label': source['label'], 'fact': source['fact']} for handle, source in handles.items()]
-        history = conversation_history(turn, handles, context_hash, report_only=report_only)
-        options = {}
-        if turn.image_upload_ids:
-            uploads = {image.pk: image for image in assistant_images.selected(conversation, turn.image_upload_ids)}
-            options['images'] = [(handle, assistant_images.image_data(uploads[item['record']['pk']]))
-                                 for handle, item in handles.items()
-                                 if item.get('record', {}).get('field') == assistant_images.IMAGE_SOURCE]
-        if conversation.scope == 'department':
-            from .department_context import open_project_names
-
-            options['projects'] = open_project_names(conversation)
-        if (conversation.persona in ('chidi', 'tola') and role_managed(conversation.actor)
-                and not report_only and not turn.image_upload_ids and not turn.selected_sources
-                and not turn.focus and not getattr(turn, 'rfp_answer', None)):
-            from . import chat_operations
-            options['tools'] = chat_operations.catalogue(conversation)
-            context = chat_operations.relevant(context, turn.question)
-        raw = openrouter.answer(model, PERSONAS[conversation.persona][1], turn.question, context, next_work, history, **options)
-        if 'tools' in options and isinstance(raw, dict):
-            if chat_operations.model_reply(turn, claim, raw):
-                return True
-        if (not isinstance(raw, dict) or set(raw) != {'answer', 'citations', 'next_work'}
-                or not isinstance(raw['answer'], str) or not raw['answer'].strip()
-                or not isinstance(raw['citations'], list) or len(raw['citations']) > len(handles)
-                or not all(isinstance(handle, str) and handle in {row['handle'] for row in context}
-                           for handle in raw['citations'])
-                or raw['next_work'] not in ['', *next_work]):
-            raise ValidationError('The assistant reply could not be verified.')
-        cited = [handles[handle] for handle in dict.fromkeys(raw['citations'])]
-        current, current_next = turn_context(turn)
-        if current != sources or (raw['next_work'] and raw['next_work'] not in current_next):
-            raise ValidationError('Source access or records changed while the assistant was working.')
-        # Without a source, show only a fixed insufficient-evidence message.
-        answer = raw['answer'].strip() if cited else INSUFFICIENT_EVIDENCE
-        suggestion = raw['next_work'] if cited else ''
-        if (not cited and not report_only and len(turn.selected_sources) == 1 and len(current) == 1
-                and current[0].get('record', {}).get('field') == 'native_station_receipt'
-                and re.search(r'\b(receipt|verified|acknowledged|receiving record)\b', turn.question, re.I)):
-            # A user-selected, freshly rechecked receipt can speak for itself.
-            cited = current
-            answer = current[0]['label'] + '. ' + current[0]['fact']
-        return record_answer(turn, claim, dict(
-            status='answered', answer=answer, sources=cited, context_hash=context_hash, next_work=suggestion,
-            finished_at=timezone.now(),
-        ))
+        with openrouter.execution(turn._execution_start + EXECUTION_SECONDS,
+                                  meter=partial(assistant_budget.generation, turn)):
+            return _answer(turn, model, claim)
     except Exception as exc:
         import logging
 
         logging.getLogger(__name__).warning('Assistant turn %s held: %s', turn.pk, type(exc).__name__)
-        return claim.update(status='held', finished_at=timezone.now()) == 1
+        return hold(turn, claim, _category(exc))
+
+
+def _answer(turn, model, claim):
+    conversation = turn.conversation
+    if turn.operation:
+        from . import chat_operations
+        return chat_operations.execute(turn, claim)
+    if role_managed(conversation.actor):
+        check(conversation.actor, conversation)
+        if model != os.getenv('OPENROUTER_MODEL'):
+            raise PermissionDenied('Use the configured assistant model.')
+    elif not conversation.case.synthetic:
+        rule = assistant_access.model_rule(conversation.case, conversation.persona)
+        if not rule or rule.envelope['value']['model'] != model:
+            raise PermissionDenied('The current provider and model need project approval.')
+    sources, next_work = turn_context(turn)
+    report_only = payroll_report_only(conversation) or any(
+        source.get('record', {}).get('field') == 'payroll_report' for source in sources)
+    if report_only and (turn.question not in PAYROLL_REPORT_QUESTIONS or
+                        turn.question not in payroll_questions_for(conversation)):
+        raise ValidationError('A received-report conversation uses the listed payroll questions.')
+    context_hash = digest(sources)
+    if not sources:
+        return record_answer(turn, claim, dict(
+            status='answered', answer=INSUFFICIENT_EVIDENCE, sources=[], context_hash=context_hash, next_work='',
+            finished_at=timezone.now(),
+        ))
+    handles = {f'S{index}': source for index, source in enumerate(sources, start=1)}
+    context = [{'handle': handle, 'label': source['label'], 'fact': source['fact']} for handle, source in handles.items()]
+    history = conversation_history(turn, handles, context_hash, report_only=report_only)
+    options = {}
+    if turn.image_upload_ids:
+        uploads = {image.pk: image for image in assistant_images.selected(conversation, turn.image_upload_ids)}
+        options['images'] = [(handle, assistant_images.image_data(uploads[item['record']['pk']]))
+                             for handle, item in handles.items()
+                             if item.get('record', {}).get('field') == assistant_images.IMAGE_SOURCE]
+    if conversation.scope == 'department':
+        from .department_context import open_project_names
+
+        options['projects'] = open_project_names(conversation)
+    if (conversation.persona in ('chidi', 'tola') and role_managed(conversation.actor)
+            and not report_only and not turn.image_upload_ids and not turn.selected_sources
+            and not turn.focus and not getattr(turn, 'rfp_answer', None)):
+        from . import chat_operations
+        options['tools'] = chat_operations.catalogue(conversation)
+        context = chat_operations.relevant(context, turn.question)
+    raw = openrouter.answer(model, PERSONAS[conversation.persona][1], turn.question, context, next_work, history, **options)
+    if 'tools' in options and isinstance(raw, dict):
+        if chat_operations.model_reply(turn, claim, raw):
+            return True
+    if (not isinstance(raw, dict) or set(raw) != {'answer', 'citations', 'next_work'}
+            or not isinstance(raw['answer'], str) or not raw['answer'].strip()
+            or not isinstance(raw['citations'], list) or len(raw['citations']) > len(handles)
+            or not all(isinstance(handle, str) and handle in {row['handle'] for row in context}
+                       for handle in raw['citations'])
+            or raw['next_work'] not in ['', *next_work]):
+        raise ValidationError('The assistant reply could not be verified.')
+    cited = [handles[handle] for handle in dict.fromkeys(raw['citations'])]
+    current, current_next = turn_context(turn)
+    if current != sources or (raw['next_work'] and raw['next_work'] not in current_next):
+        raise ValidationError('Source access or records changed while the assistant was working.')
+    # Without a source, show only a fixed insufficient-evidence message.
+    answer = raw['answer'].strip() if cited else INSUFFICIENT_EVIDENCE
+    suggestion = raw['next_work'] if cited else ''
+    if (not cited and not report_only and len(turn.selected_sources) == 1 and len(current) == 1
+            and current[0].get('record', {}).get('field') == 'native_station_receipt'
+            and re.search(r'\b(receipt|verified|acknowledged|receiving record)\b', turn.question, re.I)):
+        # A user-selected, freshly rechecked receipt can speak for itself.
+        cited = current
+        answer = current[0]['label'] + '. ' + current[0]['fact']
+    return record_answer(turn, claim, dict(
+        status='answered', answer=answer, sources=cited, context_hash=context_hash, next_work=suggestion,
+        finished_at=timezone.now(),
+    ))
 
 
 def worker_once():

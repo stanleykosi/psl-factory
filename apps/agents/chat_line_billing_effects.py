@@ -70,6 +70,8 @@ def email(f, issue, delivery):
     confirm(f, issue, 'Confirm invoice email',
             'I’ll email this PDF to the recorded client contact. This sends a real message.',
             durable=True, dispatch=delivery['revision'])
+    from .chat_operations import EXTERNAL_DISPATCH, begin_effect
+    begin_effect(EXTERNAL_DISPATCH, f.case.pk)
     row = invoice_sends.send_email(f.actor, f.case.pk, issue.pk, operation_key=UUID(f.key),
                                    expected=delivery['revision'], expected_case=f.case.revision)
     if row.status == 'sent':
@@ -81,7 +83,7 @@ def email(f, issue, delivery):
                        'Not sent', ['Download invoice PDF', 'Check invoice status'], send_id=row.pk)
     return receipt(f, issue, f'The mail server didn’t confirm the email to {address}. '
                    'Check the sent mailbox before recording the outcome. I won’t resend it automatically.',
-                   'Check the mailbox', ['Reconcile invoice email'], send_id=row.pk)
+                   'Check the mailbox', ['Reconcile invoice email'], send_id=row.pk, uncertain_effect=True)
 
 
 def _manual(f, issue, delivery):

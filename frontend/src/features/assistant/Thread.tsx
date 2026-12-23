@@ -14,7 +14,7 @@ import { DraftPanel } from './DraftPanel';
 import { EarlierMessages } from './EarlierMessages';
 import { SourceEvidence } from './SourceEvidence';
 import { CHECKING_DELIVERY, imagesAttached, NO_QUESTIONS, SENDING, TRANSFER_REFUSED, watWords, WRITE_UNSURE } from './labels';
-import { activity, handoff, isWorking, messageState, questionsOnly, workHref } from './model';
+import { activity, handoff, internalHref, isWorking, messageState, questionsOnly, workHref } from './model';
 import type { AgentName, Conversation, Message } from './types';
 import type { Pending } from './useSend';
 
@@ -164,6 +164,8 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
         const earlierReport = !limited && state.kind === 'answered' && message.result?.kind === 'reports'
           && message.result.refresh && message.id !== conversation.messages.at(-1)?.id;
         const work = message.started_work_id != null ? workHref(message.started_work_id) : undefined;
+        const reconcile = state.kind === 'reconciliation_required';
+        const original = reconcile ? work ?? message.result?.links?.map(link => internalHref(link.url)).find(Boolean) : undefined;
         const docs = message.file_upload_ids?.length ?? 0;
         const note = [message.image_upload_ids.length ? imagesAttached(message.image_upload_ids.length) : '', docs ? docs + (docs === 1 ? ' document attached' : ' documents attached') : ''].filter(Boolean).join(' · ');
         return (
@@ -171,7 +173,7 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
             <ChatMessage from="person" note={note}>
               {message.question}
             </ChatMessage>
-            {isLast && !limited && !busy && (
+            {isLast && !reconcile && !limited && !busy && (
               <div className="as-edit-last">
                 <Button kind="bare" className="as-copy" onClick={() => onSuggest(message.question)}>
                   Edit &amp; resend
@@ -222,8 +224,12 @@ export const Thread = memo(function Thread({ conversation, agents, pending, hasD
                     {message.result && <ResultSummary message={message} />}
                     <AnswerBody text={state.answer} title={message.result?.title} />
                   </>
-                ) : state.kind === 'working' && message.result?.status === 'Writing reply' && message.answer?.trim() ? (
-                  <AnswerBody text={message.answer} title={message.result?.title} />
+                ) : state.kind === 'reconciliation_required' ? (
+                  <div role="alert">
+                    <p>{state.text}</p>
+                    {original ? <Link href={original} prefetch={false}>Check the original action</Link> :
+                      <Button kind="secondary" onClick={() => void onReload()}>Check action status</Button>}
+                  </div>
                 ) : null}
               </ChatMessage>
             )}

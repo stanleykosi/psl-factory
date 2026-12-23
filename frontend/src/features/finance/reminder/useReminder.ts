@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { call, csrfHeader, liveApi, refreshSession } from '@/api/client';
 import { ApiError, errorFromResponse, networkError, UNEXPECTED_MESSAGE } from '@/api/errors';
-import { useScopedWriteLock } from '@/features/workspace/useWriteLock';
+import { readStamp, useScopedWriteLock } from '@/features/workspace/useWriteLock';
 
 import { outcomeText, TEXT } from './model';
 import type { ActionBody, DraftBody, Reminder } from './types';
@@ -71,7 +71,7 @@ export function useReminder(caseId: string, issueId: number) {
 
   const lockKey = (id: string, revision: number | null) => `${id}@${revision}`;
   const revision = body && Number.isInteger(body.revision) ? body.revision : null;
-  const busy = pending !== null || (unread !== null && unread === body);
+  const busy = pending !== null || (unread !== null && body !== null && unread === readStamp(body));
   const lockedReason = (id: string) => (locked.has(lockKey(id, revision)) ? TEXT.uncertain : null);
 
   /** One write. `id` names it for the lock ("send:12", "set_aside:12", "draft"); `post` makes the request and resolves to the status. */

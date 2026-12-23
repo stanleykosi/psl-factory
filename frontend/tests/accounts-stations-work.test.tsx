@@ -379,3 +379,33 @@ describe('Publish: each recipient with their receipt', () => {
     expect(screen.getByText('1 of 2')).toBeTruthy();
   });
 });
+
+it('distinguishes a rejected edit from a deliberately blank asset', () => {
+  page('balance', STATIONS());
+  fireEvent.click(screen.getByRole('button', { name: 'Add a line to assets' }));
+  type('Assets line 1', 'Cash');
+  type('Assets amount 1', '100');
+  type('Assets amount 1', '1.234');
+  const save = button('Save the draft and flag it');
+  expect(save.disabled).toBe(true);
+  fireEvent.click(save);
+  expect(posts()).toHaveLength(0);
+  type('Assets amount 1', '');
+  expect(button('Save the draft and flag it').disabled).toBe(false);
+});
+
+it('handles intermediate decimal forms and refuses malformed operands', () => {
+  expect(minus('1.', '.5')).toBe('0.5');
+  expect(minus('1', '12,50')).toBeNull();
+  expect(minus('.', '1')).toBeNull();
+  page('breakdown', STATIONS());
+  fireEvent.click(screen.getByRole('button', { name: 'Add a line to the clients' }));
+  type('Client 1', 'Customer');
+  type('Income 1', '1');
+  type('Income in the trial balance', '1.');
+  expect(screen.getByText('Agrees to the trial balance')).toBeTruthy();
+  type('Income in the trial balance', '.5');
+  expect(screen.getByText(/Differs from the trial balance/)).toBeTruthy();
+  type('Income in the trial balance', '0.123');
+  expect(button('Save the breakdown').disabled).toBe(true);
+});

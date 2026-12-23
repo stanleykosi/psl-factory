@@ -3,6 +3,7 @@
 // SCR-14 Verified outputs, from the live work list (queue=verified) only. Read-only: search, the line filter and
 // Show more narrow or page the list; each title links to its work item and "Open output" opens the output the row
 // names. The server filters by access (INV-ACCESS); this component shows what it is sent and never reads roles.
+import { destination } from '@/shell/destination';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
@@ -16,14 +17,9 @@ import './verified.css';
 const CAPTION = 'Verified outputs, in the order the factory reports them';
 const NO_OUTPUT = 'No output file is attached. Open the item for its records.';
 
-/** Only a web address opens in a new tab. */
 function openable(url: string): string | null {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
-  } catch {
-    return null;
-  }
+  const safe = destination(url, 'web');
+  return safe ? new URL(safe, window.location.origin).href : null;
 }
 
 /** The proof: "Open output" opens the output or receipt the row names (`queue_output_url`); a row without one says so. */

@@ -22,7 +22,7 @@ export function RequestPage({ caseId, requestSegment }: { caseId: string; reques
   const requestId = parseId(requestSegment);
   const router = useRouter();
   const read = useCallback(() => (requestId === null ? Promise.reject(new ApiError(404, 'not_found', 'not_found', TEXT.notFound)) : readInputs(caseId, requestId)), [caseId, requestId]);
-  const { state, reload, signedOut } = useLoad<PayrollInputs>(read);
+  const { state, reload, signedOut, denyWrite } = useLoad<PayrollInputs>(read);
   const readChoices = useCallback(() => (requestId === null ? Promise.reject(new ApiError(404, 'not_found', 'not_found', TEXT.notFound)) : readStartChoices(caseId, requestId)), [caseId, requestId]);
   const choices = useLoad<PayrollStartChoices>(readChoices);
   const [ready, setReady] = useState<Record<number, number>>({});
@@ -31,7 +31,7 @@ export function RequestPage({ caseId, requestSegment }: { caseId: string; reques
     const [fresh] = await Promise.all([reload(), choices.reload()]);
     return fresh;
   }, [reload, choices]);
-  const writes = usePayrollWrites(`${caseId}:${requestId}`, reloadAll);
+  const writes = usePayrollWrites(`${caseId}:${requestId}`, reloadAll, denyWrite);
   const [board, setBoard] = useState<Board | null>(null);
   const [downloadFailed, setDownloadFailed] = useState<string | null>(null);
   useToastWhen(writes.notice?.kind === 'success' ? writes.notice.text : null);

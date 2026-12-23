@@ -334,6 +334,8 @@ def _save(conversation, state, raw):
     body = dict(pin=view.review.pin, prior=view.review.prior, coverage='all-postings-reviewed', note=state['note'])
     if state.get('corrects'):
         body['corrects'] = state['corrects']
+    from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+    begin_effect(EXTERNAL_RESERVATION, view.case.pk)
     batch = ledger_sales.accept(actor, view.case.pk, view.period, view.kind,
                                 SimpleUploadedFile('sales-review.xlsx', raw), body)
     receipt = ReportLedgerSource.objects.filter(batch=batch, reading=view.review.read).first()

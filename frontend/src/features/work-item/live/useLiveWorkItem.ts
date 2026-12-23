@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { expectResponse, nonempty, revision } from '@/api/validate';
 import { call, liveApi } from '@/api/client';
 import { ApiError, networkError } from '@/api/errors';
 import type { LiveWorkItem } from '@/api/types';
@@ -10,6 +11,8 @@ import { POLL_MS } from '../useWorkItem';
 import { needsPolling } from './model';
 
 const ACCESS_LOST = new Set<ApiError['kind']>(['unauthenticated', 'forbidden', 'not_found']);
+
+export type VerifyItem = (item: LiveWorkItem) => Promise<boolean>;
 
 export type LiveWorkItemState =
   | { status: 'loading' }
@@ -36,7 +39,7 @@ export function useLiveWorkItem(id: number) {
   }, [invalidate]);
 
   // Initial reads, retries, polls and post-write reloads share one lifetime.
-  const read = useCallback(async (initial: boolean): Promise<LiveWorkItem | null> => {
+  const read = useCallback(async (initial: boolean, verify?: VerifyItem): Promise<LiveWorkItem | null> => {
     if (denied.current && !initial) return null;
     invalidate();
     const ticket = generation.current;
@@ -51,10 +54,15 @@ export function useLiveWorkItem(id: number) {
         params: { path: { work_id: id } }, signal: request.signal,
       }));
       if (ticket !== generation.current) return null;
-      generation.current++;
+      expectResponse(item.id === id && nonempty(item.case_id) && nonempty(item.state) &&
+        (item.revision === null || revision(item.revision)) && (item.case_revision === null || revision(item.case_revision)) &&
+        Array.isArray(item.actions) && Array.isArray(item.panels) && item.panels.every(p => nonempty(p?.key) && nonempty(p.url)));
+      // Start verification on this exact response before publishing it. The mounted panel joins the same read.
+      const verified = typeof verify === 'function' ? verify(item) : undefined;
       active.current = null;
       setState({ status: 'ready', item, loadedAt: new Date(), refreshFailed: false });
-      return item;
+      if (verified && !(await verified)) return null;
+      return ticket === generation.current ? item : null;
     } catch (caught) {
       if (ticket !== generation.current) return null;
       const error = caught instanceof ApiError ? caught : networkError();
@@ -69,7 +77,7 @@ export function useLiveWorkItem(id: number) {
   }, [id, invalidate, lose]);
 
   const load = useCallback(() => read(true), [read]);
-  const reload = useCallback(() => read(false), [read]);
+  const reload = useCallback((verify?: VerifyItem) => read(false, verify), [read]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
