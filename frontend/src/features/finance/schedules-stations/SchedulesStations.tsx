@@ -273,7 +273,7 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
           {st.confirm && (
             <Fact tone="held" lead={<strong>{st.confirm.accounts.length ? 'Some accounts had nothing posted, so their amount can be ₦0.' : 'The account maps are waiting for Finance to confirm them.'}</strong>} mark="!">
               {st.confirm.accounts.map((name, i) => (
-                <span key={`${name}-${i}`} className="fls-aside">{name} · No postings in QuickBooks this month<br /></span>
+                <span key={`${name}-${i}`} className="fls-aside">{name} · {st.no_postings_words}<br /></span>
               ))}
               {confirmMaps ? (
                 <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} onPress={onPress} />
@@ -303,7 +303,7 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
                 <FieldRow key={a.account} label={a.account} bare>
                   <RowText label={a.account}>
                     <strong>{a.account}</strong>
-                    <span className="fls-aside"> · ₦0 · No postings in QuickBooks this month</span>
+                    <span className="fls-aside"> · ₦0 · {st.no_postings_words}</span>
                   </RowText>
                 </FieldRow>
               ))}

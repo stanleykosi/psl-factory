@@ -80,6 +80,7 @@ const LINES: Record<string, Line> = {
       accounts_total: 0,
       no_postings: [],
       no_postings_total: 0,
+      no_postings_words: 'No postings in QuickBooks this month',
       confirm: null,
       stage: 'preparation',
       investigated: true,

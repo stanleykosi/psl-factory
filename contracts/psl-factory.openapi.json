@@ -59140,6 +59140,10 @@
                     "no_postings_total": {
                       "type": "integer"
                     },
+                    "no_postings_words": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "confirm": {
                       "anyOf": [
                         {
@@ -59644,6 +59648,7 @@
                     "accounts_total",
                     "no_postings",
                     "no_postings_total",
+                    "no_postings_words",
                     "confirm",
                     "schedules",
                     "people",

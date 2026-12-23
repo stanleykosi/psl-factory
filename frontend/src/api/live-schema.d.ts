@@ -23150,6 +23150,7 @@ export interface operations {
                             basis: "no_postings";
                         }[];
                         no_postings_total: number;
+                        no_postings_words: string;
                         confirm: {
                             label: string;
                             can: boolean;

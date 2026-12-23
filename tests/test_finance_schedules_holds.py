@@ -288,6 +288,7 @@ class SchedulesLineTests(TestCase):
         old = self.parent(work)
         read = self.client.get(api + '/schedules-stations').json()
         self.assertEqual(read['no_postings'], [])
+        self.assertEqual(read['no_postings_words'], 'No postings in QuickBooks this month')
         self.assertEqual(read['confirm']['label'], 'Count this account as ₦0 and confirm the mapping')
         self.assertEqual((read['confirm']['accounts'], read['confirm']['can']), (['Contract staff on delivery'], True))
         sent = self.offered(api)
