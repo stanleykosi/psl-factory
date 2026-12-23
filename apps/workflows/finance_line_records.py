@@ -143,6 +143,12 @@ def record(actor, work_id, expected, case_expected, station, note='', payload=No
     if not isinstance(note, str) or len(note) > 2000:
         raise ValidationError('Keep the note under 2,000 characters.')
     body = payload_for(actor, work, station, payload)
+    if work.definition == FORECAST and station == 'inputs':
+        # added rows and first dates are calculated, so they make a new version of the forecast; this record names the new intake
+        from apps.finance.month_forecast import apply_inputs
+        scheduled = {row['key']: row['expected_on'] for row in body.get('scheduled', [])}
+        if apply_inputs(actor, work, forecast_records.scenario_of(work, actor), body.get('added'), scheduled):
+            case = work.case
     event(actor, case, ACTION, work=work.pk, station=station, source=work.source_head_id, revision=work.revision, note=note.strip(), payload=body)
     if work.definition == SCHEDULES and station == 'requests':
         # delivered, not just recorded: each owner's alert is read from these rows (request_alerts), and the receipt shows when
@@ -154,7 +160,7 @@ def record(actor, work_id, expected, case_expected, station, note='', payload=No
             event(actor, case, REMINDER, work=work.pk, schedule=key, to=sent[key].data['to'], request=sent[key].pk, source=work.source_head_id,
                   text='A reminder: ' + sent[key].data['text'])
     work.revision += 1
-    work.save(update_fields=['revision', 'updated_at'])
+    work.save(update_fields=['revision', 'updated_at', 'source_head', 'status', 'finding'])
     from .factory_progress import wake_waiting
     wake_waiting(work.pk)
     return work
