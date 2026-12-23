@@ -52,6 +52,15 @@ class SafeFormatter(logging.Formatter):
             'request_id': record.request_id, 'revision': record.revision,
             'method': record.method, 'route': record.route, 'status': getattr(record, 'status_code', None),
         }
+        for key, pattern in (
+            ('event_type', r'staff_role_sync_failed|staff_role_sync_deferred'),
+            ('operation_ref', r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'),
+            ('failure_category', r'database|validation|permission|missing_record|contention'),
+            ('retry_status', r'pending|manual_review|record_failed'),
+        ):
+            value = getattr(record, key, None)
+            if isinstance(value, str) and re.fullmatch(pattern, value):
+                data[key] = value
         if hasattr(record, 'duration_ms'):
             data['duration_ms'] = record.duration_ms
         else:

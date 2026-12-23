@@ -1,7 +1,6 @@
 """Explicit owner appointment drafts and exact policy lifecycle decisions."""
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import OuterRef, Subquery
@@ -11,7 +10,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
 from apps.core.read_observation import read_observation
 from apps.core.services import lock_case
-from apps.identity.services import require
+from apps.identity.services import effective_actions, require
 from apps.policy import impact, role_assignments
 from apps.policy.models import Configuration, PolicyState, ScopeVersion
 from apps.policy.registry import components
@@ -49,21 +48,16 @@ def versions(request, case_id):
     component = request.GET.get('component')
     if component is not None and (len(component) > COMPONENT['maxLength'] or component not in components()):
         raise Problem(422, 'invalid_filter', 'Choose a registered policy component.')
-    records = Configuration.objects.filter(case=case).only('pk', 'component', 'revision')
+    records = impact.readable_configurations(actor, case).only('pk', 'component', 'revision')
     if component:
         records = records.filter(component=component)
-    from apps.identity.factory_access import project_actions
-    grants = project_actions(actor, case)   # 4 Dec 2026: staff role included, so the admin can review and put rules in force
+    grants = effective_actions(actor, case, TRANSITIONS.values())
     page = Paginator(states(records).order_by('-pk'), 25).get_page(page_number(request))
     items = []
     with limit_queries(250):
         frozen = set(ScopeVersion.objects.filter(configuration_id__in=[row.pk for row in page])
                      .values_list('configuration_id', flat=True))
         for row in page:
-            try:
-                impact.configuration(actor, case.pk, row.pk)
-            except PermissionDenied:
-                continue
             action = FROM_STATE.get(row.current_state)
             items.append(config_payload(row, [action] if action and TRANSITIONS[action] in grants and row.pk not in frozen else []))
     return {'case_revision': case.revision, 'items': items,
@@ -85,25 +79,9 @@ def review(request, case_id, configuration_id, *, body):
 
 
 def workspace_people(case, only=None):
-    """Active people who really can read this workspace: stored-grant holders and staff in the same tenant, kept only
-    when the shared permission check passes (a team role counts; a stored grant a role-managed person lost does not)."""
-    from apps.identity.team_models import StaffMembership
+    from apps.identity.factory_access import eligible_people
 
-    staff = StaffMembership.objects.filter(active=True, case__tenant=case.tenant).values('user_id')
-    candidates = get_user_model().objects.filter(is_active=True).filter(
-        Q(pk__in=staff) | Q(grant__case=case, grant__action='case.read', grant__active=True)
-    )
-    if only is not None:
-        candidates = candidates.filter(pk__in=only)
-    candidates = candidates.order_by('username', 'pk').distinct()[:500]
-    people = []
-    for person in candidates:
-        try:
-            require(person, case, 'case.read')
-        except PermissionDenied:
-            continue
-        people.append(person)
-    return people
+    return eligible_people(case, 'case.read', only).order_by('username', 'pk')
 
 
 def may_configure(actor, case):
@@ -177,7 +155,7 @@ def draft_appointments(request, case_id, *, body):
     require(actor, case, 'policy.read')
     if not public_evidence(case.evidence.filter(pk=body['evidence_id'], kind='policy_decision')).exists():
         raise Problem(422, 'invalid_input', 'Choose an available owner decision from this project.')
-    assignment_ids = {row['user_id'] for row in body['assignments']}
+    assignment_ids = {role_assignments.principal_id(row['user_id']) for row in body['assignments']}
     eligible = {person.pk for person in workspace_people(case, assignment_ids)}
     if eligible != assignment_ids:
         raise Problem(422, 'invalid_input', 'Choose active people with current access to this project.')

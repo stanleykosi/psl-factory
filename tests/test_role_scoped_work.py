@@ -228,6 +228,14 @@ class RoleScopedWorkTests(TestCase):
         _, live_tok = staff.invite_person(live_admin, live_case.pk, 'live-pmo-head-split', 'Live PMO Head',
             'live-head@example.test', rev(live_case), role='pmo-lead', mode='lead', team_id=live_team.pk)
         live_head = staff.accept(live_tok, PASSWORD)
+        from importlib import import_module
+        from django.db import connection
+        reverse = import_module('apps.identity.migrations.0026_pmo_head_synthetic_scope').OLD_GUARD
+        with self.assertRaisesMessage(DatabaseError, 'Reconcile operational and synthetic PMO heads'), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(reverse)
+        self.assertEqual(StaffMembership.objects.filter(case__tenant=tenant, role='pmo-lead',
+                                                       mode='lead', active=True).count(), 2)
         # Same tenant and classification: blocked by both application check and PostgreSQL trigger.
         with self.assertRaises(ValidationError):
             staff.invite_person(live_admin, live_case.pk, 'extra-pmo-head-split', 'Extra PMO Head',

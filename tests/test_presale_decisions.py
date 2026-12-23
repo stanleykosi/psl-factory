@@ -109,6 +109,19 @@ class PresaleDecisionsTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         return {row['label']: row for row in response.json()['items']}
 
+    def test_rollout_refusal_preserves_decision_and_surfaces_reason(self):
+        from django.core.exceptions import ValidationError
+        from unittest.mock import patch
+
+        draft = self.draft()['id']
+        self.review(draft, 'validated')
+        version = next(item for item in self.read(self.ada)['versions'] if item['id'] == draft)
+        with patch.object(organisation_rules, 'apply_to_existing_projects', side_effect=ValidationError('Home changed')):
+            result = self.send(self.ada, {'action': 'review', 'configuration_id': draft,
+                                         'state_id': version['state_id'], 'transition': 'active'})
+        self.assertEqual(result['rollout_error'], 'Home changed')
+        self.assertEqual(self.read(self.ada)['in_force']['id'], draft)
+
     def test_drafted_reviewed_put_in_force_and_used_for_every_project(self):
         start = self.read(self.ada)
         self.assertEqual((start['is_home'], start['publication'], start['can']), (True, 'not_used', {'draft': True, 'share': False}))

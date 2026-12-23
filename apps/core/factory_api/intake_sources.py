@@ -210,9 +210,10 @@ def source_choices(actor, case, line, parent_id):
 
 def scoped_finance_choices(actor, queryset, ids):
     if queryset.model is ForecastScenario:
-        return set(queryset.filter(pk__in=ids, actor__is_active=True, actor__grant__case_id=F('case_id'),
-                                   actor__grant__active=True, actor__grant__action='finance.forecast.capture')
-                   .values_list('pk', flat=True))
+        from apps.identity.services import can
+
+        rows = queryset.filter(pk__in=ids).select_related('actor', 'case')
+        return {row.pk for row in rows if can(row.actor, row.case, 'finance.forecast.capture')}
     if queryset.model is Invoice:
         sources = ((row.pk, row.preparation) for row in queryset.filter(pk__in=ids).select_related('preparation'))
     else:

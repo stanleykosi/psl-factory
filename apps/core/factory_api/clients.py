@@ -49,8 +49,8 @@ def directory(http):
     groups = client_directory.grouped_page(links, search, billing, http.GET.get('clients_page'))
     return {'projects': [project_row(case, case.client_name, case.billing_status) for case in projects],
             'next_page': next_page(projects),
-            'groups': [{'key': row['group_key'], 'label': row['label'], 'project_count': row['project_count'],
-                        'contacts_needed': row['contacts_needed'], 'api_url': f"/api/v1/clients/groups/{row['group_key']}"}
+            'groups': [{'key': row['read_key'], 'label': row['label'], 'project_count': row['project_count'],
+                        'contacts_needed': row['contacts_needed'], 'api_url': f"/api/v1/clients/groups/{row['read_key']}"}
                        for row in groups],
             'next_group_page': next_page(groups)}
 
@@ -83,11 +83,15 @@ def group(http, group):
     if len(group) != 64 or any(char not in '0123456789abcdef' for char in group):
         raise Http404
     links = client_directory.active_links(client_directory.visible_links(http.user))
-    scopes = set(links.filter(group_key=group).values_list('case__synthetic', flat=True).distinct())
-    if len(scopes) > 1:
-        raise Problem(409, 'ambiguous_group',
-                      'This historical client group combines real and sample records and must be separated before viewing.')
-    label, members = client_directory.group_members(links, group, http.GET.get('page'))
+    identities = list(links.filter(read_key=group).values_list('read_key', 'case__synthetic').distinct()[:2])
+    if not identities:
+        # Accept a bookmarked pre-0010 synthetic key only in the viewer's own scope.
+        identities = list(links.filter(group_key=group, case__synthetic=True)
+                          .values_list('read_key', 'case__synthetic').distinct()[:2])
+    if len(identities) != 1:
+        raise Http404
+    group, synthetic = identities[0]
+    label, members = client_directory.group_members(links, group, http.GET.get('page'), synthetic=synthetic)
     if not label:
         raise Http404
     return {'key': group, 'label': label,

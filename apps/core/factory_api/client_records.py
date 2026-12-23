@@ -8,7 +8,7 @@ from apps.core import client_workspace_links as links
 from apps.core.client_workspace_link_views import ProposalForm
 from apps.core.evidence_access import CLIENT_WORKSPACE_LINK_PROOF
 from apps.finance.client_billing import current_coverages
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, effective_actions, require
 
 from .http import BOOLEAN, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 from .work import PAGE, page_number
@@ -55,7 +55,7 @@ def form_options(field):
           summary='Read the current named project contacts and selectable exact source proof')
 def named_people(http, case_id):
     case = authorise(http, case_id, 'project')
-    can_save = (case.pk, 'engagement.capture') in active_case_grants(http.user, [case.pk])
+    can_save = can(http.user, case, 'engagement.capture')
     panel = people.panel(case, can_edit=can_save, number=page_number(http))
     page = panel['page']
     return {'revision': case.revision, 'items': [person_record(row) for row in panel['entries']],
@@ -95,7 +95,7 @@ def identity_record(row):
           summary='Read exact customer legal billing details, history and current proof choices')
 def billing_identities(http, case_id):
     case = authorise(http, case_id, 'billing')
-    can_save = (case.pk, 'finance.billing.register') in active_case_grants(http.user, [case.pk])
+    can_save = can(http.user, case, 'finance.billing.register')
     panel = identity.panel(case, can_edit=can_save)
     form = panel['form']
     return {'revision': case.revision, 'can_save': can_save and form is not None,
@@ -135,7 +135,7 @@ def workspace_links(http, case_id):
     actor = http.user
     case = project_for(actor, case_id)
     links.authorise(actor, case)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
+    grants = effective_actions(actor, case, ('finance.billing.register', 'evidence.add', 'policy.activate'))
     can_propose = {'finance.billing.register', 'evidence.add'}.issubset(grants)
     history = list(case.clientworkspacelink_set.order_by('-number')[:10])
     current = history[0] if history else None

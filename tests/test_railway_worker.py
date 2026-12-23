@@ -266,6 +266,13 @@ class StartupTests(TestCase):
             with self.subTest(env=env), self.assertRaisesRegex(RuntimeError, 'PSL_ENV'):
                 self.settings(**env)
 
+    def test_proxy_trust_requires_explicit_networks(self):
+        for value in ('*', '0.0.0.0/0', '::/0', 'bad', '10.0.0.1/8', '10.0.0.1,'):
+            with self.subTest(value=value), self.assertRaisesRegex(RuntimeError, 'PSL_TRUSTED_PROXIES'):
+                self.settings(PSL_TRUSTED_PROXIES=value)
+        settings = self.settings(PSL_TRUSTED_PROXIES='10.0.0.1, 2001:db8::/64')
+        self.assertEqual(len(settings['PSL_TRUSTED_PROXIES']), 2)
+
     def test_production_deploy_check_and_worker(self):
         env = dict(PSL_ENV='production', PSL_SECRET_KEY='ci-ephemeral-deploy-check-key-' + '0123456789abcdef' * 2)
         for key in ('', 'local-development-only-do-not-deploy', 'x' * 60):

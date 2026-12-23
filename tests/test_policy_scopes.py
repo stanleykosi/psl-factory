@@ -40,6 +40,90 @@ def source_version(actor,case,evidence,kind='organization',ref=None,paths=None,e
 
 
 class PolicyScopeTests(TestCase):
+    def test_expired_replacements_leave_local_and_scoped_predecessors_active(self):
+        current = activate(self.a, self.t, COMPONENT, 'UTC', self.te)
+        source = source_version(self.a, self.s, self.se)
+        now = timezone.now()
+        for case, proof in ((self.s, self.se), (self.t, self.te)):
+            env = envelope(case, COMPONENT, 'Africa/Lagos', proof)
+            env.update(effective_from=(now - timedelta(days=2)).isoformat(), effective_until=now.isoformat())
+            with self.assertRaisesMessage(ValidationError, 'expired'):
+                if case == self.s:
+                    source_version(self.a, case, proof, env=env)
+                else:
+                    draft = save_draft(self.a, case.pk, env)
+                    transition(self.a, draft.pk, 'validated')
+                    transition(self.a, draft.pk, 'active')
+        self.assertEqual(scopes.state(source), 'active')
+        self.assertEqual(resolve(COMPONENT, self.t).configuration, current)
+
+    def test_db_local_lifecycle_and_rule_set_immutability(self):
+        from apps.policy.models import OrganisationRuleSet, PolicyState
+
+        config = Configuration.objects.create(case=self.s, component=COMPONENT, revision=1,
+                                              envelope={}, created_by=self.a)
+        for state in ('active', 'draft', 'revoked', 'validated', 'active', 'draft', 'revoked', 'active'):
+            last = config.states.order_by('-pk').first()
+            if (last and last.state, state) in ((None, 'draft'), ('draft', 'validated'),
+                                                ('validated', 'active'), ('active', 'revoked')):
+                PolicyState.objects.create(configuration=config, state=state, actor=self.a)
+            else:
+                with self.assertRaises(DatabaseError), transaction.atomic():
+                    PolicyState.objects.create(configuration=config, state=state, actor=self.a)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            OrganisationRuleSet.objects.create(home=self.s, tenant=self.s.tenant, synthetic=not self.s.synthetic,
+                                               actor=self.a, applier=self.a)
+        row = organisation_rules.register(self.a, self.s, self.a)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            OrganisationRuleSet.objects.filter(pk=row.pk).update(home=self.t)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Case.objects.filter(pk=self.s.pk).update(tenant='changed')
+        with self.assertRaises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute('DELETE FROM policy_organisationruleset WHERE id = %s', [row.pk])
+
+    def test_version_listing_filters_unreadable_origins_before_pagination(self):
+        from apps.policy.impact import readable_configurations
+        from django.test.utils import CaptureQueriesContext
+
+        local = save_draft(self.a, self.t.pk, envelope(self.t, COMPONENT, 'UTC', self.te))
+        source = source_version(self.a, self.s, self.se)
+        scopes.apply(self.a, source.pk, self.t.pk, self.te.pk, [])
+        with CaptureQueriesContext(connection) as before:
+            self.assertEqual(len(list(readable_configurations(self.a, self.t))), 2)
+        for _ in range(25):
+            scopes.apply(self.a, source.pk, self.t.pk, self.te.pk, [])
+        # Compare two fresh request principals, without a warm named-reader cache.
+        fresh = get_user_model().objects.get(pk=self.a.pk)
+        with self.assertNumQueries(len(before)):
+            self.assertEqual(len(list(readable_configurations(fresh, self.t))), 27)
+        Grant.objects.filter(user=self.a, case=self.s, action='policy.read').update(active=False)
+        self.client.force_login(self.a)
+        response = self.client.get(f'/api/v1/setup/{self.t.pk}/policy-configurations')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual([row['id'] for row in response.json()['items']], [local.pk])
+        self.assertIsNone(response.json()['next_page'])
+
+    def test_direct_reference_lengths(self):
+        for ref, schema in (('x' * 151, 'schema:example'), ('x', 'schema:' + 's' * 194)):
+            with self.assertRaisesMessage(ValidationError, 'at most'):
+                register_reference(self.a, self.s.pk, ref, schema, {}, self.se.pk)
+
+    def test_activation_query_cost_does_not_grow_with_inactive_versions(self):
+        from django.test.utils import CaptureQueriesContext
+
+        def publish():
+            draft = save_draft(self.a, self.s.pk, envelope(self.s, COMPONENT, 'UTC', self.se))
+            transition(self.a, draft.pk, 'validated')
+            with CaptureQueriesContext(connection) as queries:
+                transition(self.a, draft.pk, 'active')
+            return len(queries)
+
+        publish()
+        before = publish()
+        for _ in range(8):
+            save_draft(self.a, self.s.pk, envelope(self.s, COMPONENT, 'UTC', self.se))
+        self.assertEqual(publish(), before)
+
     def test_scheduled_first_version_is_allowed_but_cannot_displace_an_active_version_early(self):
         future = (timezone.now() + timedelta(days=1)).isoformat()
         for case, evidence in ((self.s, self.se), (self.t, self.te)):

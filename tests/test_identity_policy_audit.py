@@ -37,6 +37,32 @@ class AssignmentAccessTests(TestCase):
             Grant.objects.get_or_create(case=cls.project, user=user, action=action)
         cls.proof = add_evidence(cls.admin, cls.project.pk, 'policy_decision', 'Project roles', 'synthetic:test')
 
+    def test_role_only_lead_can_prepare_escalations_and_read_costing_and_scopes(self):
+        from apps.pmo.issues import log_issue
+        lead = get_user_model().objects.create_user('assignment-lead')
+        from apps.identity.team_models import StaffMembership
+        team = StaffMembership.objects.get(user=self.pm, active=True).team
+        place(self.admin, self.home, lead, 'pmo-lead', 'lead', team)
+        self.assertFalse(Grant.objects.filter(case=self.project, user=lead, active=True).exists())
+        name_roles(self.admin, self.project, [{'role': 'PM', 'user_id': self.admin.pk}])
+        proof = add_evidence(self.admin, self.project.pk, 'requirements', 'Delivery dependency', 'synthetic:test')
+        state = log_issue(self.admin, self.project.pk, 'S1-ESC', 'Blocking dependency', 'Delivery', self.admin.pk,
+                          'Investigate dependency', proof.pk, 'Source-bound issue', rev(self.project), 'High')
+        self.client.force_login(lead)
+        base = f'/api/v1/projects/{self.project.pk}'
+        register = base + '/escalation-register'
+        options = self.client.get(register).json()
+        self.assertTrue(options['can_request'])
+        response = self.client.post(register, {'action': 'classify', 'revision': options['revision'],
+            'issue_id': state.issue_id, 'state_id': state.pk, 'classification': 'client_dependent',
+            'timeline_impact': True, 'trigger_at': None, 'evidence_id': proof.pk, 'note': 'Needs client action'},
+            content_type='application/json')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(self.client.get(base + '/costing').status_code, 200)
+        scopes = self.client.get(f'/api/v1/setup/{self.project.pk}/policy-scopes').json()
+        self.assertFalse(scopes['can_configure'] or scopes['can_activate'])
+        self.assertFalse(self.client.get(base + '/meetings').json()['can_record'])
+
     def check_access(self, allowed):
         for actor, projects, action, role in (
                 (self.pm, managed_cases, 'issue.manage', 'PM'),
@@ -51,6 +77,40 @@ class AssignmentAccessTests(TestCase):
                         require(actor, self.project, action)
                     with self.assertRaises((PermissionDenied, ValidationError)):
                         role_policy(actor, self.project, role)
+
+    def test_integral_json_ids_have_one_representation_in_registration_and_resolution(self):
+        for invalid in (True, False, 0, -1, 1.2, '1', None, 2**31):
+            with self.subTest(value=invalid), self.assertRaises(ValidationError):
+                register_reference(self.admin, self.project.pk, 'bad', role_assignments.V1,
+                                   {'role': 'PM', 'user_id': invalid}, self.proof.pk)
+        record = register_reference(self.admin, self.project.pk, 'pm-id', role_assignments.V1,
+                                    {'role': 'PM', 'user_id': float(self.pm.pk)}, self.proof.pk)
+        self.assertIs(type(record.content['user_id']), int)
+        # Simulate a pinned historical artifact without rewriting its content or digest.
+        import hashlib
+        import json
+        from apps.policy.models import RegisteredReference
+        data = {'role': 'PM', 'user_id': float(self.pm.pk)}
+        digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        old = RegisteredReference.objects.create(case=self.project, ref='old', schema_ref=role_assignments.V1,
+                                                content=data, sha256=digest, evidence=self.proof)
+        activate(self.admin, self.project, role_assignments.COMPONENT, [old.ref], self.proof)
+        self.assertIn(self.project.pk, managed_cases(self.pm))
+        role_policy(self.pm, self.project, 'PM')
+
+    def test_appointment_population_includes_later_authorised_people_without_per_person_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from apps.core.factory_api.policy_reviews import workspace_people
+
+        with CaptureQueriesContext(connection) as queries:
+            list(workspace_people(self.project))
+        users = get_user_model().objects.bulk_create([get_user_model()(username=f'candidate-{n:04}') for n in range(510)])
+        Grant.objects.bulk_create([Grant(case=self.project, user=user, action='case.read') for user in users])
+        with self.assertNumQueries(len(queries)):
+            readers = list(workspace_people(self.project))
+        self.assertIn(users[-1], readers)
+        self.assertNotIn(self.pm, readers)
 
     def test_project_discovery_batches_all_local_assignments(self):
         from django.db import connection
@@ -103,6 +163,17 @@ class AssignmentAccessTests(TestCase):
         transition(self.admin, local.pk, 'validated')
         transition(self.admin, local.pk, 'active')
         self.check_access(True)
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as reads:
+            self.assertEqual(managed_cases(self.pm), [self.project.pk])
+        other = intake.create_case(self.admin, self.home.tenant, 'MORE', 'Shared origin', 'project')
+        evidence = add_evidence(self.admin, other.pk, 'policy_decision', 'Adopt shared roles', 'synthetic:test')
+        adopted = scopes.apply(self.admin, source.pk, other.pk, evidence.pk, [])
+        transition(self.admin, adopted.pk, 'validated')
+        transition(self.admin, adopted.pk, 'active')
+        with self.assertNumQueries(len(reads)):
+            self.assertCountEqual(managed_cases(self.pm), [self.project.pk, other.pk])
         scopes.transition(self.admin, source.pk, 'revoked')
         self.check_access(False)
 

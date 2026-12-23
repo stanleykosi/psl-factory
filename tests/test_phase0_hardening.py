@@ -9,10 +9,9 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
-from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import OperationalError, connection
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from adapters.delivery import SyntheticDeliverySourceAdapter
@@ -136,7 +135,6 @@ class Phase0SecurityAndValidationTests(TestCase):
             })
 
     def test_sign_in_rate_limit_blocks_repeated_failures_and_clears_on_success(self):
-        cache.clear()
         user = get_user_model().objects.create_user('phase0-rate-user', password='ValidLongPassword#2026!')
         for attempt in range(10):
             resp = self.client.post(
@@ -152,10 +150,10 @@ class Phase0SecurityAndValidationTests(TestCase):
         )
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(blocked.json()['code'], 'rate_limited')
-        cache.clear()
+        self.assertIn(int(blocked['Retry-After']), range(1, 301))
 
     def test_openapi_requires_authentication_in_production_mode(self):
-        with patch.dict(os.environ, {'PSL_ENV': 'production', 'PSL_PUBLIC_OPENAPI': '0'}):
+        with override_settings(PSL_ENV='production', PSL_PUBLIC_OPENAPI=False):
             anon = self.client.get('/api/v1/openapi.json')
             self.assertEqual(anon.status_code, 401)
             user = get_user_model().objects.create_user('phase0-openapi-reader')
@@ -305,3 +303,85 @@ class Phase0OperationalGatesAndOutboxTests(TestCase):
         src = inspect.getsource(factory.reconcile)
         self.assertNotIn('escalation_reconcile(actor,work_id,expected,adapter)', src)
         self.assertIn("definition='finance-accounts/v1'", src)
+
+
+class IngressAndLoggingTests(SimpleTestCase):
+    @override_settings(PSL_TRUSTED_PROXIES=(), SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'))
+    def test_forwarding_requires_trusted_peer_and_single_scheme(self):
+        from ipaddress import ip_network
+        from django.test import RequestFactory
+        from apps.core.ingress import TrustedIngressMiddleware, client_ip
+
+        def forwarded(proto):
+            request = RequestFactory().get('/', REMOTE_ADDR='10.1.2.3', HTTP_X_FORWARDED_PROTO=proto,
+                                           HTTP_X_FORWARDED_FOR='192.0.2.5, 203.0.113.7, 10.1.2.4')
+            return TrustedIngressMiddleware(lambda r: (client_ip(r), r.is_secure()))(request)
+
+        self.assertEqual(forwarded('https'), ('10.1.2.3', False))
+        with override_settings(PSL_TRUSTED_PROXIES=(ip_network('10.1.2.0/24'),)):
+            self.assertEqual(forwarded('https'), ('203.0.113.7', True))
+            self.assertEqual(forwarded('https, http'), ('203.0.113.7', False))
+
+    def test_explicit_role_failure_fields_only(self):
+        from config.observability import RequestFilter, SafeFormatter
+        record = logging.makeLogRecord(dict(name='apps.policy', msg='private-message', args=('private-value',),
+            event_type='staff_role_sync_failed', failure_category='database', retry_status='pending',
+            operation_ref='00000000-0000-0000-0000-000000000001', body='private-body', headers='private-token'))
+        RequestFilter().filter(record)
+        result = SafeFormatter().format(record)
+        self.assertNotIn('private', result)
+        for name in ('event_type', 'operation_ref', 'failure_category', 'retry_status'):
+            self.assertEqual(json.loads(result)[name], getattr(record, name))
+        record.operation_ref = 'https://example.invalid/private'
+        self.assertNotIn('operation_ref', json.loads(SafeFormatter().format(record)))
+
+
+class SharedThrottleTests(TransactionTestCase):
+    def test_independent_workers_share_quota_and_expiration(self):
+        import subprocess
+        import sys
+        from uuid import uuid4
+        from apps.core.factory_api.accounts import _consume
+
+        key = uuid4().hex
+        env = dict(os.environ, PGDATABASE=connection.settings_dict['NAME'], DJANGO_SETTINGS_MODULE='config.settings',
+                   PSL_BUILD_IDENTITY='a' * 64)
+        worker = '''
+import django, sys
+django.setup()
+from apps.core.factory_api.accounts import _consume
+from apps.core.factory_api.http import Problem
+admitted = 0
+for i in range(6):
+    try:
+        _consume('worker', sys.argv[1], 7)
+        admitted += 1
+    except Problem as exc:
+        assert exc.status == 429 and 0 < exc.retry_after <= 300
+print(admitted)
+'''
+        workers = [subprocess.Popen([sys.executable, '-c', worker, key], env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        admitted = []
+        for child in workers:
+            output, errors = child.communicate(timeout=90)
+            self.assertEqual(child.returncode, 0, errors)
+            admitted.append(int(output))
+        self.assertEqual(sum(admitted), 7)
+        with self.assertRaises(api_http.Problem):
+            _consume('worker', key, 7)
+        from apps.core.factory_api.accounts import _rate_key
+        with connection.cursor() as cursor:
+            cursor.execute('UPDATE core_auth_throttle SET expires_at = now() WHERE bucket = %s', [_rate_key('worker', key)])
+        self.assertEqual(_consume('worker', key, 7)[2], 1)
+
+    def test_success_does_not_erase_a_later_concurrent_failure(self):
+        from apps.core.factory_api.accounts import _consume, _release
+        from uuid import uuid4
+        account = uuid4().hex
+        slot = _consume('signin_acct', account, 2)
+        _consume('signin_acct', account, 2)
+        _release(slot, reset=True)
+        _consume('signin_acct', account, 2)
+        with self.assertRaises(api_http.Problem):
+            _consume('signin_acct', account, 2)
