@@ -1,4 +1,4 @@
-import os,sys,json,subprocess,time
+import os,re,sys,json,subprocess,time
 from datetime import timedelta
 import psycopg
 from django.utils import timezone
@@ -38,7 +38,7 @@ class ProtectionAcceptanceConcurrencyTests(TransactionTestCase):
   call=lambda:af.review(f['recipient'],f['case'].pk,f['protection_package'].pk,'meaning','approve','owner-meaning',f['protection_owner_evidence'].pk,'Explicit synthetic protection evidence meaning',None).pk
   with ThreadPoolExecutor(max_workers=2) as pool:ids=[x.result(timeout=240) for x in [pool.submit(self.task,call) for _ in range(2)]]
   self.assertEqual(ids[0],ids[1]);self.assertEqual(f['protection_package'].reviews.count(),1);reviews(f)
-  self.assertEqual(connection.settings_dict['NAME'], 'test_' + (os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'));self.assertTrue(f['case'].synthetic)
+  self.assertRegex(connection.settings_dict['NAME'], r'^test_' + re.escape(os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl') + r'(?:_\d+)?$');self.assertTrue(f['case'].synthetic)
   env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8',PSL_TEST_OWNER_ACTOR=str(f['actor'].pk),PSL_TEST_OWNER_CASE=str(f['case'].pk),PSL_TEST_OWNER_PACKET=str(f['protection_packet'].pk),PSL_TEST_OWNER_ENDPOINTS=json.dumps(settings.READINESS_ENDPOINTS),PSL_TEST_OWNER_SECRETS=json.dumps(settings.READINESS_SECRET_REFS))
   code="""import os,json
 os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings')

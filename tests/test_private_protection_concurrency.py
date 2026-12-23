@@ -1,4 +1,4 @@
-import os,sys,subprocess
+import os,re,sys,subprocess
 from pathlib import Path
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
@@ -56,7 +56,7 @@ class PrivateProtectionConcurrencyTests(TransactionTestCase):
   with ThreadPoolExecutor(max_workers=2) as pool:
    first=pool.submit(self.task,revoke);self.assertTrue(locked.wait(10));second=pool.submit(self.task,check_access);release.set();first.result(timeout=60)
    with self.assertRaises(PermissionDenied):second.result(timeout=240)
-  self.assertEqual(connection.settings_dict['NAME'], 'test_' + (os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'));self.assertTrue(f['case'].synthetic)
+  self.assertRegex(connection.settings_dict['NAME'], r'^test_' + re.escape(os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl') + r'(?:_\d+)?$');self.assertTrue(f['case'].synthetic)
   env=os.environ.copy();env.update(PGDATABASE=connection.settings_dict['NAME'],PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,PSL_READINESS_DATABASE_REVISION='fixture-v1',PYTHONIOENCODING='utf-8')
   result=subprocess.run([sys.executable,str(settings.BASE_DIR/'manage.py'),'work_integration_readiness','--limit','1'],cwd=settings.BASE_DIR,env=env,capture_output=True,text=True,timeout=90)
   self.assertEqual(result.returncode,0,result.stderr);j.refresh_from_db();self.assertEqual(j.status,'confirmed');self.assertEqual(IntegrationObservation.objects.filter(job=j).count(),1)
