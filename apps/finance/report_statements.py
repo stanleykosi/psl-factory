@@ -455,6 +455,8 @@ def units(run,tx):
                         note = gaps.TOTAL_NOTE
                         if unsplit[m]:
                             note += '. '+gaps.MAPPED_NOTE
+                    elif value is not None and any(code in rule for code,_,shared in unsplit[m] if not shared):
+                        note = gaps.MAPPED_NOTE   # part of this cost belongs to no unit yet, so this is not all of it
                     gap = '' if value is not None else gaps.waiting_for(
                         {'split'} if held else waits(vals,rule),total=k in (6,8,12))
                     run.figure('EJOT'[i]+str(k),u+' · '+names[k],BU,c+str(k),value,u,

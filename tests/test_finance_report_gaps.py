@@ -375,6 +375,16 @@ class UnitsFromBooks(GapCase):
         self.assertIsNone(figures['X9']['amount'])
         self.assertTrue(all(c['passed'] for c in row['checks'] if 'ledger' in c['label']), row['checks'])
 
+    def test_a_unit_cost_says_so_when_part_of_it_belongs_to_no_unit(self):
+        self.rules['D06.account_bu_maps'] = [r for r in maps_rule() if r['account'] != '501']   # the direct cost has no unit
+        self.read_books()
+        row = self.draft('units')
+        figures = self.figures(row)
+        self.assertEqual(self.amount(row, 'E5'), 0)
+        self.assertEqual(figures['E5']['note'], report_gaps.MAPPED_NOTE)
+        self.assertIn(report_gaps.MAPPED_NOTE, figures['E6']['note'])
+        self.assertEqual(self.amount(row, 'X5'), 100)   # the company's own total still holds all of it
+
     def test_the_split_set_in_setup_is_used_and_a_supplied_file_wins(self):
         self.rules['D07.allocation_pool_rules'] = shared_split()
         self.read_books()
