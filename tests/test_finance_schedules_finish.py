@@ -93,6 +93,17 @@ class SchedulesFinishTests(TestCase):
         sales = next(r for r in self.parent(work).result['rows'] if r['account'] == 'sales')
         self.assertEqual(Decimal(sales['amount']), Decimal('-5000'))
 
+    def test_accounts_are_still_counted_in_one_press_when_the_check_was_saved_after_the_maps_were_confirmed(self):
+        with patch.object(month_books, 'counted_as_nothing', return_value=set()):
+            work, api = self.started(self.year_to_date_books())
+        self.set_check('1')   # saved after the confirmation, so the drafted mapping is no longer current
+        done = self.press(api, self.offered(api))
+        self.assertEqual(done.status_code, 201, done.content[:500])
+        self.assertTrue(month_books.is_current(self.parent(work)))
+        drawn = self.draw(work)
+        self.assertEqual((drawn.result['status'], drawn.result['findings']), ('ready', []))
+        self.assertEqual(Decimal(drawn.result['parent_amount']), Decimal('-1000'))
+
     def test_a_schedule_held_against_the_year_so_far_is_compared_again_by_the_finance_lead(self):
         work, api = self.started(self.year_to_date_books())
         with patch.object(month_books, 'month_activity', return_value=None):
