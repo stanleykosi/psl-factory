@@ -328,7 +328,8 @@ def present(actor, case, period, kind, active, *, earned=None):
         return dict(state='failed',message=ERRORS.get(read.payload.get('error'),ERRORS['unavailable']))
     layout = layout_for(case,cfg)
     prior = previous_choices(case,period,tag,schedules.SOURCES[kind])
-    items = schedules.projection(read,layout,kind,prior)
+    from .report_gaps import account_maps
+    items = schedules.projection(read,layout,kind,prior,maps=account_maps(case,period))
     data = read.payload
     totals = data['counts']
     status = (f"Checked {totals['trial']} trial balance accounts through {data['through']}. "
@@ -447,7 +448,7 @@ def check_statement(run, tx):
     if not run.ledger:
         return
     from .report_statements import RULES, bucket, op_total
-    item = run.ledger.get('costs') or run.ledger.get('position') or run.ledger['sales']
+    item = next(run.ledger[k] for k in ('costs','position','sales','posted') if k in run.ledger)
     read = item.reading
     salaries = set()
     if 'costs' in run.ledger:
@@ -456,13 +457,19 @@ def check_statement(run, tx):
     for index, result in enumerate(months):
         month = result['month']
         cells, _ = bucket(tx,[month],run)
+        # Income accounts on the other-income line are posted income too, when the books' own totals stand in for the sales file.
+        extra = sum(v for m,r,v,_ in tx if m==month and r.get('books') and r['code'] in ('other_income','exchange_gain')
+                    and month not in run.detail_months.get('sales',()))
         for key, label, row, action in [
             ('sales','earned sales',9,'Check customer, product and project entries against posted income. '
                                      'Do not add the journal amount to the same sale.'),
             ('profit','profit after tax',29,'Check costs, payroll, tax and adjustments against the posted result.'),
         ]:
             books = Decimal(result[key]) if result[key] is not None else None
-            run.check(f'{month} {label} less ledger',op_total(cells,RULES[row]),books,action)
+            worked = op_total(cells,RULES[row])
+            if key=='sales' and worked is not None:
+                worked += extra
+            run.check(f'{month} {label} less ledger',worked,books,action)
         if salaries:
             payroll = [Decimal(a['monthly'][index]) for a in read.payload['accounts']
                        if schedules.identity(a) in salaries and a['monthly'][index] is not None]

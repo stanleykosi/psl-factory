@@ -17,13 +17,15 @@ MONTH = {'type':'string','pattern':r'^\d{4}-(0[1-9]|1[0-2])$'}
 SPACE = obj(dict(id=UUID,name=TEXT,sample=BOOLEAN))
 TITLE = dict(id=ID,kind=KIND,period=MONTH,version=ID,name=TEXT,state=TEXT,created=DATETIME,sha256=TEXT)
 FIGURE = obj(dict(key=TEXT,label=STR,section=STR,amount=AMOUNT,basis=TEXT,source=TEXT,
-                  trace=array(STR),gap=STR,support=STR))
+                  trace=array(STR),gap=STR,support=STR,note=STR),optional=('note',))
+MISSING_INPUT = obj(dict(key=TEXT,what=TEXT,instead=TEXT,who=TEXT))
 CHECK = obj(dict(label=TEXT,difference=AMOUNT,passed=BOOLEAN,action=TEXT))
 ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
 STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
                   sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
-                  preparation_steps=array(STEP)),optional=('preparation_steps',))
+                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR),
+             optional=('preparation_steps','not_in','hold'))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))

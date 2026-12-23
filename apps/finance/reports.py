@@ -16,6 +16,26 @@ from .report_calculations import TITLES, WORKBOOK_RULES, calculate, money, perio
 from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
 
+# May a report that lists what is not in yet be approved? Being asked of PSL (23 Dec 2026), so today's refusal stands. The rule
+# lives here only. Figures and checks that disagree block approval either way.
+APPROVE_WITH_GAPS = False
+
+
+def approval_hold(result, missing, checks):
+    """None when this version may be approved, else the plain reason it may not."""
+    listed = result.get('not_in') or []
+    failed = [c for c in checks if not c['passed']]
+    if APPROVE_WITH_GAPS and listed:
+        missing, failed = [], [c for c in failed if c['difference'] is not None]
+    if missing:
+        what = '; '.join(item['what'] for item in listed)
+        return ('This report can’t be approved yet because some figures are not in. '
+                + (f'Still missing: {what}.' if what else f'{len(missing)} figure{"s are" if len(missing) != 1 else " is"} missing.'))
+    if failed:
+        return (f'This report can’t be approved yet because {len(failed)} check{"s do" if len(failed) != 1 else " does"} '
+                'not agree. Return it and correct the records.')
+    return None
+
 
 def correction_target(actor, case, period, kind, expected, *, editing=False):
     """Bind a correction to the current signed version. Caller holds the case lock."""
@@ -151,18 +171,20 @@ def read(actor,row,*,rows=None):
     # A current Finance Lead can sign off their own work. Submission and
     # approval remain distinct decisions on the exact same checked version.
     reviewer = revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
+    hold = approval_hold(row.result,missing,checks)
     actions = []
     if current and state=='draft' and (editor or reviewer) and not stale:
         actions = ['support','submitted']
     elif current and state=='submitted' and reviewer:
         actions = ['returned']
-        if not stale and not missing and all(c['passed'] for c in checks):
+        if not stale and not hold:
             actions.append('approved')
     elif current and state=='submitted' and editor:
         actions = ['returned']
     return dict(**heading(row),case_id=str(row.case_id),current=current,stale=stale,
                 figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
                 pending=len(missing),allowed=actions,pin=pin,
+                not_in=row.result.get('not_in',[]),hold=hold or '',
                 history=[dict(action=a.action,note=a.reason,at=a.created_at.isoformat(),
                               key=a.payload.get('key',''),actor=a.actor_id) for a in events])
 
@@ -213,6 +235,10 @@ def act(actor,case_id,edition_id,body):
     if view['stale'] and action in ('submitted','approved','support'):
         raise ValidationError('STALE_VERSION: The source records changed. Reopen the current report and check the figures.')
     if action not in view['allowed']:
+        # A reviewer who may return this version may also approve it, once it has what approval needs.
+        if action=='approved' and view['state']=='submitted' and view['hold'] and view['current'] and (
+                revenue.finance_cases(actor,True).filter(pk=case.pk).exists()):
+            raise ValidationError(view['hold'])
         raise PermissionDenied()
     note = body['note'].strip()
     if not note:
@@ -225,6 +251,8 @@ def act(actor,case_id,edition_id,body):
         payload['key'] = key
     if action in ('submitted','approved','returned'):
         payload.update(checks=view['checks'],activity=view['activity'],figures=view['figures'])
+        if view['not_in']:
+            payload['not_in'] = view['not_in']   # the list the person saw
     if action=='approved':
         from .report_export import publish
         from .report_models import ReportInput

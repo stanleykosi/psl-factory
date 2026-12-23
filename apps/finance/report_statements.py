@@ -6,7 +6,7 @@ from .generation import sum_known, label
 from .report_inputs import NOTES, PRODUCTS, SALES, PAY, POSITION, CASH, UNITS
 from .report_layout import col
 from .report_calculations import CASH_SUMS, POSITION_SUMS, money
-from . import revenue
+from . import report_gaps as gaps, revenue
 
 PL = 'Income statement'
 BU = 'Income stat'
@@ -56,15 +56,41 @@ def source(code):
     return 'sales' if code in SALES else 'pay' if code in PAY else 'costs'
 
 
+# A total taken from the books (design engineer, 23 Dec 2026) stands for its whole group of classifications, never beside them.
+GROUPS = (('@sales','sales',SALES,'sales_total'), ('@pay','pay',PAY,'staff_total'))
+OTHER_INCOME = ('other_income','exchange_gain')
+
+
 def op_total(values,rule):
-    return sum_known(signed(values[k],v) for k,v in rule.items())
+    rule, parts = dict(rule), []
+    for key,_,codes,_ in GROUPS:
+        if key in values and set(codes) <= set(rule):
+            parts.append(signed(values[key],rule[codes[0]]))
+            for code in codes:
+                rule.pop(code)
+    return sum_known(parts+[signed(values[k],v) for k,v in rule.items()])
+
+
+def waits(values,rule,budget=False):
+    """The inputs a line with no amount is waiting for."""
+    if budget:
+        return {'budget'}
+    found = set()
+    for code in rule:
+        group = next((key for key,_,codes,_ in GROUPS if code in codes), None)
+        if group in values:
+            if values[group] is None:
+                found.add(source(code))
+        elif values.get(code) is None:
+            found.add(source(code))
+    return found
 
 
 def transactions(run):
     linked = set()
     result = []
-    for s in ('sales','costs','pay'):
-        for r in run.rows[s]:
+    for s in ('sales','costs','pay',gaps.POSTED):
+        for r in run.rows.get(s,[]):
             m = r['date'][:7]
             if s=='sales':
                 if r['activity']:
@@ -97,6 +123,9 @@ def transactions(run):
             else:
                 value = Decimal(r['amount'])
                 why = r.get('account',r['unit'])
+                if s==gaps.POSTED:
+                    r = dict(r,books=True)
+                    why += ' · total from QuickBooks'
             result.append((m,r,value,(r['reference'],f"{why} · {money(value)} NGN")))
     run.result['matched_activity'] = bool(linked) and all(
         entry.reference in linked for entry in run.activity.values()
@@ -117,23 +146,59 @@ def classified(run, source_name, month, amounts):
     return sum_known(amounts)
 
 
-def bucket(rows,months,run,budget=False):
-    monthly = defaultdict(list)
+def bucket(rows,months,run,budget=False,books=True):
+    monthly, booked = defaultdict(list), defaultdict(list)
     refs = defaultdict(list)
     for m,r,value,ref in rows:
-        if m in months:
+        if m not in months:
+            continue
+        if not r.get('books'):
             monthly[m,r['code']].append(value)
-            refs[r['code']].append(ref)
-    values = {code:sum_known(classified(run,'budget' if budget else source(code),m,monthly[m,code])
-                             for m in months) for code in RULES[29]}
-    return values,refs
+        elif books and not budget:
+            booked[m,r['code']].append((value,ref))
+        else:
+            continue
+        refs[r['code']].append((m,ref,bool(r.get('books'))))
+    detail = run.detail_months
+
+    def month_value(code,m):
+        name = 'budget' if budget else source(code)
+        if budget or not books:
+            return classified(run,name,m,monthly[m,code])
+        if name in ('sales','pay') and m not in detail.get(name,()):
+            # A line comes from the books only when every posted amount of the month names its line.
+            if booked[m,code] and not booked[m,'sales_total']:
+                return sum_known(v for v,_ in booked[m,code])
+            return classified(run,name,m,monthly[m,code])
+        value = classified(run,name,m,monthly[m,code])
+        if code in OTHER_INCOME and m not in detail.get('sales',()) and booked[m,code] and value is not None:
+            return value+sum_known(v for v,_ in booked[m,code])
+        return value
+
+    values = {code:sum_known(month_value(code,m) for m in months) for code in RULES[29]}
+    used = {code:[] for code in RULES[29]}
+    for code,items in refs.items():
+        if code in used:
+            used[code] = [ref for m,ref,from_books in items
+                          if not from_books or m not in detail.get('sales' if code in OTHER_INCOME else source(code),())]
+    for key,name,codes,total in GROUPS:
+        covered = [m for m in months if m not in detail.get(name,())
+                   and any(booked[m,c] for c in (*codes,total))]
+        if not covered:
+            continue
+        values[key] = sum_known(
+            sum_known(v for c in (*codes,total) for v,_ in booked[m,c]) if m in covered
+            else sum_known(classified(run,name,m,monthly[m,c]) for c in codes) for m in months)
+        used[key] = [ref for m in covered for c in (*codes,total) for _,ref in booked[m,c]]
+        run.from_books.add(name)
+    return values,used
 
 
 def statements(run):
     from .report_ledger import check_statement
     tx = transactions(run)
     # Keep this as a comparison with customer evidence, never an extra source of sales.
-    run.posted_comparison = bucket(tx,[run.period],run)[0]
+    run.posted_comparison = bucket(tx,[run.period],run,books=False)[0]
     check_statement(run,tx)
     if run.kind=='units':
         units(run,tx)
@@ -167,16 +232,27 @@ def statements(run):
                 'Signed amounts from '+', '.join(label(k) for k in RULES[n])+'.')
             # Show contributing classifications before inactive rows in the bounded trace.
             codes = sorted(RULES[n], key=lambda code: not values[code])
+            group = {9:'@sales',20:'@pay'}.get(n)
+            note = ''
+            if totals[n] is not None and group in values and c not in 'CDG':
+                note = gaps.TOTAL_NOTE
+            if key=='depreciation' and totals[n] is not None and c not in 'CDG' and 'costs' in run.ledger and 'register' not in run.lines_in:
+                note = gaps.REGISTER_NOTE
+            gap = '' if totals[n] is not None else gaps.waiting_for(waits(values,RULES[n],c in 'CDG'),total=n in STEPS)
             run.figure(prefix+key,title,PL,c+str(n),totals[n],name,why,
-                       [ref for k in codes for ref in refs[k]],THOUSAND)
+                       (refs.get(group,[]) if group in values else []) + [ref for k in codes for ref in refs[k]],
+                       THOUSAND,gap=gap,note=note)
         if c in 'HE':
             tab = 'Notes 1-4'
             nc = 'G' if c=='H' else 'E'
             layout.set(tab,nc+'4',name)
             for n,code in NOTES.items():
                 layout.set(tab,'B'+str(n),label(code))
+                group = '@sales' if code in SALES else '@pay' if code in PAY else None
                 run.figure(prefix+'note'+str(n),label(code),tab,nc+str(n),values[code],name+' notes',
-                           'Sum by account classification.',refs[code],THOUSAND)
+                           'Sum by account classification.',refs[code],THOUSAND,
+                           gap='' if values[code] is not None else gaps.waiting_for({source(code)}),
+                           note=gaps.TOTAL_NOTE if values[code] is not None and group in values else '')
             for n,target,sign in [(16,9,1),(22,10,-1),(25,12,1),(42,20,-1),(60,22,-1)]:
                 layout.set(tab,'B'+str(n),LINES[target][1])
                 layout.set(tab,nc+str(n),signed(totals[target],sign/THOUSAND))
@@ -207,17 +283,18 @@ def statements(run):
             layout.set('INCOME LINE','B'+str(r),label(product))
             if m==run.period:
                 run.figure('driver'+str(r),label(product),'INCOME LINE',c+str(r),value,'Products',
-                           'Sum of earned fees for this service.',[ref for _,ref in rows])
+                           'Sum of earned fees for this service.',[ref for _,ref in rows],
+                           gap='' if value is not None else gaps.waiting_for({'sales'}))
             else:
                 layout.set('INCOME LINE',c+str(r),value)
         layout.set('INCOME LINE','B15','All products')
         layout.set('INCOME LINE',c+'15',sum_known(total))
         if m==run.period:
             run.check('Products less company revenue',sum_known(total),data['H'][0][9],'Check the product assigned to each sale.')
-    position(run,data['E'][0],data['E'][1])
+    position(run,data['E'][0],data['E'][1],waits(data['E'][1],RULES[29]))
 
 
-def position(run,ytd,values):
+def position(run,ytd,values,profit_waits):
     layout = run.layout
     sheet = 'BalanceSheet'
     layout.row(sheet,5,['NGN in thousands','','Closing','Opening','Change'],True)
@@ -246,9 +323,13 @@ def position(run,ytd,values):
         for n,value in p.items():
             layout.set(sheet,'A'+str(n),label(names[n]))
             if basis=='closing':
+                total = n in POSITION_SUMS or n==8
+                waiting = set() if value is not None else profit_waits if n==29 else (
+                    {'position'} | (profit_waits if total and p[29] is None else set()))
                 run.figure('balance'+str(n),label(names[n]),sheet,column+str(n),value,'Financial position',
                            'Year to date profit after tax.' if n==29 else 'Closing accounts and applicable subtotals.',
-                           [(r['account'],r['reference']) for r in rows if POSITION.get(n)==r['code']],THOUSAND)
+                           [(r['account'],r['reference']) for r in rows if POSITION.get(n)==r['code']],THOUSAND,
+                           gap='' if value is not None else gaps.waiting_for(waiting,total=total or n==29))
             else:
                 layout.set(sheet,column+str(n),signed(value,1/THOUSAND))
         run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.')
@@ -275,11 +356,20 @@ def position(run,ytd,values):
                   16:'adjusted_profit',18:'decrease_in_other_assets',19:'increase_in_liabilities',21:'before_tax_paid',
                   25:'operating_cash',34:'investing_cash',37:'capital',38:'premium',41:'financing_cash',
                   43:'cash_change',44:'opening_cash',45:'closing_cash',48:'bank',49:'placements',51:'cash_components'}
+    needs = {6:profit_waits, 7:{'costs'}, 12:{'costs'}, 14:{'costs'}, **{n:{'position'} for n in (18,19,37,38,44,48,49)},
+             **{n:{'cash'} for n in CASH}}
+
+    def cash_waits(n):
+        if n not in rules:
+            return needs.get(n,set())
+        return set().union(*(cash_waits(i) for i in rules[n] if cf[i] is None))
+
     for n,v in cf.items():
         layout.set(sheet,'A'+str(n),label(names[n]))
         run.figure('cash'+str(n),label(names[n]),sheet,'C'+str(n),v,'Historical cash',
                    ' + '.join(label(names[i]) for i in rules[n]) if n in rules else 'From year earnings, balance changes or dated cash details.',
-                   [(r['reference'],r['amount']) for r in run.rows['cash'] if r['code']==CASH.get(n)],THOUSAND)
+                   [(r['reference'],r['amount']) for r in run.rows['cash'] if r['code']==CASH.get(n)],THOUSAND,
+                   gap='' if v is not None else gaps.waiting_for(cash_waits(n),total=n in rules))
     run.check('Historical closing cash less bank and placements',cf[45],cf[51],
               'Reconcile opening balances, tax, asset purchases and financing to closing bank records.')
 
@@ -294,69 +384,131 @@ def units(run,tx):
             run.need('split','Remove duplicate weights for '+r['pool']+' '+key[0]+'.')
         weights[key][r['unit']] = Decimal(r['weight'])
     assigned = defaultdict(list)
-    gaps = set()
+    # Amounts no unit can be given: (code, amount, is it a shared amount that the unit lines holding it must wait for).
+    unsplit = defaultdict(list)
+    company_level = set()
     for n,(month,r,amount,ref) in enumerate(tx,2):
         unit = r['unit']
-        if unit=='Company':
+        if r.get('books') and month in run.detail_months.get('pay' if r['code']=='staff_total' else 'sales',()):
             continue
-        shares = weights[month,unit] if unit.startswith('@') else {unit:Decimal(1)}
+        if unit=='Company':
+            if r['code'] in (*SALES,*PAY,'sales_total','staff_total'):
+                company_level.add(month)
+            continue
+        if unit==gaps.UNASSIGNED:
+            unsplit[month].append((r['code'],amount,False))
+            layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,gaps.UNSPLIT])
+            continue
+        shares = {unit:Decimal(1)}
+        if unit.startswith('@'):
+            # A supplied file wins. Otherwise the split Setup holds for the month, for shared costs only.
+            shares = weights.get((month,unit)) or (run.setup_split.get(month) if unit=='@shared' else None) or {}
         total = sum_known(shares.values())
         split = ({u:(amount*w/total).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                  for u,w in shares.items()} if unit.startswith('@') else {unit:amount})
+                  for u,w in shares.items()} if unit.startswith('@') and total else {unit:amount} if total else {})
         if not total or sum_known(split.values())!=amount:
-            gaps.add(month)
+            unsplit[month].append((r['code'],amount,True))
             run.need('split','Supply exact shares for '+unit+' in '+month+' including any rounding difference.')
+            layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,unit])
             continue
         for u,value in split.items():
             # Retain the activity and Finance classification on direct sales.
-            trace = ref if r.get('activity') or r.get('posting') else (ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
-            assigned[month,u].append((r['code'],value,trace))
+            trace = ref if r.get('activity') or r.get('posting') or r.get('books') else (
+                ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
+            assigned[month,u].append((month,r,value,trace))
         layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
     layout.row('Sheet2',1,['Source',*UNITS,'Total','Month','Original unit or pool'],True)
+    rules = {4:terms(*SALES),5:terms(*DIRECT),7:terms(*PAY[:4]),9:terms('allowances'),10:terms('shared_services'),
+             11:terms(*(NOTES[j] for j in range(46,59)),'depreciation','amortisation','finance_charge','impairment')}
+    for k,children in [(6,[4,5]),(8,[6,7]),(12,[8,9,10,11])]:
+        rules[k] = combine(rules[children[0]],*({code:-sign for code,sign in rules[child].items()} for child in children[1:]))
+    # No profit per unit while staff costs are not split or an amount belongs to no unit.
+    short = run.period not in run.detail_months.get('pay',()) or bool(unsplit[run.period])
+    names = UNIT_ROWS | ({6:'Income less direct costs'} if short else {})
     totals = defaultdict(list)
     for idx,m in enumerate(run.months):
         # Preserve the four-column April presentation, extending each block for longer years.
         width = max(4,len(run.months))
         by_unit = defaultdict(list)
+        blank = {code for code,_,shared in unsplit[m] if shared}
         for i,u in enumerate(UNITS):
             c = col(2+i*(width+1)+idx)
             layout.set(BU,col(2+i*(width+1))+'2',u)
             layout.set(BU,c+'3',m)
             part = assigned[m,u]
-            vals = {code:classified(run,source(code),m,(v for k,v,_ in part if k==code))
-                    if m not in gaps else None for code in RULES[29]}
-            rules = {4:terms(*SALES),5:terms(*DIRECT),7:terms(*PAY[:4]),9:terms('allowances'),10:terms('shared_services'),
-                     11:terms(*(NOTES[j] for j in range(46,59)),'depreciation','amortisation','finance_charge','impairment')}
-            for k,children in [(6,[4,5]),(8,[6,7]),(12,[8,9,10,11])]:
-                rules[k] = combine(rules[children[0]],*({code:-sign for code,sign in rules[child].items()} for child in children[1:]))
+            vals,refs = bucket(part,[m],run)
+            for code in blank:
+                vals[code] = None
+                for key,_,codes,total in GROUPS:
+                    if code in (*codes,total):
+                        vals.pop(key,None)
             for k,rule in rules.items():
-                value = op_total(vals,rule)
+                held = any(code in blank for code in rule) or ('sales_total' in blank and SALES[0] in rule)
+                value = None if held else op_total(vals,rule)
                 by_unit[k].append(value)
-                layout.set(BU,'A'+str(k),UNIT_ROWS[k])
+                if short and k in (8,12):
+                    continue
+                layout.set(BU,'A'+str(k),names[k])
                 if m==run.period:
-                    run.figure('EJOT'[i]+str(k),u+' · '+UNIT_ROWS[k],BU,c+str(k),value,u,
+                    note = ''
+                    if value is not None and '@sales' in vals and SALES[0] in rule:
+                        note = gaps.TOTAL_NOTE
+                        if unsplit[m]:
+                            note += '. '+gaps.MAPPED_NOTE
+                    gap = '' if value is not None else gaps.waiting_for(
+                        {'split'} if held else waits(vals,rule),total=k in (6,8,12))
+                    run.figure('EJOT'[i]+str(k),u+' · '+names[k],BU,c+str(k),value,u,
                                'See Sheet2 for direct and shared costs. '+', '.join(rule),
-                               [ref for code,_,ref in part if code in rule])
+                               (refs.get('@sales',[]) if SALES[0] in rule else []) +
+                               [ref for code in rule for ref in refs[code]],gap=gap,note=note)
                 else:
                     layout.set(BU,c+str(k),value)
         company = {k:sum_known(v) for k,v in by_unit.items()}
-        values,refs = bucket(tx,[m],run)
+        values,_ = bucket(tx,[m],run)
+        if unsplit[m] or m in company_level or None in company.values():
+            # The company's figures come from every posted amount, not from units that each hold only part.
+            company = {k:op_total(values,rule) for k,rule in rules.items() if k not in (8,12)}
+            if '@pay' in values:
+                company[7] = values['@pay']
+                company[9] = None
+            company[8] = sum_known([company[6],signed(company[7],-1)])
+            company[12] = sum_known([company[8],*(signed(company[k],-1) for k in (9,10,11) if k!=9 or '@pay' not in values)])
+            company = {k:company[k] for k in (4,5,6,7,8,9,10,11,12)}
         company[13] = sum_known(values[k] for k in ('other_income','exchange_gain','revaluation'))
         company[14] = sum_known([company[12],company[13]])
         c = col(5*width+1+idx) if width==4 else col(4*width+5+idx)
         layout.set(BU,c+'3','Total '+m)
         for k,v in company.items():
             totals[k].append(v)
-            name = (UNIT_ROWS|{13:'Company other income and revaluation',14:'Profit before tax'})[k]
+            name = (names|{13:'Company other income and revaluation',14:'Profit before tax'})[k]
+            if k==7 and '@pay' in values:
+                name = 'Staff costs, in total'
             layout.set(BU,'A'+str(k),name)
             if m==run.period:
+                waiting = waits(values,rules.get(k,{}) if k<13 else RULES[27]) if v is None else set()
+                if k==9 and '@pay' in values:
+                    waiting = {'pay'}
                 run.figure('X'+str(k),name,BU,c+str(k),v,'Company',
-                           'Sum of four business units.' if k<13 else 'Other income and revaluation counted once at company level.')
+                           'Company total.' if k<13 else 'Other income and revaluation counted once at company level.',
+                           gap='' if v is not None else gaps.waiting_for(waiting,total=k in (6,8,12,14)),
+                           note=gaps.TOTAL_NOTE if v is not None and (
+                               (k==4 and '@sales' in values) or (k==7 and '@pay' in values)) else '')
             else:
                 layout.set(BU,c+str(k),v)
+        if m==run.period:
+            costs = [amount for code,amount,_ in unsplit[m] if code not in (*SALES,'sales_total')]
+            income = [amount for code,amount,_ in unsplit[m] if code in (*SALES,'sales_total')]
+            for row,key,name,amounts in [(16,'unsplit_cost','Shared costs · '+gaps.UNSPLIT,costs),
+                                         (17,'unassigned_income','Income not given to a unit yet',income)]:
+                if amounts:
+                    layout.set(BU,'A'+str(row),name)
+                    run.figure(key,name,BU,c+str(row),sum_known(amounts),'Company',
+                               'Posted amounts that no business unit holds yet.')
         run.check(m+' unit profit less ledger profit',company[14],op_total(values,RULES[27]),'Trace unit assignments and expense splits.')
     c = col(5*width+5)
     layout.set(BU,c+'3','Year to date')
     for k,items in totals.items():
-        run.figure('units_ytd_'+str(k),UNIT_ROWS.get(k,'Other income' if k==13 else 'Profit before tax'),BU,c+str(k),
-                   sum_known(items),'Year to date','Sum of company amounts from January through '+run.period+'.')
+        total = sum_known(items)
+        run.figure('units_ytd_'+str(k),names.get(k,'Other income' if k==13 else 'Profit before tax'),BU,c+str(k),
+                   total,'Year to date','Sum of company amounts from January through '+run.period+'.',
+                   gap='' if total is not None else 'Can’t be worked out yet · a month is missing a part')

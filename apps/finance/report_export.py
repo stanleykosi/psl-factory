@@ -18,6 +18,7 @@ def pack(root):
 
 
 EXPORT_FORMAT = 'finance-review/figures-v3'
+NOT_IN = 'What’s not in yet'
 
 
 def _review_sheets(row):
@@ -42,6 +43,11 @@ def build(data, view, *, review_sheets=None):
     layout = Layout()
     cells = {}
     headings = {}
+    if view.get('not_in'):
+        # The workbook opens with what is missing, before any figure.
+        layout.row(NOT_IN, 1, ['What is not in yet', 'What the report does instead', 'Who supplies it'], True)
+        for n, item in enumerate(view['not_in'], 2):
+            layout.row(NOT_IN, n, [item['what'], item['instead'], item['who']])
     for figure in view['figures']:
         sheet, address = figure['source'].rsplit('!', 1)
         generated = view.get('generated', {}).get(sheet, {}).get(address)

@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404
 from adapters import case_uploads
 from apps.core.services import event
 from apps.documents.contracts import digest
-from . import report_inputs as inputs, report_invoices, report_ledger, revenue
+from . import report_gaps as gaps_rules, report_inputs as inputs, report_invoices, report_ledger, revenue
 from .report_calculations import money, period_start, period_after, TITLES
 from .report_layout import Layout
 from .report_models import ReportEdition, RevenueEntry
@@ -43,19 +43,22 @@ def prior_debt(case, period, *, historical=False):
     return None
 
 
-def active_inputs(case,period,kind):
+def active_inputs(case,period,kind,*,gap_rules=gaps_rules.RULES):
     if kind not in TITLES or not 2000<=period_start(period).year<=2099:
         raise ValidationError('Select a supported month and report.')
     batches = inputs.current(case,period)
     required = list(inputs.REQUIRED[kind])
     if kind=='units' and any(d['unit'].startswith('@') for s in ('costs','pay') for d in records(batches.get(s))):
         required.append('split')
+    if gap_rules and kind in gaps_rules.KINDS and gaps_rules.POSTED in batches:
+        required.append(gaps_rules.POSTED)
     return {k:batches.get(k) for k in required}
 
 
-def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,classification_rules=CLASSIFICATION_RULES):
+def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,classification_rules=CLASSIFICATION_RULES,
+            gap_rules=gaps_rules.RULES):
     start = period_start(period)
-    active = active_inputs(case,period,kind)
+    active = active_inputs(case,period,kind,gap_rules=gap_rules)
     links = {k:v.sha256 if v else None for k,v in active.items()}
     if classification_rules and (kind != 'receivables' or classification_rules == CLASSIFICATION_RULES):
         links['classification_rules'] = classification_rules
@@ -70,6 +73,12 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
         for name, item in ledger.items():
             active[name].confirmed_source = item
             active[name].current_reading = marker[0]
+    if gap_rules and kind in gaps_rules.KINDS:
+        links['gap_rules'] = gap_rules
+        if kind == 'units':
+            links['setup_split'] = gaps_rules.split_mark(case, period)
+        else:
+            links['lines_in'] = gaps_rules.lines_in(case, period)
     checked = {}
     debt = None
     if kind in ('accounts','units'):
@@ -111,7 +120,8 @@ def outdated(row,*,for_new_report=False):
     # Reading an old sign-off keeps its original evidence. A new forecast
     # must instead pass the current closing-date checks on the prior debt.
     current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report,
-                      classification_rules=row.result.get('classification_rules') if approved and not for_new_report else CLASSIFICATION_RULES)
+                      classification_rules=row.result.get('classification_rules') if approved and not for_new_report else CLASSIFICATION_RULES,
+                      gap_rules=row.result.get('gap_rules') if approved and not for_new_report else gaps_rules.RULES)
     return row.result['source_pin']!=current[3]
 
 
@@ -141,7 +151,16 @@ class Run:
             self.result['invoice_projects'] = sorted(projects)
         self.fee_links = []
         self.result['classification_rules'] = CLASSIFICATION_RULES
+        self.from_books = set()
+        self.setup_split = {}
         if kind in ('accounts','units'):
+            self.result['gap_rules'] = gaps_rules.RULES
+            if kind == 'units':
+                self.setup_split = gaps_rules.setup_split(case, self.months)
+                self.result['setup_split'] = gaps_rules.split_mark(case, period)
+                self.lines_in = []
+            else:
+                self.lines_in = gaps_rules.lines_in(case, period)
             self.result['activity_rules'] = ACTIVITY_RULES
             if self.activity and not self.batches.get('sales'):
                 # Checked fees can supply a price. They cannot attest that the
@@ -187,6 +206,8 @@ class Run:
             self.rows['settlements'].extend(events)
             for issue in problems:
                 self.need('bills',issue)
+        # Months a supplied or confirmed file speaks for. The books' totals are used only outside them.
+        self.detail_months = {s:{r['date'][:7] for r in b.records} if b else set() for s,b in self.batches.items()}
         for s,b in self.batches.items():
             if s in self.withheld_ledger:
                 self.coverage[s] = set()
@@ -205,6 +226,8 @@ class Run:
                 self.need(s, f'Supply all settlements through {period} or confirm no activity for that month.')
             elif s == 'bills' and b and not self.rows[s] and period not in self.no_activity[s]:
                 self.need(s, f'Confirm invoice coverage for {period}.')
+            elif s == 'split':
+                continue
             elif not b:
                 self.need(s,inputs.SPECS[s][2])
 
@@ -213,7 +236,7 @@ class Run:
         if message not in gaps and len(gaps)<12:
             gaps.append(message)
 
-    def figure(self,key,title,sheet,addr,value,section,explanation,refs=(),scale=1,gap=''):
+    def figure(self,key,title,sheet,addr,value,section,explanation,refs=(),scale=1,gap='',note=''):
         trace = [explanation]
         if refs:
             trace.extend(f"{s} · {r}" for s,r in refs[:30])
@@ -224,7 +247,8 @@ class Run:
         if value is None:
             gap = gap or 'Complete the source records for '+title+'.'
         self.result['figures'].append(dict(key=key,label=title,section=section,source=sheet+'!'+addr,
-            amount=money(value),basis='generated' if value is not None else 'missing',trace=trace,gap=gap))
+            amount=money(value),basis='generated' if value is not None else 'missing',trace=trace,gap=gap,
+            **({'note':note} if note else {})))
         self.layout.set(sheet,addr,value/scale if value is not None else None)
 
     def check(self,title,left,right,action):
@@ -242,6 +266,11 @@ class Run:
             for message in items:
                 self.check(inputs.SPECS[k][0],None,None,message)
         self.result['requirements'] = self.checklist()
+        if self.kind in gaps_rules.KINDS:
+            keys = {s for s,messages in self.missing.items() if messages}
+            if self.kind == 'accounts':
+                keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)
+            self.result['not_in'] = gaps_rules.missing_items(keys, used=self.from_books)
         return self
 
     def checklist(self):
