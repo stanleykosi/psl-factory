@@ -396,7 +396,7 @@ describe('an unknown result locks the release and nothing sends it again', () =>
     expect(posts()).toHaveLength(0);
   });
 
-  it('it unlocks when a re-read shows a different revision, or no longer lists the action, and then the mark is gone', async () => {
+  it('clears a reconciled older revision but keeps a same-revision hold when the action is hidden', async () => {
     window.localStorage.setItem('psl.release-invoice.4140', JSON.stringify({ revision: 8, kind: 'uncertain' }));
     open(4140);
     // the mark is for revision 8; the item is at 9
@@ -407,7 +407,7 @@ describe('an unknown result locks the release and nothing sends it again', () =>
     open(4143);
     await screen.findByRole('heading', { level: 1 });
     expect(releaseButton()).toBeNull();
-    await waitFor(() => expect(readMark(4143)).toBeNull());
+    expect(readMark(4143)).toMatchObject({ revision: 9 });
   });
 
   it('on 4144 "Check what happened" stays available and sends a reconcile, never a release; the revision it moves unlocks the release', async () => {
@@ -625,4 +625,17 @@ describe('the mock keeps the contract’s shapes', () => {
       expect(reply('post', url, undefined, Buffer.from(JSON.stringify(bad)))[0]).toBe(400);
     }
   });
+});
+
+it('does not let stale cleanup erase a newer release, including a replacement at the same revision', () => {
+  const old = { revision: 9, kind: 'uncertain', token: 'first' } as const;
+  const next = { ...old, token: 'second' };
+  writeMark(4140, old);
+  writeMark(4140, next);
+  writeMark(4140, null, old);
+  expect(readMark(4140)).toEqual(next);
+  writeMark(4140, { ...next, revision: 10 });
+  writeMark(4140, null, next);
+  expect(readMark(4140)?.revision).toBe(10);
+  resetReleaseMarks();
 });

@@ -48,7 +48,16 @@ class OpsAgentTests(TestCase):
             job_id={'secret': 'private'}, status=['private'], outcome='a free text message'))
         session = chat_dialogue.Session(self.room, str(uuid4()), 'Audit')
         result = session.invoke('audit_search', {'action': 'custom.diagnostic'})
-        self.assertEqual(result['events'][0]['data'], safe)
+        self.assertEqual(set(result['events'][0]), {'id', 'at', 'action', 'actor_id', 'case_id'})
+        self.assertEqual(result['projection'], 'psl.ops.audit/v1')
+        data = dict(turn='abc', work=2, tool='books', previous_status='held', turn_id='xyz',
+                    filed_count=3, notes='private', current_phase=['private'], outcome='private')
+        self.assertEqual(chat_ops._safe_audit_data(data, 'assistant.operation'),
+                         dict(turn='abc', work=2, tool='books'))
+        self.assertEqual(chat_ops._safe_audit_data(data, 'ops.recovery_executed'),
+                         dict(turn_id='xyz', previous_status='held'))
+        self.assertEqual(chat_ops._safe_audit_data(data, 'pmo.project_migrated'), dict(filed_count=3))
+        self.assertEqual(chat_ops._safe_audit_data(data, 'assistant.unknown'), {})
         state = dict(calls=['audit_search'], evidence=session.guards)
         self.assertTrue(chat_dialogue.current(self.room, state))
         self.assertFalse(chat_dialogue.current(self.room, dict(calls=['audit_search'])))
@@ -71,6 +80,58 @@ class OpsAgentTests(TestCase):
         self.assertEqual(audit.data['answer_sha256'], hashlib.sha256(b'Result').hexdigest())
         turn.refresh_from_db()
         self.assertEqual(turn.answer, 'Result')
+
+    def test_failed_reader_has_no_observation_and_repeated_successes_need_every_guard(self):
+        session = chat_dialogue.Session(self.room, str(uuid4()), 'Check the sources')
+        session.trace.append('audit_search')
+        with patch.object(chat_ops, 'audit_search', side_effect=PermissionDenied), self.assertRaises(PermissionDenied):
+            session.invoke('audit_search', {})
+        _, reply = session.finish('Unsupported claim')
+        self.assertIn('unavailable', reply.answer)
+        self.assertEqual(reply.state['observations'], [])
+        self.assertTrue(chat_dialogue.current(self.room, reply.state))
+        for action in ['one', 'two']:
+            session.trace.append('audit_search')
+            session.invoke('audit_search', dict(action=action))
+        self.assertEqual(len(session.observations), 2)
+        session.guards.pop()
+        with self.assertRaises(PermissionDenied):
+            session.finish('Two results')
+
+    def test_deadline_stops_the_next_tool_and_late_finalization(self):
+        session = chat_dialogue.Session(self.room, str(uuid4()), 'Check the sources')
+        calls = _call('system_health')
+        calls['tool_calls'].extend(_call('audit_search')['tool_calls'])
+        clock = [session.deadline - 4]
+
+        def spend_budget(*args):
+            clock[0] += 5
+            return {}
+
+        with patch.object(openrouter, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                openrouter, 'chat_step', return_value=calls), patch.object(
+                session, 'invoke', side_effect=spend_budget) as invoke:
+            with self.assertRaises(TimeoutError):
+                session.run()
+            self.assertEqual(invoke.call_count, 1)
+            with self.assertRaises(TimeoutError), openrouter.execution(session.deadline):
+                session.finish('Too late')
+
+    def test_delayed_expired_and_unresolved_turns_are_distinct(self):
+        now = timezone.now()
+        for status, minutes, operation in [('queued', 4, None), ('running', 4, None), ('running', 6, None),
+                                            ('held', 1, {'tool': 'lines', 'dispatching': True}),
+                                            ('held', 1, {'tool': 'documents', 'files': [1], 'dispatching': True})]:
+            turn = AssistantTurn.objects.create(conversation=self.room, question='Check', operation=operation,
+                                                status=status, started_at=now - timedelta(minutes=minutes))
+            AssistantTurn.objects.filter(pk=turn.pk).update(created_at=turn.started_at)
+        health = chat_ops.system_health(self.room)
+        self.assertEqual(health['delayed_queued_turns_over_3m'], 1)
+        self.assertEqual(health['delayed_running_turns_over_3m'], 1)
+        self.assertEqual(health['recoverable_held_turns'], 1)
+        self.assertEqual(health['recoverable_running_claims_over_5m'], 1)
+        self.assertEqual(health['reconciliation_required_turns'], 1)
+        chat_ops.propose_release_held_turn(self.room, turn_id=str(turn.pk))
 
     def test_scoped_identity_search_and_native_policy_state(self):
         users = get_user_model().objects

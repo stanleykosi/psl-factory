@@ -229,7 +229,10 @@ def _upload(f):
     upload = f.uploaded('original', 'Private original', EXTENSIONS, NEW)
     f.facts.append(('File size', f'{upload.size:,} bytes'))
     f.confirm('Confirm Finance reading', [upload.pk, upload.sha256], SENDING, durable=True)
-    data = invoke(f.actor, api.upload, str(f.case.pk), body={}, files={'file': file_for(upload)})
+    from .chat_operations import EXTERNAL_RESERVATION, begin_effect
+    original = file_for(upload)
+    begin_effect(EXTERNAL_RESERVATION, f.case.pk)
+    data = invoke(f.actor, api.upload, str(f.case.pk), body={}, files={'file': original})
     return _documents(f.case).get(pk=data['id'], sha256=upload.sha256)
 
 

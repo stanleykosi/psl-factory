@@ -472,6 +472,15 @@ describe('Paid', () => {
 });
 
 describe('Correct this invoice', () => {
+  it('preserves an unknown debt when the invoice itself has a known amount', async () => {
+    const value = sent('overdue');
+    value.paid.state!.owed = null;
+    await open(value, /Sent, not paid/);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Correct this invoice/ }));
+    await screen.findByText('What happens');
+    expect(within(receipt()).getByText('Unknown')).toBeTruthy();
+  });
   it('opens from More on a sent invoice: no station row, the reason first, then one press voids and prepares the replacement', async () => {
     await open(sent('overdue'), /Sent, not paid/);
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));

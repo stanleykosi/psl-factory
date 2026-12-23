@@ -25,7 +25,7 @@ const PastTurn = memo(function PastTurn({ message, agent }: { message: Message; 
       <ChatMessage from="person" note={watWords(message.at)}>{message.question}</ChatMessage>
       <ChatMessage
         from="agent" agent={agent}
-        cannot={state.kind === 'cant' ? state.text : undefined}
+        cannot={state.kind === 'cant' || state.kind === 'reconciliation_required' ? state.text : undefined}
         sources={answered && message.sources.length ? message.sources.map((source, i) =>
           <SourceTag key={i} label={source.label} />) : undefined}
       >

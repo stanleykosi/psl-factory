@@ -8,7 +8,7 @@ import { ToastProvider } from '@/components';
 import type { LiveWorkItem } from '@/api/types';
 import { makeCommand, readPanel, registerLineAdapter, type PanelRef, type LineActionsProps, type LineAdapter } from '@/features/workspace/adapter';
 import { toFormData, useWorkCommand } from '@/features/workspace/useWorkCommand';
-import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
+import { readStamp, shareReadStamp, resetScopedWriteLocks, useScopedWriteLock } from '@/features/workspace/useWriteLock';
 import { workItemCommands } from '@/features/workspace/workItemCommands';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 
@@ -123,7 +123,7 @@ describe('useWorkCommand', () => {
     await press(hook, 'work.reconcile');
     expect(posts()).toEqual(['/api/v1/work/4120/actions']);
     expect(hook.reload).toHaveBeenCalledTimes(1);
-    expect(hook.result.current.notice).toEqual({ kind: 'success', text: 'Checked. This item is now: Ready to continue.' });
+    expect(hook.result.current.notice).toMatchObject({ kind: 'success', text: 'Checked. This item is now: Ready to continue.' });
     expect(workLiveLog()[0]).toMatchObject({ route: 'actions', body: { action: 'reconcile', expected_revision: 5 } });
   });
 
@@ -553,6 +553,54 @@ describe('the line write-form slot (Actions)', () => {
     });
   });
 
+  it('keeps the draft but blocks the old command until the replacement panel is verified', async () => {
+    let release!: (data: { n: number }) => void;
+    const next = new Promise<{ n: number }>(resolve => { release = resolve; });
+    function Form(props: LineActionsProps<{ n: number }>) {
+      const send = useWorkCommand({ item: props.ctx, reload: props.reload });
+      const command = props.commands[0];
+      return (
+        <>
+          <input aria-label="Draft" />
+          <button type="button" onClick={() => void props.reload()}>Refresh panel</button>
+          <button type="button" disabled={send.busy} onClick={() => void send.run(command)}>
+            Submit {props.readback.n} at {command.tokens.expected_revision}
+          </button>
+        </>
+      );
+    }
+    registerLineAdapter({ ...adapter(false), read: async (_ref, ctx) => ctx?.revision === 3 ? { n: 1 } : next, Actions: Form } as LineAdapter);
+    withPanel(4121);
+    render(<LiveWorkItemView id="4121" tab="overview" />);
+    const draft = await screen.findByLabelText('Draft');
+    fireEvent.change(draft, { target: { value: 'Keep this note' } });
+    const prior = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async request => new URL(request.url).pathname === '/api/v1/work/4121'
+      ? json(200, { ...item(4121), revision: 4, panels: [{ key, url: '/api/v1/work/4121/slot' }] }) : prior(request));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh panel' }));
+    const submit = screen.getByRole('button', { name: 'Submit 1 at 3' });
+    await waitFor(() => expect(submit).toHaveProperty('disabled', true));
+    fireEvent.click(submit);
+    expect(posts()).toEqual([]);
+    await act(async () => { release({ n: 2 }); });
+    expect(await screen.findByRole('button', { name: 'Submit 2 at 4' })).toHaveProperty('disabled', false);
+    expect(screen.getByDisplayValue('Keep this note')).toBe(draft);
+  });
+
+  it('treats a removed panel as an unverified read and clears its detail', async () => {
+    registerLineAdapter(adapter(true) as LineAdapter);
+    withPanel(4121);
+    render(<ToastProvider><LiveWorkItemView id="4121" tab="overview" /></ToastProvider>);
+    await screen.findByText('Line actions for action_needed');
+    const props = seen.at(-1)!;
+    const prior = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async request => new URL(request.url).pathname === '/api/v1/work/4121'
+      ? json(200, { ...item(4121), panels: [] }) : prior(request));
+    await act(async () => { expect(await props.reload()).toBeNull(); });
+    expect(screen.queryByText('Panel text')).toBeNull();
+    expect(screen.queryByText('Line actions for action_needed')).toBeNull();
+  });
+
   it('does not confirm a submitted command when only the item refreshes', async () => {
     let available = true;
     function Form({ commands, reload, ctx }: LineActionsProps) {
@@ -635,4 +683,19 @@ describe('the line write-form slot (Actions)', () => {
     await screen.findByText(/We couldn’t show these controls/);
     expect(screen.getByText('Panel text')).toBeTruthy();
   });
+});
+
+it('shares a minimal unread stamp and prunes historical holds only on a newer revision', () => {
+  const first = { revision: 3 };
+  const panel = { revision: 3 };
+  shareReadStamp(first, panel);
+  const { result, rerender } = renderHook(value => useScopedWriteLock('retention', value), { initialProps: first });
+  act(() => { result.current.lock('record@3'); result.current.setUnread(panel); });
+  expect(result.current.unread).toBe(readStamp(first));
+  expect(typeof result.current.unread).toBe('symbol');
+  rerender({ revision: 3 });
+  expect(result.current.unread).toBeNull();
+  expect(result.current.locked.has('record@3')).toBe(true);
+  rerender({ revision: 4 });
+  expect(result.current.locked.size).toBe(0);
 });

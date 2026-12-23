@@ -400,9 +400,10 @@ export function IncomeBreakdown({ s, commands, send, phone, references, problem 
   const command = find(commands, IDS.breakdown);
   const total = sumOf(rows.map((r) => r.amount));
   const open = rows.filter((r) => r.client === NO_CLIENT);
+  const difference = minus(total, tb);
   const movedTotal = sumOf(moves.map((m) => m.amount));
   const lines: ReceiptLine[] = [
-    { key: 'total', label: 'Total income', value: naira(total), sub: tb.trim() === '' ? 'Compare it with the trial balance below' : total === null ? undefined : minus(total, tb.trim()) === '0' ? 'Agrees to the trial balance' : `Differs from the trial balance by ${naira(minus(total, tb.trim()))}` },
+    { key: 'total', label: 'Total income', value: naira(total), sub: tb.trim() === '' ? 'Compare it with the trial balance below' : difference === null ? undefined : difference === '0' ? 'Agrees to the trial balance' : `Differs from the trial balance by ${naira(difference)}` },
     { key: 'clients', label: 'Clients', value: String(rows.filter((r) => r.client !== NO_CLIENT).length) },
     { key: 'open', label: 'Rows with no client', value: open.length === 0 ? 'None left' : naira(sumOf(open.map((r) => r.amount))), sub: 'Chidi never assigns a client by itself' },
     { key: 'move', label: 'Moved inside income', value: moves.length === 0 ? 'None' : naira(movedTotal), sub: 'Nothing added: the total does not change' },

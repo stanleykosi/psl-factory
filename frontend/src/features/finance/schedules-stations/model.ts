@@ -1,6 +1,8 @@
 // 14 Dec 2026 (FL5 Schedules boards): the inventory line's work page as stations (GET /work/{id}/schedules-stations) beside the existing
 // schedule read (GET /work/{id}/finance-schedule: the evidence list and the review's verdicts). The review is that read's own command; the
 // inventory, the requests and the reminder are the shared "station recorded" write. Unknown stays blank; the rules read "PSL to confirm".
+import { positiveId, revision } from '@/api/validate';
+import { mappingReview, type MappingReview } from '../mappingReview';
 import type { paths } from '@/api/live-schema';
 import type { LiveSchedule } from '@/api/types';
 import { scheduleCommands } from '@/features/workspace/incomeSchedulesAdapter';
@@ -9,7 +11,26 @@ import { makeCommand, type CommandDescriptor, type LineContext } from '@/feature
 import { recordCommand } from '../line-stations/record';
 
 type Get<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { 'application/json': infer B } } } } } ? B : never;
-export type SchedulesRead = Get<'/api/v1/work/{work_id}/schedules-stations'>;
+type Station = Get<'/api/v1/work/{work_id}/schedules-stations'>;
+export type ScheduleReview = MappingReview & { work_revision: number; case_revision: number; source_head_id: number };
+// Track 3 adds the binding to confirm.review. Never infer a mapping from the work ID.
+export type SchedulesRead = Station & Partial<ScheduleReview> & {
+  confirm: (NonNullable<Station['confirm']> & Partial<ScheduleReview> & { review?: Partial<ScheduleReview> }) | null;
+};
+
+export function scheduleReview(st: SchedulesRead): ScheduleReview | null {
+  if (!st.confirm?.can) return null;
+  const offer = { ...st.confirm, ...(st.confirm.review ?? {}) };
+  for (const key of ['work_revision', 'case_revision', 'source_head_id', 'mapping_id', 'source_version', 'review_fingerprint'] as const) {
+    if (key in st && key in offer && st[key] !== offer[key]) return null;
+  }
+  const fields = { ...st, ...offer };
+  const mapping = mappingReview(fields);
+  const { work_revision = st.expected_revision, case_revision, source_head_id } = fields;
+  if (!mapping || !revision(work_revision) || !revision(case_revision) || !positiveId(source_head_id) ||
+      work_revision !== st.expected_revision || case_revision !== st.case_revision) return null;
+  return { work_revision, case_revision, source_head_id, ...mapping };
+}
 export type Readback = { st: SchedulesRead; schedule: LiveSchedule | null };
 export type SchedStation = 'inventory' | 'ask' | 'wait' | 'review' | 'verify' | 'export';
 export const STATIONS: SchedStation[] = ['inventory', 'ask', 'wait', 'review', 'verify', 'export'];
@@ -40,7 +61,8 @@ export function scheduleStationCommands(r: Readback, ctx: LineContext): CommandD
     out.push(recordCommand(SAVE, 'Save the inventory', 'inventory', ctx.workId, r.st), recordCommand(SEND, 'Send the requests', 'requests', ctx.workId, r.st), recordCommand(REMIND, 'Remind', 'reminder', ctx.workId, r.st));
   }
   // the hold on the account maps' review is acted on where it is (the server checks who may record it and refuses in words)
-  if (r.st.confirm?.can) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens: {}, action: null, successStatuses: [201] }));
+  const tokens = scheduleReview(r.st);
+  if (tokens && r.st.confirm) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens, action: null, successStatuses: [201] }));
   // an owner answers the request sent to them: no station recording, the server checks the request was sent to this person
   if (r.st.mine.some((m) => !m.answered)) out.push(makeCommand({ id: REPLY, label: 'Send the evidence', url: `/api/v1/work/${ctx.workId}/schedule-reply`, tokens: {}, action: null, successStatuses: [200] }));
   return [...out, ...(r.schedule ? scheduleCommands(r.schedule, ctx) : [])];

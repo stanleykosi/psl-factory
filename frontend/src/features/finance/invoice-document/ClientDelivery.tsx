@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { ApiError } from '@/api/errors';
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
 import type { LiveInvoice } from '@/api/types';
@@ -14,8 +15,8 @@ const methods: Record<Method,string> = {
   by_hand:'By hand',email:'Email',portal:'Client portal',whatsapp:'WhatsApp',courier:'Courier',other:'Other',
 };
 
-export function ClientDelivery({caseId,invoice,reload}:{
-  caseId:string; invoice:LiveInvoice; reload:()=>Promise<void>;
+export function ClientDelivery({caseId,invoice,reload,onDenied}:{
+  caseId:string; invoice:LiveInvoice; reload:()=>Promise<void>; onDenied?: (error: ApiError) => void;
 }) {
   const [dialog,setDialog] = useState(false);
   const [method,setMethod] = useState<Method>('email');
@@ -66,6 +67,10 @@ export function ClientDelivery({caseId,invoice,reload}:{
       setManual(false);
       setNote('');
     } catch (error) {
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status) && error.kind !== 'csrf' && onDenied) {
+        onDenied(error);
+        return;
+      }
       // A lost reply can follow a successful send. Never post a second time automatically.
       setUncertain(true);
       setNotice((error instanceof Error ? error.message+' ' : '')+'Check the latest delivery record before continuing.');

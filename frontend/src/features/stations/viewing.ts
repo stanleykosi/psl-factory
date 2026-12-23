@@ -11,10 +11,11 @@ export const StationViewContext = createContext<string | null>(null);
 export const useViewedStation = () => useContext(StationViewContext);
 
 /** The station on screen and the setter the bar calls: `picked`, else the page's current station, else the last. */
-export function useViewing(page: Pick<LinePage, 'current' | 'stations'> | null): [string | null, (key: string | null) => void] {
+export function useViewing(page: Pick<LinePage, 'current' | 'stations'> | null, refreshing = false): [string | null, (key: string | null) => void] {
   const [picked, setPicked] = useState<string | null>(null);
   const current = page?.current ?? null;
   const [seen, setSeen] = useState<string | null>(current);
+  if (refreshing && !page) return [picked ?? seen, setPicked];
   if (current !== seen) {
     setSeen(current);
     setPicked(null);

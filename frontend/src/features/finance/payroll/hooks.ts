@@ -23,8 +23,10 @@ export function accessLost(error: ApiError): boolean {
   return [401, 403, 404].includes(error.status);
 }
 
+export type Protect = <V>(operation: Promise<V>) => Promise<V>;
+
 /** A later read or access loss invalidates every earlier answer, including after unmount. */
-export function useLoad<T>(read: () => Promise<T>, onDenied?: (error: ApiError) => void) {
+export function useLoad<T>(read: (protect: Protect) => Promise<T>, onDenied?: (error: ApiError) => void) {
   const [state, setState] = useState<Load<T>>({ status: 'loading' });
   const [pending, setPending] = useState(false);
   const generation = useRef(0);
@@ -40,7 +42,13 @@ export function useLoad<T>(read: () => Promise<T>, onDenied?: (error: ApiError) 
     setPending(true);
     if (!keep) setState({ status: 'loading' });
     try {
-      const data = await read();
+      // Each sibling keeps its denial handler even after Promise.all rejects on a transient failure.
+      const protect: Protect = operation => operation.catch(caught => {
+        const error = asError(caught);
+        if (accessLost(error) && ticket === generation.current) fail(error);
+        throw error;
+      });
+      const data = await read(protect);
       if (ticket !== generation.current) return null;
       setState({ status: 'ready', data });
       setPending(false);
@@ -61,15 +69,20 @@ export function useLoad<T>(read: () => Promise<T>, onDenied?: (error: ApiError) 
     return () => { counter.current++; };
   }, [reload]);
 
-  return { state, reload: useCallback(() => reload(), [reload]), pending, fail,
+  const denyWrite = useCallback((error: ApiError) => {
+    fail(error);
+    if (error.status !== 401) void reload(false);
+  }, [fail, reload]);
+
+  return { state, denyWrite, reload: useCallback(() => reload(), [reload]), pending, fail,
     signedOut: state.status === 'error' && state.error.status === 401 };
 }
 
 export type Notice = { scope: string; kind: 'success' | 'error'; text: string; fields: Record<string, string> };
 /** How a press ended: 'sent' accepted, 'refused' answered and did not happen, 'unknown' it may have happened, 'skipped' nothing was sent. */
-export type Outcome = 'sent' | 'refused' | 'unknown' | 'skipped';
+export type Outcome = 'sent' | 'pending_verification' | 'refused' | 'unknown' | 'skipped';
 
-export function usePayrollWrites(scope: string, reload: () => Promise<unknown | null>, onDenied?: (error: ApiError) => void) {
+export function usePayrollWrites(scope: string, reload: () => Promise<unknown | null>, onDenied: (error: ApiError) => void) {
   const lock = useScopedWriteLock(`payroll:${scope}`);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [signedOut, setSignedOut] = useState(false);
@@ -85,7 +98,7 @@ export function usePayrollWrites(scope: string, reload: () => Promise<unknown | 
         result = await send(key);
       } catch (caught) {
         const error = asError(caught);
-        if (accessLost(error)) onDenied?.(error);
+        if (accessLost(error) && error.kind !== 'csrf') onDenied(error);
         const failure = failureOf(error);
         if (failure.kind === 'signed_out') {
           setSignedOut(true);
@@ -102,12 +115,19 @@ export function usePayrollWrites(scope: string, reload: () => Promise<unknown | 
         if (failure.kind === 'changed' || failure.kind === 'invalid') await reload();
         return { outcome: 'refused' };
       }
-      const fresh = await reload();
-      if (fresh === null) setNotice({ scope: token, kind: 'error', text: TEXT.unreadable, fields: {} });
-      else {
-        const done = confirm(result, fresh);
-        setNotice({ scope: token, kind: done ? 'success' : 'error', text: done ?? 'Sent, but it isn’t on the page yet. Check the page before trying again.', fields: {} });
+      let done: string | null = null;
+      try {
+        const fresh = await reload();
+        if (fresh != null) done = confirm(result, fresh);
+      } catch (error) {
+        if (accessLost(asError(error))) onDenied(asError(error));
       }
+      if (!done) {
+        lock.lock(token, key);
+        setNotice({ scope: token, kind: 'error', text: TEXT.unreadable, fields: {} });
+        return { outcome: 'pending_verification' };
+      }
+      setNotice({ scope: token, kind: 'success', text: done, fields: {} });
       return { outcome: 'sent', result };
     } finally {
       lock.end();

@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import type { LiveWorkItem } from '@/api/types';
 
 /** 'requested': the server accepted it (202). 'uncertain': no answer we can trust (timeout, 5xx), or the page closed mid-send. */
-export type ReleaseMark = { revision: number; kind: 'requested' | 'uncertain' };
+export type ReleaseMark = { revision: number; token?: string; kind: 'requested' | 'uncertain' };
 
 const PREFIX = 'psl.release-invoice.';
 const KEY = (workId: number) => PREFIX + workId;
@@ -29,7 +29,7 @@ function parse(text: string | null): ReleaseMark | null {
   if (text === null) return null;
   try {
     const value = JSON.parse(text) as Partial<ReleaseMark>;
-    if (Number.isInteger(value.revision) && (value.kind === 'requested' || value.kind === 'uncertain')) return { revision: value.revision as number, kind: value.kind };
+    if (Number.isInteger(value.revision) && (value.kind === 'requested' || value.kind === 'uncertain')) return { revision: value.revision as number, kind: value.kind, ...(typeof value.token === 'string' ? { token: value.token } : {}) };
   } catch {
     /* an unreadable mark is treated as a mark we cannot trust: see below */
   }
@@ -39,7 +39,10 @@ function parse(text: string | null): ReleaseMark | null {
 /** The mark kept for this work item (null: none). Reads the latest write at once, so a double click sees the first press. */
 export const readMark = (workId: number): ReleaseMark | null => parse(raw(workId));
 
-export function writeMark(workId: number, mark: ReleaseMark | null): void {
+export function writeMark(workId: number, mark: ReleaseMark | null, expected?: ReleaseMark | null): void {
+  const current = readMark(workId);
+  if (expected !== undefined && (expected?.revision !== current?.revision || expected?.kind !== current?.kind || expected?.token !== current?.token)) return;
+  if (mark && current && current.revision > mark.revision) return;
   const text = mark ? JSON.stringify(mark) : null;
   memory.set(workId, text);
   try {
@@ -58,7 +61,7 @@ export function heldMark(item: Pick<LiveWorkItem, 'id' | 'revision' | 'actions'>
   const mark = readMark(item.id);
   if (!mark || !item.actions.includes('release_invoice')) return null;
   // a mark we could not read (revision -1) holds the release at whatever revision the item is on
-  return mark.revision === -1 || mark.revision === item.revision ? mark : null;
+  return mark.revision === -1 || item.revision === null || mark.revision >= item.revision ? mark : null;
 }
 
 function storageChanged(event: StorageEvent) {

@@ -56,6 +56,7 @@ TURN = obj({
     'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES),
     'started_work_id': nullable(ID), 'draft_url': nullable(TEXT), 'transfer_url': nullable(TEXT),
     'transfer_agent': PERSONA, 'result': nullable(TOOL_RESULT), 'file_upload_ids': FILES,
+    'reconciliation_required': BOOLEAN, 'reconciliation_url': nullable(TEXT), 'reconciliation_summary': nullable(TEXT),
 }, optional=('transfer_agent', 'result', 'file_upload_ids'))
 
 
@@ -140,12 +141,16 @@ def _turn_data(turn):
     visible = turn.status == 'answered' and not turn.stale
     op = turn.operation or {}
     result = chat_operations.public_result(turn)
+    reconcile = chat_operations.reconciliation_required(turn)
     if result and getattr(turn, 'historical', False):
         result = {**result, 'suggestions': [], 'refresh': False}
         result.pop('upload_case_id', None)
     return {'id': turn.pk, 'question': turn.question, 'at': turn.created_at,
             'status': 'source_changed' if turn.stale else turn.status,
-            'started_at': turn.started_at, 'finished_at': turn.finished_at,
+            'started_at': turn.started_at.isoformat() if turn.started_at else None, 'finished_at': turn.finished_at,
+            'reconciliation_required': reconcile,
+            'reconciliation_summary': 'Outcome uncertain. Reconcile the original action before retrying.' if reconcile else None,
+            'reconciliation_url': (f'/assistant/{turn.conversation_id}?assistant_turn={turn.pk}' if reconcile else None),
             'image_upload_ids': turn.image_upload_ids if not turn.stale else [],
             'file_upload_ids': op.get('files', []) if not turn.stale else [],
             'answer': turn.answer if (visible or (turn.status == 'running' and not turn.stale and turn.answer)) else None,
@@ -234,8 +239,8 @@ def conversation(request, conversation_id):
 @endpoint(method='POST', request=obj({
     'text': {**TEXT, 'maxLength': 4000}, 'idempotency_key': UUID, 'source_keys': array(HASH, limit=5),
     'image_upload_ids': array(ID, limit=assistant_images.MAX_IMAGES), 'file_upload_ids': FILES,
-    'open_with': PERSONA,
-}, optional=('source_keys', 'image_upload_ids', 'file_upload_ids', 'open_with')),
+    'open_with': PERSONA, 'turn_id': UUID, 'expected_claim': nullable(DATETIME),
+}, optional=('source_keys', 'image_upload_ids', 'file_upload_ids', 'open_with', 'turn_id', 'expected_claim')),
     response=obj({'message_id': UUID, 'status': TEXT, 'message': nullable(TURN), 'conversation': CONVERSATION},
                  optional=('message', 'conversation')), status=202,
     summary='Ask an assistant, optionally opening the department conversation on the first question')
@@ -261,7 +266,8 @@ def message(request, conversation_id, *, body):
 def _ask(row, actor, body, question, *, opening=False):
     turn = assistant.reserve(actor, row.pk, body['idempotency_key'], question, body.get('source_keys', []),
                              image_upload_ids=body.get('image_upload_ids', []),
-                             file_upload_ids=body.get('file_upload_ids', []), opening=opening)
+                             file_upload_ids=body.get('file_upload_ids', []), opening=opening,
+                             turn_id=body.get('turn_id'), expected_claim=body.get('expected_claim', assistant.UNSPECIFIED))
     if turn.status in ('queued', 'running') or getattr(turn, '_fresh_result', False):
         turn.stale = False
         if turn.started_work_id and getattr(turn, '_fresh_result', False):

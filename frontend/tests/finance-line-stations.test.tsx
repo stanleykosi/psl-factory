@@ -189,6 +189,9 @@ beforeEach(() => {
     if (url.pathname === `/api/v1/work/${ID}`) return json(200, item());
     if (url.pathname === `/api/v1/work/${ID}/tracking`) return json(200, tracking());
     if (url.pathname === `/api/v1/work/${ID}/${current.panel}`) return json(200, current.read);
+    if (url.pathname.endsWith('/accounting-mappings/61')) return json(200, { id: 61, period: '2026-11', has_more_rows: false,
+      rows: [{ origin: 'import', account: 'Travel', report_line: 'Costs' }] });
+    if (url.pathname.endsWith('/schedule-maps/confirmation')) return json(201, { confirmed: true });
     if (request.method === 'POST') return json(200, {});
     return json(404, { code: 'not_found', message: 'This record is unavailable.' });
   });
@@ -323,12 +326,31 @@ describe('FL5 Schedules, an income schedule that is held before it is prepared',
 });
 
 describe('FL5 Schedules, holds you can act on', () => {
-  const confirm = { label: 'Confirm the account maps for November 2026', can: true, why: null };
+  const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
+  const confirm = { ...reviewed, label: 'Confirm the account maps for November 2026', can: true, why: null };
   it('confirms the account maps from the held line and posts to the confirmation', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: { ...HEADER, entity: 'From QuickBooks', period: 'November 2026' }, holds: [], fixes: [], confirm, schedules: [] });
+    expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('Review the account mapping'));
+    await screen.findByText('Travel');
     fireEvent.click(screen.getByRole('button', { name: confirm.label }));
     await waitFor(() => expect(writes().length).toBe(1));
     expect(writes()[0][0].url).toContain(`/api/v1/work/${ID}/schedule-maps/confirmation`);
+    expect(await body()).toEqual(reviewed);
+    await screen.findByText('Account maps confirmed.');
+  });
+  it('requires fresh inspection after the server replaces a reviewed mapping', async () => {
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
+    fireEvent.click(screen.getByText('Review the account mapping'));
+    await screen.findByText('Travel');
+    current.read.confirm = { ...confirm, review_fingerprint: 'd'.repeat(64) };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: confirm.label }));
+    await screen.findByText('Review the account mapping');
+    expect(screen.queryByText('Travel')).toBeNull();
+    expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('Account maps confirmed.')).toBeNull();
+    expect(await body()).toEqual(reviewed);
   });
   it('says in words who may confirm when this person may not, with no button', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm: { ...confirm, can: false, why: 'Only the Finance Lead confirms them.' }, schedules: [] });

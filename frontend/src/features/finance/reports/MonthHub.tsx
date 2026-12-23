@@ -4,12 +4,15 @@
 // What Chidi read from the books, the four inputs and the four reports of the month, each with a plain state and ONE action.
 // The server decides every state and every action (apps/finance/month_hub.py); this only draws them. An action opens the line's
 // work page, starts the line for the month, reminds the person who can act, opens a report, or says where a missing record is added.
+import { destination } from '@/shell/destination';
+import { mappingReview, type MappingReview } from '../mappingReview';
+import { MappingView } from './MappingView';
 import { ApiError } from '@/api/errors';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import { Button, buttonClass, Callout, Disclosure, FileUpload, type FileState, Icon, Panel, RadioGroup, Table, Tag, type TagTone, useToastWhen } from '@/components';
+import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
 
 import type { Change } from './seen';
 import { hubConfirm, hubPrepare, hubRemind, hubSource, hubStart, errorText, type Month } from './service';
@@ -46,8 +49,10 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
   useToastWhen(notice && !notice.problem ? notice.text : null);
   async function begin(item: HubItem, source?: string) {
     const result = await hubStart(scope, period, item.key, source);
+    const url = destination(result.url);
+    if (!url) throw new Error('The work link is invalid.');
     reload();
-    router.push(result.url);
+    router.push(url);
   }
   // A file added here becomes the month's source; when it is then the only one, the line starts from it at once. When Chidi could not
   // read some rows of a register file, the page stays here so the person sees them on the card before starting.
@@ -62,7 +67,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       await begin(item, added.source);
     } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
   }
-  async function act(item: HubItem, source?: string) {
+  async function act(item: HubItem, source?: string, reviewed?: MappingReview) {
     const action = item.action;
     if (!action || busy) return;
     if (action.kind === 'report') { onReport(item.key, action.report ?? 0); return; }
@@ -74,13 +79,13 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
         setNotice({ text: `Chidi drafted the ${item.title.toLowerCase()} records from the books.`, problem: false });
         reload();
       } else if (action.kind === 'confirm') {
-        const mapping = item.needs?.mapping;
-        if (!mapping) {
+        const current = mappingReview(item.needs?.mapping);
+        if (!reviewed || JSON.stringify(current) !== JSON.stringify(reviewed)) {
           setNotice({ text: 'Reload and review the account mapping before confirming.', problem: true });
           reload();
           return;
         }
-        await hubConfirm(scope, period, item.key, mapping);
+        await hubConfirm(scope, period, item.key, reviewed);
         setNotice({ text: 'Account mapping confirmed.', problem: false });
         reload();
       } else if (action.kind === 'remind') {
@@ -141,9 +146,9 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       <p className="mh-small">Nothing here changes by itself while a station is still open. The page updates when a station finishes.</p>
     </Panel>}
     </div>
-    {needingAll.map(need => <Needs key={need.key} item={need} hub={hub} monthName={monthName} busy={busy === need.key}
+    {needingAll.map(need => <Needs key={JSON.stringify([scope, period, need.key, mappingReview(need.needs?.mapping), need.needs?.mapping?.total, need.action?.enabled])} scope={scope} period={period} item={need} hub={hub} monthName={monthName} busy={busy === need.key}
       onPick={ref => void act({ ...need, action: { ...need.action!, kind: 'start' } }, ref)} onFile={file => void add(need, file)}
-      onConfirm={() => void act(need)} you={you} />)}
+      onConfirm={snapshot => void act(need, undefined, snapshot)} you={you} />)}
     {reviewing?.review && <Review item={reviewing} hub={hub} built={BUILT_FROM[reviewing.key]} monthName={monthName} you={you} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
   </div>;
 }
@@ -189,7 +194,8 @@ function ActionButton({ item, busy, onAct }: { item: HubItem; busy: boolean; onA
   const primary = action.kind === 'review' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input');
   const kind = primary ? 'primary' : 'secondary';
   if (action.kind === 'report') return <Button kind={kind} block onClick={onAct}>{action.label}</Button>;
-  return action.url && action.enabled ? <Link href={action.url} className={buttonClass(kind, 'md', true)}>{action.label}</Link>
+  if (action.url && !destination(action.url)) return null;
+  return action.url && action.enabled ? <Link href={destination(action.url)!} className={buttonClass(kind, 'md', true)}>{action.label}</Link>
     : <Button kind={kind} block disabled={!action.enabled} busy={busy} busyLabel="Working…" onClick={onAct}
         reason={!action.enabled ? action.why : undefined}>{action.label}</Button>;
 }
@@ -219,23 +225,11 @@ function Reading({ reading }: { reading: NonNullable<HubItem['reading']> }) {
 
 const NEED_TAGS = { have: ['done', 'Have it'], confirm: ['waiting', 'PSL to confirm'], finance: ['waiting', 'Finance to confirm'], missing: ['person', 'Missing'] } as const;
 
-/** The mapping Chidi drafted, read only, so the person can check it before confirming (unmapped accounts first). */
-function MappingView({ mapping }: { mapping: NonNullable<NonNullable<HubItem['needs']>['mapping']> }) {
-  return <Disclosure lazy look="link" summary={`See the ${mapping.total} accounts Chidi mapped`} openSummary="Hide the mapped accounts">
-    <Table caption="The mapping Chidi drafted" rows={mapping.rows} rowKey={r => r.account} empty="No accounts were read."
-      columns={[
-        { key: 'account', header: 'ACCOUNT', cell: r => r.account },
-        { key: 'line', header: 'REPORT LINE', cell: r => r.line ?? 'Not mapped. Finance to confirm.' },
-        { key: 'unit', header: 'BUSINESS UNIT', cell: r => r.unit ?? '' },
-      ]} />
-    {mapping.total > mapping.rows.length && <p className="mh-small">Showing {mapping.rows.length} of {mapping.total}. Accounts not placed come first.</p>}
-  </Disclosure>;
-}
-
-function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
-  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; onConfirm: () => void; you?: string;
+function Needs({ scope, period, item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
+  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; scope: string; period: string; onConfirm: (review: MappingReview) => void; you?: string;
 }) {
   const needs = item.needs!;
+  const [reviewed, setReviewed] = useState<MappingReview>();
   const [picked, setPicked] = useState('');
   const [file, setFile] = useState<FileState>({ status: 'empty' });
   const holding = hub.reports.filter(r => r.holds.includes(item.title));
@@ -250,22 +244,22 @@ function Needs({ item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
         options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}
       {needs.upload && <div className="mh-upload"><FileUpload label={needs.upload.label} accept={needs.upload.accept} maxBytes={1_000_000} state={file} pending={busy}
         onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} /></div>}
-      {needs.mapping && <MappingView mapping={needs.mapping} />}
+      {needs.mapping && <MappingView scope={scope} period={period} onReviewed={setReviewed} mapping={needs.mapping} />}
       <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
         <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>
-        <span><strong>{row.url ? <Link href={row.url} className="psl-link">{row.title}</Link> : row.title}</strong><small>{row.text}</small></span></li>)}</ul>
-      {needs.where && (needs.choices.length > 0 || needs.upload) && <p className="mh-small"><Link href={needs.where.url} className="psl-link">{needs.where.label}</Link></p>}
+        <span><strong>{destination(row.url) ? <Link href={destination(row.url)!} className="psl-link">{row.title}</Link> : row.title}</strong><small>{row.text}</small></span></li>)}</ul>
+      {needs.where && destination(needs.where.url) && (needs.choices.length > 0 || needs.upload) && <p className="mh-small"><Link href={destination(needs.where.url)!} className="psl-link">{needs.where.label}</Link></p>}
       {item.why && <div className="mh-chidi"><span className="mh-mark" aria-hidden="true">C</span><p><strong>Chidi · why does this come first?</strong> {item.why}</p></div>}
     </Panel>
     <Panel as="aside" head="What happens next" darkHead headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <ol className="mh-steps">{needs.stations.map((s, n) => <li key={s.label} aria-current={s.status === 'current' ? 'step' : undefined}>
         <strong>{n + 1} {s.label}</strong><small>{s.role}</small></li>)}</ol>
       {!!holding.length && <><p className="mh-label">This holds up</p><p className="mh-tags mh-holds">{holding.map(r => <Tag key={r.key} tone="neutral">{r.title}</Tag>)}</p></>}
-      {confirming && <Button kind="primary" block busy={busy} busyLabel="Working…" disabled={!confirming.enabled} reason={!confirming.enabled ? confirming.why ?? undefined : undefined}
-        onClick={onConfirm}>{confirming.label}</Button>}
+      {confirming && <Button kind="primary" block busy={busy} busyLabel="Working…" disabled={!confirming.enabled || !reviewed} reason={!confirming.enabled ? confirming.why ?? undefined : !reviewed ? 'Open and review the current mapping first.' : undefined}
+        onClick={() => reviewed && onConfirm(reviewed)}>{confirming.label}</Button>}
       {!confirming && (needs.choices.length > 0 || needs.upload) && <Button kind="primary" block busy={busy} disabled={!!reason} reason={reason}
         onClick={() => onPick(picked)}>{label}</Button>}
-      {!confirming && !needs.choices.length && !needs.upload && item.action && item.action.url && <Link href={item.action.url} className={buttonClass('primary', 'md', true)}>{item.action.label}</Link>}
+      {!confirming && !needs.choices.length && !needs.upload && item.action && destination(item.action.url) && <Link href={destination(item.action.url)!} className={buttonClass('primary', 'md', true)}>{item.action.label}</Link>}
       <p className="mh-small">{you ? `Records ${you} and the time. ` : ''}{first ? `Opens ${item.title}, station 1 of ${needs.stations.length}, ${first.label}. ` : ''}Nothing is posted to the books. {monthName}.</p>
     </Panel>
   </div>;
@@ -290,7 +284,7 @@ function Review({ item, hub, built, monthName, you, busy, onAct }: {
           A person other than the preparer checks them before anyone else sees them.</p> : <p>{review.message}</p>}
       </Callout>
       {yours && inputs.length > 0 && <p className="mh-tags mh-ready">{inputs.map(i => <Tag key={i.key} tone="done">{i.title} ready</Tag>)}</p>}
-      {action && (action.url ? <Link href={action.url} className={buttonClass(yours ? 'primary' : 'secondary', 'lg', true)}>{action.label}</Link>
+      {action && (!action.url || destination(action.url)) && (action.url ? <Link href={destination(action.url)!} className={buttonClass(yours ? 'primary' : 'secondary', 'lg', true)}>{action.label}</Link>
         : <Button kind={action.kind === 'remind' ? 'secondary' : 'primary'} size="lg" block busy={busy} onClick={onAct}>{action.label}</Button>)}
       {yours && item.kind === 'report' && <p className="mh-small">{review.message}</p>}
       {review.preparer && <p className="mh-small">Prepared by {review.preparer}, {when(review.prepared_at)}.</p>}

@@ -551,12 +551,23 @@ def _observe(conversation, kind, args, receipt_turns=()):
     return data, digest(facts)
 
 
+def _observation_key(guard):
+    if guard['kind'] in OBSERVED_TOOLS:
+        value = guard['value']
+        return digest([guard['kind'], value['scope'], value['args'], value['hash']])
+
+
 def current(conversation, state):
     guards = state.get('evidence', [])
     # Earlier unguarded reads cannot support a current answer or be inherited.
-    if OBSERVED_TOOLS.intersection(state.get('calls', ())) - {g['kind'] for g in guards}:
+    if 'observations' in state:
+        # Bind repeated reads of the same tool independently of inherited guards.
+        if not set(state['observations']).issubset({_observation_key(g) for g in guards}):
+            return False
+    elif OBSERVED_TOOLS.intersection(state.get('calls', ())) - {g['kind'] for g in guards}:
         return False
     for guard in guards:
+        openrouter.check_deadline()
         kind, value = guard['kind'], guard['value']
         if kind in OBSERVED_TOOLS:
             if not value.get('observed_at') or value.get('scope') != _scope(conversation):
@@ -707,6 +718,7 @@ class Session:
         self.files = list(files or [])
         self.uploaded_docs = []
         self.guards, self.trace, self.computations = [], [], []
+        self.observations = []
         self.links = []
         self.work_ids = []
         self.workflow_suggestions = []
@@ -717,7 +729,7 @@ class Session:
         self.primary = None
         self.used = {}
         self.coverage = set()
-        self.started = time.monotonic()
+        self.deadline = time.monotonic() + 105
 
     def _progress(self, label):
         if label and self.on_progress is not None:
@@ -927,6 +939,12 @@ class Session:
         return name, _tool(name).handle(self.c, prompt, {}, self.key)
 
     def invoke(self, name, args):
+        openrouter.check_deadline()
+        result = self._invoke(name, args)
+        openrouter.check_deadline()
+        return result
+
+    def _invoke(self, name, args):
         if name == 'calculate':
             calculation = chat_calculator.calculate(**args)
             self.computations.append(calculation)
@@ -1041,8 +1059,10 @@ class Session:
             return data
         if name in OBSERVED_TOOLS:
             data, fingerprint = _observe(self.c, name, args)
-            self.guard(name, dict(scope=_scope(self.c), args=args, hash=fingerprint,
-                                  observed_at=data.get('as_of') or timezone.now().isoformat()))
+            value = dict(scope=_scope(self.c), args=args, hash=fingerprint,
+                         observed_at=data.get('as_of') or timezone.now().isoformat())
+            self.observations.append(_observation_key(dict(kind=name, value=value)))
+            self.guard(name, value)
             if name == 'domain_documents':
                 if data.get('organisation_url'):
                     self._add_link(f"Open {data['organisation_home']}", data['organisation_url'])
@@ -1058,6 +1078,11 @@ class Session:
         raise ValueError
 
     def run(self, seed=None):
+        with openrouter.execution(self.deadline) as deadline:
+            self.deadline = deadline
+            return self._run(seed)
+
+    def _run(self, seed):
         from . import assistant
         import re
         available = tools(self.c)
@@ -1090,7 +1115,9 @@ class Session:
         context['request'] = self.question
         if self.files:
             self._progress('Reading attached document')
+            openrouter.check_deadline()
             inspected = chat_doc_intake.inspect_uploads(self.c, self.files)
+            openrouter.check_deadline()
             self.uploaded_docs = [
                 {k: item[k] for k in ('upload_id', 'case_id', 'name', 'size', 'sha256')}
                 for item in inspected if not item.get('read_error')
@@ -1134,7 +1161,7 @@ class Session:
                     assistant.check(self.c.actor, self.c)
                 # History and each new result already went through the actor's authorised
                 # readers. Recheck the combined evidence before saving and on every display.
-                remaining = 105 - (time.monotonic() - self.started)
+                remaining = self.deadline - time.monotonic()
                 if remaining < 2:
                     raise TimeoutError
                 offer = available if step < 5 and len(self.trace) < 10 else []
@@ -1146,6 +1173,7 @@ class Session:
                 if self.on_delta is not None:
                     step_kwargs['on_delta'] = self.on_delta
                 response = openrouter.chat_step(os.environ['OPENROUTER_MODEL'], messages, offer, **step_kwargs)
+                openrouter.check_deadline()
                 calls = response.get('tool_calls', [])
                 if not calls:
                     assistant.check(self.c.actor, self.c)
@@ -1154,6 +1182,7 @@ class Session:
                     raise ValueError
                 messages.append(response)
                 for call in calls:
+                    openrouter.check_deadline()
                     fn = call['function']
                     name, args = fn['name'], json.loads(fn['arguments'])
                     identity = (name, json.dumps(args, sort_keys=True))
@@ -1166,6 +1195,7 @@ class Session:
                         self.trace.append(name)
                         self.used[identity] = call['id']
                         self._progress(_progress_label(self.c.persona, name, args))
+                        openrouter.check_deadline()
                         try:
                             if name == 'inspect_finance':
                                 return self.open_record(**args)
@@ -1196,6 +1226,7 @@ class Session:
                             output = {'error': 'Invalid parameters or undefined calculation. Check dates and inputs.'}
                         except (ValidationError, Http404, PermissionDenied):
                             output = {'error': 'Source unavailable for this request. Do not infer values.'}
+                    openrouter.check_deadline()
                     messages.append(dict(role='tool', tool_call_id=call['id'], content=_json(output)[:14000]))
                 self._progress('Writing reply')
             raise ValueError
@@ -1236,6 +1267,9 @@ class Session:
         return list(dict.fromkeys(chips))[:3]
 
     def finish(self, answer):
+        openrouter.check_deadline()
+        if OBSERVED_TOOLS.intersection(self.trace) and not self.observations and not self.guards:
+            answer = 'The requested source was unavailable. I could not verify an answer.'
         if not answer:
             raise ValueError
         persona_name = {'tola': 'Tola', 'chidi': 'Chidi', 'ops': 'Ops'}.get(self.c.persona, 'Chidi')
@@ -1264,7 +1298,8 @@ class Session:
                 reply.suggestions = [chip, *reply.suggestions][:3]
         if self.handoff_target and self.handoff_target == _other_agent(self.c):
             reply.next_work = 'assistant:' + self.handoff_target
-        reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace, calculations=self.computations)
+        reply.state.update(dialogue=True, evidence=self.guards, calls=self.trace,
+                           observations=self.observations, calculations=self.computations)
         if reply.state.get('calls'):
             labels = {'workflow': 'Process guide', 'books': 'QuickBooks', 'work': 'My work', 'reports': 'Saved reports', 'records': 'Department',
                       'readiness': 'Report inputs', 'calculate': 'Calculator', 'recall': 'Conversation', 'finance_rules': 'Finance rules',
@@ -1276,6 +1311,7 @@ class Session:
                 reply.title = ' · '.join(used)
         if not _fresh_current(self.c, reply.state):
             raise PermissionDenied
+        openrouter.check_deadline()
         return ('books' if self.primary else 'guidance'), reply
 
 
@@ -1312,11 +1348,16 @@ def respond(turn, seed=None, *, on_progress=None, on_delta=None):
         return session.run(seed)
     except openrouter.IncompleteResponse:
         raise
-    except (ValueError, URLError, OSError, TimeoutError):
+    except (ValueError, URLError, OSError):
+        # A provider inactivity timeout may leave time for verified native data.
+        # Exhausting the shared deadline never authorises late fallback work.
+        if time.monotonic() >= session.deadline:
+            raise TimeoutError('Assistant execution deadline expired') from None
         if seed:
             return 'books', seed
-        if session.primary and _fresh_current(turn.conversation, {'evidence': session.guards}):
-            return 'books', session.primary
+        with openrouter.execution(session.deadline):
+            if session.primary and _fresh_current(turn.conversation, {'evidence': session.guards}):
+                return 'books', session.primary
         fallback_suggestions = (['What do I have left to do?', 'What can I start?']
                                 if turn.conversation.persona == 'tola' else ['Show my work', 'Show my latest reports'])
         return 'guidance', Reply('The writing service didn’t finish this turn. No action was taken. '

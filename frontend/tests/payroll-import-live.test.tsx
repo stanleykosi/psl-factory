@@ -306,6 +306,21 @@ describe('the matching rows', () => {
     expect(screen.queryByText('Name checks')).toBeNull();
   });
 
+  it.each([[403, true], [403, false], [404, true], [404, false]] as const)('never masks a %i with a transient sibling (denial first %s)', async (status, first) => {
+    wrap(<RowsPage caseId={CASE} kind="run" idSegment="402" workSegment="9201" />);
+    await screen.findByText('Name checks');
+    const denied = () => json(status, { code: 'denied', message: 'Unavailable' });
+    const transient = () => status === 403 ? json(503, {}) : Promise.reject(new TypeError('offline'));
+    fetchStub.mockImplementation(async request => {
+      const isDenial = request.url.includes('working-rows');
+      if (isDenial !== first) await new Promise(resolve => setTimeout(resolve, 15));
+      return isDenial ? denied() : transient();
+    });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(screen.queryByText('Ada Example')).toBeNull());
+    expect(screen.queryByLabelText('Match counts')).toBeNull();
+  });
+
   it('discards all loaded pages and checks when a later page denies access', async () => {
     const real = fetchStub.getMockImplementation()!;
     let page = 0;
@@ -398,6 +413,16 @@ describe('the report and the questions (Finance)', () => {
     expect(screen.queryByText(/Staff count|Staff$/)).toBeNull();
     await screen.findByText('Questions to HR');
     expect(urls().some((u) => /working-rows|name-checks|hr-disclosures/.test(u))).toBe(false);
+  });
+
+  it.each([401, 403, 404])('clears costs and questions after a denied write (%i)', async status => {
+    await report();
+    await screen.findByText('Questions to HR');
+    fetchStub.mockImplementation(async () => json(status, { code: 'denied', message: 'Unavailable' }));
+    fireEvent.click(button(status === 404 ? 'Send to HR' : 'Confirm you received this report'));
+    await waitFor(() => expect(screen.queryByText('Total (eligible)')).toBeNull());
+    expect(screen.queryByText('44,100,000.00')).toBeNull();
+    expect(screen.queryByText('Questions to HR')).toBeNull();
   });
 
   it('confirms receipt with exactly one POST of the report revision and says it from the re-read', async () => {

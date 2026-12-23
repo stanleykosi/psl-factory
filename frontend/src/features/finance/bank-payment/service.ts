@@ -1,3 +1,4 @@
+import { expectResponse, positiveId, revision as validRevision } from '@/api/validate';
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
 
@@ -39,6 +40,11 @@ function upload(body: Record<string, string | number | boolean | undefined>, fil
   return data;
 }
 
+function checkedReceipt<T extends { id: number; receipt_id: number; revision: number }>(value: T) {
+  expectResponse(positiveId(value.id) && positiveId(value.receipt_id) && validRevision(value.revision));
+  return value;
+}
+
 /** Preserve decimal strings and the exact selected record. The server checks money and roles. */
 export async function save(path: InvoicePath, invoice: Options, receipt: Detail | null, form: HTMLFormElement, role?: string, file?: File) {
   const stage = availableStage(invoice, receipt);
@@ -53,13 +59,13 @@ export async function save(path: InvoicePath, invoice: Options, receipt: Detail 
       source: invoice.bank_source || text('source'), amount: text('amount'), transaction_ref: text('transaction_ref'),
       received_at: `${text('received_at')}+01:00`, locator: text('locator'), file: file.name,
     };
-    return call(liveApi.POST(base, { params: { path, ...csrfHeader }, body, bodySerializer: () => upload(body, file) }));
+    return call(liveApi.POST(base, { params: { path, ...csrfHeader }, body, bodySerializer: () => upload(body, file) })).then(checkedReceipt);
   }
   if (receipt) {
     const params = { path: { ...path, receipt_id: receipt.id }, ...csrfHeader };
     if (stage === 'supply' && file) {
       const body = { revision, amount: text('amount'), locator: text('locator'), file: file.name, reason: text('reason') };
-      return call(liveApi.POST(`${payment}/reported-amount`, { params, body, bodySerializer: () => upload(body, file) }));
+      return call(liveApi.POST(`${payment}/reported-amount`, { params, body, bodySerializer: () => upload(body, file) })).then(checkedReceipt);
     }
     if (stage === 'verify' && role && receipt.verification_roles.includes(role) && data.has('confirmed') &&
         (!receipt.independent_file_required || file)) {
@@ -68,11 +74,11 @@ export async function save(path: InvoicePath, invoice: Options, receipt: Detail 
         ...(receipt.amount_update_id === null ? {} : { reported_amount_id: receipt.amount_update_id }),
         ...(file ? { locator: text('locator'), file: file.name } : {}),
       };
-      return call(liveApi.POST(`${payment}/verification`, { params, body, bodySerializer: () => upload(body, file) }));
+      return call(liveApi.POST(`${payment}/verification`, { params, body, bodySerializer: () => upload(body, file) })).then(checkedReceipt);
     }
     if (stage === 'allocate' && role && receipt.allocation_roles.includes(role) && data.has('confirmed')) {
       const body = { revision, role, amount: text('amount'), reason: text('reason'), key: crypto.randomUUID() };
-      return call(liveApi.POST(`${payment}/allocations`, { params, body }));
+      return call(liveApi.POST(`${payment}/allocations`, { params, body })).then(checkedReceipt);
     }
   }
   throw new Error('Check the payment fields and required proof before continuing.');

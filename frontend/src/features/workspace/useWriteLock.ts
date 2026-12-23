@@ -3,7 +3,7 @@
 // The locking both write hooks share (useWorkspaceStep for the v7 item, useWorkCommand for the live item):
 // one write at a time, guarded synchronously by a ref so a double click sends once, a `pending` token for the
 // press that is running, and a set of keys that stay locked after an outcome that may or may not have happened.
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 export function useWriteLock() {
   const [pending, setPending] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function useWriteLock() {
 // again. Only pending writes and unresolved holds need to outlive the components.
 
 // An uncertain keyed operation keeps its original idempotency key alongside the hold, even across remounts.
-type Shared = { pending: string | null; locked: ReadonlyMap<string, string | undefined>; unread: object | null };
+type Shared = { pending: string | null; locked: ReadonlyMap<string, string | undefined>; unread: symbol | null };
 const EMPTY: Shared = { pending: null, locked: new Map(), unread: null };
 const states = new Map<string, Shared>();
 const listeners = new Set<() => void>();
@@ -50,9 +50,40 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+// A symbol identifies a particular GET without retaining the work item or its private readbacks.
+const stamps = new WeakMap<object, symbol>();
+export function readStamp(item: object) {
+  let stamp = stamps.get(item);
+  if (!stamp) {
+    stamp = Symbol();
+    stamps.set(item, stamp);
+  }
+  return stamp;
+}
+
+export function shareReadStamp(source: object, target: object) {
+  stamps.set(target, readStamp(source));
+}
+
+export function clearUnreadLocks() {
+  for (const [scope, state] of states) if (state.unread) change(scope, { unread: null });
+}
+
 /** A shared write slot and operation holds. `unread` is the item a failed re-read left unread (null: none). */
-export function useScopedWriteLock(scope: string) {
+export function useScopedWriteLock(scope: string, item?: { revision: number | null }) {
   const { pending, locked, unread } = useSyncExternalStore(subscribe, () => read(scope), () => EMPTY);
+  useEffect(() => {
+    if (!item || pending !== null) return;
+    const current = read(scope);
+    if (current.pending !== null) return;
+    const retained = new Map(current.locked);
+    for (const key of retained.keys()) {
+      const previous = /@(\d+)$/.exec(key);
+      if (previous && item.revision !== null && Number.parseInt(previous[1], 10) < item.revision) retained.delete(key);
+    }
+    const unread = current.unread === readStamp(item) ? current.unread : null;
+    if (retained.size !== current.locked.size || unread !== current.unread) change(scope, { locked: retained, unread });
+  }, [item, pending, scope]);
   const begin = useCallback(
     (token: string, key = token) => {
       const current = read(scope);
@@ -66,7 +97,7 @@ export function useScopedWriteLock(scope: string) {
     change(scope, { pending: null });
   }, [scope]);
   const lock = useCallback((key: string, operation?: string) => change(scope, { locked: new Map(read(scope).locked).set(key, operation) }), [scope]);
-  const setUnread = useCallback((item: object | null) => change(scope, { unread: item }), [scope]);
+  const setUnread = useCallback((item: object | null) => change(scope, { unread: item ? readStamp(item) : null }), [scope]);
   return { pending, locked, unread, begin, end, lock, setUnread };
 }
 

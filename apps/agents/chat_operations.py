@@ -1,4 +1,5 @@
 """Bridge a saved staff turn to a bounded operation, without granting a model command authority."""
+from contextvars import ContextVar
 from copy import deepcopy
 from datetime import timedelta
 import json
@@ -8,6 +9,7 @@ import re
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
+from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
@@ -312,7 +314,12 @@ def _file_scope(conversation, operation, ids, *, freeform=False):
 
 def _last(conversation, before=None):
     recent = conversation.turns.all()
-    if before is not None:
+    if isinstance(before, AssistantTurn):
+        before = (before.created_at, before.pk)
+    if isinstance(before, tuple):
+        at, pk = before
+        recent = recent.filter(Q(created_at__lt=at) | Q(created_at=at, pk__lt=pk))
+    elif before is not None:
         recent = recent.filter(created_at__lt=before)
     return recent.only('pk', 'created_at', 'status', 'operation').order_by('-created_at', '-pk').first()
 
@@ -458,6 +465,8 @@ def _reply_data(turn, reply, name):
     if name not in ('guidance', 'books', 'briefing', 'reports', 'lines') or reply.status == 'Interrupted':
         disclosure = 'restricted'
     operation['disclosure'] = disclosure
+    if (turn.operation or {}).get('effect'):
+        operation['effect'] = turn.operation['effect']
     if reply.work_id:
         operation['work'] = reply.work_id
     data = json.loads(json.dumps(dict(operation=operation, sources=reply.sources), cls=DjangoJSONEncoder, allow_nan=False))
@@ -635,6 +644,7 @@ def reserve(conversation, key, question, files):
         operation['disclosure'] = 'topic'
     else:
         operation['disclosure'] = 'private'
+    operation['effect'] = effect_category(name, state or {}, reviewed)
     if deliberate:
         operation['deliberate'] = True
     if follow_up:
@@ -662,6 +672,67 @@ def reserve(conversation, key, question, files):
     return turn
 
 
+# These categories describe business effects. A network read is still a read.
+READ_ONLY = 'read_only'
+DB_ONLY = 'db_only'
+EXTERNAL_RESERVATION = 'external_reservation'
+EXTERNAL_DISPATCH = 'external_dispatch'
+_boundary = ContextVar('assistant_effect_boundary', default=None)
+
+
+def effect_category(name, state, reviewed):
+    if name in {'books', 'guidance', 'briefing', 'finance_index', 'processes'}:
+        return READ_ONLY
+    if name in {'migration', 'documents'}:
+        return DB_ONLY if reviewed else READ_ONLY
+    if name == 'lines' and reviewed:
+        if state.get('action') == 'email':
+            return EXTERNAL_DISPATCH
+        if state.get('flow') == 'payment' and state.get('action') in ('report', 'amount', 'verify'):
+            return EXTERNAL_RESERVATION
+        if (state.get('action') == 'finance_reading' and reviewed == 'Confirm Finance reading'
+                or reviewed in ('Confirm bid', 'Confirm bid and instructions')):
+            return EXTERNAL_RESERVATION
+        if reviewed in ('Confirm bid reading', 'Confirm draft'):
+            return READ_ONLY
+    if reviewed and (name in {'register', 'ledger_sales'} or name == 'reports' and (
+            state.get('review') == 'approved' or state.get('stage') in {'ledger', 'coverage', 'workbook_offer'})):
+        return EXTERNAL_RESERVATION
+    if name in {'lines', 'accounting', 'register', 'ledger_sales', 'reports', 'usage'}:
+        return DB_ONLY if reviewed else READ_ONLY
+    if name in {'ops', 'stations', 'station_records', 'scenarios', 'contract_terms', 'adjustments',
+                'restatements', 'forecast_publication', 'hr_disclosures', 'allocations', 'performance',
+                'progress', 'budget', 'forecast_actuals'}:
+        return DB_ONLY if reviewed else READ_ONLY
+    raise ValidationError('Unclassified assistant operation.')
+
+
+def begin_effect(category, case_id):
+    """Called only after native confirmation checks, immediately before the effect service."""
+    from adapters import openrouter
+    openrouter.check_deadline()
+    boundary = _boundary.get()
+    if boundary is None:
+        return  # Native callers outside assistant workers retain their own controls.
+    claim, op, expected = boundary
+    if category != expected or not claim.filter(operation=op).update(operation={
+            **op, 'effect': category, 'dispatching': True, 'effect_case': str(case_id),
+            'progress': 'Action started. Checking the outcome.'}):
+        raise PermissionDenied('This operation no longer owns the assistant claim.')
+
+
+def unresolved(op):
+    # Older workers incorrectly fenced non-mutating document previews.
+    return bool(op and op.get('dispatching') and not (
+        op.get('tool') == 'documents' and op.get('files') and not op.get('reviewed')))
+
+
+def reconciliation_required(turn):
+    op = turn.operation or {}
+    return bool(turn.status == 'held' and unresolved(op) or
+                turn.status == 'answered' and not turn.stale and op.get('state', {}).get('uncertain_effect'))
+
+
 def execute(turn, claim):
     """Only the stored route and the original caller's current permission can dispatch a worker tool."""
     from .assistant import check
@@ -671,7 +742,7 @@ def execute(turn, claim):
         raise PermissionDenied
     name = op['tool']
     engine = _tool(name)
-    last = _last(conversation, turn.created_at) if op.get('prior') else None
+    last = _last(conversation, turn) if op.get('prior') else None
     if op.get('prior') and (not last or str(last.pk) != op['prior']):
         return _record(turn, _changed(), name, claim)
     try:
@@ -694,6 +765,7 @@ def execute(turn, claim):
     if not claim.exists():
         return False
     start = _tool('processes').line_request(conversation, turn.question) if name == 'lines' and not last else ''
+    category = effect_category(name, state, reviewed)
     if op.get('deliberate') and name in ('books', 'guidance'):
         from . import chat_dialogue
         # A weak match against the previous topic is not authority to fetch another statement.
@@ -724,18 +796,29 @@ def execute(turn, claim):
                 reply = engine.handle(conversation, prompt, state, str(turn.pk))
                 return _record(turn, reply, name, claim)
     else:
-        # This conditional update and /stop contend for the same turn row.
-        # Once dispatched, only the owning claim may publish the domain receipt.
-        if name not in ('books', 'guidance') and not claim.filter(operation=op).update(
-                operation={**op, 'dispatching': True, 'progress': 'Action started. Checking the outcome.'}):
-            return False
-        reply = engine.handle(conversation, start or prompt, state, str(turn.pk),
-                              hint={'attached': True} if op.get('files') else None)
+        def handle():
+            return engine.handle(conversation, start or prompt, state, str(turn.pk),
+                                 hint={'attached': True} if op.get('files') else None)
+
+        if category == DB_ONLY:
+            with transaction.atomic():
+                if not claim.select_for_update().first():
+                    return False
+                check(conversation.actor, conversation)
+                reply = handle()
+                check(conversation.actor, conversation)
+                return _record(turn, reply or _changed(), name, claim)
+        token = _boundary.set((claim, op, category))
+        try:
+            reply = handle()
+        finally:
+            _boundary.reset(token)
     check(conversation.actor, conversation)
     if not reply:
         reply = _changed()
     if reply.status == 'Interrupted':
-        return claim.update(status='held', answer='', finished_at=timezone.now()) == 1
+        from .assistant import hold
+        return hold(turn, claim, 'interrupted')
     return _record(turn, reply, name, claim)
 
 
@@ -780,7 +863,7 @@ def public_result(turn):
     if turn.stale:
         return None
     op = turn.operation or {}
-    if turn.status == 'held' and op.get('dispatching'):
+    if turn.status == 'held' and unresolved(op):
         return Reply('', title='Check the original action before retrying',
                      status='Outcome uncertain. Reconcile the original action.').display(
                          op['tool'], turn.created_at.isoformat())

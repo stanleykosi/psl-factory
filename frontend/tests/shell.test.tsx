@@ -83,8 +83,7 @@ describe('navigation follows /me', () => {
     expect(links[0].getAttribute('aria-current')).toBe('page');
     expect(links.slice(1).every((a) => !a.hasAttribute('aria-current'))).toBe(true);
     expect(within(topNav()).getByText('PSL FACTORY')).toBeTruthy();
-    // Role words come from role-dashboard (tests/shell-live.test.tsx); here that read has no positions, so the name stands alone.
-    expect(who()).toEqual({ text: 'Ada Okafor', name: 'Ada Okafor', role: null });
+    expect(who()).toEqual({ text: 'Ada Okafor · Finance Lead', name: 'Ada Okafor', role: ' · Finance Lead' });
     expect(screen.getByRole('heading', { level: 1, name: 'My work' })).toBeTruthy();
     expect(screen.getByText('This page is not built yet. It arrives in a later release.')).toBeTruthy();
     expect(fetchStub).toHaveBeenCalledTimes(1);
@@ -97,7 +96,7 @@ describe('navigation follows /me', () => {
     await loaded();
     expect(within(topNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['My work', 'Projects', 'Assistant']);
     expect(topNav().querySelector('[aria-current]')).toBeNull();
-    expect(who()).toEqual({ text: 'Tunde Bello', name: 'Tunde Bello', role: null });
+    expect(who()).toEqual({ text: 'Tunde Bello · PM', name: 'Tunde Bello', role: ' · PM' });
     const main = screen.getByRole('main');
     expect(within(main).getByText('This section isn’t open to your role.')).toBeTruthy();
     expect(within(main).getByRole('link').getAttribute('href')).toBe('/my-work');
@@ -166,7 +165,7 @@ describe('navigation follows /me', () => {
     expect(screen.queryByRole('button', { name: 'Start work' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'More ways to start' })).toBeNull();
     // The alert bell (F-15) is in both bars: top bar (bell, then the account menu on the name), then the phone bar's Menu and bell.
-    expect(screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Alerts', 'Account menu: Folake Bello', 'Menu', 'Alerts']);
+    expect(screen.queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Alerts', 'Account menu: Folake Bello · CEO', 'Menu', 'Alerts']);
   });
 
   it('finance_lead has Sign out as the only account item, after the destinations, and no Notifications entry', async () => {

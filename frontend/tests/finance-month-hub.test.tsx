@@ -371,6 +371,7 @@ it('shows each input’s own needs panel when two inputs need the person, and th
   expect(within(ppe).getByText(/Fixed asset schedule · what Chidi needs/)).toBeTruthy();
   expect(within(sched).getByText(/Schedules · what Chidi needs/)).toBeTruthy();
   expect(within(screen.getByRole('article', { name: 'Schedules' })).getByText('Confirm the mapping · see below')).toBeTruthy();
+  fireEvent.click(screen.getByText('See the 0 accounts Chidi mapped'));
   fireEvent.click(within(sched.closest('.mh-split') as HTMLElement).getByRole('button', { name: 'Confirm the account mapping' }));
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
   expect(new URL((fetcher.mock.calls[0] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');
@@ -388,4 +389,30 @@ it('says when the forecast starts beside its one button, and offers none while i
   const later = screen.getByRole('article', { name: 'Cash forecast' });
   expect(within(later).getByText(/can start on 1 January 2027/)).toBeTruthy();
   expect(within(later).queryAllByRole('button').length + within(later).queryAllByRole('link').length).toBe(0);
+});
+
+it('requires another review after polling changes the fingerprint and loads every imported account', async () => {
+  const value = hub();
+  const schedules = value.inputs[2];
+  const mapping = { mapping_id: 7, source_version: 1, review_fingerprint: 'a'.repeat(64), total: 61, unmapped: 0, rows: [] };
+  schedules.needs = { title: 'Review', text: 'Check the mapping', choices: [], upload: null, where: null, items: [], stations: [], mapping };
+  schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: null, enabled: true, why: null, report: null };
+  const fetcher = vi.fn(async (request: Request) => {
+    const offset = Number(new URL(request.url).searchParams.get('after_row'));
+    return reply({ id: 7, period: '2026-11', has_more_rows: offset === 0,
+      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'Account ' + (i + offset + 1), report_line: 'Sales' })) });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const view = render(<MonthHub {...props(value)} />);
+  const confirm = () => screen.getByRole('button', { name: 'Confirm the account mapping' }) as HTMLButtonElement;
+  expect(confirm().disabled).toBe(true);
+  fireEvent.click(screen.getByText('See the 61 accounts Chidi mapped'));
+  await screen.findByText('Account 61');
+  expect(confirm().disabled).toBe(false);
+  mapping.review_fingerprint = 'b'.repeat(64);
+  view.rerender(<MonthHub {...props(value)} />);
+  expect(screen.queryByText('Account 61')).toBeNull();
+  expect(confirm().disabled).toBe(true);
+  fireEvent.click(confirm());
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

@@ -36,7 +36,7 @@ const me = (patch: Partial<Me> = {}): Me => ({
   positions: [],
   ...patch,
 });
-const position = (name: string) => ({ role: 'pmo-lead', mode: 'lead', name, area: name, focus: 'x', workspace: `${name} workspace`, team: null, invite_url: null, manage_url: null });
+const position = (name: string): Me['positions'][number] => ({ role: 'pmo-lead', mode: 'lead', name, area: name, focus: 'x', workspace: `${name} workspace`, team: null, invite_url: null, manage_url: null });
 const dashboard = (positions: unknown[]) => ({ positions, actions: [], decisions: [], team_decisions: [], limited: false, workspace_decisions: [], approval_desks: [], has_teams: false, page: 1, has_next: false, as_of: '2026-11-23T09:00:00Z' });
 const SESSION = { csrf_token: 'session-token', signed_in: false, next_url: '/' };
 
@@ -76,7 +76,7 @@ describe('private assistant state across tabs', () => {
     updated_at: '2026-11-26T09:00:00Z', last_status: null, can_rename: true, archived: false,
   });
   function prepare(scope: string, title: string) {
-    routes['/api/v1/me'] = () => json(200, me({ viewer_scope: scope }));
+    routes['/api/v1/me'] = () => json(200, me({ viewer_scope: scope, authorization_revision: 'initial', positions: [position('Finance Lead')] }));
     routes[route] = () => json(200, { items: [row(title)], as_of: row(title).updated_at, next_before: null });
     routes[thread] = () => json(200, { ...row(title), messages: [], available_sources: [], question_options: [] });
   }
@@ -115,16 +115,28 @@ describe('private assistant state across tabs', () => {
     expect(screen.queryByText('First private conversation')).toBeNull();
   });
 
+  it('clears the prior role and its comparisons even if the server revision is unchanged', async () => {
+    const input = await writeDraft();
+    sessionStorage.setItem('psl.finance.hub.previous', 'private');
+    routes['/api/v1/me'] = () => json(200, me({ viewer_scope: 'A', authorization_revision: 'initial', positions: [] }));
+    resume();
+    await waitFor(() => expect(input.isConnected).toBe(false));
+    expect(sessionStorage.getItem('psl.finance.hub.previous')).toBeNull();
+    expect(roleSpan()).toBeNull();
+  });
+
   it('remounts protected data on a role revision with the same session and display name', async () => {
     routes['/api/v1/role-dashboard'] = () => json(200, dashboard([position('Finance Lead')]));
     const input = await writeDraft();
     await waitFor(() => expect(roleSpan()?.textContent).toContain('Finance Lead'));
+    sessionStorage.setItem('psl.finance.hub.previous', 'private');
     routes['/api/v1/me'] = () => json(200, me({ viewer_scope: 'A', authorization_revision: 'revoked' }));
     routes['/api/v1/role-dashboard'] = () => json(200, dashboard([]));
     resume();
     await waitFor(() => expect(input.isConnected).toBe(false));
     expect(screen.queryByDisplayValue('Unsaved personal draft')).toBeNull();
-    await waitFor(() => expect(calls('/api/v1/role-dashboard')).toHaveLength(2));
+    expect(calls('/api/v1/role-dashboard')).toHaveLength(0);
+    expect(sessionStorage.getItem('psl.finance.hub.previous')).toBeNull();
     expect(roleSpan()).toBeNull();
   });
 
@@ -220,9 +232,9 @@ describe('every frame page asks hasDestination', () => {
   });
 });
 
-describe('role words from role-dashboard', () => {
+describe('role words from /me', () => {
   it('unique names in first-seen order show in the top bar and the phone menu', async () => {
-    routes['/api/v1/role-dashboard'] = () => json(200, dashboard([position('PMO Lead'), position('PMO Lead'), position('Finance Lead')]));
+    routes['/api/v1/me'] = () => json(200, me({ positions: [position('PMO Lead'), position('PMO Lead'), position('Finance Lead')] }));
     renderShell();
     await ready();
     await waitFor(() => expect(roleSpan()).not.toBeNull());
@@ -242,7 +254,7 @@ describe('role words from role-dashboard', () => {
     routes['/api/v1/role-dashboard'] = handler;
     renderShell();
     await ready();
-    await waitFor(() => expect(calls('/api/v1/role-dashboard')).toHaveLength(1));
+    expect(calls('/api/v1/role-dashboard')).toHaveLength(0);
     await act(async () => undefined);
     expect(whoText()).toBe('Kemi Adebayo');
     expect(roleSpan()).toBeNull();
@@ -252,21 +264,11 @@ describe('role words from role-dashboard', () => {
     expect(document.body.textContent).not.toMatch(/ · /);
   });
 
-  it('the frame renders while role-dashboard is still pending, and the words arrive after', async () => {
-    let release!: (r: Response) => void;
-    routes['/api/v1/role-dashboard'] = () => new Promise<Response>((resolve) => (release = resolve));
-    renderShell();
-    await ready();
-    expect(whoText()).toBe('Kemi Adebayo');
-    await act(async () => release(json(200, dashboard([position('PMO Lead')]))));
-    await waitFor(() => expect(whoText()).toBe('Kemi Adebayo · PMO Lead'));
-  });
-
-  it('reads role-dashboard once per page load', async () => {
+  it('uses the verified viewer without fetching another dashboard', async () => {
     renderShell();
     await ready();
     await act(async () => undefined);
-    expect(calls('/api/v1/role-dashboard')).toHaveLength(1);
+    expect(calls('/api/v1/role-dashboard')).toHaveLength(0);
     expect(calls('/api/v1/me')).toHaveLength(1);
   });
 });

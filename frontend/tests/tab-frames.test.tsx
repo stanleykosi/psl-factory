@@ -150,7 +150,7 @@ describe('RFP frame while the next item of the same RFP loads', () => {
   );
   const rfpNav = () => screen.queryByRole('navigation', { name: 'RFP' });
 
-  it('draws the remembered frame with a skeleton under it, then the fresh read; a failed read removes it', async () => {
+  it('hides the previous RFP while the next item loads and after access is denied', async () => {
     pathname.value = '/work/W-3501';
     let next: ((r: Response) => void) | undefined;
     answer = (url) => (url.pathname === '/api/v1/work/W-3501' ? json(200, submission('W-3501')) : new Promise<Response>((r) => (next = r)));
@@ -159,14 +159,15 @@ describe('RFP frame while the next item of the same RFP loads', () => {
 
     view.rerender(tree('W-3499'));
     await waitFor(() => expect(next).toBeDefined());
-    expect(rfpNav()).toBeTruthy();
+    expect(rfpNav()).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.getByRole('status')).toBeTruthy();
     next!(json(404, { code: 'not_found', message: 'gone' }));
-    await waitFor(() => expect(rfpNav()).toBeNull());
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('You can’t open this work item');
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('You can’t open this work item');
+    expect(rfpNav()).toBeNull();
   });
 
-  it('the fresh read replaces the remembered frame', async () => {
+  it('shows the RFP frame only after the next item is authorized', async () => {
     pathname.value = '/work/W-3501';
     let next: ((r: Response) => void) | undefined;
     answer = (url) => (url.pathname === '/api/v1/work/W-3501' ? json(200, submission('W-3501')) : new Promise<Response>((r) => (next = r)));
@@ -174,12 +175,13 @@ describe('RFP frame while the next item of the same RFP loads', () => {
     await waitFor(() => expect(rfpNav()).toBeTruthy());
     view.rerender(tree('W-3499'));
     await waitFor(() => expect(next).toBeDefined());
+    expect(rfpNav()).toBeNull();
     next!(json(200, submission('W-3499')));
     await waitFor(() => expect(document.querySelector('.shell-loading')).toBeNull());
     expect(rfpNav()).toBeTruthy();
   });
 
-  it('an item the remembered RFP does not list never gets its frame', async () => {
+  it('an item the previous RFP does not list never gets its frame', async () => {
     pathname.value = '/work/W-3501';
     answer = (url) => (url.pathname === '/api/v1/work/W-3501' ? json(200, submission('W-3501')) : never());
     const view = render(tree('W-3501'));

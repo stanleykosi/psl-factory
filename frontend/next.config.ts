@@ -24,7 +24,7 @@ const securityHeaders = [
   { key: 'Referrer-Policy', value: 'same-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
-  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
+  // HTML receives the nonce-bearing policy in src/proxy.ts. Avoid a second policy blocking hydration.
 ];
 
 const nextConfig: NextConfig = {
@@ -32,7 +32,12 @@ const nextConfig: NextConfig = {
   // 127.0.0.1 never hydrates and stays on "Loading…". Loopback only; no effect on `next build`.
   allowedDevOrigins: ['127.0.0.1'],
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      { source: '/api/:path*', headers: [
+        { key: 'Content-Security-Policy', value: "default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" },
+      ] },
+    ];
   },
   async rewrites() {
     const beforeFiles = [{ source: '/api/v1/:path*', destination: `${apiOrigin}/api/v1/:path*` }];

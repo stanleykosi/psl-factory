@@ -119,8 +119,9 @@ export function partsOf(r: Readback) {
 const SCALE = 8;
 /** A plain decimal string as whole units of 10^-8, or null when it is empty or not a number (an unknown figure, never 0). */
 export function units(value: string | null | undefined): bigint | null {
-  const text = (value ?? '').replace(/,/g, '').trim();
-  if (!/^-?\d+(\.\d{1,8})?$/.test(text)) return null;
+  const raw = (value ?? '').trim();
+  if (!/^-?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,8})?|\.\d{1,8})$/.test(raw)) return null;
+  const text = raw.replaceAll(',', '');
   const [whole, frac = ''] = text.replace('-', '').split('.');
   const n = BigInt(whole + frac.padEnd(SCALE, '0'));
   return text.startsWith('-') ? -n : n;
@@ -133,7 +134,17 @@ export function plain(n: bigint): string {
 }
 /** The sum of the known amounts; null as soon as any amount is unknown. */
 export function sumOf(values: (string | null | undefined)[]): string | null {
-  const parts = values.map(units);
-  return values.length === 0 || parts.some((p) => p === null) ? null : plain((parts as bigint[]).reduce((a, b) => a + b, 0n));
+  if (!values.length) return null;
+  let total = 0n;
+  for (const value of values) {
+    const part = units(value);
+    if (part === null) return null;
+    total += part;
+  }
+  return plain(total);
 }
-export const minus = (a: string | null, b: string | null): string | null => (a === null || b === null ? null : plain((units(a) as bigint) - (units(b) as bigint)));
+export function minus(a: string | null, b: string | null): string | null {
+  const left = units(a);
+  const right = units(b);
+  return left === null || right === null ? null : plain(left - right);
+}
