@@ -23,8 +23,12 @@ GAP_KINDS = ('accounts', 'units')
 
 
 def gap_listed(row):
-    """Whether approving this version would sign it with gaps."""
-    return row.kind in GAP_KINDS and bool(row.result.get('not_in'))
+    """Whether approving this version would sign it with gaps: it lists some, and the figures it must have are there (from a read
+    of the books, or supplied files for the expenses and, for the accounts, the balances)."""
+    if row.kind not in GAP_KINDS or not row.result.get('not_in'):
+        return False
+    core = ('costs', 'position') if row.kind == 'accounts' else ('costs',)
+    return bool(row.result.get('ledger_sources')) or set(core) <= set(row.result.get('input_ids', ()))
 
 
 def provisional(row):
@@ -32,7 +36,7 @@ def provisional(row):
     return any(a.action == 'approved' and a.payload.get('provisional') for a in row.actions.all())
 
 
-def approval_hold(row, missing, checks, *, other_gaps=False, books_moved=False):
+def approval_hold(row, missing, checks, *, other_gaps=False):
     """None when this version may be approved, else the plain reason it may not."""
     listed = row.result.get('not_in') or []
     failed = [c for c in checks if not c['passed']]
@@ -42,8 +46,6 @@ def approval_hold(row, missing, checks, *, other_gaps=False, books_moved=False):
         missing = [f for f in missing if not (f['amount'] is None and f['gap'].startswith(WAITING))]
         problems = set(row.result.get('problems') or ())
         failed = [c for c in failed if c['difference'] is not None or c['label'] in problems]
-        if books_moved:
-            return 'This report can’t be approved yet because the books changed after it was prepared. Make an updated version.'
     elif other_gaps and row.kind in GAP_KINDS:
         # The other report's listed gap stops a comparison being run; that says nothing against this complete report.
         failed = [c for c in failed if not (c['difference'] is None and c.get('across'))]
@@ -195,9 +197,8 @@ def read(actor,row,*,rows=None):
     # A current Finance Lead can sign off their own work. Submission and
     # approval remain distinct decisions on the exact same checked version.
     reviewer = revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
-    from .report_gaps import books_changed
-    hold = approval_hold(row,missing,checks,other_gaps=other_gaps,
-                         books_moved=state!='approved' and gap_listed(row) and books_changed(row))
+    # A later read of the books with other figures already makes a version stale (generation.outdated), which refuses approval.
+    hold = approval_hold(row,missing,checks,other_gaps=other_gaps)
     checks = [{k:v for k,v in c.items() if k!='across'} for c in checks]
     actions = []
     if current and state=='draft' and (editor or reviewer) and not stale:

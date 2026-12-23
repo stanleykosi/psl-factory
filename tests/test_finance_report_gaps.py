@@ -14,10 +14,11 @@ from apps.finance import books_rules, intuit_connection as oauth, ledger_layout,
 from apps.finance.report_books import Book
 from apps.finance.report_models import (ReportEdition, ReportInput, ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource,
                                        ReportPreparation)
-from apps.identity.team_models import StaffMembership
+from apps.identity import staff, teams
 
 from . import test_finance_generation as fixtures
 from . import test_intuit_connection as grants
+from .helpers import rev
 from .test_finance_report_ledger import LedgerReportCase, account
 
 PERIOD = '2026-01'
@@ -251,7 +252,7 @@ class AccountsFromBooks(GapCase):
         self.read_books()
         row = self.draft('accounts')
         saved = ReportEdition.objects.get(pk=row['id'])
-        self.assertIsNone(reports.approval_hold(saved, row['figures'][:0], saved.result['checks']))
+        self.assertIsNone(reports.approval_hold(saved, [], saved.result['checks']))
         wrong = dict(label='January 2026 earned sales less ledger', difference='5.00', passed=False)
         self.assertIn('1 check does not agree', reports.approval_hold(saved, [], [wrong]))
         # records that are in but wrong are not gaps; a figure waiting for evidence is not one either
@@ -264,32 +265,31 @@ class AccountsFromBooks(GapCase):
         data['accounts'][-1]['closing'] = data['accounts'][-1]['monthly'][0] = '31.00'
         self.read_books(data)
         refused = self.act(row, 'approved')
-        self.assertEqual(refused.status_code, 422, refused.content[:300])
-        self.assertIn('the books changed', refused.content.decode())
+        self.assertEqual(refused.status_code, 409, refused.content[:300])
+        self.assertIn('The source records changed', refused.content.decode())
 
-    def test_a_complete_report_is_not_provisional_and_an_old_approval_reads_as_before(self):
-        self.read_books()
-        saved = ReportEdition.objects.get(pk=self.draft('accounts')['id'])
-        saved.result = dict(saved.result, not_in=[])
-        self.assertFalse(reports.gap_listed(saved))
-        self.assertIsNotNone(reports.approval_hold(saved, [dict(amount=None, gap='Not in yet · waiting for the approved budget')], []))
+    def test_only_these_two_reports_with_their_figures_can_be_provisional(self):
+        listed = [{'key': 'x', 'what': 'x', 'who': 'x'}]
         for kind in ('receivables', 'forecast'):
-            other = ReportEdition(kind=kind, result=dict(not_in=[{'key': 'x', 'what': 'x', 'who': 'x'}]))
-            self.assertFalse(reports.gap_listed(other))
-        with patch.object(report_gaps, 'lines_in', return_value=['ppe', 'schedules']):
-            row = self.generate_complete()
-        self.assertNotIn('provisional', row)
-        self.assertNotIn('approve_as', row)
+            self.assertFalse(reports.gap_listed(ReportEdition(kind=kind, result=dict(not_in=listed, ledger_sources={'costs': {}}))))
+        self.assertFalse(reports.gap_listed(ReportEdition(kind='accounts', result=dict(not_in=listed, input_ids={'sales': 1}))))
+        self.assertTrue(reports.gap_listed(ReportEdition(kind='units', result=dict(not_in=listed, input_ids={'costs': 1}))))
+        complete = ReportEdition(kind='accounts', result=dict(not_in=[], input_ids={'costs': 1, 'position': 2}))
+        self.assertIsNotNone(reports.approval_hold(complete, [dict(amount=None, gap='Not in yet · waiting for the approved budget')], []))
 
-    def generate_complete(self):
+    def test_a_complete_report_is_approved_as_before_and_never_called_provisional(self):
         self.finances()
         self.client.force_login(self.member)
         with patch.object(report_gaps, 'lines_in', return_value=['ppe', 'schedules']):
             report = self.generate('accounts')
-        self.assertEqual(report['not_in'], [], report['not_in'])
-        approved = self.review(report)
-        self.assertEqual(approved['state'], 'approved')
-        return approved
+            self.assertEqual(report['not_in'], [])
+            approved = self.review(report)
+            self.assertEqual(approved['state'], 'approved')
+            self.client.force_login(self.lead)
+            row = self.client.get(f"{self.base}/edition/{report['id']}").json()
+        self.assertNotIn('provisional', row)
+        self.assertNotIn('approve_as', row)
+        self.assertNotIn('provisional', ReportEdition.objects.get(pk=row['id']).actions.get(action='approved').payload)
 
     def test_an_updated_version_keeps_the_provisional_one_as_it_was_signed(self):
         self.read_books()
@@ -337,19 +337,17 @@ class AccountsFromBooks(GapCase):
         member = self.card('accounts', self.member)
         self.assertEqual((member['state_label'], member['action'], member['pin']), ('Can go ahead', None, None))
         self.assertEqual(self.press('accounts', pin, self.member).status_code, 403)
-        for role in ('pm', 'hr'):
+        for role in ('pmo-lead', 'hr'):
             user = self.invite(role)
             self.client.force_login(user)
             self.assertEqual(self.post(f'{self.base}/month/{PERIOD}/draft/accounts', pin=pin).status_code, 404, role)
         self.assertFalse(ReportInput.objects.exists())
 
     def invite(self, role):
-        from django.contrib.auth import get_user_model
-        user = get_user_model().objects.create_user(f'gap-{role}')
-        lead = StaffMembership.objects.filter(user=self.lead).first()
-        StaffMembership.objects.create(case=lead.case, user=user, role=role, mode='standalone', active=True, display_name=role,
-                                       invited_by=self.admin)
-        return user
+        team = teams.create_team(self.admin, self.case.pk, role, f'Made-up {role} team')
+        _, token = staff.invite_person(self.admin, self.case.pk, f'gap-{role}', f'Made-up {role}', f'gap-{role}@example.test',
+                                       rev(self.case), role=role, mode='lead', team_id=team.pk)
+        return staff.accept(token, 'SyntheticTestFinanceAccount-23!')
 
 
 class UnitsFromBooks(GapCase):

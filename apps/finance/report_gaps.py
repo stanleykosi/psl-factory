@@ -12,7 +12,7 @@ from django.db import transaction
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_inputs as inputs
-from .report_models import ReportEdition, ReportLedgerReading, ReportLedgerSource, ReportPreparation
+from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
 RULES = 'listed-gaps/v1'
@@ -137,16 +137,6 @@ def arrived(case, row):
         if setup_split(case, [row.period]):
             have.add('split')
     return [key for key in waiting if key in have]
-
-
-def books_changed(row):
-    """Whether a later read of the month shows other accounts than the read this version took its books figures from."""
-    used = ReportLedgerSource.objects.filter(batch_id__in=row.result.get('input_ids', {}).values()).select_related('reading')
-    for source in used:
-        latest = ReportLedgerReading.objects.filter(case_id=row.case_id, period=row.period, lane=source.reading.lane).order_by('-pk').first()
-        if latest and latest.payload.get('accounts') != source.reading.payload.get('accounts'):
-            return True
-    return False
 
 
 def split_mark(case, period):

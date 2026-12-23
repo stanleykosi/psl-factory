@@ -60,7 +60,7 @@ class HubTests(TestCase):
         return self.client.post(f'{self.base}/hub/{tail}', {}, content_type='application/json')
 
     def test_the_setting_is_a_typed_versioned_proposal(self):
-        self.assertEqual((month_hub.SETTING['protocol'], month_hub.SETTING['status']), ('finance-month-hub/v1', 'engineering_proposal'))
+        self.assertEqual((month_hub.SETTING['protocol'], month_hub.SETTING['status']), ('finance-month-hub/v2', 'engineering_proposal'))
         month_hub.validate(month_hub.SCHEMA, month_hub.SETTING)
         with self.assertRaises(ValidationError):
             month_hub.validate(month_hub.SCHEMA, {**month_hub.SETTING, 'needs': {'accounts': ['payments']}})
@@ -79,8 +79,9 @@ class HubTests(TestCase):
         payroll = item(hub, 'payroll')
         self.assertEqual((payroll['state_label'], payroll['action']['label']), ('Waiting on HR', 'Remind HR'))
         accounts = item(hub, 'accounts')
-        self.assertEqual((accounts['state_label'], accounts['progress']), ('Waiting on inputs', {'ready': 0, 'total': 3}))
-        self.assertIn('fixed asset schedule', accounts['text'])
+        # 23 Dec 2026: the accounts wait for the ledger checks only; the fixed asset schedule and the schedules are listed as not in
+        self.assertEqual((accounts['state_label'], accounts['progress']), ('Waiting on inputs', {'ready': 0, 'total': 1}))
+        self.assertIn('ledger checks', accounts['text'])
         self.assertEqual(item(hub, 'receivables')['state_label'], 'Ready to start')
         self.assertEqual(hub['ready'], {'inputs': 0, 'reports': 0})
         self.assertEqual(hub['headline'], {'tone': 'danger', 'label': '2 inputs missing'})
@@ -129,7 +130,7 @@ class HubTests(TestCase):
         self.assertIsNotNone(ppe['finished']['at'])
         self.assertIn('Prepared by', ppe['text'])
         self.assertEqual(ppe['finished']['by'], f['reviewer'].get_full_name() or f['reviewer'].username)
-        self.assertEqual(item(hub, 'accounts')['progress'], {'ready': 1, 'total': 3})
+        self.assertEqual(item(hub, 'accounts')['progress'], {'ready': 0, 'total': 1})   # the ledger checks are still to do
         self.assertEqual(hub['ready']['inputs'], 1)
 
     def test_remind_hr_sends_one_alert_to_the_hr_people(self):

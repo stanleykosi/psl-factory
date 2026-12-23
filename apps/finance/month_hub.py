@@ -75,8 +75,8 @@ SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
 PREPARE_WORDS = {'schedules': 'Draft the mapping'}   # 18 Dec 2026: Chidi drafts the schedules' records from the books; the ledger's start makes its own
 CONFIRM_WORDS = 'Confirm the account mapping'
 WHY = {'ledger': 'The ledger checks are the books the reports are built from.',
-       'ppe': 'Without the register the accounts would carry a guess for depreciation. Chidi does not guess.',
-       'schedules': 'The schedules (loans, tax, bank) back the balances in the accounts.',
+       'ppe': 'Until the register is in, the accounts use the depreciation QuickBooks has recorded and say so. Chidi does not guess.',
+       'schedules': 'The schedules (loans, tax, bank) back the balances. Until they are in, balances come straight from the books.',
        'payroll': 'Payroll holds pay by person, so only HR starts it and only admitted readers see rows.'}
 STATES = {'ready': 'positive', 'needs_you': 'danger', 'attention': 'warning', 'waiting_hr': 'info', 'with_other': 'info', 'in_progress': 'info',
           'not_started': 'neutral', 'waiting_inputs': 'neutral', 'ready_to_start': 'info', 'ready_to_review': 'info', 'stopped': 'neutral',
@@ -683,6 +683,7 @@ def _go_ahead(actor, case, period, key, item, ready):
     if text:
         _set(item, 'waiting_inputs', text=f'Needs {" and ".join(text)}.')
         item['holds'] = held
+        item['progress'] = {'ready': len(SETTING['needs'][key]) - len(held), 'total': len(SETTING['needs'][key])}
         if lead and not found:
             current = report_ledger.inspect_current(actor, case, period, key)
             if current:
