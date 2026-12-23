@@ -80,8 +80,10 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   if (!data) return <Loading>Finding records for this period…</Loading>;
   const corrects=data.corrects;
   if (corrects && corrects!==String(prior)) return <Callout kind="warning">The approved version changed. Reopen the report.</Callout>;
-  const ready = data.inputs.filter(item=>item.status==='received').length;
-  const missing = data.inputs.filter(item=>item.status!=='received');
+  // The books' own totals are used by the report's one press; they are not a file anyone adds here.
+  const listed = data.inputs.filter(item=>item.source!=='posted');
+  const ready = listed.filter(item=>item.status==='received').length;
+  const missing = listed.filter(item=>item.status!=='received');
   const first = missing.find(item=>item.source===job?.priority[0]) ?? missing[0];
   const automatic = watch && !['failed','returned','idle'].includes(job?.state??'');
   const busy = job?.state==='running' || job?.state==='queued';
@@ -138,7 +140,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       </div>
     </Panel>
     <div className="fr-head">
-      <div className="fr-head__main"><p>Records for {period}</p><h3 className="fr-sub">{ready} of {data.inputs.length} sources ready</h3></div>
+      <div className="fr-head__main"><p>Records for {period}</p><h3 className="fr-sub">{ready} of {listed.length} sources ready</h3></div>
       <div className="fr-actions">
         {!!prior && <Button kind="secondary" disabled={working} onClick={()=>open(prior)}>View latest report</Button>}
         {draftButton}
@@ -155,7 +157,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       corrects={corrects} refresh={()=>request(true)} saved={refresh} />}
     {register && <InvoiceRegister key={scope+period} scope={scope} period={period}
       disabled={working || submitted || !!file} saved={refresh} />}
-    <Table caption="Records this report is built from" rows={data.inputs} rowKey={s=>s.source} empty="No records are listed for this period."
+    <Table caption="Records this report is built from" rows={listed} rowKey={s=>s.source} empty="No records are listed for this period."
       rowState={s=>source?.source===s.source ? 'current' : undefined}
       columns={[
         {key:'source',header:'Record',cell:s=><strong>{s.title}</strong>},

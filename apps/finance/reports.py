@@ -15,6 +15,50 @@ from apps.documents.contracts import digest
 from .report_calculations import TITLES, WORKBOOK_RULES, calculate, money, period_start
 from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
+from .report_gaps import WAITING
+
+# A report that lists what is not in yet may be approved, as provisional (design engineer, 23 Dec 2026). Only the missing inputs are
+# waived, and only for these two reports: receivables and the cash forecast keep the complete rule. The rule lives here.
+GAP_KINDS = ('accounts', 'units')
+
+
+def gap_listed(row):
+    """Whether approving this version would sign it with gaps: it lists some, and the figures it must have are there (from a read
+    of the books, or supplied files for the expenses and, for the accounts, the balances)."""
+    if row.kind not in GAP_KINDS or not row.result.get('not_in'):
+        return False
+    core = ('costs', 'position') if row.kind == 'accounts' else ('costs',)
+    return bool(row.result.get('ledger_sources')) or set(core) <= set(row.result.get('input_ids', ()))
+
+
+def provisional(row):
+    """Whether this version was approved with gaps. An approval made before this rule carries no mark and reads as it did."""
+    return any(a.action == 'approved' and a.payload.get('provisional') for a in row.actions.all())
+
+
+def approval_hold(row, missing, checks, *, other_gaps=False):
+    """None when this version may be approved, else the plain reason it may not."""
+    listed = row.result.get('not_in') or []
+    failed = [c for c in checks if not c['passed']]
+    if gap_listed(row):
+        # A figure or a check that waits for a listed input is a gap. A figure that needs evidence, figures that disagree and
+        # records that are in but wrong still hold.
+        missing = [f for f in missing if not (f['amount'] is None and f['gap'].startswith(WAITING))]
+        problems = set(row.result.get('problems') or ())
+        failed = [c for c in failed if c['difference'] is not None or c['label'] in problems]
+    elif other_gaps and row.kind in GAP_KINDS:
+        # The other report's listed gap stops a comparison being run; that says nothing against this complete report.
+        failed = [c for c in failed if not (c['difference'] is None and c.get('across'))]
+    if missing:
+        absent = [f for f in missing if f['amount'] is None]
+        what = '; '.join(f"{item['what']} ({item['who']} supplies it)" for item in listed) if absent and not gap_listed(row) else ''
+        return ('This report can’t be approved yet because some figures are not in. '
+                + (f'Still missing: {what}.' if what else
+                   f'{len(missing)} figure{"s need" if len(missing) != 1 else " needs"} a record or supporting evidence.'))
+    if failed:
+        return (f'This report can’t be approved yet because {len(failed)} check{"s do" if len(failed) != 1 else " does"} '
+                'not agree. Return it and correct the records.')
+    return None
 
 
 def correction_target(actor, case, period, kind, expected, *, editing=False):
@@ -63,7 +107,8 @@ def inbox(actor):
 
 def heading(row):
     return dict(id=row.pk,kind=row.kind,period=row.period,version=row.version,name=row.name,
-                state=status(row),created=row.created_at.isoformat(),sha256=row.sha256)
+                state=status(row),created=row.created_at.isoformat(),sha256=row.sha256,
+                **({'provisional':True} if provisional(row) else {}))
 
 
 def number(row,key):
@@ -93,7 +138,7 @@ def _cross_checks(rows):
             components = [other,number(rows['accounts'],'finance_cost'),number(rows['accounts'],'impairment')]
             other = sum(components) if None not in components else None
         delta = sum(values)-sign*other if None not in values and other is not None else None
-        result.append(dict(label=label,difference=money(delta),passed=delta == 0,
+        result.append(dict(label=label,difference=money(delta),passed=delta == 0,across=True,
                            action='Review both workbooks. Matching profit does not resolve differences in sales or costs.'))
     return result
 
@@ -111,6 +156,7 @@ def read(actor,row,*,rows=None):
     checks = list(row.result['checks'])
     if current and relevant:
         checks.extend(cross_checks(rows))
+    other_gaps = relevant and any(gap_listed(other) for kind,other in rows.items() if kind in GAP_KINDS and other.pk!=row.pk)
     entries = []
     if relevant and current:
         entries = list(revenue.period_entries(row.case,row.period).order_by('pk')[:1001])
@@ -151,18 +197,23 @@ def read(actor,row,*,rows=None):
     # A current Finance Lead can sign off their own work. Submission and
     # approval remain distinct decisions on the exact same checked version.
     reviewer = revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
+    # A later read of the books with other figures already makes a version stale (generation.outdated), which refuses approval.
+    hold = approval_hold(row,missing,checks,other_gaps=other_gaps)
+    checks = [{k:v for k,v in c.items() if k!='across'} for c in checks]
     actions = []
     if current and state=='draft' and (editor or reviewer) and not stale:
         actions = ['support','submitted']
     elif current and state=='submitted' and reviewer:
         actions = ['returned']
-        if not stale and not missing and all(c['passed'] for c in checks):
+        if not stale and not hold:
             actions.append('approved')
     elif current and state=='submitted' and editor:
         actions = ['returned']
     return dict(**heading(row),case_id=str(row.case_id),current=current,stale=stale,
                 figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
                 pending=len(missing),allowed=actions,pin=pin,
+                not_in=row.result.get('not_in',[]),hold=hold or '',
+                **({'approve_as':'provisional'} if gap_listed(row) and state!='approved' else {}),
                 history=[dict(action=a.action,note=a.reason,at=a.created_at.isoformat(),
                               key=a.payload.get('key',''),actor=a.actor_id) for a in events])
 
@@ -213,6 +264,10 @@ def act(actor,case_id,edition_id,body):
     if view['stale'] and action in ('submitted','approved','support'):
         raise ValidationError('STALE_VERSION: The source records changed. Reopen the current report and check the figures.')
     if action not in view['allowed']:
+        # A reviewer who may return this version may also approve it, once it has what approval needs.
+        if action=='approved' and view['state']=='submitted' and view['hold'] and view['current'] and (
+                revenue.finance_cases(actor,True).filter(pk=case.pk).exists()):
+            raise ValidationError(view['hold'])
         raise PermissionDenied()
     note = body['note'].strip()
     if not note:
@@ -225,18 +280,23 @@ def act(actor,case_id,edition_id,body):
         payload['key'] = key
     if action in ('submitted','approved','returned'):
         payload.update(checks=view['checks'],activity=view['activity'],figures=view['figures'])
+        if view['not_in']:
+            payload['not_in'] = view['not_in']   # the list the person saw
+        if action=='approved' and gap_listed(row):
+            payload['provisional'] = True
     if action=='approved':
         from .report_export import publish
         from .report_models import ReportInput
         payload['prepared_by_approver'] = row.actor_id == actor.pk
         payload['inputs_by_approver'] = ReportInput.objects.filter(
             pk__in=row.result.get('input_ids',{}).values(),actor=actor).exists()
-        payload['publication'] = publish(row,view)
+        payload['publication'] = publish(row,dict(view,provisional=gap_listed(row)))
     ReportAction.objects.create(edition=row,actor=actor,reason=note,action=action,payload=payload)
     event(actor,case,'finance.report_'+action,edition=row.pk,pin=view['pin'])
     if action=='approved':
         event(actor,case,'finance.report_published',edition=row.pk,pin=view['pin'],
-              sha256=payload['publication']['sha256'],audience='private_finance')
+              sha256=payload['publication']['sha256'],audience='private_finance',
+              **({'provisional':True} if payload.get('provisional') else {}))
     from .preparation import reviewed
     reviewed(case,row,action)
     return read(actor,source(actor,case_id,edition_id))

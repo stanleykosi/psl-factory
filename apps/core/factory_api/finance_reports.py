@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
-from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_books, month_hub
+from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_books, month_hub, report_gaps
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import Problem, BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -15,15 +15,17 @@ KIND = choice(*TITLES)
 DATE = {'type':'string','format':'date'}
 MONTH = {'type':'string','pattern':r'^\d{4}-(0[1-9]|1[0-2])$'}
 SPACE = obj(dict(id=UUID,name=TEXT,sample=BOOLEAN))
-TITLE = dict(id=ID,kind=KIND,period=MONTH,version=ID,name=TEXT,state=TEXT,created=DATETIME,sha256=TEXT)
+TITLE = dict(id=ID,kind=KIND,period=MONTH,version=ID,name=TEXT,state=TEXT,created=DATETIME,sha256=TEXT,provisional=BOOLEAN)
 FIGURE = obj(dict(key=TEXT,label=STR,section=STR,amount=AMOUNT,basis=TEXT,source=TEXT,
-                  trace=array(STR),gap=STR,support=STR))
+                  trace=array(STR),gap=STR,support=STR,note=STR),optional=('note',))
+MISSING_INPUT = obj(dict(key=TEXT,what=TEXT,instead=TEXT,who=TEXT))
 CHECK = obj(dict(label=TEXT,difference=AMOUNT,passed=BOOLEAN,action=TEXT))
 ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
 STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
                   sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
-                  preparation_steps=array(STEP)),optional=('preparation_steps',))
+                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional')),
+             optional=('preparation_steps','not_in','hold','approve_as','provisional'))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
@@ -33,7 +35,8 @@ INPUT = obj(dict(day=DATE,unit=choice(*revenue.DRIVERS),service={**TEXT,'maxLeng
                  rate=nullable({**TEXT,'pattern':r'^[0-9]{1,16}(\.[0-9]{1,6})?$'})))
 DRIVER = obj(dict(unit=TEXT,services=array(TEXT)))
 UNIT = obj(dict(unit=TEXT,total=AMOUNT,absent=array(TEXT)))
-SALES = obj(dict(workspace=TEXT,version=ID,amount=AMOUNT,units=array(obj(dict(name=TEXT,amount=TEXT)))))
+SALES = obj(dict(workspace=TEXT,version=ID,amount=AMOUNT,units=array(obj(dict(name=TEXT,amount=TEXT))),provisional=BOOLEAN),
+            optional=('provisional',))
 TRACKER = obj(dict(day=DATE,approved_sales=nullable(SALES),generated=AMOUNT,accepted=AMOUNT,issued=AMOUNT,verified=AMOUNT,
                    unpriced={'type':'integer'},units=array(UNIT),entries=array(ENTRY)))
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -170,6 +173,12 @@ def generate(request,case_id,period,kind,*,body):
     return reports.read(request.user,generation.generate(request.user,case_id,period,kind,body))
 
 
+@endpoint(method='POST',request=obj(dict(pin=TEXT)),response=DETAIL,status=201,
+          summary='Use the books’ figures and prepare the management accounts or unit draft in one press as Finance Lead')
+def draft_with_books(request,case_id,period,kind,*,body):
+    return reports.read(request.user,report_gaps.draft(request.user,case_id,period,kind,body['pin']))
+
+
 def scopes(cases):
     return [dict(id=str(c.pk),name=c.title,sample=c.synthetic) for c in cases.order_by('title','pk')[:200]]
 
@@ -226,7 +235,7 @@ HUB_KEY = choice(*month_hub.INPUTS,*month_hub.REPORTS)
 HUB_STATE = choice(*month_hub.STATES)
 HUB_TONE = choice('positive','danger','warning','info','neutral')
 HUB_PERSON = nullable(obj(dict(by=nullable(TEXT),prepared_by=nullable(TEXT),at=DATETIME)))
-HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload','prepare','confirm'),label=TEXT,url=nullable(TEXT),
+HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload','prepare','confirm','draft','read'),label=TEXT,url=nullable(TEXT),
                                enabled=BOOLEAN,why=nullable(TEXT),report=nullable({'type':'integer','minimum':0}))))
 HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','finance','have'),title=TEXT,text=TEXT,url=TEXT),optional=('url',))),
                              where=nullable(obj(dict(label=TEXT,url=TEXT))),
@@ -242,15 +251,17 @@ HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=H
                     ask=nullable(obj(dict(name=nullable(TEXT),role=TEXT,also=array(TEXT),asked=nullable(obj(dict(by=nullable(TEXT),at=DATETIME)))))),
                     needs=HUB_NEED,review=HUB_REVIEW,progress=nullable(obj(dict(ready=COUNT,total=COUNT))),why=nullable(TEXT),
                     action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID),
-                    reading=nullable(obj(dict(file=TEXT,read=COUNT,unread=array(obj(dict(row=ID,text=TEXT,reason=TEXT)),limit=100))))))
+                    reading=nullable(obj(dict(file=TEXT,read=COUNT,unread=array(obj(dict(row=ID,text=TEXT,reason=TEXT)),limit=100)))),
+                    missing=array(MISSING_INPUT),from_books=array(TEXT),pin=nullable(TEXT)),
+              optional=('missing','from_books','pin'))
 HUB_BOOKS = nullable(obj(dict(state=choice('none','failed','ready'),provider=TEXT,company=TEXT,message=STR,checked_at=DATETIME,through=DATE,
-                              accounts=nullable(COUNT),entries=nullable(COUNT),complete=BOOLEAN),
-                         optional=('checked_at','through','accounts','entries','complete')))
+                              accounts=nullable(COUNT),entries=nullable(COUNT),complete=BOOLEAN,can_read=BOOLEAN),
+                         optional=('checked_at','through','accounts','entries','complete','can_read')))
 HUB = obj(dict(books=HUB_BOOKS,changes=array(obj(dict(who=TEXT,what=TEXT,at=DATETIME)),limit=month_hub.CHANGES),headline=nullable(obj(dict(tone=HUB_TONE,label=TEXT))),inputs=array(HUB_ITEM,limit=4),
                reports=array(HUB_ITEM,limit=4),ready=obj(dict(inputs=COUNT,reports=COUNT)),setting=TEXT))
 
 
-@endpoint(response=obj(dict(reports=array(obj(TITLE)),recent=array(obj(TITLE)),checks=array(CHECK),activity=array(ENTRY),
+@endpoint(response=obj(dict(reports=array(obj(TITLE,optional=('provisional',))),recent=array(obj(TITLE,optional=('provisional',))),checks=array(CHECK),activity=array(ENTRY),
                             preparations=array(PENDING,limit=4),hub=HUB),optional=('preparations',)),
           summary='Read report versions, active preparation states, the Finance line inputs and revenue inputs for a month')
 def month(request,case_id,period):
@@ -346,7 +357,7 @@ def export(request,case_id,edition_id):
         raise ValidationError('Private file storage is unavailable. Retry this version.') from exc
     response = HttpResponse(data,content_type=XLSX)
     event(request.user,row.case,'finance.report_exported',edition=row.pk,pin=view['pin'],state=view['state'])
-    response['Content-Disposition'] = f'attachment; filename="{row.kind}-{row.period}-v{row.version}-{view["state"]}.xlsx"'
+    response['Content-Disposition'] = f'attachment; filename="{row.kind}-{row.period}-v{row.version}-{view["state"]}{"-provisional" if view.get("provisional") else ""}.xlsx"'
     return response
 
 

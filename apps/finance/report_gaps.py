@@ -1,0 +1,311 @@
+"""Management accounts and the Business-unit report go ahead and list what is missing (design engineer, 23 Dec 2026).
+
+The words for each missing input, what Setup and the account maps already say about units, and the one press that uses the books' figures.
+Nothing here works out a missing figure: a detailed input, once in, replaces the books' total for the months it covers.
+"""
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.base import ContentFile
+from django.db import transaction
+
+from apps.core.services import event
+from apps.documents.contracts import digest
+from . import report_inputs as inputs
+from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
+
+# Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
+RULES = 'listed-gaps/v1'
+KINDS = ('accounts', 'units')
+POSTED = 'posted'
+UNASSIGNED = '@unassigned'   # an amount the account maps do not give to one unit: listed apart, never split
+TOTAL_NOTE = 'Total from QuickBooks, split not in yet'
+REGISTER_NOTE = 'Depreciation is what QuickBooks has recorded. The fixed asset register is not in yet.'
+MAPPED_NOTE = 'Only the accounts mapped to this unit. Amounts not given to a unit are listed apart.'
+UNSPLIT = 'Not split yet'
+# the ways a figure says it waits for a listed input; anything else beside a figure is a problem, not a gap
+WAITING = ('Not in yet · waiting for', 'Can’t be worked out yet · waiting for', 'Can’t be worked out yet · a month is missing a part')
+# (what is missing, who supplies it), in the order the list shows them
+WORDS = {
+    'sales': ('Sales by customer and product', 'Finance'),
+    'pay': ('HR’s payroll', 'HR'),
+    'costs': ('Expenses from QuickBooks', 'Finance Lead'),
+    'split': ('How shared costs are divided', 'Finance'),
+    'position': ('Opening and closing balances', 'Finance Lead'),
+    'cash': ('Cash adjustments', 'Finance'),
+    'budget': ('Approved budget for the year', 'Finance'),
+    'register': ('Fixed asset register', 'Finance'),
+    'schedules': ('Supporting schedules', 'Finance'),
+}
+PHRASES = {
+    'sales': 'the sales by customer and product', 'pay': 'HR’s payroll', 'costs': 'the expenses from QuickBooks',
+    'split': 'the split of shared costs', 'position': 'the opening and closing balances', 'cash': 'the cash adjustments',
+    'budget': 'the approved budget',
+}
+LINE_INPUTS = {'register': 'ppe', 'schedules': 'schedules'}
+
+
+def waiting_for(sources, *, total=False):
+    """The words beside a figure with no amount: which input it waits for. A total from an incomplete set is never worked out."""
+    names = [PHRASES[s] for s in PHRASES if s in sources]
+    if not names:
+        return 'Not in yet · no record for this figure'
+    words = ' and '.join(names) if len(names) < 3 else ', '.join(names[:-1]) + ' and ' + names[-1]
+    return ('Can’t be worked out yet · waiting for ' if total else 'Not in yet · waiting for ') + words
+
+
+def missing_items(keys, *, used=()):
+    """The "What's not in yet" list: what is missing, what the report does instead and who supplies it."""
+    instead = {
+        'sales': ('Income is the total QuickBooks has recorded, not split by customer or product.' if 'sales' in used
+                  else 'Income lines that need it are not filled.'),
+        'pay': ('Staff costs are the total QuickBooks has recorded. Nothing is split by unit.' if 'pay' in used
+                else 'Staff costs are not filled, so no profit is worked out from them.'),
+        'costs': 'Expense lines are not filled.',
+        'split': 'Shared costs are shown as one amount. Lines that would hold a share of them are not filled.',
+        'position': 'Balance sheet lines that need them are not filled.',
+        'cash': 'Cash flow lines that need them are not filled. Closing bank cash comes from the books.',
+        'budget': 'Budget columns read “Not in yet”.',
+        'register': REGISTER_NOTE,
+        'schedules': 'Balances come straight from the books.',
+    }
+    return [dict(key=k, what=WORDS[k][0], instead=instead[k], who=WORDS[k][1]) for k in WORDS if k in keys]
+
+
+# --- what Setup and the account maps already say ----------------------------------------------------------------------------------------
+
+def _units():
+    from .books_rules import unit_key
+    found = {unit_key(u): u for u in inputs.UNITS}
+    found[unit_key('Core Banking')] = 'Bank'   # PSL's unit sheet heads Core Banking "Bank"
+    return found
+
+
+def _rule(case, component):
+    from .month_books import _rule as active_rule
+    return active_rule(case, component) or []
+
+
+def account_maps(case, period):
+    """{account key: (treatment, report unit or None, report line)} from the confirmed account maps in force for the month."""
+    from .month_books import MAPS
+    units = _units()
+    return {m['account']: (m['treatment'], units.get(m['bu']), m['report_line'])
+            for m in _rule(case, MAPS) if m['from_period'] <= period <= m['to_period']}
+
+
+def setup_split(case, months):
+    """{month: {report unit: weight}} for shared costs, from Setup › Finance rules, only where every unit in it is one the report has."""
+    from .books_rules import POOLS_RULE
+    units, found = _units(), {}
+    for rule in _rule(case, POOLS_RULE):
+        if rule['pool'] != 'shared-costs' or rule['method'] != 'fixed_weights':
+            continue
+        weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
+        if None in weights or not sum(weights.values()):
+            continue
+        for month in months:
+            if rule['from_period'] <= month <= rule['to_period']:
+                found[month] = weights
+    return found
+
+
+def lines_in(case, period):
+    """Which of the lines a report goes ahead without have finished for the month."""
+    from .month_hub import work_for
+    result = []
+    for key, line in LINE_INPUTS.items():
+        work = work_for(case, period, line)
+        if work is not None and work.status == 'verified':
+            result.append(key)
+    return result
+
+
+def arrived(case, row):
+    """The inputs a saved edition was waiting for that are in now."""
+    waiting = [item['key'] for item in row.result.get('not_in', ())]
+    if not waiting:
+        return []
+    batches = inputs.current(case, row.period)
+    have = set(lines_in(case, row.period)) if set(waiting) & set(LINE_INPUTS) else set()
+    for key in ('sales', 'pay', 'costs', 'split', 'position', 'cash', 'budget'):
+        batch = batches.get(key)
+        # an input already used by that edition (but incomplete) is new only as a later version
+        if batch and batch.pk != row.result.get('input_ids', {}).get(key):
+            have.add(key)
+    if 'split' in waiting and row.kind == 'units' and row.result.get('setup_split') != split_mark(case, row.period):
+        if setup_split(case, [row.period]):
+            have.add('split')
+    return [key for key in waiting if key in have]
+
+
+def split_mark(case, period):
+    months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
+    found = setup_split(case, months)
+    return digest([[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]) if found else None
+
+
+# --- the one press ----------------------------------------------------------------------------------------------------------------------
+
+def plan(actor, case, period, kind):
+    """What one press would take from the books, or None when there is no usable, complete read. Changes nothing."""
+    from . import generation, ledger_layout, ledger_schedules as schedules, report_ledger as ledger
+    current = ledger.inspect_current(actor, case, period, kind)
+    if not current:
+        return None
+    cfg, tag, read = current
+    if not read or not ledger.usable(read, tag) or not read.payload.get('complete') or read.payload.get('lane') != 'company':
+        return None
+    layout = ledger.layout_for(case, cfg)
+    batches = inputs.current(case, period)
+    linked = ledger.existing_sources({k: batches.get(k) for k in (*schedules.SOURCES[kind], POSTED)})
+    past = ledger.previous_choices(case, period, tag, schedules.SOURCES[kind])
+    maps = account_maps(case, period)
+    rows = schedules.projection(read, layout, kind, past, maps=maps)
+    controls = read.payload.get('controls', {}).get('checks', {})
+    accept, left, used, classified = {}, {}, [], {}
+    for source in schedules.SOURCES['accounts']:
+        chosen = [r for r in schedules.projection(read, layout, 'accounts', past, maps=maps) if r['source'] == source]
+        classified[source] = [dict(ref=r['ref'], code=r['code'], unit=(r['unit'] or UNASSIGNED) if source == 'costs'
+                                   and r['code'] not in schedules.COMPANY_ONLY | {schedules.PAY_GROUP} else '') for r in chosen]
+    for source in schedules.SOURCES[kind]:
+        link = linked.get(source)
+        if batches.get(source) and (not link or link.reading.fingerprint == read.fingerprint):
+            if link:
+                used.append(source)
+            continue   # a supplied file wins; a schedule already used from this reading stays
+        decisions = classified[source]
+        applicable = ('balanced', 'assets', 'banks', 'opening', 'closing', 'bridge', 'movement') if source == 'position' else (
+            'result', 'earnings')
+        if any(controls.get(k) is False for k in applicable):
+            left[source] = 'The accounting statements disagree.'
+            continue
+        missing = sum(1 for d in decisions if not d['code'])
+        if missing:
+            left[source] = (f'{missing} account{"s need" if missing != 1 else " needs"} a report line. '
+                            'Choose it in Connected books.')
+            continue
+        try:
+            schedules.materialise(read, source, decisions, layout=layout)
+        except ValidationError as exc:
+            left[source] = exc.messages[0]
+            continue
+        accept[source] = decisions
+        used.append(source)
+    records, totals = _posted(case, period, kind, read, layout, batches, maps, classified['costs'], linked.get('costs'))
+    old = linked.get(POSTED)
+    post = bool(records) and not (old and old.reading.fingerprint == read.fingerprint and batches[POSTED].records == records)
+    active = generation.active_inputs(case, period, kind, gap_rules=RULES)
+    pin = digest(['finance-gap-draft/v1', read.fingerprint, layout.pk if layout else None, accept, records,
+                  {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period)])
+    return dict(pin=pin, read=read, layout=layout, accept=accept, left=left, used=used, totals=totals,
+                posted=records if post else None, rows=rows)
+
+
+def _posted(case, period, kind, read, layout, batches, maps, costs, costs_link):
+    """Income and staff totals for the months the detailed sales and pay files do not cover, carried apart from those files."""
+    from . import ledger_layout, ledger_schedules as schedules
+    from .month_books import account_key
+    from .report_calculations import money
+    year, last = period[:4], int(period[5:])
+    months = [f'{year}-{m:02d}' for m in range(1, last + 1)]
+
+    def needed(source):
+        batch = batches.get(source)
+        have = {r['date'][:7] for r in batch.records} if batch else set()
+        return [m for m in months if m not in have]
+
+    records, totals = [], []
+
+    def add(group, month, account, unit, code, value):
+        ref = 'GL-' + schedules.identity(account)
+        records.append(dict(date=month + '-01', reference=f'{ref}-{month}', account='Ledger account ' + ref[3:13], unit=unit,
+                            code=code, amount=money(value)))
+        if group not in totals:
+            totals.append(group)
+
+    income = [a for a in read.payload['accounts'] if a['type'] == 'Income' and a['monthly']]
+    for month in needed('sales'):
+        index = int(month[5:]) - 1
+        if not income or any(len(a['monthly']) <= index or a['monthly'][index] is None for a in income):
+            continue
+        for account in income:
+            template = ledger_layout.locate(layout, account, read.period)[0] if layout else None
+            code = ledger_layout.INCOME_ROWS.get(template)
+            treatment, unit, line = maps.get(account_key(account), (None, None, None))
+            if code not in (*inputs.SALES, 'other_income', 'exchange_gain'):
+                code = 'other_income' if line == 'other' else 'sales_total'
+            if code in ('other_income', 'exchange_gain') or treatment == 'company':
+                unit = 'Company'
+            add('sales', month, account, unit or UNASSIGNED, code, -Decimal(account['monthly'][index]))
+    # Staff accounts are the ones the expense classification marks as payroll. Unless every expense account is classified, a total
+    # could leave one out, so there is none.
+    if costs_link and costs_link.reading.fingerprint == read.fingerprint:
+        costs = costs_link.selection
+    if costs and all(d['code'] for d in costs):
+        staff = {d['ref'] for d in costs if d['code'] == schedules.PAY_GROUP}
+        accounts = [a for a in read.payload['accounts'] if schedules.identity(a) in staff]
+        for month in needed('pay'):
+            index = int(month[5:]) - 1
+            if not accounts or any(a['monthly'][index] is None for a in accounts):
+                continue
+            for account in accounts:
+                add('pay', month, account, 'Company', 'staff_total', Decimal(account['monthly'][index]))
+    return records, totals
+
+
+def from_books(found):
+    """The plain lines that tell the Finance Lead, before the press, which figures come from the books."""
+    words = []
+    through = found['read'].payload['through']
+    if 'costs' in found['used']:
+        words.append('Direct costs, expenses, depreciation and other income')
+    if 'position' in found['used']:
+        words.append('Opening and closing balances, including bank cash')
+    if 'sales' in found['totals']:
+        words.append('Income, as a total')
+    if 'pay' in found['totals']:
+        words.append('Staff costs, as a total')
+    return words, through
+
+
+@transaction.atomic
+def draft(actor, case_id, period, kind, pin):
+    """One press by the Finance Lead: record that they used the books' figures, then prepare the draft."""
+    from . import generation, ledger_schedules as schedules, preparation, reports, report_ledger as ledger
+    if kind not in KINDS:
+        raise ValidationError('This report is not prepared this way.')
+    case = preparation.scope(actor, case_id, period, kind, lock=True)
+    ledger.grant(actor, case, lock=True)
+    from .month_hub import ledger_checked
+    if not ledger_checked(actor, case, period):
+        raise ValidationError('Finish the ledger checks for this month first.')
+    old = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').first()
+    if old and reports.status(old) == 'submitted':
+        raise ValidationError('Return the version under review before making another.')
+    found = plan(actor, case, period, kind)
+    if not found:
+        raise ValidationError('Read the books for the whole month first.')
+    if found['pin'] != pin:
+        raise ValidationError('STALE_VERSION: The books or the records changed. Look at the latest before preparing.')
+    read, layout = found['read'], found['layout']
+    batches = inputs.current(case, period)
+
+    def use(source, raw, selection):
+        batch = inputs.replace(actor, case_id, period, source, ContentFile(raw, name=source + '.csv'),
+                               str(batches[source].pk if source in batches else 0), new_provenance=True)
+        ReportLedgerSource.objects.create(batch=batch, reading=read, selection=selection,
+                                          reason='Used the books’ figures to prepare the draft.')
+        event(actor, case, 'finance.ledger_schedule_confirmed', reading=read.pk, source=source, batch=batch.pk,
+              version=batch.version, layout=layout.pk if layout else None, records=len(batch.records))
+
+    for source, decisions in found['accept'].items():
+        raw, selection = schedules.materialise(read, source, decisions, layout=layout)
+        use(source, raw, selection)
+    if found['posted']:
+        use(POSTED, schedules.encode(POSTED, found['posted']), [])
+    run = generation.Run(case, period, kind, actor)
+    row = generation.generate(actor, case_id, period, kind, {'pin': run.pin, 'prior': str(old.pk if old else 0)})
+    ReportPreparation.objects.filter(case=case, period=period, kind=kind).update(
+        state=reports.status(row), edition=row, findings={})
+    return row

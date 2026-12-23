@@ -12,6 +12,7 @@ import type { CommandDescriptor } from '@/features/workspace/adapter';
 import { Receipt, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { usePersonName } from '../who';
+import { monthWord } from './AccountsHeader';
 import { IDS } from './commands';
 import { minus, naira, NOT_YET, sumOf, units, type AdjustmentRow, type BalanceLine, type IncomeMove, type IncomeRow, type Movement, type StationsRead } from './model';
 import { action, AttachedFile, chidi, Held, NOT_POSTED, type Send } from './parts';
@@ -129,9 +130,11 @@ export function Notes({ s, commands, send, phone, references, problem }: Props) 
   const [remark, setRemark] = useState(rec?.data.remark ?? '');
   const command = find(commands, IDS.notes);
   const known = sumOf(s.notes.map((n) => n.total));
+  const dated = s.notes.some((n) => n.month !== undefined);
+  const monthName = s.period ? monthWord(s.period) : 'The month';
   const lines: ReceiptLine[] = [
     { key: 'count', label: 'Notes', value: String(s.notes.length), sub: 'One per report line' },
-    { key: 'sum', label: 'Total of the notes', value: naira(known), sub: known === null ? 'At least one account has no amount yet' : 'Every account used once' },
+    { key: 'sum', label: dated ? 'Total of the notes, year to date' : 'Total of the notes', value: naira(known), sub: known === null ? 'At least one account has no amount yet' : 'Every account used once' },
     { key: 'open', label: 'Accounts with no report line', value: String(s.unmatched.length), sub: 'Shown “not matched”, never 0' },
     { key: 'posted', label: 'Posted', value: NOT_POSTED, sub: 'Nothing is posted' },
   ];
@@ -154,7 +157,12 @@ export function Notes({ s, commands, send, phone, references, problem }: Props) 
           {s.notes.map((n) => (
             <FieldRow key={n.name} label={n.name} why={<p>The total of the {n.accounts} {n.accounts === 1 ? 'account' : 'accounts'} the approved mapping puts in this report line. Chidi added them up and changed no sign.</p>}>
               <RowText label={n.name}>
-                <span className="ac-amount">{naira(n.total)}</span> · {n.unknown > 0 ? `${n.unknown} of ${n.accounts} accounts have no amount yet` : `${n.accounts} ${n.accounts === 1 ? 'account' : 'accounts'}, every one used once`}
+                {n.month === undefined ? <span className="ac-amount">{naira(n.total)}</span> : (
+                  <>
+                    Year to date <span className="ac-amount">{n.total === null ? 'Not known' : naira(n.total)}</span> · {monthName}{' '}
+                    <span className="ac-amount">{n.month === null ? 'Not known' : naira(n.month)}</span>
+                  </>
+                )} · {n.unknown > 0 ? `${n.unknown} of ${n.accounts} accounts have no amount yet` : `${n.accounts} ${n.accounts === 1 ? 'account' : 'accounts'}, every one used once`}
               </RowText>
             </FieldRow>
           ))}
@@ -326,7 +334,7 @@ export function Budget({ s, commands, send, phone, references, problem }: Props)
       work={
         <>
           <p className="st-line" style={{ minHeight: 0 }}>
-            Add the budget file and the approval behind it. Chidi checks the file’s rows and compares them with the notes by name. A line with no matching note has no actual and is never shown as 0. Differences are in naira.
+            Add the budget file and the approval behind it. Chidi checks the file’s rows and compares them with the notes by name, using the month’s own income and costs. A line with no matching note has no actual and is never shown as 0. Differences are in naira.
           </p>
           <ColHead title="The budget" note={rec ? saved(rec) : 'Read from the file'} />
           <FieldRow label="Budget file" why={<p>A CSV with the columns entity, period, scope, bu, metric, amount, currency and unit. The original file is kept as it came.</p>}>

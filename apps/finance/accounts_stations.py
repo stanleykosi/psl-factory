@@ -104,7 +104,9 @@ def mapping_of(work):
 
 def notes_of(run):
     """One note per report line from the mapped rows: its total (None when any account in it has no known amount) and the accounts with no
-    report line, which are never put anywhere."""
+    report line, which are never put anywhere. A mapping drafted from the books carries the trial balance's amounts, which for income and
+    costs are the year so far: those notes also carry `month`, what the month itself added (None when the books do not give it). Balance
+    sheet notes are closing balances and have no month."""
     groups, open_rows = {}, []
     for row in run.result['rows'] if run else []:
         line = row.get('report_line')
@@ -113,6 +115,14 @@ def notes_of(run):
             continue
         groups.setdefault(line, []).append(row['amount'])
     notes = [{'name': name, 'accounts': len(values), 'total': total(values), 'unknown': sum(v is None for v in values)} for name, values in sorted(groups.items())]
+    from . import month_books
+    read = month_books.read_of(run) if getattr(run, 'source', None) else None
+    if read is not None:
+        profit = {month_books.account_key(a) for a in read.payload['accounts'] if a['type'] in month_books.PROFIT_TYPES}
+        for note in notes:
+            accounts = [r['account'] for r in run.result['rows'] if r['origin'] == 'import' and r.get('report_line') == note['name']]
+            if accounts and all(a in profit for a in accounts):
+                note['month'] = month_books.month_activity(run, note['name'])['amount']
     return notes, open_rows
 
 
@@ -137,14 +147,14 @@ def balance_of(data):
 
 
 def budget_of(record, notes, period):
-    """The saved budget against the notes by name; a line with no matching note has no actual, never 0."""
+    """The month's budget against the month's actual, by name; a line with no matching note has no actual, never 0."""
     if record is None:
         return None
     budget = FinanceBudget.objects.filter(pk=record.data['budget']).first()
     if budget is None:
         return None
     rows = []
-    actual = {n['name']: n['total'] for n in notes}
+    actual = {n['name']: n['month'] if 'month' in n else n['total'] for n in notes}
     for row in budget.rows:
         if row.get('scope') != 'company' or row.get('period') != period:
             continue

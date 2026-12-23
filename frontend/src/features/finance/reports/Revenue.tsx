@@ -44,7 +44,7 @@ function Day({ scope, day }: { scope: string; day: string }) {
       columns={[{key:'name',header:'Measure',cell:r=>r[0]},{key:'value',header:'Amount',num:true,cell:r=>naira(r[1])}]} />
     <Panel head="Sales in approved accounts" headingLevel={2}><div className="fr-stack">
       {data.approved_sales ? <>
-        <p>{data.approved_sales.workspace} · Report version {data.approved_sales.version}</p>
+        <p>{data.approved_sales.workspace} · Report version {data.approved_sales.version}{data.approved_sales.provisional ? ' · Provisional' : ''}</p>
         <h3 className="fr-sub">{data.approved_sales.amount===null ? 'No sales recorded for this day' : naira(data.approved_sales.amount)}</h3>
         {data.approved_sales.units.map(unit=><p key={unit.name}>{unit.name} · {naira(unit.amount)}</p>)}
         <p>These earnings belong to the selected workspace. The service fees above may cover the same work.</p>

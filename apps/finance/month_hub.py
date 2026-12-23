@@ -9,7 +9,7 @@ from the line's own work and records, and permissions are checked per record and
 """
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -26,8 +26,8 @@ from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
 
 from . import reviewers as reviewers_rules
-from . import month_books, month_forecast, register_file, report_ledger, revenue
-from .reports import status as reports_status
+from . import month_books, month_forecast, register_file, report_gaps, report_inputs, report_ledger, revenue
+from .reports import provisional, read as read_edition, status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
                      PayrollRun, ScheduleReview, ScheduleWork)
 from .ledger_station_models import LedgerStationRecord
@@ -37,25 +37,27 @@ PROVIDER = 'QuickBooks'
 REMINDER = 'finance.month_hub_reminder'
 SETUP_TEAM = '/setup/your-team'
 
-# Engineering proposal, not a PSL rule: which inputs each report waits for. The boards (FL1, 17 Dec 2026) assume Accounts need the
-# ledger checks, the fixed asset schedule and the schedules; the Business-unit report needs the accounts and payroll costs; the cash
-# forecast starts from the checked ledger. The backend has no such mapping of its own (its sources are raw files, not station lines), so
-# this is the versioned, validated setting the hub reads. PSL can replace it; nothing outside this page reads it.
-PROTOCOL = 'finance-month-hub/v1'
+# Engineering proposal, not a PSL rule: which inputs each report must have, and which it goes ahead without and lists as not in
+# (design engineer, 23 Dec 2026). Management accounts and the Business-unit report need the checked ledger (and, for both, a usable,
+# complete read of the month, which is not a line); the cash forecast starts from the checked ledger. The backend has no such mapping of
+# its own (its sources are raw files, not station lines), so this is the versioned, validated setting the hub reads. PSL can replace it.
+PROTOCOL = 'finance-month-hub/v2'
 SETTING = {
     'protocol': PROTOCOL, 'status': 'engineering_proposal',
     'inputs': {'ledger': 'finance-ledger/v1', 'ppe': 'finance-ppe/v1', 'schedules': 'finance-schedules/v1', 'payroll': 'finance-payroll/v1'},
     'reports': {'accounts': 'finance-accounts/v1', 'units': 'finance-bu/v1', 'receivables': None, 'forecast': 'finance-forecast/v1'},
-    'needs': {'accounts': ['ledger', 'ppe', 'schedules'], 'units': ['accounts', 'payroll'], 'receivables': [], 'forecast': ['ledger']},
+    'needs': {'accounts': ['ledger'], 'units': ['ledger'], 'receivables': [], 'forecast': ['ledger']},
+    'without': {'accounts': ['ppe', 'schedules'], 'units': ['accounts', 'payroll'], 'receivables': [], 'forecast': []},
 }
 _KEYS = {'type': 'string', 'enum': ['ledger', 'ppe', 'schedules', 'payroll', 'accounts', 'units', 'receivables', 'forecast']}
 SCHEMA = {
-    'type': 'object', 'additionalProperties': False, 'required': ['protocol', 'status', 'inputs', 'reports', 'needs'],
+    'type': 'object', 'additionalProperties': False, 'required': ['protocol', 'status', 'inputs', 'reports', 'needs', 'without'],
     'properties': {
         'protocol': {'const': PROTOCOL}, 'status': {'const': 'engineering_proposal'},
         'inputs': {'type': 'object', 'additionalProperties': {'type': 'string'}},
         'reports': {'type': 'object', 'additionalProperties': {'anyOf': [{'type': 'string'}, {'type': 'null'}]}},
         'needs': {'type': 'object', 'additionalProperties': {'type': 'array', 'items': _KEYS, 'uniqueItems': True}},
+        'without': {'type': 'object', 'additionalProperties': {'type': 'array', 'items': _KEYS, 'uniqueItems': True}},
     },
 }
 validate(SCHEMA, SETTING)
@@ -74,16 +76,16 @@ SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
 PREPARE_WORDS = {'schedules': 'Draft the mapping'}   # 18 Dec 2026: Chidi drafts the schedules' records from the books; the ledger's start makes its own
 CONFIRM_WORDS = 'Confirm the account mapping'
 WHY = {'ledger': 'The ledger checks are the books the reports are built from.',
-       'ppe': 'Without the register the accounts would carry a guess for depreciation. Chidi does not guess.',
-       'schedules': 'The schedules (loans, tax, bank) back the balances in the accounts.',
+       'ppe': 'Until the register is in, the accounts use the depreciation QuickBooks has recorded and say so. Chidi does not guess.',
+       'schedules': 'The schedules (loans, tax, bank) back the balances. Until they are in, balances come straight from the books.',
        'payroll': 'Payroll holds pay by person, so only HR starts it and only admitted readers see rows.'}
 STATES = {'ready': 'positive', 'needs_you': 'danger', 'attention': 'warning', 'waiting_hr': 'info', 'with_other': 'info', 'in_progress': 'info',
           'not_started': 'neutral', 'waiting_inputs': 'neutral', 'ready_to_start': 'info', 'ready_to_review': 'info', 'stopped': 'neutral',
-          'draft': 'neutral'}
+          'draft': 'neutral', 'can_go_ahead': 'info', 'has_gaps': 'warning'}
 LABELS = {'ready': 'Ready', 'needs_you': 'Needs you', 'attention': 'Needs attention', 'waiting_hr': 'Waiting on HR',
           'in_progress': 'In progress', 'not_started': 'Not started', 'waiting_inputs': 'Waiting on inputs',
           'ready_to_start': 'Ready to start', 'ready_to_review': 'Ready to review', 'stopped': 'Stopped', 'draft': 'Draft',
-          'with_other': 'With a reviewer'}
+          'with_other': 'With a reviewer', 'can_go_ahead': 'Can go ahead', 'has_gaps': 'Submitted, can’t be approved yet'}
 HOLDS = {'blocked', 'owner_needed', 'configuration_needed', 'followup_needed', 'waiting_effect'}
 
 
@@ -380,7 +382,8 @@ def _in_review(station):
 def _item(key, kind):
     return {'key': key, 'kind': kind, 'title': TITLES[key], 'state': 'not_started', 'state_label': LABELS['not_started'], 'tone': STATES['not_started'],
             'text': '', 'work_id': None, 'station': None, 'finished': None, 'ask': None, 'needs': None, 'review': None, 'progress': None,
-            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None, 'reading': None}
+            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None, 'reading': None,
+            'missing': [], 'from_books': [], 'pin': None}
 
 
 def _set(item, state, label=None, text=None):
@@ -645,7 +648,127 @@ def _confirming(actor, case, period, item, run, stations):
     return item
 
 
+def ledger_checked(actor, case, period):
+    """The one line both reports must have finished."""
+    return input_item(actor, case, period, 'ledger')['state'] == 'ready'
+
+
+def _missing_now(case, period, key, found):
+    """What a draft made now would list as not in."""
+    batches = report_inputs.current(case, period)
+    used = found['used'] + found['totals'] if found else []
+    keys = {s for s in ('sales', 'pay', 'cash', 'budget') if key == 'accounts' or s in ('sales', 'pay')}
+    keys |= {'costs', 'position'} if key == 'accounts' else {'costs'}
+    keys = {k for k in keys if k not in batches and not (k in ('costs', 'position') and k in used)}
+    if key == 'accounts':
+        keys |= set(report_gaps.LINE_INPUTS) - set(report_gaps.lines_in(case, period))
+    elif 'split' not in batches and not report_gaps.setup_split(case, [period]):
+        keys.add('split')
+    rows = report_gaps.missing_items(keys, used=used)
+    for row in rows:
+        reason = found['left'].get(row['key']) if found else None
+        if reason:
+            row['instead'] += ' ' + reason
+    if key == 'units':
+        from .report_models import ReportEdition
+        accounts = ReportEdition.objects.filter(case=case, period=period, kind='accounts').order_by('-version').first()
+        if not accounts or reports_status(accounts) != 'approved':
+            rows.append(dict(key='accounts', what='Approved management accounts',
+                             instead='Unit figures are taken straight from the books.', who='Finance'))
+        elif provisional(accounts):
+            rows.append(dict(key='accounts', what='Management accounts with nothing missing',
+                             instead='They are approved as provisional. Unit figures are taken straight from the books.', who='Finance'))
+    return rows
+
+
+def _go_ahead(actor, case, period, key, item, ready):
+    """No saved report yet: what it must have, what it goes ahead without, and the Finance Lead's one press."""
+    lead = finance_lead_membership(actor, case) is not None
+    found = report_gaps.plan(actor, case, period, key)
+    held = [TITLES[k] for k in SETTING['needs'][key] if not ready[k]]
+    text = [f'the {t.lower()}' for t in held]
+    if lead and not found:
+        text.append(f'a complete read of {month_label(period)} from {PROVIDER}')
+    if text:
+        _set(item, 'waiting_inputs', text=f'Needs {" and ".join(text)}.')
+        item['holds'] = held
+        item['progress'] = {'ready': len(SETTING['needs'][key]) - len(held), 'total': len(SETTING['needs'][key])}
+        if lead and not found:
+            current = report_ledger.inspect_current(actor, case, period, key)
+            if current:
+                item['action'] = _action('read', 'Read the books')
+        return item
+    item['missing'] = _missing_now(case, period, key, found)
+    if not lead:
+        _set(item, 'can_go_ahead', text='The Finance Lead prepares this from the books.')
+        return item
+    words, through = report_gaps.from_books(found)
+    item['from_books'] = words
+    item['pin'] = found['pin']
+    day = datetime.strptime(through, '%Y-%m-%d')
+    _set(item, 'can_go_ahead', text=f'From the books, checked through {day.day} {day.strftime("%b %Y")}.')
+    item['action'] = _action('draft', 'Prepare the draft')
+    return item
+
+
+def _saved_report(actor, case, period, key, item, edition):
+    """A saved version: its own state, what it lists as not in, and whether something it was waiting for has arrived."""
+    status = reports_status(edition)
+    view = read_edition(actor, edition)
+    listed = edition.result.get('not_in', [])
+    state, label = {'approved': ('ready', 'Approved'), 'submitted': ('has_gaps' if view['hold'] else 'ready_to_review', None),
+                    'returned': ('needs_you', None), 'draft': ('draft', 'Draft, has gaps' if listed else None)}[status]
+    words = f'Version {edition.version}, {status}.'
+    if provisional(edition):
+        label, words = 'Provisional', f'Version {edition.version}, approved as provisional.'
+    if status == 'submitted' and view['hold']:
+        words += ' ' + view['hold']
+    _set(item, state, label, words)
+    if provisional(edition):
+        item['tone'] = 'warning'
+    item['edition'] = edition.pk
+    item['missing'] = listed
+    item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
+    arrived = report_gaps.arrived(case, edition)
+    stale = view['stale'] and status in ('draft', 'returned')
+    if not arrived and not stale:
+        return item
+    names = ' and '.join(report_gaps.WORDS[k][0] for k in arrived)
+    news = f'{names} {"are" if len(arrived) > 1 else "is"} in.' if arrived else 'The records changed since this version.'
+    if status == 'submitted':
+        item['text'] = f'{words} {news} Return this version to make an updated one.'
+        return item
+    found = report_gaps.plan(actor, case, period, key) if finance_lead_membership(actor, case) else None
+    item['text'] = f'{words} {news}'
+    if found and ledger_checked(actor, case, period):
+        item['from_books'] = report_gaps.from_books(found)[0]
+        item['pin'] = found['pin']
+        item['action'] = _action('draft', 'Make an updated version')
+    return item
+
+
+def _books_report(actor, case, period, key, ready, editions, preparations):
+    """Management accounts and the Business-unit report: the saved report's own state wins, and nothing waiting hides the press."""
+    item = _item(key, 'report')
+    edition = editions.get(key)
+    if edition is not None:
+        return _saved_report(actor, case, period, key, item, edition)
+    job = next((p for p in preparations if p['kind'] == key), None)
+    if job is not None and job['state'] in ('queued', 'running'):
+        _set(item, 'in_progress', {'queued': 'Queued', 'running': 'Preparing'}[job['state']],
+             'Chidi is preparing this from the available records.')
+        item['action'] = _action('report', 'View progress', report=0)
+        return item
+    work = work_for(case, period, key)
+    # a stuck or stopped station work never takes the report away
+    if work is not None and work.status not in HOLDS | {'cancelled'}:
+        return _work_item(actor, case, period, key, item, work)
+    return _go_ahead(actor, case, period, key, item, ready)
+
+
 def report_item(actor, case, period, key, ready, editions, preparations):
+    if key in report_gaps.KINDS:
+        return _books_report(actor, case, period, key, ready, editions, preparations)
     item = _item(key, 'report')
     needs = SETTING['needs'][key]
     done = [k for k in needs if ready[k]]
@@ -678,9 +801,6 @@ def report_item(actor, case, period, key, ready, editions, preparations):
     if missing:
         _set(item, 'waiting_inputs', text=f'Needs the {" and the ".join(m.lower() for m in missing)}.')
         item['holds'] = missing
-        if key in ('accounts', 'units'):
-            item['why'] = (f'The {TITLES[key].lower()} need {", ".join(m.lower() for m in missing)}. Chidi holds them instead of '
-                           'drawing them from part of the books.')
         return item
     if key == 'receivables' or not LINE.get(key):
         _set(item, 'ready_to_start', text='Built from the books Chidi read.')
@@ -724,9 +844,10 @@ def books(actor, case, period):
         return None
     _, tag, read = current
     if not read:
-        return {'state': 'none', 'provider': PROVIDER, 'company': case.title, 'message': f'Chidi has not read the books for {month_label(period)} yet. Prepare a report to read them.'}
+        return {'state': 'none', 'provider': PROVIDER, 'company': case.title, 'can_read': True,
+                'message': f'Chidi has not read the books for {month_label(period)} yet.'}
     if not report_ledger.usable(read, tag):
-        return {'state': 'failed', 'provider': PROVIDER, 'company': case.title,
+        return {'state': 'failed', 'provider': PROVIDER, 'company': case.title, 'can_read': True,
                 'message': report_ledger.ERRORS.get(read.payload.get('error'), report_ledger.ERRORS['unavailable'])}
     data = read.payload
     totals = data['counts']

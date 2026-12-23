@@ -417,3 +417,46 @@ it('requires another review after polling changes the fingerprint and loads ever
   fireEvent.click(confirm());
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+const gaps = [{ key: 'pay', what: 'HR’s payroll', instead: 'Staff costs are the total QuickBooks has recorded. Nothing is split by unit.', who: 'HR' }];
+const goAhead = (over: Partial<HubItem> = {}): Hub => hub({ reports: [item({ key: 'accounts', kind: 'report', title: 'Management accounts', state: 'can_go_ahead',
+  state_label: 'Can go ahead', tone: 'info', text: 'From the books, checked through 30 Nov 2026.', missing: gaps, from_books: ['Staff costs, as a total'], pin: 'pin-1',
+  action: { kind: 'draft', label: 'Prepare the draft', url: null, enabled: true, why: null, report: null }, ...over })] });
+
+it('says what the books fill and what is not in yet, then prepares the draft in one press', async () => {
+  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ id: 12, version: 1 }, 201); });
+  vi.stubGlobal('fetch', fetcher);
+  const shared = props(goAhead());
+  render(<MonthHub {...shared} />);
+  const card = screen.getByRole('article', { name: 'Management accounts' });
+  expect(within(card).getByText('Can go ahead')).toBeTruthy();
+  expect(within(card).getByText('Staff costs, as a total')).toBeTruthy();
+  expect(within(card).getByText('What’s not in yet')).toBeTruthy();
+  expect(within(card).getByText('HR’s payroll')).toBeTruthy();
+  expect(within(card).getByText(gaps[0].instead)).toBeTruthy();
+  expect(within(card).getByText('HR supplies it')).toBeTruthy();
+  fireEvent.click(within(card).getByRole('button', { name: 'Prepare the draft' }));
+  await waitFor(() => expect(shared.onReport).toHaveBeenCalledWith('accounts', 12));
+  const request = fetcher.mock.calls[0][0];
+  expect(new URL(request.url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/draft/accounts');
+  expect(await request.json()).toEqual({ pin: 'pin-1' });
+  expect(await screen.findByText('Draft of the management accounts prepared, version 1.')).toBeTruthy();
+});
+
+it('keeps the saved version open beside “Make an updated version”', () => {
+  const shared = props(goAhead({ state: 'ready', state_label: 'Approved', tone: 'positive', edition: 4,
+    action: { kind: 'draft', label: 'Make an updated version', url: null, enabled: true, why: null, report: 4 } }));
+  render(<MonthHub {...shared} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open the saved version' }));
+  expect(shared.onReport).toHaveBeenCalledWith('accounts', 4);
+  expect(screen.getByRole('button', { name: 'Make an updated version' })).toBeTruthy();
+});
+
+it('offers to read a month that has not been read', async () => {
+  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ state: 'queued' }, 202); });
+  vi.stubGlobal('fetch', fetcher);
+  render(<MonthHub {...props(hub({ books: { state: 'none', provider: 'QuickBooks', company: 'Example Co', message: 'Chidi has not read the books for November 2026 yet.', can_read: true } }))} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Read the books' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(new URL(fetcher.mock.calls[0][0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/coordinate/accounts');
+});

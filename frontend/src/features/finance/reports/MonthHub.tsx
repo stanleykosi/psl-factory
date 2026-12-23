@@ -15,7 +15,8 @@ import { useState } from 'react';
 import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
 
 import type { Change } from './seen';
-import { hubConfirm, hubPrepare, hubRemind, hubSource, hubStart, errorText, type Month } from './service';
+import { coordinate, draftWithBooks, hubConfirm, hubPrepare, hubRemind, hubSource, hubStart, errorText, type Kind, type Month } from './service';
+import { NotIn } from './NotIn';
 import './hub.css';
 
 type Hub = NonNullable<Month['hub']>;
@@ -40,7 +41,7 @@ type Props = {
 };
 
 // What each report is built from, as the server's finance-month-hub/v1 setting names it; only to say which inputs are ready.
-const BUILT_FROM: Partial<Record<HubItem['key'], HubItem['key'][]>> = { accounts: ['ledger', 'ppe', 'schedules'], units: ['accounts', 'payroll'] };
+const BUILT_FROM: Partial<Record<HubItem['key'], HubItem['key'][]>> = { accounts: ['ledger'], units: ['ledger'] };
 
 export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, reload, changes = [], you }: Props) {
   const router = useRouter();
@@ -67,6 +68,15 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       await begin(item, added.source);
     } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
   }
+  async function read(kind: Kind) {
+    await coordinate(scope, period, kind, true);
+    setNotice({ text: 'Chidi is reading the books.', problem: false });
+    reload();
+  }
+  async function readBooks() {
+    setBusy('books'); setNotice(undefined);
+    try { await read('accounts'); } catch (e) { setNotice({ text: errorText(e), problem: true }); } finally { setBusy(''); }
+  }
   async function act(item: HubItem, source?: string, reviewed?: MappingReview) {
     const action = item.action;
     if (!action || busy) return;
@@ -74,6 +84,12 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     setBusy(item.key); setNotice(undefined);
     try {
       if (action.kind === 'start') await begin(item, source);
+      else if (action.kind === 'draft') {
+        const row = await draftWithBooks(scope, period, item.key as Kind, item.pin ?? '');
+        setNotice({ text: `Draft of the ${item.title.toLowerCase()} prepared, version ${row.version}.`, problem: false });
+        onReport(item.key, row.id);
+        reload();
+      } else if (action.kind === 'read') await read(item.key as Kind);
       else if (action.kind === 'prepare') {
         await hubPrepare(scope, period, item.key);
         setNotice({ text: `Chidi drafted the ${item.title.toLowerCase()} records from the books.`, problem: false });
@@ -109,7 +125,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
-    {focus ? <Glance hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} /> : <>
+    {focus ? <Glance hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
         {hub.books.state === 'ready' && hub.books.checked_at && <Tag tone="done">Checked {when(hub.books.checked_at)}</Tag>}</span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
@@ -121,7 +137,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
           <div className="mh-cell"><Tag tone="agent">Expenses and balances</Tag><h3>Read</h3><p>Expenses and other income. Opening and closing balances.</p></div>
         </div>
         <div className="mh-link"><Button kind="link" onClick={onBooks}>See what Chidi found</Button></div>
-      </> : <p className="mh-cell">{hub.books.message}</p>}
+      </> : <div className="mh-cell"><p>{hub.books.message}</p>
+        {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books</Button>}</div>}
       <p className="mh-note">Chidi reads the month’s books once and every report below uses the same reading. Read again if {hub.books.provider} changes.</p>
     </Panel>}
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
@@ -131,7 +148,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     </Panel>
     <Panel head={<span className="mh-head">Reports this month<Tag tone="agent">{hub.ready.reports} of {hub.reports.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <div className="mh-grid">{hub.reports.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)} />)}</div>
+      <div className="mh-grid">{hub.reports.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)}
+        onOpen={() => onReport(item.key, item.edition!)} />)}</div>
       {waiting && <div className="mh-chidi"><span className="mh-mark" aria-hidden="true">C</span>
         <p><strong>Chidi · why is {waiting.title} waiting?</strong> {waiting.why}{' '}
           {waiting.progress && <Link href="#mh-inputs" className="psl-link">Inputs this month · {waiting.progress.ready} of {waiting.progress.total} ready</Link>}</p></div>}
@@ -154,7 +172,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
 }
 
 /** Board 2 and 3: while one item needs the person, the month shrinks to a glance and the item's own panel opens below it. */
-function Glance({ hub, shown, busy, onAct }: { hub: Hub; shown: (HubItem | undefined)[]; busy: string; onAct: (item: HubItem) => void }) {
+function Glance({ hub, shown, busy, onAct, onOpen }: { hub: Hub; shown: (HubItem | undefined)[]; busy: string; onAct: (item: HubItem) => void; onOpen: (item: HubItem) => void }) {
   const held = hub.reports.flatMap(r => r.holds);
   const short = (item: HubItem): string => {
     if (item.kind === 'input') {
@@ -172,8 +190,10 @@ function Glance({ hub, shown, busy, onAct }: { hub: Hub; shown: (HubItem | undef
   const group = (title: string, note: string, items: HubItem[]) => <>
     <h3 className="mh-group"><strong>{title}</strong> <span>{note}</span></h3>
     <div className="mh-grid">{items.map(item => <article key={item.key} className="mh-cell" aria-label={item.title}>
-      <Tag tone={TONES[item.tone]}>{item.state_label}</Tag><h3>{item.title}</h3><p>{short(item)}</p>
-      {item.action?.enabled && !shown.includes(item) && <ActionButton item={item} busy={busy === item.key} onAct={() => onAct(item)} />}</article>)}</div>
+      <Tag tone={TONES[item.tone]}>{item.state_label}</Tag><h3>{item.title}</h3><p>{item.missing?.length || item.pin ? item.text : short(item)}</p>
+      <Gaps item={item} />
+      {item.action?.enabled && !shown.includes(item) && <ActionButton item={item} busy={busy === item.key} onAct={() => onAct(item)} />}
+      <OpenSaved item={item} onOpen={() => onOpen(item)} /></article>)}</div>
   </>;
   return <Panel head="This month at a glance" headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
     {group('Inputs', 'What the reports are built from', hub.inputs)}
@@ -191,7 +211,7 @@ function Progress({ ready, total }: { ready: number; total: number }) {
 function ActionButton({ item, busy, onAct }: { item: HubItem; busy: boolean; onAct: () => void }) {
   const action = item.action;
   if (!action) return null;
-  const primary = action.kind === 'review' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input');
+  const primary = action.kind === 'review' || action.kind === 'draft' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input');
   const kind = primary ? 'primary' : 'secondary';
   if (action.kind === 'report') return <Button kind={kind} block onClick={onAct}>{action.label}</Button>;
   if (action.url && !destination(action.url)) return null;
@@ -200,16 +220,33 @@ function ActionButton({ item, busy, onAct }: { item: HubItem; busy: boolean; onA
         reason={!action.enabled ? action.why : undefined}>{action.label}</Button>;
 }
 
-function Card({ item, fresh, busy, onAct }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void }) {
+/** What the books fill and what is not in yet, before the press and on a saved version. */
+function Gaps({ item }: { item: HubItem }) {
+  return <>
+    {!!item.from_books?.length && <><p className="mh-label">From the books</p>
+      <ul className="mh-from">{item.from_books.map(words => <li key={words}><Icon name="check" />{words}</li>)}</ul></>}
+    {!!item.missing?.length && <NotIn items={item.missing} />}
+  </>;
+}
+
+/** Making an updated version never takes the saved one away. */
+function OpenSaved({ item, onOpen }: { item: HubItem; onOpen: () => void }) {
+  if (item.action?.kind !== 'draft' || !item.edition) return null;
+  return <Button kind="link" onClick={onOpen}>Open the saved version</Button>;
+}
+
+function Card({ item, fresh, busy, onAct, onOpen }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void; onOpen?: () => void }) {
   return <article className="mh-cell" aria-label={item.title} id={item.kind === 'input' && item.key === 'ledger' ? 'mh-inputs' : undefined}>
     <span className="mh-tags"><Tag tone={TONES[item.tone]}>{item.state_label}</Tag>{fresh && <Tag tone="agent">Just now</Tag>}</span>
     <h3>{item.title}</h3>
     {item.progress && item.progress.total > 0 && <><Progress {...item.progress} /><p className="mh-count">{item.progress.ready} of {item.progress.total} inputs ready</p></>}
     {item.text && <p>{item.text}</p>}
     {item.reading && <Reading reading={item.reading} />}
+    <Gaps item={item} />
     {item.ask && <p className="mh-ask"><strong>Ask {item.ask.name ?? 'someone in HR'}</strong> ({item.ask.role})
       {item.ask.asked && <small> Asked by {item.ask.asked.by}, {when(item.ask.asked.at)}. No reply yet.</small>}</p>}
     <ActionButton item={item} busy={busy} onAct={onAct} />
+    {onOpen && <OpenSaved item={item} onOpen={onOpen} />}
   </article>;
 }
 

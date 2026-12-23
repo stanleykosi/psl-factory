@@ -44,6 +44,7 @@ ROUTES = (
     ('finance/reports/<uuid:case_id>/month/<str:period>/sales-review/<str:kind>', finance_reports.sales_review),
     ('finance/reports/<uuid:case_id>/month/<str:period>/generate/<str:kind>', finance_reports.readiness, finance_reports.generate),
     ('finance/reports/<uuid:case_id>/month/<str:period>/coordinate/<str:kind>', finance_reports.progress, finance_reports.coordinate),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/draft/<str:kind>', finance_reports.draft_with_books),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>', finance_reports.report, finance_reports.review),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>/explain', finance_reports.explain),
     ('finance/reports/<uuid:case_id>/edition/<int:edition_id>/file', finance_reports.export),
@@ -528,7 +529,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.159.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.160.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

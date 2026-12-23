@@ -149,6 +149,21 @@ describe('Notes', () => {
   });
 });
 
+describe('Notes from the books', () => {
+  it('shows the year to date and the month apart, says an unknown month, and leaves a balance line as it is', () => {
+    page('notes', STATIONS({ period: '2026-11', notes: [
+      { name: 'Revenue', accounts: 1, total: '-5000', unknown: 0, month: '-1000' },
+      { name: 'Travel', accounts: 1, total: '300', unknown: 0, month: null },
+      { name: 'Payables', accounts: 1, total: '-700', unknown: 0 },
+    ] }));
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('Year to date −₦5,000 · November 2026 −₦1,000');
+    expect(text).toContain('Year to date ₦300 · November 2026 Not known');
+    expect(text).not.toContain('Year to date −₦700');
+    expect(screen.getByText('Total of the notes, year to date')).toBeTruthy();
+  });
+});
+
 describe('Balance sheet', () => {
   it('shows the difference as it is and never forces it; an unknown line leaves the totals unknown', async () => {
     page('balance', STATIONS());

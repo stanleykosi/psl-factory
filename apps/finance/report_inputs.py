@@ -68,8 +68,12 @@ SPECS = {
     'banks': ('Available opening cash','account amount','Enter the spendable opening balance of each account on the first day of the plan.'),
     'plan': ('Expected receipts and spending','direction line description amount received customer invoice',
              'Use one dated line per expectation. Enter amounts already settled separately as positive amounts. Only line 3 allows a negative net BaaS amount after deductions. Do not list those deductions again. For open bills use the prior month’s approved balance by customer and invoice.'),
+    # Made only by the Finance Lead's use of the books (report_gaps), never uploaded.
+    'posted': ('Income and staff totals from QuickBooks', 'account unit code amount',
+               'The books’ own totals, used until the detailed sales and pay files are in.'),
 }
-CODES = dict(sales=SALES, costs=COSTS, pay=PAY, budget=SALES+COSTS+PAY,
+CODES = dict(posted=SALES+['sales_total','other_income','exchange_gain','staff_total'],
+             sales=SALES, costs=COSTS, pay=PAY, budget=SALES+COSTS+PAY,
              position=list(POSITION.values())+['placements'], cash=list(CASH.values()))
 REQUIRED = dict(accounts=['sales','costs','pay','position','cash','budget'],
                 units=['sales','costs','pay'], receivables=['bills','settlements','control'],
@@ -265,7 +269,8 @@ def parse(source,period,file,raw):
             if 'unit' in d:
                 company = d.get('code') in ('other_income','exchange_gain','revaluation','tax')
                 require(d['unit']=='Company' if company else d['unit'] in UNITS or
-                        (source in ('pay','costs') and re.fullmatch(r'@.{1,80}',d['unit'])),
+                        (source=='posted' and d['unit']=='Company') or
+                        (source in ('pay','costs','posted') and re.fullmatch(r'@.{1,80}',d['unit'])),
                         'Use Company for this line.' if company else 'Choose a reporting unit from '+', '.join(UNITS)+'.')
             if source=='sales':
                 require(d['product'] in PRODUCTS, 'Choose a product listed for this report.')
@@ -311,6 +316,8 @@ def settlement_coverage(batch):
 def replace(actor,case_id,period,source,file,prior,*,new_provenance=False):
     if source not in SPECS:
         raise ValidationError('Select a Finance input.')
+    if source=='posted' and not new_provenance:
+        raise ValidationError('These totals come from the books. Prepare the report to use them.')
     case = get_object_or_404(revenue.finance_cases(actor).select_for_update(),pk=case_id)
     before = current(case,period).get(source)
     if before and before.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():

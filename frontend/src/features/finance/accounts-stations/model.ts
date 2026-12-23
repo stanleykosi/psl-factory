@@ -18,7 +18,8 @@ export type Choice = { account: string; report_line: string | null; suggested?: 
 export type Suggestion = { account: string; report_line: string; why: string };
 /** An attached Excel file: its record's version, who and when, and what the page says about it (tabs and lookups, or filled rows). */
 export type FileRec = { version: number; data: { upload: number; name: string; size: number; sha256: string; tabs: number; lookups: number; rows: number }; by: string; at: string } | null;
-export type NoteRow = { name: string; accounts: number; total: string | null; unknown: number };
+/** `month` is there for an income or cost line drafted from the books: `total` is then the year so far and `month` the month's own (null: not known). */
+export type NoteRow = { name: string; accounts: number; total: string | null; unknown: number; month?: string | null };
 export type Movement = { label: string; change: string | null; reason: string };
 export type AdjustmentRow = { id: number; selected: boolean; reference: string; kind: string; note: string; lines: { account: string; amount: string }[]; balances: boolean; net: string | null };
 export type BalanceLine = { label: string; amount: string | null };

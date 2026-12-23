@@ -1,6 +1,7 @@
 import { Button, buttonClass, Callout, Disclosure, Loading, Panel, Select, StationTrack, Table, Tag, TextField, type TagTone } from '@/components';
 import { useCallback, useState } from 'react';
 
+import { NotIn } from './NotIn';
 import { ask, errorText, naira, report, review, useData, type Kind, type Report } from './service';
 
 type Props = { scope: string; period: string; edition: number; reload: () => void; replace: (k: Kind) => void };
@@ -15,6 +16,10 @@ export function BookComparison({ row }: { row: Pick<Report,'kind'|'sheets'|'figu
   if (!message) return null;
   return <Callout kind="info" plain announce={false}><p><strong>Invoice and payment checks</strong> {message}</p></Callout>;
 }
+
+/** A figure with no amount says which of the two it is; it is never shown as nothing. */
+const amountWords = (f: { amount: string | null; gap: string }) => f.amount !== null || !/^(Not in yet|Can’t be worked out)/.test(f.gap)
+  ? naira(f.amount) : f.gap.startsWith('Not') ? 'Not in yet' : 'Can’t be worked out yet';
 
 export function ReportReader({ scope, period, edition, reload, replace }: Props) {
   const load = useCallback(() => report(scope,edition), [scope,edition]);
@@ -50,14 +55,16 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
     .map(([name,text],i) => ({ name, text, status: (i<step ? 'done' : i===step ? (row.state==='approved' ? 'verified' : row.state==='submitted' ? 'waiting' : 'person') : 'todo') as 'done'|'verified'|'waiting'|'person'|'todo' }));
   return <section className="fr-section">
     <header className="fr-head"><div className="fr-head__main"><p>{row.period} · Version {row.version}</p><h2 className="fr-title">{row.name}</h2>
-      <Tag tone={stateTone[row.state] ?? 'neutral'}>{stateWord[row.state] ?? row.state}</Tag></div>
+      <Tag tone={row.provisional ? 'waiting' : stateTone[row.state] ?? 'neutral'}>{row.provisional ? 'Provisional' : stateWord[row.state] ?? row.state}</Tag></div>
       <div className="fr-actions">
         <a className={buttonClass('secondary')} download href={'/api/v1/finance/reports/'+scope+'/edition/'+edition+'/file'}>Download Finance copy</a>
         {row.current && row.state!=='submitted' && <Button kind="secondary" onClick={() => replace(row.kind)}>Update records or workbook</Button>}
       </div>
     </header>
+    {!!row.not_in?.length && <NotIn items={row.not_in} />}
     <StationTrack stations={track} label="Finance review progress" />
-    <p>{row.state==='approved' ? 'Approved. Download the reviewed workbook above.' : row.state==='submitted'
+    <p>{row.provisional ? 'Approved as provisional, with the items under “What’s not in yet”. Download the reviewed workbook above. When one of them arrives, make an updated version and approve that.'
+      : row.state==='approved' ? 'Approved. Download the reviewed workbook above.' : row.state==='submitted'
       ? 'The Finance Lead can approve this version once all checks pass or return it for corrections.'
       : row.state==='returned' ? 'Returned for changes. Check the review note below before correcting the records.'
       : 'Check the figures and send this version for Finance Lead review.'}</p>
@@ -66,7 +73,7 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
     <Table caption="Report totals" rows={[
         ['Report figures', String(row.figures.length)],
         [row.kind==='receivables' && row.sheets.includes('Book comparison') ? 'Balance checks passed' : 'Checks passed', `${row.checks.length-fails.length} / ${row.checks.length}`],
-        ['Evidence needed', String(row.pending)],
+        [row.not_in?.length ? 'Figures not in yet or needing evidence' : 'Evidence needed', String(row.pending)],
         ...(row.activity!==null ? [['Accepted service fees', naira(row.activity)]] : []),
       ]} rowKey={r=>r[0]} empty="No totals."
       columns={[{key:'name',header:'Measure',cell:r=>r[0]},{key:'value',header:'Value',num:true,cell:r=>r[1]}]} />
@@ -83,8 +90,8 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
       <Table caption="Checks" rows={row.checks} rowKey={c=>c.label} empty="No checks for this report."
         columns={[
           {key:'check',header:'Check',cell:c=><b>{c.label}</b>},
-          {key:'result',header:'Result',cell:c=><Tag tone={c.passed ? 'done' : 'person'}>{c.passed ? 'Matches' : 'Differs'}</Tag>},
-          {key:'diff',header:'Difference',num:true,cell:c=>c.passed ? '' : naira(c.difference)},
+          {key:'result',header:'Result',cell:c=><Tag tone={c.passed ? 'done' : c.difference===null ? 'neutral' : 'person'}>{c.passed ? 'Matches' : c.difference===null ? 'Not checked' : 'Differs'}</Tag>},
+          {key:'diff',header:'Difference',num:true,cell:c=>c.passed || c.difference===null ? '' : naira(c.difference)},
           {key:'action',header:'What to do',cell:c=>c.passed ? '' : c.action},
         ]} />
     </Disclosure>
@@ -95,9 +102,10 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
         <Table caption="Figures in naira" rows={lines} rowKey={f=>f.key} empty="No outstanding figures in this selection."
           rowState={f=>selected===f.key ? 'current' : undefined}
           columns={[
-            {key:'figure',header:'Figure',cell:f=><>{f.label}{f.gap && !f.support && <><br /><Tag tone="person">Check evidence</Tag></>}</>},
+            {key:'figure',header:'Figure',cell:f=><>{f.label}{f.gap && !f.support && <><br />{f.amount===null ? <small>{f.gap}</small> : <Tag tone="person">Check evidence</Tag>}</>}
+              {f.note && <><br /><small>{f.note}</small></>}</>},
             {key:'section',header:'Section',cell:f=>f.section},
-            {key:'amount',header:'Amount',num:true,cell:f=>naira(f.amount)},
+            {key:'amount',header:'Amount',num:true,cell:f=>amountWords(f)},
             {key:'pick',header:'Show source',hideHeader:true,cell:f=><Button kind="secondary" size="sm" disabled={busy} aria-pressed={selected===f.key}
               onClick={() => { setSelected(f.key===selected ? '' : f.key); setAnswer(''); setNote(''); }}>{selected===f.key ? 'Hide source' : 'Show source'}</Button>},
           ]} />
@@ -105,8 +113,9 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
       <Panel as="aside" head="Source and questions" headingLevel={3} darkHead>
         <div className="fr-stack">
         {current ? <>
-          <h4 className="fr-sub">{current.label} · {naira(current.amount)}</h4>
+          <h4 className="fr-sub">{current.label} · {amountWords(current)}</h4>
           {current.gap && <Callout kind="warning">{current.gap}</Callout>}
+          {current.note && <p>{current.note}</p>}
           {current.support && <p>Supporting reference · {current.support}</p>}
           <Disclosure summary="How this was worked out" defaultOpen>{current.trace.map((t,i) => <p key={i}>{t}</p>)}</Disclosure>
           <Button kind="secondary" onClick={() => { setSelected(''); setAnswer(''); }}>Ask about the full report</Button>
@@ -127,17 +136,19 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
       </Panel>
     </div>
     <h3 className="fr-sub">Finance review</h3>
-    {!!row.pending || !!fails.length ? <p>Resolve the differences and missing inputs before approval. A reviewer can return this draft with a note.</p> : <p>Check the supporting records before signing off.</p>}
+    {row.hold && row.state==='submitted' ? <Callout kind="warning" announce={false}>{row.hold}</Callout>
+      : row.approve_as==='provisional' && row.allowed.includes('approved') ? <Callout kind="warning" announce={false}>Some things are not in yet. Approving signs this version as provisional, with the list under “What’s not in yet”.</Callout>
+      : !!row.pending || !!fails.length ? <p>Resolve the differences and missing inputs before approval. A reviewer can return this draft with a note.</p> : <p>Check the supporting records before signing off.</p>}
     {!!row.allowed.length && <div className="fr-stack">
       <TextField label="Review note or source reference" value={note} onChange={e => setNote(e.target.value)} maxLength={800} />
       <div className="fr-actions">{row.allowed.map(a => a==='support' && (!current?.gap || current.amount===null) ? null :
         <Button key={a} kind={a==='submitted' || a==='approved' ? 'primary' : 'secondary'} disabled={busy || !note.trim()}
-          onClick={() => void act(a as keyof typeof labels)}>{labels[a as keyof typeof labels]}</Button>)}</div>
+          onClick={() => void act(a as keyof typeof labels)}>{a==='approved' && row.approve_as==='provisional' ? 'Approve as provisional' : labels[a as keyof typeof labels]}</Button>)}</div>
     </div>}
     {notice && <Callout kind="problem">{notice}</Callout>}
     {!!row.history.length && <Table caption="Review history" rows={row.history} rowKey={h=>h.at+h.action} empty="No review history."
       columns={[
-        {key:'action',header:'Action',cell:h=>historyWord[h.action] ?? h.action},
+        {key:'action',header:'Action',cell:h=>h.action==='approved' && row.provisional ? 'Approved as provisional' : historyWord[h.action] ?? h.action},
         {key:'at',header:'When',cell:h=>new Date(h.at).toLocaleString('en-GB')},
         {key:'note',header:'Note',cell:h=>h.note},
       ]} />}

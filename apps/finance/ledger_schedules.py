@@ -14,6 +14,7 @@ COMPANY_ONLY = {'tax', 'revaluation', 'other_income', 'exchange_gain'}
 CREDIT = {'other_income', 'exchange_gain', 'revaluation'}
 PAY_GROUP = 'payroll'
 SHARED = '@shared'
+UNASSIGNED = '@unassigned'
 SOURCES = {'accounts':('costs','position'), 'units':('costs',), 'receivables':('control',), 'forecast':('banks',)}
 CODES = set(inputs.COSTS) | {PAY_GROUP}
 
@@ -101,7 +102,16 @@ def suggestion(row, source, template_row):
     return target if target in options(row,source) else ''
 
 
-def projection(reading, layout, kind, past):
+def mapped_unit(account, maps, source):
+    """The unit the confirmed account maps give an expense account: one unit, the shared pool, or none."""
+    from .month_books import account_key
+    if source != 'costs' or not maps:
+        return ''
+    treatment, unit, _ = maps.get(account_key(account), (None, None, None))
+    return (unit or '') if treatment == 'direct' else SHARED if treatment in ('pool', 'company') else ''
+
+
+def projection(reading, layout, kind, past, *, maps=None):
     payload = reading.payload
     result = []
     for item in payload['accounts']:
@@ -115,9 +125,16 @@ def projection(reading, layout, kind, past):
         old = past.get(source,{}).get(ref)
         reused = bool(old and choices == options(item,source) and old.get('signature') == classification(item) and
                       (old['code'] in choices or not choices))
+        if not code and source == 'costs' and maps:
+            from .month_books import account_key
+            if maps.get(account_key(item), (None, None, None))[2] == 'staff_cost':
+                code = PAY_GROUP
+        unit = old['unit'] if reused and old['unit'] != UNASSIGNED else mapped_unit(item, maps, source)
+        if code in COMPANY_ONLY | {PAY_GROUP}:
+            unit = ''
         entry = dict(ref=ref, name=item['name'], number=item['number'], category=item['type'],
             opening=item['opening'], closing=item['closing'], months=item['monthly'], source=source,
-            options=choices, code=old['code'] if reused else code, unit=old['unit'] if reused else '',
+            options=choices, code=old['code'] if reused else code, unit=unit,
             reused=reused, template=template_row, comparison=comparison, journal=item['journal'])
         result.append(entry)
     return result
@@ -154,7 +171,7 @@ def selected(read, source, decisions, *, layout=None):
         else:
             require(code == '', 'Select accounts without changing their values.')
         if source=='costs' and code not in COMPANY_ONLY | {PAY_GROUP}:
-            require(unit in (*inputs.UNITS, SHARED), 'Select a business unit or shared cost for each expense.')
+            require(unit in (*inputs.UNITS, SHARED, UNASSIGNED), 'Select a business unit or shared cost for each expense.')
         else:
             require(not unit, 'Only assign business units to operating costs.')
         selected_rows[ref] = prior

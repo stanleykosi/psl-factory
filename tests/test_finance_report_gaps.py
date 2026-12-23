@@ -1,0 +1,437 @@
+"""Management accounts and the Business-unit report go ahead and list what is missing (23 Dec 2026).
+
+Real services and PostgreSQL; the month's books are stored as the report preparation stores them, all figures made up. The ledger check
+line has its own tests, so here its one predicate (`month_hub.ledger_checked` / the card's `ledger` input) is stood in for.
+"""
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.test import override_settings
+from django.utils import timezone
+
+from apps.core.models import Audit
+from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, month_hub, report_gaps, report_ledger, reports
+from apps.finance.report_books import Book
+from apps.finance.report_models import (ReportEdition, ReportInput, ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource,
+                                       ReportPreparation)
+from apps.identity import staff, teams
+
+from . import test_finance_generation as fixtures
+from . import test_intuit_connection as grants
+from .helpers import rev
+from .test_finance_report_ledger import LedgerReportCase, account
+
+PERIOD = '2026-01'
+# number: (QuickBooks type, closing, the line of the reference workbook it sits on)
+CHART = {'301': ('Bank', '1120.00', 3), '401': ('Income', '-1000.00', 90), '402': ('Income', '-500.00', 99),
+         '501': ('Cost of Goods Sold', '100.00', 91), '502': ('Expense', '50.00', 130), '503': ('Expense', '200.00', 102),
+         '504': ('Expense', '30.00', 143)}
+MAPS = [('401', 'revenue', 'direct', 'BaaS'), ('402', 'revenue', 'direct', 'IT Services'), ('501', 'direct_cost', 'direct', 'BaaS'),
+        ('502', 'opex', 'pool', None), ('503', 'staff_cost', 'pool', None), ('504', 'opex', 'direct', 'SaaS'), ('301', 'asset', 'company', None)]
+
+
+def made_up_books():
+    accounts = [account(n, kind, closing, '0.00' if kind == 'Bank' else None, months=() if kind == 'Bank' else [closing])
+                for n, (kind, closing, _) in CHART.items()]
+    return dict(start='2026-01-01', through='2026-01-31', complete=True, lane='company', period=PERIOD, issues={},
+                counts=dict(trial=7, profit=6, JournalEntry=2, lines=8, customer=0, classified=0, Invoice=0, Payment=0, Budget=0),
+                accounts=accounts)
+
+
+def maps_rule(period=PERIOD):
+    rows = []
+    for number, line, treatment, unit in MAPS:
+        rows.append(dict(account=number, report_line=line, metric=line, treatment=treatment, entity='e', from_period=period, to_period=period,
+                         bu=books_rules.unit_key(unit) if unit else None, pool='shared-costs' if treatment == 'pool' else None))
+    return rows
+
+
+def shared_split(period=PERIOD):
+    weights = [dict(bu=books_rules.unit_key(u), weight=w) for u, w in
+               [('BaaS', '40'), ('IT Services', '20'), ('SaaS', '20'), ('Core Banking', '20')]]
+    return [dict(pool='shared-costs', method='fixed_weights', weights=weights, from_period=period, to_period=period)]
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class GapCase(LedgerReportCase):
+    period = PERIOD
+
+    def setUp(self):
+        super().setUp()
+        self.rules = {'D06.account_bu_maps': maps_rule(), 'D07.allocation_pool_rules': []}
+        self.enterContext(patch.object(report_gaps, '_rule', side_effect=lambda case, component: self.rules.get(component, [])))
+        self.checked = self.enterContext(patch.object(month_hub, 'ledger_checked', return_value=True))
+        real = month_hub.input_item
+
+        def input_item(actor, case, period, key):
+            item = real(actor, case, period, key)
+            if key == 'ledger':
+                item.update(state='ready', needs=None)
+            return item
+        self.enterContext(patch.object(month_hub, 'input_item', side_effect=input_item))
+        salt = 'b' * 40
+        ReportLedgerLayout.objects.create(case=self.case, company=report_ledger.company_key(oauth.options()), sha256='c' * 64,
+                                          rows={'salt': salt, 'rows': {ledger_layout.tag(salt, n): [row, ''] for n, (_, _, row) in CHART.items()}})
+
+    def read_books(self, data=None):
+        data = data or made_up_books()
+        return ReportLedgerReading.objects.create(case=self.case, actor=self.lead, period=data['period'], lane='company', grant=self.tag,
+                                                  payload=data, fingerprint=report_ledger.fingerprint(
+                                                      self.case, data['period'], 'company', self.tag, data))
+
+    def card(self, key, actor=None):
+        self.client.force_login(actor or self.lead)
+        response = self.client.get(f'{self.base}/month/{self.period}')
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        return next(r for r in response.json()['hub']['reports'] if r['key'] == key)
+
+    def press(self, kind, pin=None, actor=None):
+        self.client.force_login(actor or self.lead)
+        pin = pin or self.card(kind)['pin']
+        self.client.force_login(actor or self.lead)
+        return self.post(f'{self.base}/month/{self.period}/draft/{kind}', pin=pin or 'none')
+
+    def draft(self, kind):
+        response = self.press(kind)
+        self.assertEqual(response.status_code, 201, response.content[:400])
+        return response.json()
+
+    def act(self, row, action, actor=None):
+        self.client.force_login(actor or self.lead)
+        url = f"{self.base}/edition/{row['id']}"
+        detail = self.client.get(url).json()
+        return self.post(url, action=action, pin=detail['pin'], note='Made-up check')
+
+    def workbook(self, row):
+        self.client.force_login(self.lead)
+        response = self.client.get(f"{self.base}/edition/{row['id']}/file")
+        self.assertEqual(response.status_code, 200, response.content[:100])
+        return Book(response.content)
+
+    @staticmethod
+    def figures(row):
+        return {f['key']: f for f in row['figures']}
+
+    def amount(self, row, key):
+        value = self.figures(row)[key]['amount']
+        return None if value is None else Decimal(value)
+
+
+class AccountsFromBooks(GapCase):
+    def test_the_card_says_it_can_go_ahead_and_lists_what_is_missing_even_while_a_preparation_waits(self):
+        self.read_books()
+        ReportPreparation.objects.create(actor=self.lead, case=self.case, period=PERIOD, kind='accounts', state='waiting', revision=1,
+                                         available=timezone.now())
+        card = self.card('accounts')
+        self.assertEqual((card['state_label'], card['action']['kind'], card['action']['label']), ('Can go ahead', 'draft', 'Prepare the draft'))
+        self.assertEqual([m['key'] for m in card['missing']], ['sales', 'pay', 'cash', 'budget', 'register', 'schedules'])
+        self.assertEqual(card['missing'][1], {'key': 'pay', 'what': 'HR’s payroll', 'who': 'HR',
+                                              'instead': 'Staff costs are the total QuickBooks has recorded. Nothing is split by unit.'})
+        self.assertIn('Staff costs, as a total', card['from_books'])
+        self.assertFalse(ReportInput.objects.exists())   # nothing is confirmed before the press
+
+    def test_with_only_the_books(self):
+        self.read_books()
+        row = self.draft('accounts')
+        self.assertEqual({k: self.amount(row, k) for k in ('revenue', 'direct_cost', 'staff', 'depreciation', 'expenses', 'profit')},
+                         dict(revenue=1500, direct_cost=-100, staff=-200, depreciation=-30, expenses=-50, profit=1120))
+        figures = self.figures(row)
+        for key in ('revenue', 'staff', 'ytd_revenue', 'ytd_staff'):
+            self.assertEqual(figures[key]['note'], report_gaps.TOTAL_NOTE, key)
+        self.assertEqual(figures['depreciation']['note'], report_gaps.REGISTER_NOTE)
+        # closing bank cash comes from the books; adjusted cash lines, budgets and unsupplied splits stay empty, never zero
+        self.assertEqual(self.amount(row, 'cash48'), 1120)
+        for key, words in [('cash23', 'the cash adjustments'), ('cash45', 'the cash adjustments'), ('annual_revenue', 'the approved budget'),
+                           ('note36', 'HR’s payroll'), ('driver3', 'the sales by customer and product')]:
+            self.assertIsNone(figures[key]['amount'], key)
+            self.assertIn(words, figures[key]['gap'], key)
+        self.assertEqual(figures['cash45']['gap'][:22], 'Can’t be worked out ye')
+        self.assertEqual([m['key'] for m in row['not_in']], ['sales', 'pay', 'cash', 'budget', 'register', 'schedules'])
+        # the ledger ties agree: nothing is counted twice
+        self.assertTrue(all(c['passed'] for c in row['checks'] if 'less ledger' in c['label']), row['checks'])
+        # the press is the evidence that the Lead used the books' figures
+        used = {s.batch.source for s in ReportLedgerSource.objects.all()}
+        self.assertEqual(used, {'costs', 'position', 'posted'})
+        self.assertEqual(set(Audit.objects.filter(action='finance.ledger_schedule_confirmed').values_list('actor', flat=True)), {self.lead.pk})
+        book = self.workbook(row)
+        self.assertEqual(list(book.paths)[0], 'What’s not in yet')
+        self.assertEqual(book.value('What’s not in yet', 'A3'), 'HR’s payroll')
+        self.assertEqual(book.value('Income statement', 'H20'), Decimal('-0.2'))
+        self.assertIsNone(book.value('Income statement', 'C9'))   # no budget: an empty cell, not 0
+
+    def test_a_detailed_input_replaces_the_total_and_is_never_added_to_it(self):
+        self.read_books()
+        self.draft('accounts')
+        self.client.force_login(self.lead)
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+        card = self.card('accounts')
+        self.assertEqual(card['action']['label'], 'Make an updated version')
+        self.assertIn('HR’s payroll is in.', card['text'])
+        first = ReportEdition.objects.get(kind='accounts')
+        row = self.draft('accounts')
+        self.assertEqual((row['version'], self.amount(row, 'staff'), self.amount(row, 'profit')), (2, -200, 1120))
+        self.assertNotIn('note', self.figures(row)['staff'])
+        self.assertEqual(self.amount(row, 'note36'), 200)
+        self.assertNotIn('pay', [m['key'] for m in row['not_in']])
+        self.assertTrue(ReportEdition.objects.filter(pk=first.pk, version=1).exists())
+        # sales too
+        self.client.force_login(self.lead)
+        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1000,\n'
+                                                          '2026-01-03,S2,Example,it,it,IT Services,1,500,'))
+        row = self.draft('accounts')
+        self.assertEqual((self.amount(row, 'revenue'), self.amount(row, 'profit'), self.amount(row, 'note9')), (1500, 1120, 1000))
+        self.assertNotIn('note', self.figures(row)['revenue'])
+
+    def test_each_input_missing_in_turn_with_the_others_in(self):
+        sales = fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1000,\n'
+                                             '2026-01-03,S2,Example,it,it,IT Services,1,500,')
+        files = dict(sales=sales, pay=fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'), cash='2026-01-10,none,,',
+                     budget=fixtures.with_zero_inventory('budget', '\n'.join(f'2026-{n:02d}-01,T{n},baas,900' for n in range(1, 13))))
+        self.read_books()
+        for left_out in (None, *files):
+            with self.subTest(left_out=left_out):
+                expected = [k for k in (left_out,) if k] + ['register', 'schedules']
+                row = self.fresh_month(files, left_out)
+                self.assertEqual(sorted(m['key'] for m in row['not_in']), sorted(expected))
+                self.assertEqual(self.amount(row, 'profit'), 1120)
+
+    def fresh_month(self, files, left_out):
+        """The same month with every file but one, in a rolled-back transaction."""
+        from django.db import transaction
+        with transaction.atomic():
+            self.client.force_login(self.lead)
+            for source, lines in files.items():
+                if source != left_out:
+                    self.supply(source, lines)
+            row = self.draft('accounts')
+            transaction.set_rollback(True)
+        return row
+
+    def test_an_account_with_no_line_leaves_its_schedule_out_and_no_total_is_worked_out(self):
+        data = made_up_books()
+        data['accounts'].append(account('599', 'Expense', '0.00', months=['0.00']))
+        data['counts'].update(trial=8, profit=7)
+        self.read_books(data)
+        card = self.card('accounts')
+        self.assertIn('1 account needs a report line', next(m for m in card['missing'] if m['key'] == 'costs')['instead'])
+        row = self.draft('accounts')
+        for key in ('direct_cost', 'expenses', 'staff', 'depreciation', 'profit', 'after_tax'):
+            self.assertIsNone(self.amount(row, key), key)
+        self.assertIn('Can’t be worked out yet', self.figures(row)['profit']['gap'])
+        self.assertEqual(self.amount(row, 'revenue'), 1500)
+
+    def test_approve_as_provisional_stores_and_shows_the_list_the_lead_saw(self):
+        self.read_books()
+        row = self.draft('accounts')
+        sent = self.act(row, 'submitted').json()
+        self.assertEqual((sent['allowed'], sent['approve_as'], sent['hold']), (['returned', 'approved'], 'provisional', ''))
+        self.assertNotIn('provisional', sent)
+        self.assertEqual(self.card('accounts')['state_label'], 'Ready to review')
+        self.assertEqual(self.act(row, 'approved', self.member).status_code, 403)
+        approved = self.act(row, 'approved')
+        self.assertEqual(approved.status_code, 200, approved.content[:300])
+        self.assertEqual((approved.json()['state'], approved.json()['provisional']), ('approved', True))
+        saved = ReportEdition.objects.get(pk=row['id']).actions.get(action='approved')
+        self.assertEqual((saved.actor_id, saved.payload['provisional']), (self.lead.pk, True))
+        self.assertEqual(saved.payload['not_in'], row['not_in'])
+        card = self.card('accounts')
+        self.assertEqual((card['state_label'], card['tone'], [m['key'] for m in card['missing']]),
+                         ('Provisional', 'warning', [m['key'] for m in row['not_in']]))
+        history = self.client.get(f'{self.base}/month/{self.period}').json()['recent']
+        self.assertTrue(next(r for r in history if r['id'] == row['id'])['provisional'])
+        response = self.client.get(f"{self.base}/edition/{row['id']}/file")
+        self.assertIn('-approved-provisional.xlsx', response['Content-Disposition'])
+        book = Book(response.content)
+        self.assertEqual(list(book.paths)[0], 'What’s not in yet')
+        self.assertIn('Provisional', book.value('What’s not in yet', 'A1'))
+        self.assertEqual(book.value('What’s not in yet', 'A4'), 'HR’s payroll')
+        # the assistant says which kind of approval it is
+        from apps.agents import chat_reports
+        view = reports.read(self.lead, reports.source(self.lead, self.case.pk, row['id']))
+        self.assertIn('as provisional. Not in it: Sales by customer and product', chat_reports._review_info(view))
+
+    def test_a_failed_check_or_changed_books_still_refuse_with_gaps(self):
+        self.read_books()
+        row = self.draft('accounts')
+        saved = ReportEdition.objects.get(pk=row['id'])
+        self.assertIsNone(reports.approval_hold(saved, [], saved.result['checks']))
+        wrong = dict(label='January 2026 earned sales less ledger', difference='5.00', passed=False)
+        self.assertIn('1 check does not agree', reports.approval_hold(saved, [], [wrong]))
+        # records that are in but wrong are not gaps; a figure waiting for evidence is not one either
+        saved.result = dict(saved.result, problems=['Payroll and contractors'])
+        self.assertIn('1 check does not agree', reports.approval_hold(
+            saved, [], [dict(label='Payroll and contractors', difference=None, passed=False)]))
+        self.assertIn('supporting evidence', reports.approval_hold(saved, [dict(amount='5.00', gap='Confirm coverage.')], []))
+        self.act(row, 'submitted')
+        data = made_up_books()
+        data['accounts'][-1]['closing'] = data['accounts'][-1]['monthly'][0] = '31.00'
+        self.read_books(data)
+        refused = self.act(row, 'approved')
+        self.assertEqual(refused.status_code, 409, refused.content[:300])
+        self.assertIn('The source records changed', refused.content.decode())
+
+    def test_only_these_two_reports_with_their_figures_can_be_provisional(self):
+        listed = [{'key': 'x', 'what': 'x', 'who': 'x'}]
+        for kind in ('receivables', 'forecast'):
+            self.assertFalse(reports.gap_listed(ReportEdition(kind=kind, result=dict(not_in=listed, ledger_sources={'costs': {}}))))
+        self.assertFalse(reports.gap_listed(ReportEdition(kind='accounts', result=dict(not_in=listed, input_ids={'sales': 1}))))
+        self.assertTrue(reports.gap_listed(ReportEdition(kind='units', result=dict(not_in=listed, input_ids={'costs': 1}))))
+        complete = ReportEdition(kind='accounts', result=dict(not_in=[], input_ids={'costs': 1, 'position': 2}))
+        self.assertIsNotNone(reports.approval_hold(complete, [dict(amount=None, gap='Not in yet · waiting for the approved budget')], []))
+
+    def test_a_complete_report_is_approved_as_before_and_never_called_provisional(self):
+        self.finances()
+        self.client.force_login(self.member)
+        with patch.object(report_gaps, 'lines_in', return_value=['register', 'schedules']):
+            report = self.generate('accounts')
+            self.assertEqual(report['not_in'], [])
+            self.review(report)
+            self.client.force_login(self.lead)
+            row = self.client.get(f"{self.base}/edition/{report['id']}").json()
+        self.assertEqual(row['state'], 'approved')
+        self.assertNotIn('provisional', row)
+        self.assertNotIn('approve_as', row)
+        self.assertNotIn('provisional', ReportEdition.objects.get(pk=row['id']).actions.get(action='approved').payload)
+
+    def test_an_updated_version_keeps_the_provisional_one_as_it_was_signed(self):
+        self.read_books()
+        row = self.draft('accounts')
+        self.act(row, 'submitted')
+        signed = self.act(row, 'approved').json()
+        self.client.force_login(self.lead)
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+        card = self.card('accounts')
+        self.assertEqual((card['state_label'], card['action']['label'], card['edition']),
+                         ('Provisional', 'Make an updated version', row['id']))
+        newer = self.draft('accounts')
+        self.assertEqual(newer['version'], 2)
+        self.client.force_login(self.lead)
+        kept = self.client.get(f"{self.base}/edition/{row['id']}").json()
+        self.assertEqual((kept['state'], kept['provisional'], kept['figures'], kept['not_in']),
+                         ('approved', True, signed['figures'], signed['not_in']))
+
+    def test_books_changed_since_the_read_refuses(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        data = made_up_books()
+        data['counts']['JournalEntry'] = 3
+        self.read_books(data)
+        response = self.press('accounts', pin)
+        self.assertEqual(response.status_code, 409, response.content[:300])
+        self.assertFalse(ReportEdition.objects.exists() or ReportInput.objects.exists())
+
+    def test_ledger_checks_and_a_complete_read_are_still_needed(self):
+        card = self.card('accounts')
+        self.assertEqual((card['state_label'], card['action']['kind']), ('Waiting on inputs', 'read'))
+        self.assertIn('a complete read of January 2026', card['text'])
+        books = self.client.get(f'{self.base}/month/{self.period}').json()['hub']['books']
+        self.assertTrue(books['can_read'])
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        with patch.object(month_hub, 'ledger_checked', return_value=False):
+            response = self.press('accounts', pin)
+        self.assertEqual(response.status_code, 422, response.content[:300])
+        self.assertFalse(ReportEdition.objects.exists())
+
+    def test_only_the_finance_lead_presses_and_pm_and_hr_are_refused(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        member = self.card('accounts', self.member)
+        self.assertEqual((member['state_label'], member['action'], member['pin']), ('Can go ahead', None, None))
+        self.assertEqual(self.press('accounts', pin, self.member).status_code, 403)
+        for role in ('pmo-lead', 'hr'):
+            user = self.invite(role)
+            self.client.force_login(user)
+            self.assertEqual(self.post(f'{self.base}/month/{PERIOD}/draft/accounts', pin=pin).status_code, 404, role)
+        self.assertFalse(ReportInput.objects.exists())
+
+    def invite(self, role):
+        team = teams.create_team(self.admin, self.case.pk, role, f'Made-up {role} team')
+        _, token = staff.invite_person(self.admin, self.case.pk, f'gap-{role}', f'Made-up {role}', f'gap-{role}@example.test',
+                                       rev(self.case), role=role, mode='lead', team_id=team.pk)
+        return staff.accept(token, 'SyntheticTestFinanceAccount-23!')
+
+
+class UnitsFromBooks(GapCase):
+    def test_income_and_direct_costs_by_unit_with_shared_costs_apart(self):
+        self.read_books()
+        card = self.card('units')
+        self.assertEqual([m['key'] for m in card['missing']], ['sales', 'pay', 'split', 'accounts'])
+        row = self.draft('units')
+        figures = self.figures(row)
+        # BaaS is column E, IT Services J, SaaS O: rows are revenue, direct cost, income less direct costs
+        self.assertEqual([self.amount(row, k) for k in ('E4', 'E5', 'E6', 'J4', 'J6')], [1000, 100, 900, 500, 500])
+        self.assertEqual(figures['E6']['label'], 'BaaS · Income less direct costs')
+        self.assertIsNone(figures['E4']['gap'] or None)
+        self.assertIsNone(figures['E7']['amount'])
+        self.assertEqual(figures['E7']['gap'], 'Not in yet · waiting for HR’s payroll')
+        self.assertFalse([k for k in ('E8', 'E12', 'J12', 'O12', 'T12') if k in figures])   # no profit per unit
+        # rent is shared and there is no split: only the lines that would hold a share of it are empty
+        self.assertIsNone(figures['E11']['amount'])
+        self.assertEqual(self.amount(row, 'unsplit_cost'), 50)
+        self.assertEqual(figures['unsplit_cost']['label'], 'Shared costs · Not split yet')
+        self.assertEqual({k: self.amount(row, k) for k in ('X4', 'X5', 'X7', 'X11', 'X14')},
+                         dict(X4=1500, X5=100, X7=200, X11=80, X14=1120))
+        self.assertIsNone(figures['X9']['amount'])
+        self.assertTrue(all(c['passed'] for c in row['checks'] if 'ledger' in c['label']), row['checks'])
+
+    def test_a_unit_cost_says_so_when_part_of_it_belongs_to_no_unit(self):
+        self.rules['D06.account_bu_maps'] = [r for r in maps_rule() if r['account'] != '501']   # the direct cost has no unit
+        self.read_books()
+        row = self.draft('units')
+        figures = self.figures(row)
+        self.assertEqual(self.amount(row, 'E5'), 0)
+        self.assertEqual(figures['E5']['note'], report_gaps.MAPPED_NOTE)
+        self.assertIn(report_gaps.MAPPED_NOTE, figures['E6']['note'])
+        self.assertEqual(self.amount(row, 'X5'), 100)   # the company's own total still holds all of it
+
+    def test_the_split_set_in_setup_is_used_and_a_supplied_file_wins(self):
+        self.rules['D07.allocation_pool_rules'] = shared_split()
+        self.read_books()
+        row = self.draft('units')
+        self.assertEqual([self.amount(row, k) for k in ('E11', 'J11', 'O11', 'T11')], [20, 10, 40, 10])   # SaaS holds its depreciation too
+        self.assertNotIn('split', [m['key'] for m in row['not_in']])
+        self.client.force_login(self.lead)
+        self.supply('split', '2026-01-01,W,@shared,BaaS,1')
+        row = self.draft('units')
+        self.assertEqual([self.amount(row, k) for k in ('E11', 'J11')], [50, 0])
+
+
+class TheMonthIsNotTheYearSoFar(GapCase):
+    """Income 5,000 for the year with 1,000 in February, and costs the same; a smaller income makes the profit not zero."""
+    period = '2026-02'
+
+    def setUp(self):
+        super().setUp()
+        self.rules['D06.account_bu_maps'] = maps_rule(self.period)
+
+    def year_books(self):
+        figures = {'301': ('500.00', []), '401': ('-5000.00', ['-4000.00', '-1000.00']), '402': ('-500.00', ['-300.00', '-200.00']),
+                   '501': ('5000.00', ['4000.00', '1000.00']), '502': ('0.00', ['0.00', '0.00']), '503': ('0.00', ['0.00', '0.00']),
+                   '504': ('0.00', ['0.00', '0.00'])}
+        accounts = [account(n, CHART[n][0], closing, '0.00' if n == '301' else None, months=months) for n, (closing, months) in figures.items()]
+        return dict(made_up_books(), period=self.period, through='2026-02-28', accounts=accounts)
+
+    def assert_passing(self, row):
+        self.assertTrue(all(c['passed'] for c in row['checks'] if c['difference'] is not None), row['checks'])
+
+    def test_management_accounts_show_the_month_and_the_year_to_date_apart(self):
+        self.read_books(self.year_books())
+        row = self.draft('accounts')
+        figures = self.figures(row)
+        for key, month, year, previous in [('revenue', 1200, 5500, 4300), ('direct_cost', -1000, -5000, -4000), ('profit', 200, 500, 300)]:
+            self.assertEqual((self.amount(row, key), self.amount(row, 'ytd_' + key), self.amount(row, 'previous_' + key)),
+                             (month, year, previous), key)
+        self.assertEqual((figures['revenue']['section'], figures['ytd_revenue']['section']), ('Month', 'Year to date'))
+        # the balance sheet holds the year's profit, not February's, and balances
+        self.assertEqual(self.amount(row, 'cash48'), 500)
+        self.assert_passing(row)
+
+    def test_the_business_unit_report_shows_the_month_and_the_year_to_date_apart(self):
+        self.read_books(self.year_books())
+        row = self.draft('units')
+        figures = self.figures(row)
+        for key, month, year in [('4', 1200, 5500), ('5', 1000, 5000), ('6', 200, 500), ('14', 200, 500)]:
+            self.assertEqual((self.amount(row, 'X' + key), self.amount(row, 'units_ytd_' + key)), (month, year), key)
+        self.assertEqual(figures['units_ytd_4']['section'], 'Year to date')
+        self.assert_passing(row)

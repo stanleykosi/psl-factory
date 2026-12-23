@@ -715,8 +715,9 @@ class MonthBooksTests(TestCase):
     def test_a_waiting_report_names_what_it_waits_for(self):
         ready = {key: False for key in month_hub.INPUTS}
         waiting = month_hub.report_item(self.lead, self.case, PERIOD, 'accounts', ready, {}, [{'kind': 'accounts', 'state': 'waiting', 'revision': 1}])
-        self.assertEqual(waiting['text'], 'Waiting for the ledger checks and the fixed asset schedule and the schedules.')
-        self.assertEqual(waiting['holds'], ['Ledger checks', 'Fixed asset schedule', 'Schedules'])
+        # 23 Dec 2026: the accounts wait for the ledger checks and a read of the month only, and a waiting preparation does not hide that
+        self.assertEqual(waiting['text'], 'Needs the ledger checks and a complete read of October 2026 from QuickBooks.')
+        self.assertEqual(waiting['holds'], ['Ledger checks'])
         running = month_hub.report_item(self.lead, self.case, PERIOD, 'accounts', ready, {}, [{'kind': 'accounts', 'state': 'running', 'revision': 1}])
         self.assertEqual(running['text'], 'Chidi is preparing this from the available records.')
         done = month_hub.report_item(self.lead, self.case, PERIOD, 'receivables', ready, {}, [{'kind': 'receivables', 'state': 'waiting', 'revision': 1}])
