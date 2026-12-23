@@ -22,12 +22,12 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       full: ${{ steps.changed.outputs.full }}
-      parent: ${{ steps.key.outputs.parent }}
+      parent: ${{ steps.base.outputs.parent }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
-          # Fetch migration inputs together so git archive needn't fetch missing blobs.
+          # Diff trees and discover tracked test names without checking out the application.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/
@@ -60,18 +60,12 @@ jobs:
         run: |
           bash .github/scripts/test-migration-base.sh
           bash .github/scripts/migration-base.sh "$BASE"
-      - id: key
-        if: steps.base.outputs.append == 'true'
-        env:
-          DIGEST: ${{ hashFiles('.previous-schema/apps/**/migrations/**/*.py', '.previous-schema/requirements.lock', '.previous-schema/requirements.deploy.txt', '.previous-schema/config/settings.py') }}
-        run: |
-          test -n "$DIGEST"
-          echo "parent=pg16-py313-v1-$DIGEST" >> "$GITHUB_OUTPUT"
       - id: plan
         if: steps.changed.outputs.full == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          PARENT: ${{ steps.key.outputs.parent }}
+          REQUIRED: ${{ steps.base.outputs.required }}
+          PARENT: ${{ steps.base.outputs.parent }}
           SUITES: >-
               tests.test_factory_commercial tests.test_chat_line_sow
               tests.test_factory_rfp_canceled_publication tests.test_factory_rfp_recovery
@@ -129,6 +123,23 @@ jobs:
               tests.test_chat_line_recovery
               tests.test_factory_api.ContractTests tests.test_phase0_hardening
               tests.test_phase1_hardening tests.test_phase2_hardening
+              tests.test_accepted_protection_concurrency tests.test_accepted_protection_readiness_concurrency
+              tests.test_accepted_publication_concurrency tests.test_audit_p1b
+              tests.test_billing_evidence_concurrency tests.test_bu_concurrency
+              tests.test_costing_concurrency tests.test_factory_bu_concurrency
+              tests.test_factory_execution_concurrency tests.test_factory_intake_concurrency
+              tests.test_file_acceptance_concurrency tests.test_finance_acceptance_concurrency
+              tests.test_hrfinance_concurrency tests.test_identity_policy_audit
+              tests.test_ledger_agent_concurrency tests.test_ledger_operations_concurrency
+              tests.test_ledger_resolution_concurrency tests.test_migration_concurrency
+              tests.test_ppe_concurrency tests.test_private_file_concurrency
+              tests.test_private_operations_concurrency tests.test_private_protection_concurrency
+              tests.test_private_readiness_concurrency tests.test_protection_acceptance_concurrency
+              tests.test_publication_readiness_concurrency tests.test_recognition_concurrency
+              tests.test_schedule_concurrency tests.test_support_clock_concurrency
+              tests.test_support_concurrency tests.test_validation_concurrency
+              tests.test_client_workspace_link tests.test_rescan_ops
+              tests.test_screen_map_coverage
               tests.test_railway_worker tests.test_pmo_document_checks
               tests.test_upload_text tests.test_organisation_templates
               tests.test_preparation_handoff tests.test_issue_workbook_template
@@ -180,6 +191,12 @@ jobs:
               tests.test_chat_line_retrospective
               tests.test_chat_line_pmo_requests tests.test_chat_release_preview
         run: |
+          if [[ "$REQUIRED" == true ]]; then
+            [[ "$PARENT" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Missing required migration parent"; exit 1; }
+          elif [[ "$REQUIRED" != false || -n "$PARENT" ]]; then
+            echo "::error::Missing or inconsistent migration comparison decision"
+            exit 1
+          fi
           python3 .github/scripts/test_runner_plan.py
           python3 .github/scripts/runner_plan.py backend
 
@@ -240,6 +257,14 @@ jobs:
       - name: backend · install
         run: pip install -r requirements.lock -r requirements.deploy.txt
 
+      - name: Verify migration lock contention
+        if: strategy.job-index == 1
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$PG_CONTAINER" createdb -U psl test_lock
+          PGDATABASE=test_lock python -m unittest tests.test_rescan_ops.MigrationLockTests
+
       - name: backend · migration drift check
         if: strategy.job-index == 1
         run: python manage.py makemigrations --check --dry-run
@@ -251,47 +276,60 @@ jobs:
           DJANGO_DEBUG: '0'
           PSL_SECRET_KEY: ci-ephemeral-deploy-check-key-0123456789abcdef0123456789abcdef
           PSL_ALLOWED_HOSTS: ci.example.com
-        run: python manage.py check --deploy
+        run: python manage.py check --deploy --fail-level WARNING
 
-      # Appended migrations must run against the parent, even on a rerun.
+      # Cache workflow tests only. Build the exact parent in its own interpreter.
+      - name: Checkout previous release
+        if: matrix.verify && needs.scope.outputs.parent != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.scope.outputs.parent }}
+          path: .previous-release
+          sparse-checkout: |
+            apps
+            adapters
+            config
+            contracts
+            fixtures
+            reference
+            tests
+      - name: Isolate previous release
+        if: matrix.verify && needs.scope.outputs.parent != ''
+        run: mv .previous-release "$RUNNER_TEMP/previous-release"
+
       - name: Restore empty PostgreSQL schema
-        if: needs.scope.outputs.parent == ''
         id: schema
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/clean.dump
           key: pg16-py313-v1-${{ hashFiles('apps/**/migrations/**/*.py', 'requirements.lock', 'requirements.deploy.txt', 'config/settings.py') }}
-      - name: Restore migration baseline
-        if: needs.scope.outputs.parent != ''
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        id: previous
-        with:
-          path: ${{ runner.temp }}/clean.dump
-          key: ${{ needs.scope.outputs.parent }}
       - name: PostgreSQL workflow tests
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
           HIT: ${{ steps.schema.outputs.cache-hit }}
-          UPGRADE: ${{ steps.previous.outputs.cache-hit }}
+          PARENT: ${{ needs.scope.outputs.parent }}
           VERIFY: ${{ matrix.verify && needs.scope.outputs.parent != '' }}
         run: |
-          # The two histories and test_psl use separate databases. They only
-          # read the baseline. Promote the fresh dump after all checks pass.
+          if [[ -n "$PARENT" && "${{ strategy.job-index }}" == 0 && "$VERIFY" != true ]]; then
+            echo "::error::Required parent comparison was not scheduled"
+            exit 1
+          fi
           workers=4
           if [[ "$VERIFY" == true ]]; then
             workers=2
-            HIT="$UPGRADE" bash .github/scripts/verify-migrations.sh &
+            bash .github/scripts/verify-migrations.sh &
             migration=$!
           fi
           test "$(docker exec "$PG_CONTAINER" psql -XAt -U psl -d psl -c 'SHOW max_locks_per_transaction')" = 256
           docker exec "$PG_CONTAINER" createdb -U psl test_psl
-          if [[ "$HIT" == true || "$UPGRADE" == true ]]; then
+          if [[ "$HIT" == true ]]; then
             docker exec -i "$PG_CONTAINER" pg_restore --exit-on-error -U psl -d test_psl < "$RUNNER_TEMP/clean.dump"
           fi
           if [[ "$HIT" != true ]]; then
             PGDATABASE=test_psl python manage.py migrate --noinput --verbosity 0
           fi
-          if [[ "$HIT" != true && "$UPGRADE" != true && "$VERIFY" != true ]]; then
+          if [[ "$HIT" != true && "$VERIFY" != true ]]; then
             docker exec "$PG_CONTAINER" pg_dump -U psl -Fc test_psl > "$RUNNER_TEMP/clean.dump"
           fi
           PGDATABASE=test_psl python manage.py migrate --check
@@ -302,11 +340,12 @@ jobs:
             wait "$migration" || result=$?
           fi
           if [[ "$result" == 0 && "$VERIFY" == true ]]; then
+            test "$(cat "$RUNNER_TEMP/verified-parent")" = "$PARENT"
             mv "$RUNNER_TEMP/fresh.dump" "$RUNNER_TEMP/clean.dump"
           fi
           exit "$result"
       - name: Save verified pristine database
-        if: matrix.verify && (needs.scope.outputs.parent != '' || steps.schema.outputs.cache-hit != 'true')
+        if: matrix.verify && steps.schema.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/clean.dump

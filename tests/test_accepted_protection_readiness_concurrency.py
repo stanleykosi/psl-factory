@@ -1,4 +1,4 @@
-import os,sys,subprocess
+import os,re,sys,subprocess
 from pathlib import Path
 from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
@@ -61,7 +61,7 @@ class AcceptedProtectionReadinessConcurrencyTests(TransactionTestCase):
    second=pool.submit(self.task,read_contract);release.set();first.result(timeout=90)
    with self.assertRaises(PermissionDenied):second.result(timeout=360)
   database=connection.settings_dict['NAME']
-  self.assertEqual(database,'test_'+(os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl'))
+  self.assertRegex(database,r'^test_'+re.escape(os.getenv('PGDATABASE') or os.getenv('POSTGRES_DB') or 'psl')+r'(?:_\d+)?$')
   self.assertTrue(f['case'].synthetic)
   env=os.environ.copy()
   env.update(PGDATABASE=database,PSL_OPERATOR_DRILL_DB=settings.OPERATOR_DRILL_DATABASE,

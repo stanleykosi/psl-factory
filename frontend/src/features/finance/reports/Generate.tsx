@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { LedgerPanel } from './LedgerPanel';
 import { InvoiceRegister } from './InvoiceRegister';
 import { Button, Callout, Checkbox, Disclosure, FileUpload, Loading, Panel, Table, Tag, useToastWhen } from '@/components';
@@ -45,6 +45,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
   const [attested,setAttested] = useState(false);
   const [job,setJob] = useState<Preparation>();
   const [retry,setRetry] = useState(0);
+  const onComplete = useEffectEvent(open);
   useEffect(()=>{
     if (!watch || file || working) return;
     let cancelled = false;
@@ -66,7 +67,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
           seen.current=marker;
           reload();
         }
-        if (result.edition) { open(result.edition); return; }
+        if (result.edition) { onComplete(result.edition); return; }
         if (result.state==='queued' || result.state==='running' || result.state==='waiting') {
           timer=setTimeout(()=>void poll(),result.state==='waiting' ? 15000 : 3000);
         }
@@ -74,7 +75,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
     };
     void poll();
     return ()=>{cancelled=true;clearTimeout(timer);};
-  },[scope,period,kind,prior,watch,file,working,open,retry,reload]);
+  },[scope,period,kind,prior,watch,file,working,retry,reload]);
   if (error) return <Callout kind="problem" announce={false}>{error}</Callout>;
   if (!data) return <Loading>Finding records for this period…</Loading>;
   const corrects=data.corrects;

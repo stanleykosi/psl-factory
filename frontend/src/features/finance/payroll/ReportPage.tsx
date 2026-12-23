@@ -15,18 +15,22 @@ import { parseId, reportView, TEXT } from './model';
 import { PayrollFrame } from './PayrollFrame';
 import { Questions } from './Questions';
 
-export function ReportPage({ caseId, publicationSegment }: { caseId: string; publicationSegment: string }) {
+export function ReportPage(props: { caseId: string; publicationSegment: string }) {
+  return <PrivateReport key={JSON.stringify([props.caseId, props.publicationSegment])} {...props} />;
+}
+
+function PrivateReport({ caseId, publicationSegment }: { caseId: string; publicationSegment: string }) {
   const id = parseId(publicationSegment);
   const read = useCallback(() => (id === null ? Promise.reject(new ApiError(404, 'not_found', 'not_found', TEXT.notFound)) : readReport(caseId, id)), [caseId, id]);
-  const { state, reload, signedOut } = useLoad<PayrollReport>(read);
-  const writes = usePayrollWrites(`${caseId}:report:${id}`, reload);
+  const { state, reload, signedOut, denyWrite } = useLoad<PayrollReport>(read);
+  const writes = usePayrollWrites(`${caseId}:report:${id}`, reload, denyWrite);
   useToastWhen(writes.notice?.kind === 'success' ? writes.notice.text : null);
   const report = state.status === 'ready' ? state.data : null;
   const view = report ? reportView(report) : null;
 
   async function acknowledge() {
     if (!report || id === null) return;
-    await writes.run('acknowledge', () => acknowledgeReport(caseId, id, report.revision), (_made, fresh) => ((fresh as PayrollReport).receipt_id !== null ? 'Your receipt was recorded.' : null));
+    await writes.run('acknowledge', () => acknowledgeReport(caseId, id, report.revision), (_made, fresh) => ((fresh as PayrollReport).receipt_id != null ? 'Your receipt was recorded.' : null));
   }
 
   return (
@@ -60,7 +64,7 @@ export function ReportPage({ caseId, publicationSegment }: { caseId: string; pub
             </Panel>
           </div>
           <div className="pr-aside">
-            <Questions caseId={caseId} reportId={id} />
+            <Questions onDenied={denyWrite} caseId={caseId} reportId={id} />
           </div>
         </div>
       )}

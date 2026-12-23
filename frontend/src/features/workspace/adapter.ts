@@ -25,6 +25,7 @@
 // are sent as text and an object as JSON text.
 import type { ComponentType } from 'react';
 
+import { expectResponse, record, revision } from '@/api/validate';
 import { call, liveApi } from '@/api/client';
 import type { ApiError } from '@/api/errors';
 import type { LiveWorkItem } from '@/api/types';
@@ -61,6 +62,11 @@ export type LineAdapter<Readback = unknown> = {
 };
 
 export type CommandTokens = {
+  work_revision?: number;
+  source_head_id?: number;
+  mapping_id?: number;
+  source_version?: number;
+  review_fingerprint?: string;
   expected_revision?: number | null;
   case_revision?: number | null;
   action_revision?: number | null;
@@ -126,10 +132,15 @@ export function makeCommand(spec: CommandSpec): CommandDescriptor {
 export const isPanelUrl = (url: string) => /^\/api\/v1\/[A-Za-z0-9._~/-]+$/.test(url) && !url.includes('..') && !url.includes('//');
 
 /** GET a panel's own route (the one reading helper adapters share). */
-export function readPanel<T>(ref: PanelRef): Promise<T> {
+export async function readPanel<T>(ref: PanelRef): Promise<T> {
   if (!isPanelUrl(ref.url)) return Promise.reject(new Error('Not a panel route.'));
   // The path is not a typed route here: panel urls come from the work item response.
-  return call(liveApi.GET(ref.url as never, {} as never)) as Promise<T>;
+  const data: unknown = await call(liveApi.GET(ref.url as never, {} as never));
+  expectResponse(record(data));
+  for (const key of ['expected_revision', 'work_revision', 'case_revision']) {
+    if (key in data && data[key] !== null) expectResponse(revision(data[key]));
+  }
+  return data as T;
 }
 
 const registry = new Map<string, LineAdapter>();

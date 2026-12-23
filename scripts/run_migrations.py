@@ -13,8 +13,8 @@ MIGRATION_LOCK = 0x50534C4D494752
 
 
 def run_migrations():
-    if os.getenv('PSL_SERVICE_ROLE') == 'worker':
-        raise CommandError('The worker must not run migrations.')
+    if os.getenv('PSL_SERVICE_ROLE', 'api') != 'api':
+        raise CommandError('Only the api role may migrate. Refusing worker or unknown role.')
     try:
         with connection.cursor() as cursor:
             cursor.execute("SET lock_timeout = '15s'")

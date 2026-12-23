@@ -124,17 +124,9 @@ export function factsOf(tracking: LiveTracking): Partial<Record<FactName, FactVa
   };
 }
 
-/** A link target the page may draw: an http(s) address or a path on this site. Anything else (javascript:, data:, //host) gets no link. */
-export function safeHref(url: string | null | undefined): string | null {
-  if (!url) return null;
-  if (/^\/(?![/\\])/.test(url)) return url;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? url : null;
-  } catch {
-    return null;
-  }
-}
+import { destination } from '@/shell/destination';
+
+export const safeHref = (url: string | null | undefined) => destination(url, 'web');
 
 const LINE_NAMES: Record<string, string> = {
   'pmo-issues': 'Issue follow-up',

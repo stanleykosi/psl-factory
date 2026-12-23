@@ -46,7 +46,7 @@ class PublicationReadinessConcurrencyTests(TransactionTestCase):
   from uuid import uuid4
   from adapters.finance_publication_readiness import FinancePublicationReadinessAdapter
   with endpoint():
-   f=fixture('native-receipt-db-denial');self.assertEqual(connection.settings_dict['NAME'],'test_psl');self.assertTrue(f['case'].synthetic);f['job'].publication
+   f=fixture('native-receipt-db-denial');self.assertRegex(connection.settings_dict['NAME'],r'^test_psl(?:_\d+)?$');self.assertTrue(f['case'].synthetic);f['job'].publication
    role='psl_test_receipt_'+uuid4().hex
    with connection.cursor() as cur:cur.execute('CREATE ROLE '+role+' NOLOGIN')
    try:

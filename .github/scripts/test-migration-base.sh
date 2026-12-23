@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise cache selection in a tiny throwaway Git repository on the runner.
+# Exercise comparison selection in a tiny throwaway Git repository on the runner.
 set -euo pipefail
 selector="$PWD/.github/scripts/migration-base.sh"
 cd "$(mktemp -d)"
@@ -24,21 +24,17 @@ check() {
 }
 touch "$new"
 git add "$new"
-check append append=true
-test "$(cat ".previous-schema/$old")" = original
-test -f .previous-schema/config/settings.py
-test -f .previous-schema/requirements.lock
-test -f .previous-schema/requirements.deploy.txt
-test ! -e ".previous-schema/$new"
-mv .previous-schema exported
+expected=$(printf "required=true\nparent=%s" "$base")
+check append "$expected"
 echo changed > "$old"
-check modified ''
+check modified "$expected"
 git restore --source="$base" "$old"
 echo changed > requirements.lock
-check dependency ''
-git restore --source="$base" requirements.lock
+check dependency "$expected"
 echo changed > config/settings.py
-check settings ''
-git restore --source="$base" config/settings.py
+check settings "$expected"
 git mv "$old" apps/example/migrations/0001_renamed.py
-check renamed ''
+check renamed "$expected"
+git restore --source="$base" --staged --worktree apps
+check dependency-only required=false
+if bash "$selector" invalid; then exit 1; fi

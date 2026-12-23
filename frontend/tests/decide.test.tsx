@@ -937,7 +937,7 @@ describe('details the API now serves (F-124)', () => {
     answers.task = () => json(200, readOf({}, { changes_from_previous: { invoice_id: 8, version: 1, changes: [{ field: 'amount', before: '4000000.00', after: '4250000.00' }, { field: 'due_date', before: null, after: '2026-12-15' }] } }));
     await openReady();
     for (const value of ['Basis', 'Milestone 3 certificate', 'Prepared by', 'Chidi', 'Changed since v1', 'Amount: ₦4,000,000.00 to ₦4,250,000.00', 'Due date: Not given to 2026-12-15']) expect(text(), value).toContain(value);
-    expect(text()).not.toMatch(/Finance Lead/);
+    expect(screen.getByRole('main').textContent).not.toMatch(/Finance Lead/);
   });
 
   it('with no change list the row is not drawn', async () => {

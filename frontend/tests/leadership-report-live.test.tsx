@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { adapterFor } from '@/features/workspace/adapter';
-import '@/features/workspace/lines';
+import { loadAdapter } from '@/features/workspace/lines';
 import { useStart } from '@/features/start-work/useStart';
 import { StartWorkDrawer } from '@/features/start-work/StartWorkDrawer';
 import { lineFormFor } from '@/features/start-work/lines';
@@ -84,6 +84,7 @@ const readback = async (id: number): Promise<Report> => (leadershipLive({ method
 
 describe('the adapter', () => {
   it('registers once under the panel key and describes the two commands (AC26)', async () => {
+    await loadAdapter('leadership-report');
     expect(adapterFor('leadership-report')).toBeDefined();
     const report = await readback(7102);
     const [correct, review] = leadershipCommands(report, { workId: 7102, revision: 7 });

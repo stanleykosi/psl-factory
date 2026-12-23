@@ -22,7 +22,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const FAILED = { code: 'sign_in_failed', message: 'Check the sign-in details.' };
 const csrf = { code: 'csrf_failed', message: 'SERVER TEXT about the token' };
 const signedOut = (token = 'out-1') => json(200, { csrf_token: token, signed_in: false, next_url: '/accounts/login/' });
-const me = { ...JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.finance_lead.json'), 'utf8')), csrf_token: 't' };
+const me = { ...JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.finance_lead.json'), 'utf8')), positions: [{ name: 'PMO Lead' }], csrf_token: 't' };
 const dashboard = { positions: [{ name: 'PMO Lead' }], actions: [], decisions: [], team_decisions: [], limited: false, workspace_decisions: [], approval_desks: [], has_teams: false, page: 1, has_next: false, as_of: '2026-11-23T09:00:00Z' };
 
 type Handler = (request: Request) => Response | Promise<Response>;
@@ -444,7 +444,7 @@ describe('signing out from the frame', () => {
     ['network', () => Promise.reject(new TypeError('Failed to fetch')), 'We couldn’t sign you out. Try again.'],
     ['403 csrf_failed', () => json(403, csrf), 'Your session was refreshed. Press Sign out again. Nothing was changed.'],
   ] as [string, Handler, string][])('%s keeps the person here with a toast and the menu still works', async (_, handler, wording) => {
-    routes['GET /api/v1/session'] = () => signedOut('fresh');
+    routes['GET /api/v1/session'] = () => json(200, { signed_in: true, csrf_token: 'session', next_url: '/' });
     await frame();
     routes['POST /api/v1/session/logout'] = handler;
     const button = within(topNav()).getByRole('button', { name: /Account menu/ });
@@ -457,14 +457,30 @@ describe('signing out from the frame', () => {
     expect(screen.getByRole('menuitem')).toBeTruthy();
   });
 
+  it.each(['signed out', 'different viewer', 'changed permissions'])('discards the private frame when CSRF recovery finds %s', async reason => {
+    await frame();
+    routes['POST /api/v1/session/logout'] = () => json(403, csrf);
+    routes['GET /api/v1/session'] = () => reason === 'signed out' ? signedOut() : json(200, { signed_in: true, csrf_token: 'session', next_url: '/' });
+    routes['GET /api/v1/me'] = () => json(200, { ...me, ...(reason === 'different viewer' ? { viewer_scope: 'other' } : { authorization_revision: 'changed' }) });
+    fireEvent.click(within(topNav()).getByRole('button', { name: /Account menu/ }));
+    fireEvent.click(screen.getByRole('menuitem'));
+    await screen.findByText(/You.re signed out/);
+    expect(screen.queryByText('page body')).toBeNull();
+    expect(screen.queryByText(/Press Sign out again/)).toBeNull();
+    expect(calls('POST', '/api/v1/session/logout')).toHaveLength(1);
+  });
+
   it('after a csrf_failed the token was re-read, so the second press carries it and signs out', async () => {
-    routes['GET /api/v1/session'] = () => signedOut('fresh');
+    routes['GET /api/v1/session'] = () => json(200, { signed_in: true, csrf_token: 'session', next_url: '/' });
     routes['POST /api/v1/session/logout'] = (request) => (request.headers.get('X-CSRFToken') === 'fresh' ? json(200, { csrf_token: 'out-2', signed_in: false, next_url: '/accounts/login/' }) : json(403, csrf));
     await frame();
+    routes['GET /api/v1/me'] = () => json(200, { ...me, csrf_token: 'fresh' });
     const button = within(topNav()).getByRole('button', { name: /Account menu/ });
     fireEvent.click(button);
     fireEvent.click(screen.getByRole('menuitem'));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Press Sign out again'));
+    expect(calls('GET', '/api/v1/me')).toHaveLength(2);
+    expect(calls('POST', '/api/v1/session/logout')).toHaveLength(1);
     fireEvent.click(button);
     fireEvent.click(screen.getByRole('menuitem'));
     await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/sign-in'));

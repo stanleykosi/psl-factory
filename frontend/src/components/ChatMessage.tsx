@@ -5,18 +5,12 @@
 // took, its answer, source tags and a draft. The caller supplies text or safe React nodes. The agent never carries a decision control here.
 import type { ReactNode } from 'react';
 
+import { destination } from '@/shell/destination';
 import { AGENTS, AgentAvatar, type AgentKey } from './Avatar';
 import { cx, usePhone } from './internal';
 
 function safeUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  if (/^\/(?![/\\])/.test(url)) return url;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'blob:' ? url : null;
-  } catch {
-    return null;
-  }
+  return url?.startsWith('blob:') ? url : destination(url, 'web');
 }
 
 export type ChatMessageProps =

@@ -25,3 +25,33 @@ it('ignores a slow 200 after a newer work item read is denied, even if fetch ign
   expect(result.current.state).toMatchObject({ status: 'error', error: { status: 403 } });
   unmount();
 });
+
+it('does not verify an old read after another item request starts', async () => {
+  const item = { id: 123, case_id: 'case', revision: 1, case_revision: 2, state: 'ready', panels: [], actions: [] };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(item)));
+  const { result } = renderHook(() => useLiveWorkItem(123));
+  await waitFor(() => expect(result.current.state.status).toBe('ready'));
+  let finish!: (value: boolean) => void;
+  const wait = new Promise<boolean>(resolve => { finish = resolve; });
+  const verify = vi.fn(() => wait);
+  await act(async () => {
+    const previous = result.current.reload(verify);
+    await vi.waitFor(() => expect(verify).toHaveBeenCalledOnce());
+    await result.current.reload();
+    finish(true);
+    expect(await previous).toBeNull();
+  });
+});
+
+it('discards tracking as soon as the authorized link disappears', async () => {
+  const { useLiveTracking } = await import('@/features/work-item/live/useLiveTracking');
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ work_id: 123, private: true })));
+  const denied = vi.fn(), at = new Date();
+  const { result, rerender } = renderHook(({ url }: { url: string | null }) => useLiveTracking(123, url, at, denied, 1),
+    { initialProps: { url: '/api/v1/work/123/tracking' as string | null } });
+  await waitFor(() => expect(result.current.tracking).toBeTruthy());
+  rerender({ url: null });
+  expect(result.current.tracking).toBeNull();
+  await result.current.retry();
+  expect(fetch).toHaveBeenCalledOnce();
+});

@@ -458,6 +458,32 @@ describe('reading a thread', () => {
     expect(document.body.textContent).not.toMatch(/9651|9652/);
   });
 
+  it.each(['Outcome uncertain. Reconcile the original action.', 'reconciliation_required'])('guides reconciliation for %s without retrying', async status => {
+    override = (_request, url) => {
+      if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
+      const base = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      return json(200, { ...base, messages: [{ ...base.messages[0], status: 'held', answer: 'hidden',
+        result: { status, links: [{ url: '/work/123' }], suggestions: [], metrics: [] } }] });
+    };
+    thread(id(1));
+    await screen.findByText(/Outcome uncertain. Reconcile the original action/);
+    expect(screen.getByRole('link', { name: 'Check the original action' }).getAttribute('href')).toBe('/work/123');
+    expect(screen.queryByText(/Try again|Edit & resend|hidden/)).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('suppresses legacy partial text on running turns', async () => {
+    override = (_request, url) => {
+      if (url.pathname !== `/api/v1/assistant/conversations/${id(1)}`) return undefined;
+      const base = assistantLive({ method: 'get', url, persona: 'pm' })[1];
+      return json(200, { ...base, messages: [{ ...base.messages[0], status: 'running', answer: 'partial private text',
+        result: { status: 'Writing reply', links: [], suggestions: [], metrics: [] } }] });
+    };
+    thread(id(1));
+    await screen.findByText('Writing reply');
+    expect(screen.queryByText('partial private text')).toBeNull();
+  });
+
   it('held never shows the answer text; source changed and an unknown status have their own words; one focus button', async () => {
     thread(id(4));
     expect(await screen.findByText('I couldn’t complete this. Try again, or check that you still have access to this project.')).toBeTruthy();
@@ -871,6 +897,16 @@ describe('images (AC13, AC14)', () => {
     send();
     await waitFor(async () => expect(await sent(/messages$/)).toHaveLength(1));
     expect((await sent(/messages$/))[0].body.image_upload_ids).toEqual([9651]);
+  });
+
+  it('never marks an invalid upload receipt ready', async () => {
+    const make = await useNodeUploads();
+    thread(id(1));
+    await screen.findByRole('textbox', { name: /Message/ });
+    override = (_r, url) => url.pathname.endsWith('/files') ? json(201, { upload_id: 'wrong' }) : undefined;
+    attach([make('bad.png')]);
+    await screen.findByText('We couldn’t confirm this uploaded. Add it again.');
+    expect(await sent(/messages$/)).toHaveLength(0);
   });
 
   it('send waits while an upload is in progress; a lost upload says to add it again and is not resent', async () => {
