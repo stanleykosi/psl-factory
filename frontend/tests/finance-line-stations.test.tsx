@@ -344,6 +344,24 @@ describe('FL5 Schedules, holds you can act on', () => {
     expect(await body()).toEqual(reviewed);
     await screen.findByText('Account maps confirmed.');
   });
+  it('names the accounts one press counts as ₦0 once, and says what the greyed button waits for', async () => {
+    const names = ['Insurance', 'Staff training'];
+    const why = 'The amount is not known. It is not counted as zero.';
+    const heldAccounts = [...names, 'Suspense'].map((account) => ({ account, why, where: 'Monthly Finance reports', url: '/finance/reports' }));
+    const counted = { ...confirm, label: 'Count these 2 accounts as ₦0 and confirm the mapping', accounts: names, fingerprint: 'f'.repeat(64) };
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts: heldAccounts, accounts_total: 3, confirm: counted, schedules: [] });
+    expect(screen.getByText('2 accounts had nothing posted this month, so their amounts can be ₦0.')).toBeTruthy();
+    for (const name of names) expect(screen.getAllByText(name)).toHaveLength(1);
+    expect(screen.getByText('1 · not counted as zero')).toBeTruthy();
+    expect(screen.getByText('Suspense')).toBeTruthy();
+    const press = screen.getByRole('button', { name: counted.label }) as HTMLButtonElement;
+    expect(press.disabled).toBe(true);
+    expect(screen.getByText('Open the account mapping first.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Review the account mapping'));
+    await screen.findByText('Travel');
+    expect(press.disabled).toBe(false);
+    expect(screen.queryByText('Open the account mapping first.')).toBeNull();
+  });
   it('requires fresh inspection after the server replaces a reviewed mapping', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
     fireEvent.click(screen.getByText('Review the account mapping'));
@@ -384,7 +402,7 @@ describe('FL5 Schedules, accounts with no postings', () => {
     const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
     const confirm = { ...reviewed, label: 'Count this account as ₦0 and confirm the mapping', can: true, why: null, accounts: ['Training'], covers_maps: false, fingerprint: 'f'.repeat(64) };
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
-    expect(screen.getByText(/Training · No postings in QuickBooks this month/)).toBeTruthy();
+    expect(screen.getByText('Training').parentElement?.textContent).toBe('Training · No postings in QuickBooks this month');
     fireEvent.click(screen.getByText('Review the account mapping'));
     await screen.findByText('Travel');
     fireEvent.click(screen.getByRole('button', { name: confirm.label }));

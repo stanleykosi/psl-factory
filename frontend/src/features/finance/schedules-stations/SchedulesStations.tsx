@@ -257,6 +257,10 @@ type Send = ReturnType<typeof useWorkCommand>;
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
 function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, correct, scope, onPress }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; correct: LineActionsProps<Readback>['commands'][number] | undefined; scope: string; onPress: (counting: boolean) => void }) {
   const held = st.holds.length > 0 || st.fixes.length > 0;
+  // the accounts one press counts as ₦0 are named with that press, so they are not listed a second time as held
+  const counting = st.confirm?.accounts ?? [];
+  const others = st.accounts.filter((a) => !counting.includes(a.account));
+  const othersTotal = st.accounts_total - (st.accounts.length - others.length);
   return (
     <StationLayout
       id="station-income"
@@ -274,21 +278,29 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
             <Button busy={send.pending === correct.id} disabled={send.busy} reason={send.lockedReason(correct.id) ?? undefined} onClick={() => void send.run(correct)}>{correct.label}</Button>
           )}
           {st.confirm && (
-            <Fact tone="held" lead={<strong>{st.confirm.said ?? (st.confirm.accounts.length ? 'Some accounts had nothing posted, so their amount can be ₦0.' : 'The account maps are waiting for Finance to confirm them.')}</strong>} mark="!">
-              {st.confirm.accounts.map((name, i) => (
-                <span key={`${name}-${i}`} className="fls-aside">{name} · {st.no_postings_words}<br /></span>
-              ))}
-              {confirmMaps ? (
-                <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} onPress={onPress} />
-              ) : (
-                <span className="fls-aside">{st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}</span>
-              )}
-            </Fact>
-          )}
-          {st.accounts.length > 0 && (
             <>
-              <ColHead title="Accounts held" note={`${st.accounts.length}${st.accounts_total > st.accounts.length ? ` of ${st.accounts_total}` : ''} · not counted as zero`} />
-              {st.accounts.map((a) => (
+              <Fact tone="held" lead={<strong>{st.confirm.said ?? (counting.length ? nothingPosted(counting.length) : 'The account maps are waiting for Finance to confirm them.')}</strong>} mark="!" />
+              {counting.map((name, i) => (
+                <FieldRow key={`${name}-${i}`} label={name} bare>
+                  <RowText label={name}>
+                    <strong>{name}</strong>
+                    <span className="fls-aside"> · {st.no_postings_words}</span>
+                  </RowText>
+                </FieldRow>
+              ))}
+              <div className="fls-maps">
+                {confirmMaps ? (
+                  <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} onPress={onPress} />
+                ) : (
+                  <span className="fls-aside">{st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}</span>
+                )}
+              </div>
+            </>
+          )}
+          {others.length > 0 && (
+            <>
+              <ColHead title="Accounts held" note={`${others.length}${othersTotal > others.length ? ` of ${othersTotal}` : ''} · not counted as zero`} />
+              {others.map((a) => (
                 <Fact key={a.account} tone="held" lead={<strong>{a.account}</strong>} mark="!">
                   <span className="fls-aside">{a.why} </span>
                   <Link href={a.url} className="psl-link">{a.where}</Link>
@@ -389,6 +401,8 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
   );
 }
 
+const nothingPosted = (n: number) => n === 1 ? '1 account had nothing posted this month, so its amount can be ₦0.' : `${n} accounts had nothing posted this month, so their amounts can be ₦0.`;
+
 function MapConfirmation({ scope, st, send, command, onPress }: {
   scope: string; st: Readback['st']; send: Send; command: LineActionsProps<Readback>['commands'][number]; onPress: (counting: boolean) => void;
 }) {
@@ -399,6 +413,7 @@ function MapConfirmation({ scope, st, send, command, onPress }: {
   return <>
     <MappingView scope={scope} period={null} mapping={current} onReviewed={() => setReviewed(current)} />
     <Button kind="primary" busy={send.busy} busyLabel="Confirming…" disabled={!matches || !!send.lockedReason(command.id)}
+      reason={matches ? send.lockedReason(command.id) ?? undefined : 'Open the account mapping first.'}
       onClick={() => { if (matches) { onPress(!!st.confirm?.accounts.length); void send.run(command, { ...reviewed }); } }}>{command.label}</Button>
   </>;
 }

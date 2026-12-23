@@ -36,6 +36,19 @@
 @keyframes fls-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .fls-steps li[data-state='Working'] .fls-steps__mark { animation: none; } }
 
+/* the account mapping to look over, then the press that confirms it */
+.fls-maps { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; border-bottom: 1px solid var(--rule-soft); }
+.fls-maps > :has(.psl-table) { flex: 1 1 100%; min-width: 0; }
+.fls-maps .psl-tablewrap { max-height: 360px; overflow: auto; }
+@media (max-width: 719.98px) {
+  .fls-maps .psl-btn { white-space: normal; height: auto; min-height: 44px; padding-block: 8px; }
+  /* a held line's note and link go under its name */
+  .st-line:has(> .fls-aside) { flex-wrap: wrap; row-gap: 2px; }
+  .st-line:has(> .fls-aside) > .st-line__body { flex: 1 1 calc(100% - 40px); }
+  .st-line:has(> .fls-aside) > .fls-aside { flex: 1 1 100%; padding-left: 36px; }
+  .st-line:has(> .fls-aside) > .psl-link { margin-left: 36px; }
+}
+
 /* the "PSL to confirm" box in a receipt */
 .fls-confirm { margin-top: var(--space-3); padding: 8px 10px; background: var(--waiting-tint); color: var(--waiting-ink); }
 .fls-confirm ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
