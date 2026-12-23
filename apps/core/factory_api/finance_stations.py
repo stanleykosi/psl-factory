@@ -13,8 +13,9 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
-from apps.finance import finding_words, month_books, month_forecast, ppe
-from apps.finance.models import ForecastReview
+from apps.finance import finding_words, month_books, month_forecast, ppe, reviewers
+from apps.finance import schedules as finance_schedules
+from apps.finance.models import ForecastReview, ScheduleWork
 from apps.finance.rules import number, total
 from apps.identity.services import can
 from apps.policy.services import resolve
@@ -146,21 +147,31 @@ PPE_SCHEDULE = obj({
     'ties': nullable(BOOLEAN)})
 
 
-PPE_CORRECTION = obj({'register_id': ID, 'prior_id': nullable(ID), 'notes': array(obj({'id': ID, 'label': TEXT}), limit=20)})
+PPE_CORRECTION = obj({'register_id': ID, 'prior_id': nullable(ID), 'ledger_id': nullable(ID), 'newer_version': nullable({'type': 'integer'}),
+                      'notes': array(obj({'id': ID, 'label': TEXT}), limit=20)})
 
 
 def ppe_correction(actor, work, panel):
     """What the person can do about a schedule held for want of an accounting note: choose one. Nothing else is offered."""
     from apps.core.factory_api.intake_sources import MAPPING, mapping_text
     from apps.finance.models import FinanceRun
+    register = panel.get('register')
+    if not register or work.cancel_requested or work.status in ('verified', 'cancelled', 'followup_needed'):
+        return None
+    if not factory_schedules.may_correct(actor, work.case, factory_ppe.DEFINITION, 'ppe.capture') or not all(
+            can(actor, work.case, action) for action in ('evidence.add', 'finance.read', 'ppe.report')):
+        return None
+    newer = ScheduleWork.objects.filter(case=work.case, kind='ppe_register', reference=register.reference,
+                                        version__gt=register.version).order_by('-version').first()
+    if newer:
+        data = factory_ppe.source(work, actor, False)[1]
+        return {'register_id': newer.pk, 'prior_id': data['prior_id'], 'ledger_id': data['ledger_id'], 'notes': [], 'newer_version': newer.version}
     held = panel.get('schedule')
     if not held or held.result['status'] != 'held' or 'ledger_note_required' not in held.result['findings']:
         return None
-    if not all(can(actor, work.case, action) for action in ('factory.manage', 'evidence.add', 'finance.read', 'ppe.report')):
-        return None
     rows = FinanceRun.objects.filter(case=work.case, kind='mapping').order_by('-pk').values_list('pk', *MAPPING)[:20]
     notes = [{'id': pk, 'label': mapping_text(*values)} for pk, *values in rows]
-    return {'register_id': panel['register'].pk, 'prior_id': panel['inputs']['prior_id'], 'notes': notes} if notes else None
+    return {'register_id': register.pk, 'prior_id': panel['inputs']['prior_id'], 'ledger_id': None, 'notes': notes, 'newer_version': None} if notes else None
 
 
 @endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'], 'header': HEADER,
@@ -194,7 +205,7 @@ def ppe_read(request, work_id):
             'rules': 'confirmed' if active(work.case, SOURCE) == 'confirmed' and active(work.case, CALC) == 'confirmed' else 'not_confirmed',
             'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'register'), 'can_review': bool(panel['can_review']),
             'hold': (panel['native'] or {}).get('finding') or None if stage == 'calculation' and permitted else None,
-            'correction': ppe_correction(actor, work, panel) if permitted and stage == 'calculation' else None}
+            'correction': ppe_correction(actor, work, panel) if permitted and stage != 'complete' else None}
 
 
 SCHEDULE_CONFIRMATION = obj({'work_revision': REVISION, 'case_revision': REVISION, 'source_head_id': ID, **MAPPING_REVIEW})
@@ -291,7 +302,7 @@ def count_offer(actor, case, parent, names):
     return {'label': f'Count {what} as ₦0 and confirm the mapping' + (' and account maps' if maps else ''), 'can': can_do,
             'why': None if can_do else 'Ask the Finance Lead: they can count these as ₦0 and confirm the mapping.',
             'accounts': [names.get(k) or k for k in keys], 'covers_maps': maps,
-            'fingerprint': month_books.counted_fingerprint(parent, read, keys)}
+            'fingerprint': month_books.counted_fingerprint(parent, read, keys), 'said': None}
 
 
 def maps_to_confirm(actor, case, parent, body, names):
@@ -301,13 +312,18 @@ def maps_to_confirm(actor, case, parent, body, names):
     offer = count_offer(actor, case, parent, names) if parent.kind == 'mapping' else None
     if offer:
         return offer
-    if not (month_books.maps_unreviewed(case) or month_books.unconfirmed(case, parent)):
+    latest = month_books.latest_mapping(case, parent.result['period']) or parent
+    if not (latest.pk != parent.pk or month_books.maps_unreviewed(case) or month_books.unconfirmed(case, latest)):
         return None
-    pending = month_books.rules_pending(actor, case, parent) or month_books.unconfirmed(case, parent)
+    pending = latest.pk != parent.pk or month_books.rules_pending(actor, case, latest) or month_books.unconfirmed(case, latest)
+    if reviewers.missing(case, 'accounts'):
+        return {'label': f'Confirm the account maps for {month}', 'can': False, 'why': 'No one is named to review this yet. ' + reviewers.ASK,
+                'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': month_books.why_again(case, latest)}
     can_do = month_books.can_confirm(actor, case) and bool(pending)
     return {'label': f'Confirm the account maps for {month}', 'can': can_do,
             'why': None if can_do else 'Only the Finance Lead, or the reviewer Finance names for the account maps, confirms them.',
-            'accounts': [], 'covers_maps': True, 'fingerprint': None}
+            'accounts': [], 'covers_maps': True, 'fingerprint': None,
+            'said': month_books.why_again(case, latest)}
 
 
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
@@ -316,8 +332,10 @@ def maps_to_confirm(actor, case, parent, body, names):
     'accounts': array(obj({'account': TEXT, 'why': TEXT, 'url': TEXT, 'where': TEXT}), limit=30), 'accounts_total': {'type': 'integer'},
     'no_postings': array(obj({'account': TEXT, 'basis': choice('no_postings')}), limit=30), 'no_postings_total': {'type': 'integer'},
     'no_postings_words': TEXT,
+    'correction': nullable(obj({'label': TEXT, 'source': obj({'kind': choice('income', 'inventory'), 'parent_id': nullable(ID), 'evidence_id': ID,
+                                                             'payload': nullable(finance_schedules.DETAIL)})})),
     'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
-                             'fingerprint': nullable(TEXT),
+                             'fingerprint': nullable(TEXT), 'said': nullable(TEXT),
                              'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
@@ -398,7 +416,15 @@ def schedules_read(request, work_id):
     answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
     if confirm:
         confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
-                             'source_head_id': work.source_head_id, **month_books.mapping_review(parent)}
+                             'source_head_id': work.source_head_id, **month_books.mapping_review(
+                                 parent if confirm['fingerprint'] else month_books.latest_mapping(work.case, parent.result['period']) or parent)}
+    correction = None
+    if (can(actor, work.case, 'schedules.report') and not work.cancel_requested and work.status not in ('verified', 'cancelled', 'followup_needed')
+            and factory_schedules.may_correct(actor, work.case, factory_schedules.DEFINITION, 'schedules.prepare')):
+        try:
+            correction = factory_schedules.newer_source(work, actor)
+        except (ValidationError, PermissionDenied):
+            pass
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
@@ -408,7 +434,7 @@ def schedules_read(request, work_id):
             'fixes': [f for f in (panel['native'] or {}).get('fixes') or [] if not (answered and f['text'] in finding_words.CONFIRMED_HERE)], 'accounts': held_accounts, 'accounts_total': held_total,
             'no_postings': nothing[:finding_words.ACCOUNT_LIMIT], 'no_postings_total': len(nothing),
             'no_postings_words': month_books.NO_POSTINGS_WORDS,
-            'confirm': confirm,
+            'confirm': confirm, 'correction': correction,
             'schedules': schedules, 'people': people_on(work.case) if can(actor, work.case, 'schedules.prepare') else [],
             'inventory': records.said(saved) and {k: v for k, v in records.said(saved).items() if k != 'payload'},
             'requests': records.said(asked) and {k: v for k, v in records.said(asked).items() if k != 'payload'},
@@ -581,6 +607,7 @@ def station_record(request, work_id, *, body):
                   'hold is, then the schedule is drawn again on them')
 def schedule_confirm_maps(request, work_id, *, body):
     require_line(request.user, work_id, factory_schedules.DEFINITION)
+    factory_schedules.redraw_before_confirming(request.user, work_id)
     factory_schedules.confirm_maps(request.user, work_id, **body)
     return {'confirmed': True}
 

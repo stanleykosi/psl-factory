@@ -40,6 +40,7 @@ export const REMIND = 'schedules.reminder';
 export const REPLY = 'schedules.reply';
 export const REVIEW = 'income-schedules.review';
 export const CONFIRM_MAPS = 'schedules.maps';
+export const CORRECT = 'schedules.correction';
 export const RECORD_IDS = [SAVE, SEND, REMIND];
 export const MONTHLY = [
   { value: 'separate', label: 'Handled separately' },
@@ -63,6 +64,10 @@ export function scheduleStationCommands(r: Readback, ctx: LineContext): CommandD
   // the hold on the account maps' review is acted on where it is (the server checks who may record it and refuses in words)
   const tokens = scheduleReview(r.st);
   if (tokens && r.st.confirm) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens, fixed: r.st.confirm.fingerprint ? { fingerprint: r.st.confirm.fingerprint } : {}, action: null, successStatuses: [201] }));
+  // a held schedule is drawn again from the latest records of its month (the server says which)
+  if (r.st.correction) {
+    out.push(makeCommand({ id: CORRECT, label: r.st.correction.label, url: `/api/v1/work/${ctx.workId}/corrections`, tokens: { expected_revision: r.st.expected_revision, case_revision: r.st.case_revision }, action: null, fixed: { line: 'finance-schedules/v1', source: r.st.correction.source, reason: `${r.st.correction.label}.` }, successStatuses: [200] }));
+  }
   // an owner answers the request sent to them: no station recording, the server checks the request was sent to this person
   if (r.st.mine.some((m) => !m.answered)) out.push(makeCommand({ id: REPLY, label: 'Send the evidence', url: `/api/v1/work/${ctx.workId}/schedule-reply`, tokens: {}, action: null, successStatuses: [200] }));
   return [...out, ...(r.schedule ? scheduleCommands(r.schedule, ctx) : [])];

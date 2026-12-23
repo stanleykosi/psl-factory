@@ -25,6 +25,7 @@ from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
 
+from . import reviewers as reviewers_rules
 from . import month_books, month_forecast, register_file, report_ledger, revenue
 from .reports import status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
@@ -197,6 +198,8 @@ def _chidi(ref, row, inputs):
     return {'ref': ref, 'title': month_books.label(row), 'at': month_books.checked_at(row), 'by': 'Chidi', 'inputs': inputs}
 
 
+# The line's review and the rule that names who does it (apps/finance/reviewers.py).
+REVIEW_RULES = {'ledger': 'ledger', 'schedules': 'schedules', 'ppe': 'assets', 'accounts': 'accounts', 'bu': 'bu'}
 UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
 # 18 Dec 2026: the register is read from an ordinary file; the structured (.json) records stay for engineers.
 ACCEPT = {'ledger': ['.json'], 'ppe': [*register_file.FILES, '.json'], 'schedules': ['.json']}
@@ -446,7 +449,12 @@ def _review_item(actor, case, key, item, work, row, prepared):
               'message': '', 'reviewer_names': [name(u) for u in team]}
     item['review'] = review
     where = f'Opens {AREA.get(key, TITLES[key])}' + (f', station {station["index"]} of {station["count"]}, {station["name"]}' if station else '')
-    if mine and not own:
+    unnamed = REVIEW_RULES.get(key)
+    if unnamed and reviewers_rules.missing(case, unnamed):
+        review['message'] = 'No one is named to review this yet. ' + reviewers_rules.ASK
+        _set(item, 'attention', 'No reviewer set', review['message'])
+        item['action'] = _action('setup', 'Setup → Finance rules', url=reviewers_rules.URL)
+    elif mine and not own:
         review['message'] = (f'You prepared this on {work.created_at.strftime("%d %b").lstrip("0")}, so you can’t review it.'
                              + (f' {", ".join(reviewers)} can review it.' if reviewers else ''))
         _set(item, 'with_other', f'With {reviewers[0]}' if reviewers else 'Needs a reviewer', f'Prepared by {prepared}. Needs the review of someone else.')
@@ -622,7 +630,8 @@ def _confirming(actor, case, period, item, run, stations):
     label = month_label(period)
     first = month_books.unconfirmed(case, run)
     need = _need(f'Confirm the account mapping for {label}',
-                 (f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
+                 ((again + ' Check the mapping first.') if (again := month_books.why_again(case, run)) else
+                  f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
                   if first else f'The review of the account maps is not recorded for {label}. Check the mapping, then confirm it so the schedules can start.')
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
                  [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
@@ -824,6 +833,7 @@ def confirm(actor, case_id, period, key, reviewed):
     if key != 'schedules':
         raise ValidationError('Only the account mapping is confirmed here.')
     case = _case(actor, case_id)
+    month_books.redraw_if_changed(actor, case, period)
     return month_books.confirm(actor, case, period, reviewed)
 
 

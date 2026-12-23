@@ -1,5 +1,15 @@
 # Build progress log
 
+## 23 December 2026 · Schedules can be finished, and Finance's reviewers are set on screen (P51, P52, P54, P61; API 1.157.0, no migration)
+
+Branch `fix/schedules-finish`.
+
+- P51: a schedule is compared with the month's income from the same stored read's month-by-month profit and loss, named on the page ("Income in <month>, from QuickBooks"). The mapping's amounts (the year to date trial balance) are unchanged, and so are their other readers. A schedule already held against the year to date can be compared again from the held work.
+- P52: saving the source-total check no longer leaves Confirm failing. The mapping is drawn again, the page says what changed, one confirmation records it and the work moves to the new mapping. A page showing something older is refused.
+- P54: Setup › Finance rules has "Who reviews Finance work". The Admin names the Finance Lead for every review with no rule in one confirmed press, through the policy lifecycle. Payroll is not included.
+- P61: a person who could have started a Schedules or Fixed assets line, holding `schedules.prepare` or `ppe.capture`, can correct its source; no `factory.manage` given.
+- Tests: `tests/test_finance_schedules_finish.py`, `frontend/tests/setup-finance-rules.test.tsx`.
+
 ## 23 December 2026 - Regression hotfix
 
 Fixed QuickBooks end-of-body reads, settlement limits and references, forecast contention and test callbacks, payroll denial refreshes, assistant reconciliation links, pre-sale counts and eight-decimal payment summaries. Added mandatory forecast recovery coverage.
