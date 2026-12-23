@@ -19,9 +19,18 @@ V2='schema:psl/role-assignment/v2'
 ELIGIBILITY={'type':'object','properties':{'roles':{'type':'array','minItems':2,'maxItems':len(ROLES),'uniqueItems':True,'items':{'enum':ROLES}},
     'valid_from':{'type':'string','format':'date-time'},'valid_until':{'type':'string','format':'date-time'}},
     'required':['roles','valid_from','valid_until'],'additionalProperties':False}
-BASE={'role':{'enum':ROLES},'user_id':{'type':'integer','minimum':1}}
+BASE={'role':{'enum':ROLES},'user_id':{'type':'integer','minimum':1,'maximum':2147483647}}
 SCHEMAS={V1:{'type':'object','properties':BASE,'required':list(BASE),'additionalProperties':False},
     V2:{'type':'object','properties':dict(BASE,eligibility=ELIGIBILITY),'required':list(BASE)+['eligibility'],'additionalProperties':False}}
+
+
+def principal_id(value):
+    """JSON Schema integers include 17.0. Preserve old hashes and normalize at the boundary."""
+    if type(value) is float and value.is_integer():
+        value = int(value)
+    if type(value) is not int or not 1 <= value <= 2147483647:
+        raise ValidationError('A positive integer account ID is required.')
+    return value
 
 
 def instant(value):
@@ -42,6 +51,7 @@ def validate_assignment_shape(target):
     if schema is None or list(Draft202012Validator(schema,format_checker=FormatChecker()).iter_errors(target.content)):
         raise ValidationError('Expected a closed typed role assignment v1 or explicit eligibility v2')
     value=target.content
+    principal_id(value['user_id'])
     if 'eligibility' in value:
         roles,start,end=signature(value)
         if value['role'] not in roles or start>=end:raise ValidationError('Eligibility must include this role and have a positive explicit window')
@@ -51,7 +61,7 @@ def validate_collection(values, *, runtime=False, known_users=None):
     # A person may hold several roles. Resolve everyone in one fresh snapshot.
     # At runtime inactive nominees remain part of history, and the actual
     # decision maker's active status is checked separately by assert_assigned.
-    ids = {int(v['user_id']) for v in values}
+    ids = {principal_id(v['user_id']) for v in values}
     if known_users is None:
         people = get_user_model().objects.filter(pk__in=ids)
         if not runtime:
@@ -60,7 +70,7 @@ def validate_collection(values, *, runtime=False, known_users=None):
     if not ids.issubset(known_users):
         raise ValidationError('Unknown or inactive nominated human')
     for user_id in ids:
-        group=[v for v in values if v['user_id']==user_id]
+        group=[v for v in values if principal_id(v['user_id'])==user_id]
         explicit=[v for v in group if 'eligibility' in v]
         if explicit:
             expected=signature(explicit[0])
@@ -69,7 +79,8 @@ def validate_collection(values, *, runtime=False, known_users=None):
 
 
 def eligibility(case,values,user_id,at=None,*,active=None):
-    group=[v for v in values if v['user_id']==user_id];roles=sorted({v['role'] for v in group})
+    user_id = principal_id(user_id)
+    group=[v for v in values if principal_id(v['user_id'])==user_id];roles=sorted({v['role'] for v in group})
     state='not_assigned';eligible=False
     if active is False:state='inactive_account'
     elif roles:
@@ -116,8 +127,11 @@ def _load_batch(configs):
     for row in records:
         if (row.case_id, row.ref, row.version) in wanted:
             references[row.case_id][row.ref, row.version] = row
-            if isinstance(row.content, dict) and type(row.content.get('user_id')) is int:
-                ids.add(row.content['user_id'])
+            if isinstance(row.content, dict):
+                try:
+                    ids.add(principal_id(row.content.get('user_id')))
+                except ValidationError:
+                    continue  # validate_assignment_shape rejects only the affected configuration.
     for case_id, pk, kind in Evidence.objects.filter(pk__in=proofs).values_list('case_id', 'pk', 'kind'):
         evidence[case_id][pk] = kind
     users = set(get_user_model().objects.filter(pk__in=ids).values_list('pk', flat=True))
@@ -127,11 +141,41 @@ def _load_batch(configs):
 _resolving = ContextVar('resolving_assignments', default=frozenset())
 
 
+def _scoped_origins(configs, at):
+    """One permission query per applier and action, one health check per distinct origin."""
+    from .impact import policy_cases
+    from .scopes import source_health, values
+
+    applications = [c.scope_application for c in configs if hasattr(c, 'scope_application')]
+    by_actor, sources = defaultdict(set), {}
+    for app in applications:
+        by_actor[app.actor].update((app.configuration.case_id, app.source.configuration.case_id))
+        sources[app.source_id] = app.source
+    access = {(actor.pk, action): set(policy_cases(actor, action).filter(pk__in=ids).values_list('pk', flat=True))
+              for actor, ids in by_actor.items() for action in ('policy.read', 'policy.configure')}
+    healthy = {}
+    for pk, source in sorted(sources.items()):
+        if source.configuration.component == COMPONENT and source_health(source, at) == 'ACTIVE':
+            healthy[pk] = values(source.configuration)
+    return access, healthy
+
+
+def _origin_permits(config, application, local, access, healthy):
+    from .scopes import application_matches
+
+    source = application.source
+    origin = source.configuration.case
+    return (config.case_id in access[application.actor_id, 'policy.configure']
+            and origin.pk in access[application.actor_id, 'policy.read']
+            and config.case.tenant == origin.tenant and config.case.synthetic == origin.synthetic
+            and (source.kind == 'organization' or config.case_id == origin.pk)
+            and source.pk in healthy and application_matches(config, application, healthy[source.pk], local))
+
+
 def assigned_projects(actor, projects, role):
     """Resolve active D05 bundles in bulk, checking linked sources through the native authority path."""
     from django.db.models import Case, OuterRef, Q, Subquery, When
     from .models import Configuration, PolicyState, RegisteredReference
-    from .scopes import _application_health
     from .services import validate_envelope
 
     # Origin checks may need project read access. A nomination cannot establish
@@ -155,6 +199,7 @@ def assigned_projects(actor, projects, role):
     named = []
     token = _resolving.set(_resolving.get() | {key})
     try:
+        access, healthy = _scoped_origins(configs, at)
         for config in configs:
             try:
                 values = validate_envelope(config.case, config.envelope, runtime=True, batch=batch)
@@ -165,7 +210,7 @@ def assigned_projects(actor, projects, role):
                 if role not in result['roles'] or not result['eligible_role_bundle']:
                     continue
                 application = getattr(config, 'scope_application', None)
-                if application and _application_health(config, application, at) != 'ACTIVE':
+                if application and not _origin_permits(config, application, values, access, healthy):
                     continue
                 named.append(config.pk)
             except (ValidationError, PermissionDenied, ValueError, KeyError, TypeError):
@@ -179,7 +224,7 @@ def assigned_projects(actor, projects, role):
 
 def assert_assigned(actor,case,values,role):
     if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active nominated human required')
-    if not any(v['role']==role and v['user_id']==actor.pk for v in values):raise PermissionDenied('Human role is not assigned by current policy')
+    if not any(v['role']==role and principal_id(v['user_id'])==actor.pk for v in values):raise PermissionDenied('Human role is not assigned by current policy')
     result=eligibility(case,values,actor.pk,active=True)
     if not result['eligible_role_bundle']:
         if result['eligibility']=='owner_eligibility_unconfigured':raise ValidationError('Operational dual-role eligibility is not configured for this exact bundle')
@@ -270,7 +315,7 @@ def report(actor,case_id):
     resolved=resolve(COMPONENT,case)
     if resolved.status!='ACTIVE':return {'component':COMPONENT,'status':resolved.status,'assignments':[],'effects_scheduled':False}
     cfg=configuration(actor,case_id,resolved.configuration.pk);values=reference_values(cfg)
-    people={v['user_id'] for v in values}
+    people={principal_id(v['user_id']) for v in values}
     active_people=set(get_user_model().objects.filter(pk__in=people,is_active=True).values_list('pk',flat=True))
     return {'component':COMPONENT,'configuration':cfg.pk,'status':'ACTIVE','assignments':[_with_window(eligibility(case,values,pk,active=pk in active_people),values) for pk in sorted(people)],
         'effects_scheduled':False,'action_authority_granted':False,'independence_controls_waived':False}

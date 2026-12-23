@@ -19,3 +19,10 @@ class IntuitConnection(models.Model):
     pending_until = models.DateTimeField(null=True)
     pending_configuration = models.CharField(max_length=64, blank=True)
     company_name = models.CharField(max_length=200, blank=True)
+
+
+class QuickBooksReadBudget(models.Model):
+    company = models.CharField(primary_key=True, max_length=128)
+    window_start = models.DateTimeField()
+    requests = models.PositiveIntegerField(default=0)
+    blocked_until = models.DateTimeField(null=True)

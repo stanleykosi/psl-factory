@@ -163,7 +163,13 @@ class CommercialTests(TestCase):
         env=envelope(c,'D05.revision_invalidation_rules',value,e['policy_decision'])
         env['effective_from']=(timezone.now()-timedelta(days=2)).isoformat()
         env['effective_until']=(timezone.now()-timedelta(days=1)).isoformat()
-        expired=save_draft(a,c.pk,env);transition(a,expired.pk,'validated');transition(a,expired.pk,'active')
+        expired=save_draft(a,c.pk,env);transition(a,expired.pk,'validated')
+        with self.assertRaisesMessage(ValidationError,'An expired policy cannot replace the active version.'):
+            transition(a,expired.pk,'active')
+        self.assertEqual(resolve('D05.revision_invalidation_rules',c).status,'ACTIVE')
+        from unittest.mock import patch
+        with patch('apps.policy.services.timezone.now', return_value=timezone.now()-timedelta(days=2)+timedelta(hours=1)):
+            transition(a,expired.pk,'active')
         self.assertEqual(resolve('D05.revision_invalidation_rules',c).status,'EXPIRED')
         invalid=envelope(c,'D05.revision_invalidation_rules',dict(value,sha256='0'*64),e['policy_decision'])
         draft=save_draft(a,c.pk,invalid)

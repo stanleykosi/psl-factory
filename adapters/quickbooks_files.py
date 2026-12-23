@@ -42,15 +42,16 @@ def fingerprint(items):
     return hashlib.sha256(json.dumps(data, separators=(',', ':')).encode()).hexdigest()
 
 
-def _download(uri, mime, size):
+def _download(uri, mime, size, company=None):
     if not isinstance(uri, str) or not re.fullmatch(r'https://[!-~]{1,16384}', uri) or '\\' in uri:
         raise qb.Unavailable('file_access')
     parsed = urlsplit(uri)
-    if parsed.netloc != HOST or parsed.fragment or not parsed.path.startswith('/'):
+    if not company or parsed.netloc != HOST or parsed.fragment or not parsed.path.startswith('/'):
         raise qb.Unavailable('file_access')
     try:
         request = Request(uri, headers={'Accept': mime}, method='GET')
-        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=9) as response:
+        with build_opener(ProxyHandler({}), NoRedirect(), qb.CompanyBudget(company,
+                lambda delay: qb.Unavailable('rate_limit', retry_after_seconds=delay))).open(request, timeout=9) as response:
             if response.status != 200 or response.headers.get_content_type() != mime:
                 raise qb.Unavailable('file_access')
             payload, deadline = bytearray(), monotonic() + 15
@@ -71,11 +72,11 @@ def _download(uri, mime, size):
         raise qb.Unavailable('file_access') from None
 
 
-def _inspect(uri, ext, file):
+def _inspect(uri, ext, file, company):
     """One admitted attachment. The worker receives neither the query token nor the provider row."""
     try:
         with _IN_FLIGHT:
-            payload = _download(uri, file['type'], file['size'])
+            payload = _download(uri, file['type'], file['size'], company)
             script = Path(__file__).with_name('quickbooks_file_preview.py')
             with _PARSERS:
                 read = subprocess.run([sys.executable, '-I', '-B', str(script), ext], input=payload, env={},
@@ -114,7 +115,7 @@ def inspect_page(company, access, offset, first, count, expected):
             file['issue'] = 'This file exceeds the reading limit for this request.'
         else:
             budget -= size
-            jobs.append((raw[i].get('TempDownloadUri'), ext, file))
+            jobs.append((raw[i].get('TempDownloadUri'), ext, file, company))
 
     # Each job updates its own projected row, leaving positions independent of completion order.
     if len(jobs) == 1:

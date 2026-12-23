@@ -14,12 +14,11 @@ from apps.agents import weekly_draft_checks, weekly_writer
 from apps.core.services import add_evidence
 from apps.documents.models import Template
 from apps.documents.template_access import visible_templates
-from apps.identity.services import require
 from apps.workflows.models import FactoryAttempt
 from apps.pmo.reporting import client_citation_ids, client_content, client_section_findings
 from apps.pmo.activity_feeds import review_sources
 from apps.pmo import weekly_client_sources as weekly_sources
-from apps.identity.services import active_case_grants
+from apps.identity.services import can, require
 from apps.workflows import factory_reporting as reporting, factory_reporting_drafts as drafts, factory_reporting_sent as sent
 
 from .commands import require_line
@@ -86,7 +85,7 @@ def sending_state(actor, work, panel):
     reason = sent.why_not_record(actor, work, version) if sent.uses_record(work) or record else None
     out.update(mode='record' if sent.uses_record(work) else 'factory', can_record_sent=sent.uses_record(work) and reason is None,
                record_reason=reason if sent.uses_record(work) else None, answers=sent.client_answers(work, version),
-               can_record_answer=bool(record or panel['receipts']) and (work.case_id, 'document.publish') in active_case_grants(actor, [work.case_id])
+               can_record_answer=bool(record or panel['receipts']) and can(actor, work.case, 'document.publish')
                and work.status != 'cancelled')
     if record:
         out['sent'] = {'to': record.sent_to, 'how': record.get_how_display(), 'where': record.where or None,

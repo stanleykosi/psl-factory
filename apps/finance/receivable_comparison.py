@@ -42,7 +42,9 @@ def _analyse(run, link, ledger, complete):
     unique = 0
     income, bank = _pointers(data, set(ids), counts)
     repeated, absent, sales_rows, bank_rows, untraced = [], [], [], [], []
-    run.layout.set('GL', 'H1', 'Book comparison')
+    for sheet in list(run.layout.sheets):
+        if sheet == 'GL' or sheet.startswith('GL '):
+            run.layout.set(sheet, 'H1', 'Book comparison')
     for n in range(4, len(ledger) + 4):
         tag = schedule.get(n)
         if tag is None:
@@ -100,7 +102,7 @@ def _analyse(run, link, ledger, complete):
         (repeated, 'repeated amounts'),
     ]:
         if numbers:
-            rows = ', '.join(str(n) for n in numbers[:6])
+            rows = ', '.join('%s!%s' % run.layout.page('GL', n) for n in numbers[:6])
             suffix = ' and '+str(len(numbers)-6)+' more' if len(numbers)>6 else ''
             notes.append(f"Check GL row{'s' if len(numbers)>1 else ''} {rows}{suffix} for {reason}.")
     notes.append('See column H on GL. A matching date and amount cannot prove which bill was paid.')

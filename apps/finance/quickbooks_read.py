@@ -12,8 +12,8 @@ from django.utils import timezone
 from apps.core.models import Evidence, Audit, Case
 from apps.core.services import event, bump
 from apps.documents.contracts import digest
-from adapters.quickbooks_online import MANAGED, ReadIntent, read, validate_binding
-from . import intuit_connection, ledger
+from adapters.quickbooks_online import MANAGED, Observation, ReadIntent, read, validate_binding
+from . import intuit_connection, ledger, quickbooks_budget
 
 INTENT = 'qbo_native_intent'
 OBSERVATION = 'qbo_native_observation'
@@ -113,12 +113,9 @@ def claim(actor, case_id, intent_id, expected=None):
         raise ValidationError('Read intent expired; reserve a new read')
     if Audit.objects.filter(case=case, action=PREFIX+'started', data__intent=intent_id).exists():
         raise ValidationError('Read already attempted; inspect outcome or reserve a new read')
-    # Serialise company-level throttle decisions, including different cases.
-    realm_key = digest({'environment': value['environment'], 'realm': value['realm']})
-    ledger.identity_lock(realm_key)
-    latest = Audit.objects.filter(action=PREFIX+'throttled', data__realm=realm_key).order_by('-created_at').first()
-    if latest and (timezone.now() - latest.created_at).total_seconds() < 60:
-        raise ValidationError('QBO throttled; wait at least 60 seconds before another read')
+    delay = quickbooks_budget.acquire((value['environment'], value['realm']))
+    if delay:
+        raise ValidationError(f'QBO throttled. Wait {delay} seconds before another read.')
     event(actor, case, PREFIX+'started', intent=intent_id)
     bump(case)
     return payload, value
@@ -142,13 +139,14 @@ def record(actor, case_id, intent_id, payload, observation):
         _, _, value, pins = scope(actor, case_id, payload['lineage'], payload['alias'])
         linked = (all(payload[k] == v for k, v in pins.items()) and
                   0 <= (timezone.now() - evidence.created_at).total_seconds() <= payload['max_age_seconds'])
-    except (ValidationError, PermissionDenied, ValueError, KeyError):
+    except (ValidationError, PermissionDenied, ValueError, KeyError, TypeError, OSError):
         pass
     value = json.loads(payload['intent']['binding_json'])
     result = append(actor, case, OBSERVATION, {'intent_id': intent_id, 'observation': asdict(observation),
                                             'business_verification': False, 'link_status': 'current_at_capture' if linked else 'stale_or_access_changed'})
     event(actor, case, PREFIX+'completed', intent=intent_id, evidence=result.pk)
     if observation.status == 'throttled':
+        quickbooks_budget.defer((value['environment'], value['realm']), observation.retry_after_seconds)
         event(actor, case, PREFIX+'throttled', realm=digest({'environment':value['environment'], 'realm':value['realm']}))
     bump(case)
     return result
@@ -160,29 +158,47 @@ def execute(actor, case_id, intent_id, expected=None):
         raise ValidationError('Native QBO execution requires an outer autocommit boundary')
     # No caller-supplied response, transport or token enters this application boundary.
     payload, value = claim(actor, case_id, intent_id, expected)
-    if value['credential_ref'] == MANAGED:
-        secret = intuit_connection.access_token(Case.objects.get(pk=case_id), value, payload['credential_binding'])
+    intent = ReadIntent(**payload['intent'])
+    try:
+        if value['credential_ref'] == MANAGED:
+            secret = intuit_connection.access_token(Case.objects.get(pk=case_id), value, payload['credential_binding'])
+        else:
+            secret = os.getenv(settings.READINESS_SECRET_REFS[value['credential_ref']]['env'])
+            if not isinstance(secret, str) or not hmac.compare_digest(
+                    hmac.new(settings.SECRET_KEY.encode(), secret.encode(), hashlib.sha256).hexdigest(),
+                    payload['credential_binding']):
+                raise ValidationError('Credential changed; reserve a new read')
+        validate_binding(value, settings.READINESS_SECRET_REFS)
+        if not isinstance(secret, str) or not 0 < len(secret) <= 4096 or not all(32 < ord(c) < 127 for c in secret):
+            raise ValidationError('Invalid read credential')
+    except (ValidationError, PermissionDenied, ValueError, KeyError, TypeError, OSError):
+        observation = Observation(intent, timezone.now().isoformat(), 'credential_failure_before_dispatch')
     else:
-        secret = os.getenv(settings.READINESS_SECRET_REFS[value['credential_ref']]['env'])
-        if not isinstance(secret, str) or not hmac.compare_digest(
-                hmac.new(settings.SECRET_KEY.encode(), secret.encode(), hashlib.sha256).hexdigest(),
-                payload['credential_binding']):
-            raise ValidationError('Credential changed; reserve a new read')
-    observation = read(ReadIntent(**payload['intent']), value, settings.READINESS_SECRET_REFS, lambda _: secret)
+        try:
+            observation = read(intent, value, settings.READINESS_SECRET_REFS, lambda _: secret)
+        except (ValidationError, PermissionDenied, ValueError, KeyError, TypeError, OSError):
+            observation = Observation(intent, timezone.now().isoformat(), 'transport_unknown')
     return record(actor, case_id, intent_id, payload, observation)
 
 
 def visible(actor, case):
     ledger.readable(actor, case)
     rows = []
-    for evidence in case.evidence.filter(kind__in=[INTENT, OBSERVATION]).order_by('-pk')[:40]:
-        try:
-            _, payload = authentic(case, evidence.pk, evidence.kind)
-        except ValidationError:
+    entries = list(case.evidence.filter(kind__in=[INTENT, OBSERVATION],
+        source='native:qbo-read/v1').select_related('created_by').order_by('-pk')[:40])
+    ids = [row.pk for row in entries]
+    anchors = set(Audit.objects.filter(case=case, action__in=[PREFIX+INTENT, PREFIX+OBSERVATION],
+        data__evidence__in=ids).values_list('actor_id','action','data__evidence','data__sha256'))
+    attempts = set(Audit.objects.filter(case=case, action__in=[PREFIX+'started', PREFIX+'completed'],
+        data__intent__in=ids).values_list('actor_id','action','data__intent'))
+    for evidence in entries:
+        if ((evidence.created_by_id, PREFIX+evidence.kind, evidence.pk, evidence.sha256) not in anchors
+                or hashlib.sha256(evidence.body.encode()).hexdigest() != evidence.sha256):
             continue
+        payload = json.loads(evidence.body)
         if evidence.kind == INTENT:
-            started = Audit.objects.filter(case=case, action=PREFIX+'started', data__intent=evidence.pk).exists()
-            done = Audit.objects.filter(case=case, action=PREFIX+'completed', data__intent=evidence.pk).exists()
+            started = (evidence.created_by_id, PREFIX+'started', evidence.pk) in attempts
+            done = (evidence.created_by_id, PREFIX+'completed', evidence.pk) in attempts
             status = 'completed' if done else 'unknown or in progress; never replay automatically' if started else 'reserved'
         else:
             status = payload['observation']['status'] + ' / ' + payload['link_status'] + ' / not Finance verification'

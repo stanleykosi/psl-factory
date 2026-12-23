@@ -1,5 +1,4 @@
 """The registered live API and the contract generated from those same operations."""
-import os
 import re
 
 from django.conf import settings
@@ -548,7 +547,7 @@ def contract():
 
 @require_safe
 def schema(request):
-    if os.getenv('PSL_ENV') == 'production' and os.getenv('PSL_PUBLIC_OPENAPI') != '1':
+    if settings.PSL_ENV == 'production' and not settings.PSL_PUBLIC_OPENAPI:
         if not request.user.is_authenticated or not request.user.is_active:
             return error(401, 'unauthenticated', 'Sign in to read the API schema.')
     return JsonResponse(contract())

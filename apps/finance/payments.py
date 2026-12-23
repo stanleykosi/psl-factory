@@ -63,14 +63,18 @@ def inputs(case,d,cov,*,as_of=None):
         else:
             _,_,_,lots,assignments,allocations,reversals,_=facts(case)
             assigned={a.receipt_id:a for a in assignments};rev_lots={r.lot_id for r in reversals if r.lot_id};funds=Decimal(0)
+            reversed_allocs = {r.allocation_id for r in reversals if r.allocation_id}
+            elsewhere = {}
+            for allocation in allocations:
+                if allocation.pk not in reversed_allocs and allocation.issue_id not in selected:
+                    key = allocation.lot_id
+                    elsewhere[key] = elsewhere.get(key, Decimal(0)) + allocation.amount
             for lot in lots:
                 a=assigned.get(lot.receipt_id);v=lot_payload(lot)
                 if a and a.coverage_id==cov.pk and lot.pk not in rev_lots:
                     if (v['customer'],v['currency'],v['amount_basis'])!=(cov.customer,cov.currency,basis):findings.append('Assigned cash basis conflict');return manifest,result
                     # Funds already allocated to another coverage are unavailable here.
-                    reversed_allocs={r.allocation_id for r in reversals if r.allocation_id}
-                    elsewhere=sum((a.amount for a in allocations if a.lot_id==lot.pk and a.pk not in reversed_allocs and a.issue_id not in selected),Decimal(0))
-                    funds+=lot.amount-elsewhere
+                    funds += lot.amount - elsewhere.get(lot.pk, Decimal(0))
         if funds<0:findings.append('Cash conservation conflict');return manifest,result
         percent=funds*100/denominator
         result.update(status='MEETS_EXPECTATION' if funds*100>=denominator*80 else 'BELOW_EXPECTATION',denominator=number(denominator),qualifying_funds=number(funds),percentage=number(percent),open_debt=number(sum((Decimal(r['open']) for r in rows),Decimal(0))))

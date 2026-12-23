@@ -1,3 +1,4 @@
+from collections import defaultdict
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -13,8 +14,8 @@ from apps.policy.services import resolve,reference_values
 
 def facts(case):
     issues=list(InvoiceIssue.objects.filter(invoice__case=case).select_related('invoice__preparation__coverage','number'))
-    receipts=list(CashReceipt.objects.filter(case=case));lots=list(CashVerification.objects.filter(receipt__case=case).select_related('receipt'))
-    assignments=list(CashAssignment.objects.filter(receipt__case=case).order_by('pk'));allocs=list(CashAllocation.objects.filter(lot__receipt__case=case))
+    receipts=list(CashReceipt.objects.filter(case=case));lots=list(CashVerification.objects.filter(receipt__case=case).select_related('receipt','successor','reported_amount'))
+    assignments=list(CashAssignment.objects.filter(receipt__case=case).select_related('coverage').order_by('pk'));allocs=list(CashAllocation.objects.filter(lot__receipt__case=case))
     reversals=list(CashReversal.objects.filter(actor__isnull=False).filter(lot__receipt__case=case))+list(CashReversal.objects.filter(allocation__lot__receipt__case=case))
     jobs=list(InvoiceJob.objects.filter(invoice__case=case))
     manifest={'implementation':'receivables/v2','issues':[r.pk for r in issues],'reported_receipts':[r.pk for r in receipts],'verified_lots':[r.pk for r in lots],
@@ -41,9 +42,22 @@ def calculate(case,as_of):
         return groups[key]
     with localcontext() as ctx:
         ctx.prec=512
+        from .corrections import adjusted_face
+        from .models import InvoiceCorrectionAcceptance
+        by_issue, by_lot = defaultdict(Decimal), defaultdict(Decimal)
+        for allocation in live:
+            by_issue[allocation.issue_id] += allocation.amount
+            by_lot[allocation.lot_id] += allocation.amount
+        accepted = defaultdict(list)
+        for item in InvoiceCorrectionAcceptance.objects.filter(
+                correction__issue__invoice__case=case).select_related('correction').order_by('pk'):
+            accepted[item.correction.issue_id].append(item)
         for issue in issues:
-            from .corrections import adjusted_face,state
-            i=issue.invoice;cov=i.preparation.coverage;face=adjusted_face(issue);applied=sum((a.amount for a in live if a.issue_id==issue.pk),Decimal(0));open_=face-applied
+            i = issue.invoice
+            cov = i.preparation.coverage
+            face = adjusted_face(issue, accepted[issue.pk])
+            applied = by_issue[issue.pk]
+            open_ = face - applied
             if open_<0:findings.append(f'Invoice {i.pk}: allocation conflict; negative open amount');open_=None
             g=group(cov.customer,cov.contract,i.currency,i.amount_basis)
             if open_ is None:g['receivable']=None
@@ -52,11 +66,11 @@ def calculate(case,as_of):
             overdue=None if not overdue_enabled or due is None or open_ is None else open_ if due<as_of else Decimal(0)
             if overdue is None:g['overdue']=None
             elif g['overdue'] is not None:g['overdue']+=overdue
-            rows.append({'invoice':i.pk,'issue':issue.pk,'reference':invoice_numbers.reference(i),'face':number(i.amount),'adjusted_face':number(face),'voided':state(issue)['voided'],'allocated':number(applied),'open':number(open_),'overdue':number(overdue),'due_date':due.isoformat() if due else None,'currency':i.currency,'amount_basis':i.amount_basis})
+            rows.append({'invoice':i.pk,'issue':issue.pk,'reference':invoice_numbers.reference(i),'face':number(i.amount),'adjusted_face':number(face),'voided':any(a.correction.kind == 'void' for a in accepted[issue.pk]),'allocated':number(applied),'open':number(open_),'overdue':number(overdue),'due_date':due.isoformat() if due else None,'currency':i.currency,'amount_basis':i.amount_basis})
         unmatched=[]
         for lot in lots:
             v=cash.lot_payload(lot);active=lot.pk not in reversed_lots;value=lot.amount if active else Decimal(0)
-            applied=sum((a.amount for a in live if a.lot_id==lot.pk),Decimal(0));remaining=value-applied;a=assignment.get(lot.receipt_id)
+            applied=by_lot[lot.pk];remaining=value-applied;a=assignment.get(lot.receipt_id)
             if remaining<0:findings.append(f'Cash lot {lot.pk}: negative available capacity');remaining=None
             if not a or not a.coverage_id:
                 unmatched.append({'lot':lot.pk,'receipt':lot.receipt_id,'customer':v['customer'],'amount':number(value),'unallocated':number(remaining),'currency':v['currency'],'amount_basis':v['amount_basis'],'reversed':not active})

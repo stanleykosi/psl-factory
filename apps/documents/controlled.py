@@ -1,9 +1,9 @@
-from apps.core.evidence_access import public_evidence,restricted
+from apps.core.evidence_access import forecast_private_query, other_private_query
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from apps.core.services import lock_case, event, bump
 from apps.identity.services import require
-from apps.pmo.services import subject
+from apps.pmo.services import GO_LIVE_PDF, subject
 from apps.pmo.models import Baseline
 from apps.policy.services import require_operation, decision_authority, reference_values
 from apps.workflows.models import HumanTask, TaskEvent
@@ -67,10 +67,16 @@ def _create_version(actor,case_id,template_id,title,audience,fields,expected,doc
         'text':{'type':'string','maxLength':12000},'evidence_ids':{'type':'array','uniqueItems':True,'maxItems':20,'items':{'type':'integer','minimum':1}}},
         'required':['text','evidence_ids'],'additionalProperties':False} for key in FIELDS},'additionalProperties':False},fields)
     source_ids=sorted({pk for field in fields.values() for pk in field['evidence_ids']})
-    sources=[subject(case,pk) for pk in source_ids]
+    # Mirror restricted(e) in SQL, including its case-bound numeric forecast references.
+    sources = list(case.evidence.filter(pk__in=source_ids).defer('body').annotate(
+        is_restricted=forecast_private_query(same_case=True) | other_private_query()).order_by('pk'))
+    if [e.pk for e in sources] != source_ids:
+        raise ValidationError('Choose evidence that belongs to this case.')
+    if any(e.kind.startswith('agent_private_') or e.source.startswith(GO_LIVE_PDF) for e in sources):
+        raise ValidationError('Private agent and signed go-live sources require their exact scoped interface.')
     if not isinstance(authorized_restricted_source_ids,(list,tuple,set)) or any(type(pk) is not int or pk<1 for pk in authorized_restricted_source_ids) or not set(authorized_restricted_source_ids).issubset(source_ids):
         raise ValidationError('Native restricted sources must be exact cited positive evidence IDs')
-    if any(restricted(e) and e.pk not in authorized_restricted_source_ids for e in sources):raise ValidationError('Restricted source evidence requires its authorized domain interface')
+    if any(e.is_restricted and e.pk not in authorized_restricted_source_ids for e in sources):raise ValidationError('Restricted source evidence requires its authorized domain interface')
     if document_id:
         document=Document.objects.filter(case=case,pk=document_id).first()
         if not document or document.title!=title:
@@ -298,6 +304,22 @@ def publication_requirements(case,version):
     return policies,recipients,storage['retention_days']
 
 
+def cancelled_predecessor(version):
+    if version.number <= 1 or version.template.definition.get('document_type') != 'status_report':
+        return False
+    return PublicationJob.objects.filter(publication__version__document=version.document,
+        publication__version__number__lt=version.number, status='cancelled').exists()
+
+
+def ensure_replaceable(publication, *, lock=True):
+    from adapters.publications import InternalPublicationAdapter
+    jobs = PublicationJob.objects.select_for_update() if lock else PublicationJob.objects
+    job = jobs.filter(publication=publication).first()
+    if (not job or job.status != 'cancelled' or publication.factory_work_id
+            or InternalPublicationAdapter().lookup(publication)):
+        raise ValidationError('Only a cancelled standalone publication without receipts can be replaced.')
+
+
 def validate_review(case,version):
     if version.audience=='group':
         from apps.finance.group_forecast import approved
@@ -306,7 +328,8 @@ def validate_review(case,version):
     role,pins=review_context(version)
     if role is None:return None
     review=version.reviews.order_by('-pk').first()
-    if not review and version.audience!='client' and version.template.definition.get('internal_review_required') is False:
+    if (not review and version.audience!='client' and version.template.definition.get('internal_review_required') is False
+            and not cancelled_predecessor(version)):
         return None
     if not review or review.verdict!='approve' or review.payload_sha256!=version.payload_sha256:
         raise ValidationError('A PMO Lead approval of this exact outward projection is required')
@@ -329,7 +352,7 @@ def validate_review(case,version):
     return review
 
 
-def guard_reserve_publication(actor,case,version_id):
+def guard_reserve_publication(actor,case,version_id, *, lock=False):
     require(actor,case,'document.publish')
     version=current_version(case,version_id)
     from apps.pmo.leadership_reporting import binding_access
@@ -339,6 +362,10 @@ def guard_reserve_publication(actor,case,version_id):
     dispatch_requirements(version)
     from apps.finance.documents import sender as finance_sender
     finance_sender(actor,version)
+    if cancelled_predecessor(version):
+        for previous in Publication.objects.filter(version__document=version.document,
+                version__number__lt=version.number, job__status='cancelled'):
+            ensure_replaceable(previous, lock=lock)
     review=validate_review(case,version)
     policies,recipients,retention=publication_requirements(case,version)
     if Publication.objects.filter(version=version).exists():
@@ -354,7 +381,7 @@ def reserve_publication(actor,case_id,version_id,expected,factory_work_id=None):
     from apps.pmo.leadership_reporting import lock_report_scope
     if lock_report_scope(actor, case, version_id) and factory_work_id is None:
         raise ValidationError('Publish this exact leadership report through its reviewed work item.')
-    version,context,_=guard_reserve_publication(actor,case,version_id)
+    version,context,_=guard_reserve_publication(actor,case,version_id,lock=True)
     from apps.pmo.coordinator_intake import publication as receive_pmo_advice
     receive_pmo_advice(actor,version)
     scope={}

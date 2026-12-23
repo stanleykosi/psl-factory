@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import build_opener, ProxyHandler, Request
 
+from .quickbooks_limits import CompanyBudget, retry_seconds
 from .quickbooks_online import ID, NoRedirect, ORIGINS, invalid_constant, pairs
 
 REPORTS = {
@@ -45,9 +46,10 @@ JOURNAL_PAGE_SIZE = 250
 class Unavailable(Exception):
     """Only a safe status code may leave this adapter."""
 
-    def __init__(self, status='unavailable', *, reason=None):
+    def __init__(self, status='unavailable', *, reason=None, retry_after_seconds=None):
         super().__init__(status)
         self.reason = reason or status
+        self.retry_after_seconds = retry_after_seconds
 
 
 def clean(value, limit=160):
@@ -98,9 +100,15 @@ read_timeout = ContextVar('quickbooks_read_timeout', default=8)
 
 
 def _json_response(request):
+    # All requests originate from _company_url, including count batches.
+    match = re.match(r'https://(sandbox-)?quickbooks\.api\.intuit\.com/v3/company/([0-9]{1,40})/', request.full_url)
+    if not match:
+        raise Unavailable('configuration')
+    company = ('sandbox' if match[1] else 'production', match[2])
     deferred = False
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=read_timeout.get()) as response:
+        with build_opener(ProxyHandler({}), NoRedirect(), CompanyBudget(company,
+                lambda delay: Unavailable('rate_limit', retry_after_seconds=delay))).open(request, timeout=read_timeout.get()) as response:
             deferred = _retry_after(response.headers)
             if response.status != 200 or response.headers.get_content_type() != 'application/json':
                 raise Unavailable('unexpected_reply')
@@ -134,7 +142,8 @@ def _json_response(request):
             code = 'transient'
         elif error.code == 500:
             raise Unavailable('unavailable', reason='http_500') from None
-        raise Unavailable(code or 'unavailable') from None
+        raise Unavailable(code or 'unavailable', retry_after_seconds=retry_seconds(
+            error.headers, 60 if error.code == 429 else None)) from None
     except (URLError, TimeoutError, ConnectionError, IncompleteRead, gaierror) as error:
         if deferred:
             raise Unavailable('retry_after') from None

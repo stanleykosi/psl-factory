@@ -1,5 +1,9 @@
 """Bounded hosted Intuit MCP client. Discovery is untrusted; no write capability."""
+from decimal import Decimal, InvalidOperation
 import hashlib
+import hmac
+import os
+from .quickbooks_limits import CompanyBudget
 import json
 import re
 import time
@@ -31,9 +35,26 @@ def pairs(items):
     return out
 
 
+def exact_number(token):
+    try:
+        value = Decimal(token)
+        require(value.is_finite() and abs(value.adjusted()) <= 128 and len(value.as_tuple().digits) <= 128)
+        return value
+    except InvalidOperation:
+        raise MCPError('Invalid MCP decimal') from None
+
+
+def decimal_text(value):
+    require(isinstance(value, Decimal))
+    if not value:
+        return '0'
+    text = format(value, 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
 def bounded(value, limit=LIMIT):
     try:
-        encoded = json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+        encoded = json.dumps(value, default=decimal_text, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
         require(len(encoded) <= limit)
         return encoded
     except (ValueError, TypeError, RecursionError):
@@ -43,7 +64,7 @@ def bounded(value, limit=LIMIT):
 def decode(raw):
     require(isinstance(raw, bytes) and len(raw) <= LIMIT)
     try:
-        return json.loads(raw.decode('utf-8'), object_pairs_hook=pairs,
+        return json.loads(raw.decode('utf-8'), object_pairs_hook=pairs, parse_float=exact_number,
             parse_constant=lambda _: (_ for _ in ()).throw(MCPError('Nonfinite MCP value')))
     except (ValueError, TypeError, RecursionError):
         raise MCPError('Invalid bounded MCP response') from None
@@ -108,6 +129,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _company(app_name, token):
+    # Hosted MCP has one production endpoint. Resolve only the reviewed credential's realm.
+    from django.conf import settings
+    from config.quickbooks_mcp_runtime import load
+    refs = settings.READINESS_SECRET_REFS
+    realms = {entry['realm'] for entry in load(refs).values()
+              if entry['enabled'] and entry['app_name'] == app_name and hmac.compare_digest(
+                  os.getenv(refs[entry['credential_ref']]['env'], ''), token)}
+    require(len(realms) == 1)
+    return 'production', realms.pop()
+
+
 def transport(token, app_name, body, notification=False):
     require(isinstance(token, str) and 0 < len(token) <= 4096 and all(32 < ord(c) < 127 for c in token))
     require(isinstance(app_name, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,60}', app_name))
@@ -116,7 +149,8 @@ def transport(token, app_name, body, notification=False):
         'Content-Type':'application/json', 'Accept':'application/json, text/event-stream',
         'MCP-Protocol-Version':VERSION})
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
+            CompanyBudget(lambda: _company(app_name, token), lambda delay: MCPError('MCP throttled')))
         with opener.open(request, timeout=5) as response:
             require(response.headers.get('Mcp-Session-Id') is None)
             # Validate status before consuming a stream. Notifications never have
@@ -264,4 +298,5 @@ class Client:
         require(result.get('isError', False) is False and isinstance(result.get('structuredContent'), dict))
         validate(output_schema, result['structuredContent'])
         # Text, resources and prompts never enter the result projection.
-        return result['structuredContent']
+        # Keep numbers numeric through schema checks, then seal the exact JSON-safe projection.
+        return json.loads(bounded(result['structuredContent']))

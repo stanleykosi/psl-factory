@@ -18,7 +18,7 @@ from apps.core.services import add_evidence
 from apps.finance import ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution, month_books
 from apps.finance.models import LedgerCheck, LedgerLineage, LedgerResolution
 from apps.identity.factory_access import finance_lead_membership
-from apps.identity.services import active_case_grants, can
+from apps.identity.services import can
 from apps.workflows.factory_execution import available_actor
 from apps.workflows import factory_ledger as native, factory_ledger_observation_proof as proof_storage
 from apps.workflows.factory_progress import wake_waiting
@@ -281,8 +281,8 @@ def collisions(request, case_id):
                 'last_review_id': last.pk if last else None, 'last_verdict': last.verdict if last else None})
         claims = []
         candidates = list(resolution.visible_claims(actor, case).select_related('case').order_by('-pk')[:100])
-        private_cases = {case_id for case_id, _ in active_case_grants(actor, {row.case_id for row in candidates},
-                                                                     actions=['ledger.private.read'])}
+        cases = {row.case_id: row.case for row in candidates}
+        private_cases = {pk for pk, subject in cases.items() if can(actor, subject, 'ledger.private.read')}
         for row in candidates:
             if row.case_id in private_cases:
                 claims.append({'id': row.pk, 'case_id': str(row.case_id), 'source_reference': row.payload['source_reference'],

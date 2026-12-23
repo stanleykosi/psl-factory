@@ -44859,6 +44859,14 @@ export interface operations {
                     "application/json": {
                         id: number;
                         revision: number;
+                        rollout_error: string | null;
+                        projects: {
+                            /** Format: uuid */
+                            case_id: string;
+                            /** @enum {string} */
+                            status: "applied" | "skipped" | "needs_values" | "refused";
+                            refusal: string | null;
+                        }[];
                     };
                 };
             };
@@ -45177,6 +45185,7 @@ export interface operations {
                         revision: number;
                         projects_given: number;
                         projects_refused: number;
+                        rollout_error: string | null;
                     };
                 };
             };

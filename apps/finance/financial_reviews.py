@@ -44,8 +44,20 @@ def review(actor,case_id,kind,request_id,role,verdict,evidence_id,reason,expecte
     case=lock_case(actor,case_id,'finance.correction.review',expected);r=request_for(case,kind,request_id);note(reason)
     if isinstance(r,InvoiceCorrection):preparation_access(actor,r.issue.invoice.preparation)
     if verdict not in ['approve','return','reject']:raise ValidationError('Choose a configured review action')
-    value=snapshot(r);purpose='invoice_correction' if kind=='invoice' else 'cash_successor'
+    purpose='invoice_correction' if kind=='invoice' else 'cash_successor'
     auth=review_authority(actor,case,purpose,role,verdict,r.actor_id)
+    target = {'correction': r} if kind == 'invoice' else {'successor': r}
+    last = FinancialCorrectionReview.objects.filter(**target).order_by('-pk').first()
+    if last and last.verdict == 'reject':
+        raise ValidationError('This request was rejected. Capture a new request for changed evidence.')
+    if verdict == 'reject':
+        if kind == 'invoice':
+            from .corrections import rejection_snapshot
+        else:
+            from .cash_successors import rejection_snapshot
+        value = rejection_snapshot(r)
+    else:
+        value = snapshot(r)
     result=FinancialCorrectionReview.objects.create(correction=r if kind=='invoice' else None,successor=r if kind=='cash' else None,
         snapshot=value,role=role,verdict=verdict,authority=auth,evidence=subject(case,evidence_id,'financial_correction_review'),note=reason,actor=actor)
     event(actor,case,'financial_correction.reviewed',kind=kind,request=request_id,review=result.pk,verdict=verdict);bump(case);return result

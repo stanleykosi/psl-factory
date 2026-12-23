@@ -69,7 +69,8 @@ def nullable(schema):
 
 
 class Problem(Exception):
-    def __init__(self, status, code, message, *, fields=None, next=None):
+    def __init__(self, status, code, message, *, fields=None, next=None, retry_after=None):
+        self.retry_after = retry_after
         self.status, self.code, self.message, self.fields, self.next = status, code, message, fields, next
 
 
@@ -244,7 +245,10 @@ def endpoint(*, method='GET', request=None, response=None, status=200, summary, 
                     return result
                 return JsonResponse(result, status=status)
             except Problem as exc:
-                return error(exc.status, exc.code, exc.message, fields=exc.fields, next=exc.next)
+                response = error(exc.status, exc.code, exc.message, fields=exc.fields, next=exc.next)
+                if exc.retry_after is not None:
+                    response['Retry-After'] = str(exc.retry_after)
+                return response
             except (Http404, ObjectDoesNotExist):
                 return missing()
             except RequestDataTooBig:

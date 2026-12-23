@@ -1,11 +1,11 @@
 """April management and unit layouts. Signed postings use positive natural amounts."""
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from .generation import sum_known, label
 from .report_inputs import NOTES, PRODUCTS, SALES, PAY, POSITION, CASH, UNITS
 from .report_layout import col
-from .report_calculations import money
+from .report_calculations import CASH_SUMS, POSITION_SUMS, money
 from . import revenue
 
 PL = 'Income statement'
@@ -239,7 +239,7 @@ def position(run,ytd,values):
         p = {i:amount(code) for i,code in POSITION.items()}
         p[8] = sum_known([amount('bank'),amount('placements')])
         p[29] = ytd[29] if basis=='closing' else (None if missing else Decimal(0))
-        for n,parts in ((16,range(8,15)),(23,[20,21]),(33,range(26,32)),(35,[23,33])):
+        for n,parts in POSITION_SUMS.items():
             p[n] = sum_known(p[k] for k in parts)
         names = POSITION|{8:'cash_and_placements',16:'total_assets',23:'total_liabilities',29:'year_profit_after_tax',
                           33:'total_equity',35:'liabilities_and_equity'}
@@ -268,8 +268,7 @@ def position(run,ytd,values):
     cf.update({6:ytd[29],7:signed(ytd[28],-1),12:values['depreciation'],14:values['amortisation'],
                18:signed(change[9],-1),19:change[21],37:change[26],38:change[27],
                44:positions['opening'][8],48:amount('bank'),49:amount('placements')})
-    rules = {8:[6,7],16:[8,11,12,13,14],21:[16,18,19],25:[21,23],34:[28,29,30,31,32],41:[37,38,39],
-             43:[25,34,41],45:[43,44],51:[48,49]}
+    rules = CASH_SUMS
     for k,parts in rules.items():
         cf[k] = sum_known(cf[r] for r in parts)
     names = CASH|{6:'profit_after_tax',7:'tax_expense',8:'profit_before_tax',12:'depreciation',14:'amortisation',
@@ -302,7 +301,8 @@ def units(run,tx):
             continue
         shares = weights[month,unit] if unit.startswith('@') else {unit:Decimal(1)}
         total = sum_known(shares.values())
-        split = {u:Decimal(money(amount*w/total)) for u,w in shares.items()}
+        split = ({u:(amount*w/total).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                  for u,w in shares.items()} if unit.startswith('@') else {unit:amount})
         if not total or sum_known(split.values())!=amount:
             gaps.add(month)
             run.need('split','Supply exact shares for '+unit+' in '+month+' including any rounding difference.')

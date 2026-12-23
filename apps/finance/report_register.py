@@ -1,7 +1,6 @@
 """Finance Lead selection of issued project invoices for the receivables schedule."""
 import json
 from datetime import datetime, time
-from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -77,8 +76,7 @@ class Selection:
             state = 'linked'
         elif aliases.intersection(self.manual) or ('issued '+number).casefold() in self.refs:
             state = 'overlap'
-        elif (not due or not customer or invoice.currency!='NGN' or invoice.amount_basis!='gross_including_tax'
-              or Decimal(money(invoice.amount))!=invoice.amount):
+        elif (not due or not customer or invoice.currency!='NGN' or invoice.amount_basis!='gross_including_tax'):
             state = 'review'
         row = dict(id=issue.pk,number=number,numbered=bool(printed),customer=customer, project=invoice.case.title, currency=invoice.currency,
                    date=issue.created_at.astimezone(revenue.ZONE).date().isoformat(), amount=money(invoice.amount),

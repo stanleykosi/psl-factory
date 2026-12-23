@@ -5,7 +5,6 @@ import io
 import re
 from calendar import monthrange
 from datetime import date, timedelta
-from itertools import islice
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -63,7 +62,7 @@ SPECS = {
     'bills': ('Customer invoices and opening debts','customer invoice due type amount tax',
               'Use one opening balance or new invoice per customer and invoice number. For new bills give the fee before tax and tax separately. For a Factory invoice enter type factory, customer, issue date and the printed invoice number or original work reference. Leave amount, tax and due blank. Corrections and applied payments are included automatically.'),
     'settlements': ('Payments and corrections','customer invoice type amount',
-                    'Enter positive amounts against the original bill. Separate cash applied, accepted withholding and corrections.'),
+                    'Include all activity through the cutoff. Supply a dated none row if the reporting month has no activity. Enter positive amounts against the original bill. Separate cash applied, accepted withholding and corrections.'),
     'control': ('Customer debt in the ledger','account amount',
                 'List the separate month-end balances of the receivable accounts. These are an independent check.'),
     'banks': ('Available opening cash','account amount','Enter the spendable opening balance of each account on the first day of the plan.'),
@@ -117,7 +116,26 @@ def read_rows(source, file, raw, *, headings=None):
     headings = headings or columns(source)
     if file.name.lower().endswith('.csv'):
         try:
-            return list(islice(csv.reader(io.StringIO(raw.decode('utf-8-sig')), strict=True),10002))
+            rows = []
+            remaining = min(120_000, 10_001 * len(headings))
+            # A row of millions of commas can exhaust memory inside csv.reader
+            # before it yields even one list. Bound the encoded record first.
+            record_size = 0
+            def lines():
+                nonlocal record_size
+                for line in io.StringIO(raw.decode('utf-8-sig'), newline=''):
+                    # A quoted field may span many physical lines in one CSV record.
+                    record_size += len(line)
+                    if record_size > 4096 * len(headings):
+                        raise ValidationError('CSV record exceeds the input width limit.')
+                    yield line
+            for row in csv.reader(lines(), strict=True):
+                record_size = 0
+                remaining -= len(row)
+                if len(row) > len(headings) or remaining < 0 or len(rows) >= 10_001:
+                    raise ValidationError('Check the column count and the 10,000-record CSV limit.')
+                rows.append(row)
+            return rows
         except (UnicodeError,csv.Error) as exc:
             raise ValidationError('Choose a UTF-8 CSV with the downloaded headings.') from exc
     if not file.name.lower().endswith('.xlsx'):
@@ -201,6 +219,8 @@ def parse(source,period,file,raw):
         if marker:
             require(source not in ('banks','position','control','split') and not any(row[2:]),
                     'A none row only needs date and reference.')
+            require(source not in ('bills','settlements') or month == period,
+                    'Confirm no activity for the selected reporting month.')
             d['reference']='none'
         ident = (month if marker else '',d['reference'].casefold())
         require(d['reference'] and ident not in seen,'Supply a unique record reference.')

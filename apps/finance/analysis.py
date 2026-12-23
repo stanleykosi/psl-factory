@@ -270,13 +270,13 @@ def certification_findings(run):
     else:
         difference=mapping.result['source_control']['difference']
         if mapping.source.control_total is None and controls['require_source_total']:findings.append('Required source control total is unknown')
-        if difference is not None and abs(decimal(difference))>decimal(controls['tolerance'],nonnegative=True):findings.append('Source control-total difference exceeds configured tolerance')
+        if difference is not None and decimal(difference).copy_abs()>decimal(controls['tolerance'],nonnegative=True):findings.append(f'Source control-total difference exceeds configured tolerance ({difference})')
     if controls and run.result.get('by_bu'):
         tolerance=controls.get('bu_tolerance')
         if tolerance is None:findings.append('Configure the BU/company comparison tolerance')
         else:
             for key,comparison in run.result.get('bu_comparison',{}).items():
-                if comparison['difference'] is None or abs(decimal(comparison['difference']))>decimal(tolerance,nonnegative=True):findings.append('BU/company comparison fails for '+key)
+                if comparison['difference'] is None or decimal(comparison['difference']).copy_abs()>decimal(tolerance,nonnegative=True):findings.append(f"BU/company comparison fails for {key} ({comparison['difference']})")
     return findings
 
 @transaction.atomic

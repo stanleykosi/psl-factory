@@ -140901,11 +140901,62 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 2147483647
+                    },
+                    "rollout_error": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "case_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "applied",
+                              "skipped",
+                              "needs_values",
+                              "refused"
+                            ]
+                          },
+                          "refusal": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "case_id",
+                          "status",
+                          "refusal"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
                     "id",
-                    "revision"
+                    "revision",
+                    "rollout_error",
+                    "projects"
                   ],
                   "additionalProperties": false
                 }
@@ -141968,13 +142019,25 @@
                     "projects_refused": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "rollout_error": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "id",
                     "revision",
                     "projects_given",
-                    "projects_refused"
+                    "projects_refused",
+                    "rollout_error"
                   ],
                   "additionalProperties": false
                 }
@@ -146058,7 +146121,8 @@
                             },
                             "user_id": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 1,
+                              "maximum": 2147483647
                             }
                           },
                           "required": [
@@ -146099,7 +146163,8 @@
                             },
                             "user_id": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 1,
+                              "maximum": 2147483647
                             },
                             "eligibility": {
                               "type": "object",
@@ -155009,13 +155074,13 @@
                   "ref": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 150
                   },
                   "schema_ref": {
                     "type": "string",
                     "minLength": 1,
                     "pattern": "^schema:",
-                    "maxLength": 240
+                    "maxLength": 200
                   },
                   "content": {},
                   "evidence_id": {
