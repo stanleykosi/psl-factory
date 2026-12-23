@@ -375,3 +375,17 @@ it('shows each input’s own needs panel when two inputs need the person, and th
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
   expect(new URL((fetcher.mock.calls[0] as unknown as [Request])[0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/confirm');
 });
+
+it('says when the forecast starts beside its one button, and offers none while it cannot start', () => {
+  const card = (over: Partial<HubItem>) => hub({ reports: [item({ key: 'forecast', kind: 'report', title: 'Cash forecast', ...over })] });
+  const view = render(<MonthHub {...props(card({ state: 'ready_to_start', state_label: 'Ready to start', text: 'From 1 December 2026, using the balances at 30 November.',
+    action: { kind: 'start', label: 'Start the forecast', url: null, enabled: true, why: null, report: null } }))} />);
+  const open = screen.getByRole('article', { name: 'Cash forecast' });
+  expect(within(open).getByText('From 1 December 2026, using the balances at 30 November.')).toBeTruthy();
+  expect(within(open).getByRole('button', { name: 'Start the forecast' })).toBeTruthy();
+  view.unmount();
+  render(<MonthHub {...props(card({ state: 'not_started', state_label: 'Not started', text: 'This forecast can start on 1 January 2027, from the balances at the end of December.' }))} />);
+  const later = screen.getByRole('article', { name: 'Cash forecast' });
+  expect(within(later).getByText(/can start on 1 January 2027/)).toBeTruthy();
+  expect(within(later).queryAllByRole('button').length + within(later).queryAllByRole('link').length).toBe(0);
+});

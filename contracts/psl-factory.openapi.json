@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.154.0",
+    "version": "1.155.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -59930,6 +59930,13 @@
                                     "type": "string",
                                     "minLength": 1
                                   },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "added": {
+                                    "type": "boolean"
+                                  },
                                   "kind": {
                                     "type": "string",
                                     "minLength": 1
@@ -60028,6 +60035,8 @@
                                 },
                                 "required": [
                                   "key",
+                                  "label",
+                                  "added",
                                   "kind",
                                   "owner",
                                   "amount",
@@ -60050,6 +60059,10 @@
                                 "type": "object",
                                 "properties": {
                                   "account": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
                                     "type": "string",
                                     "minLength": 1
                                   },
@@ -60094,6 +60107,7 @@
                                 },
                                 "required": [
                                   "account",
+                                  "label",
                                   "amount",
                                   "observed_on",
                                   "changed",
@@ -60574,12 +60588,27 @@
                     "changes": {
                       "type": "integer"
                     },
+                    "basis": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "unsettled": {
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
                           "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "label": {
                             "type": "string",
                             "minLength": 1
                           },
@@ -60643,6 +60672,7 @@
                         },
                         "required": [
                           "key",
+                          "label",
                           "kind",
                           "residual",
                           "expected_on",
@@ -60704,6 +60734,7 @@
                     "release",
                     "roll",
                     "changes",
+                    "basis",
                     "unsettled",
                     "reviewers",
                     "can_record",

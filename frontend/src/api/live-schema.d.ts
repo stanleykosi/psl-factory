@@ -23313,6 +23313,8 @@ export interface operations {
                             net_known: string | null;
                             items: {
                                 key: string;
+                                label: string;
+                                added: boolean;
                                 kind: string;
                                 owner: string;
                                 amount: string | null;
@@ -23327,6 +23329,7 @@ export interface operations {
                             }[];
                             openings: {
                                 account: string;
+                                label: string;
                                 amount: string | null;
                                 observed_on: string;
                                 changed: boolean;
@@ -23407,8 +23410,10 @@ export interface operations {
                             carried: number;
                         };
                         changes: number;
+                        basis: string | null;
                         unsettled: {
                             key: string;
+                            label: string;
                             kind: string;
                             residual: string | null;
                             expected_on: string | null;

@@ -23,7 +23,8 @@ import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type Receip
 import { Checkbox, Select, TextArea } from '@/components';
 
 import { buildAction, Chain, chidi, dayOf, Fact, Figures, Foot, Handover, NOTE_LIMIT, naira, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
-import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type FcStation, type Readback } from './model';
+import { AddedRows, addedHeld, addedPayload } from './AddedRows';
+import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type AddedRow, type FcStation, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -33,6 +34,7 @@ const monthWord = (m: string) => {
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : UNKNOWN);
 const KIND: Record<string, string> = { receivable: 'Customer money owed', other_inflow: 'Other money in', outflow: 'Money out' };
 const WHY_LIMIT = 500;
+const NO_PAYMENTS = 'Chidi has no record of planned payments yet';
 type Edit = { amount?: string; expected_on?: string; why?: string };
 type Carry = { on?: boolean; date?: string; why?: string };
 const addDays = (iso: string, n: number) => {
@@ -55,6 +57,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
   const [edit, setEdit] = useState<Record<string, Edit>>({});
   const [openEdit, setOpenEdit] = useState<Record<string, Edit>>({});
   const [carry, setCarry] = useState<Record<string, Carry>>({});
+  const [addedDraft, setAddedDraft] = useState<AddedRow[] | null>(null);
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);
@@ -82,7 +85,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
   const prep = st.header.preparer ?? 'The preparer';
 
   // what the person has typed, laid over what was saved: the receipts recalculate from this and the save sends only what differs from the source
-  const rows = (inp?.items ?? []).map((i) => {
+  const rows = (inp?.items ?? []).filter((i) => !i.added).map((i) => {
     const e = edit[i.key] ?? {};
     const baseAmount = i.changed.includes('amount') ? i.was_amount : i.amount;
     const baseDate = i.changed.includes('expected_on') ? i.was_expected_on : i.expected_on;
@@ -90,9 +93,17 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
     const date = e.expected_on ?? i.expected_on ?? '';
     return { i, amount, date, baseAmount, baseDate, amountChanged: !sameAmount(amount, baseAmount), dateChanged: date !== (baseDate ?? ''), why: e.why ?? i.why ?? '' };
   });
+  const added: AddedRow[] =
+    addedDraft ??
+    (inp?.items ?? [])
+      .filter((i) => i.added)
+      .map((i) => ({ id: i.key, key: i.key, direction: i.kind === 'outflow' ? 'out' : 'in', what: i.label, amount: i.amount ?? '', unknown: i.amount === null, expected_on: i.expected_on ?? '', why: i.why ?? '' }));
   const group = (kinds: string[]) => {
-    const part = rows.filter((x) => kinds.includes(x.i.kind));
-    const amounts = part.map((x) => (units(x.amount) === null ? null : x.amount));
+    const part = [
+      ...rows.filter((x) => kinds.includes(x.i.kind)).map((x) => x.amount),
+      ...added.filter((x) => kinds.includes(x.direction === 'out' ? 'outflow' : 'other_inflow')).map((x) => (x.unknown ? '' : x.amount)),
+    ];
+    const amounts = part.map((amount) => (units(amount) === null ? null : amount));
     return { count: part.length, unknown: amounts.filter((a) => a === null).length, total: known(amounts) };
   };
   const live = { receivable: group(['receivable']), other: group(['other_inflow']), outflow: group(['outflow']) };
@@ -101,7 +112,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
   const liveOut = live.outflow.total;
   const liveNet = liveIn === null && liveOut === null ? null : plainOf((units(liveIn) ?? 0n) - (units(liveOut) ?? 0n));
   const badRow = rows.find((x) => (x.amountChanged || x.dateChanged) && (x.why.trim() === '' || (x.amountChanged && units(x.amount) === null) || (x.dateChanged && x.date === '')));
-  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.key}.` : `Write a whole amount and date for ${badRow.i.key}.`) : null;
+  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? []);
   const inputChanges = rows
     .filter((x) => x.amountChanged || x.dateChanged)
     .map((x) => ({ key: x.i.key, ...(x.amountChanged ? { amount: x.amount } : {}), ...(x.dateChanged ? { expected_on: x.date } : {}), why: x.why.trim() }));
@@ -113,7 +124,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
   });
   const openingTotal = orows.length > 0 && orows.every((x) => units(x.amount) !== null) ? known(orows.map((x) => x.amount)) : null;
   const badOpening = orows.find((x) => x.changed && (x.why.trim() === '' || units(x.amount) === null));
-  const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.account}.` : `Write a whole amount for ${badOpening.o.account}.`) : null;
+  const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
   const openingChanges = orows.filter((x) => x.changed).map((x) => ({ account: x.o.account, amount: x.amount, why: x.why.trim() }));
   const rollStart = st.weeks.length > 0 ? addDays(st.weeks[st.weeks.length - 1].to, 1) : '';
   const rollRows = st.unsettled.map((u) => {
@@ -157,14 +168,15 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                     </Fact>
                   )}
                   <Handover lead={`${prep}, here is what Chidi found for ${st.header.period ?? 'the period'}.`}>
-                    Chidi read the sources and placed each item. Amounts it could not read stay unknown, not zero. Check it, then save the inputs.
+                    {st.basis ? `${st.basis} ` : ''}Chidi read the sources and placed each item. Amounts it could not read stay unknown, not zero. Check it, then save the inputs.
                   </Handover>
-                  <ColHead title="What is coming in and going out" note={`${plural(inp.items.length, 'item', 'items')} · ${inp.currency}`} />
+                  <ColHead title="What is coming in and going out" note={`${plural(rows.length + added.length, 'item', 'items')} · ${inp.currency}`} />
                   <Figures
                     label="Money in and out"
                     head={['Group', 'Items', 'Unknown', 'Known total']}
                     rows={groups.map(([name, g]) => [name, g.count, g.unknown, naira(g.total)])}
                   />
+                  {live.outflow.count === 0 && inp.outflows === 'unknown' && <Fact tone="held" lead={<strong>{NO_PAYMENTS}</strong>} />}
                   <ColHead title="Items" note="Change anything · each change needs a reason" />
                   {rows.map((x) => {
                     const { i } = x;
@@ -173,22 +185,23 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                     return (
                       <FieldRow
                         key={i.key}
-                        label={i.key}
+                        label={i.label}
                         agent="Chidi"
                         whyHeading="why this amount."
                         changed={changed ? { was } : null}
-                        why={`${KIND[i.kind] ?? i.kind} from ${i.owner}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
+                        why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
-                        <MoneyBox label={`${i.key}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
-                        <RowDate label={`${i.key}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
-                        <span className="fls-aside">{KIND[i.kind] ?? i.kind} · {i.owner}</span>
-                        {changed && <RowInput label={`${i.key}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
+                        <MoneyBox label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                        <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
+                        <span className="fls-aside">{[KIND[i.kind] ?? i.kind, i.owner].filter(Boolean).join(' · ')}</span>
+                        {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
                       </FieldRow>
                     );
                   })}
+                  <AddedRows rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
                   {inp.omissions.length > 0 && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
-                      <span className="fls-aside">{inp.omissions.join('; ')}</span>
+                      <span className="fls-aside">{inp.omissions.join(' ')}</span>
                     </Fact>
                   )}
                   <Foot>Chidi reads and places; you change what is wrong, with a reason. The source stays as given and your change is kept beside it.</Foot>
@@ -198,9 +211,9 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
             receipt={
               <Receipt
                 title="Inputs · updates as you change"
-                lines={inp ? lines(['Money in, known', naira(liveIn)], ['Money out, known', naira(liveOut)], ['Net, known', naira(liveNet), 'Before the unknown amounts'], ['Unknown amounts', live.receivable.unknown + live.other.unknown + live.outflow.unknown], ['Changed', rows.filter((x) => x.amountChanged || x.dateChanged).length]) : []}
+                lines={inp ? lines(['Money in, known', naira(liveIn)], ['Money out, known', naira(liveOut), live.outflow.count === 0 && inp.outflows === 'unknown' ? NO_PAYMENTS : undefined], ['Net, known', naira(liveNet), 'Before the unknown amounts'], ['Unknown amounts', live.receivable.unknown + live.other.unknown + live.outflow.unknown], ['Changed', rows.filter((x) => x.amountChanged || x.dateChanged).length], ['Added', added.length]) : []}
                 card={phone}
-                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, () => void send.run(byId(SAVE_INPUTS)!, { payload: { changes: inputChanges } }).then((o) => o === 'sent' && setEdit({})))}
+                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, () => void send.run(byId(SAVE_INPUTS)!, { payload: { changes: inputChanges, ...(addedDraft ? { added: addedPayload(addedDraft) } : {}) } }).then((o) => o === 'sent' && (setEdit({}), setAddedDraft(null))))}
                 note={st.inputs_saved ? `Saved by ${st.inputs_saved.by} on ${when(st.inputs_saved.at)}.` : 'Records you and the time. Saves a new version of the inputs. No cash moves and nothing is approved. Opening cash comes next.'}
                 reference={reference}
               >
@@ -222,15 +235,15 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                 {orows.map((x) => (
                   <FieldRow
                     key={x.o.account}
-                    label={x.o.account}
+                    label={x.o.label}
                     agent="Chidi"
                     whyHeading="why this balance."
                     changed={x.changed ? { was: naira(x.baseAmount) } : null}
-                    why={`The balance observed on ${day(x.o.observed_on)}, as the source gives it unless you change it. Chidi does not estimate balances.`}
+                    why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
-                    <MoneyBox label={`${x.o.account}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
-                    <span className="fls-aside">Observed {day(x.o.observed_on)}</span>
-                    {x.changed && <RowInput label={`${x.o.account}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
+                    <MoneyBox label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                    <span className="fls-aside">{st.basis ? `At close of ${day(addDays(x.o.observed_on, -1))}` : `Observed ${day(x.o.observed_on)}`}</span>
+                    {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
                   </FieldRow>
                 ))}
                 <FieldRow label="Currency scope" bare agent="Chidi" whyHeading="why I leave this to you." why="Whether balances in other currencies are in or out of this forecast is a PSL decision. Chidi does not choose it.">
@@ -386,20 +399,20 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                   return (
                     <FieldRow
                       key={u.key}
-                      label={u.key}
+                      label={u.label}
                       agent="Chidi"
                       whyHeading="why this date?"
                       changed={on && date ? { was: day(u.expected_on) } : null}
-                      why={open ? `${KIND[u.kind] ?? u.kind} from ${u.owner}, still owed after ${day(u.expected_on)}. Chidi can’t set new dates; you do, with a reason.` : 'The amount is not known, so it stays unknown and is not rolled.'}
+                      why={open ? `${KIND[u.kind] ?? u.kind}, still owed after ${day(u.expected_on)}. Chidi can’t set new dates; you do, with a reason.` : 'The amount is not known, so it stays unknown and is not rolled.'}
                     >
-                      <RowText label={`${u.key}, still owed`}>
+                      <RowText label={`${u.label}, still owed`}>
                         <strong>{naira(u.residual)}</strong> <span className="fls-aside">{open ? (u.rolled > 0 ? `Rolled ${plural(u.rolled, 'time', 'times')}` : 'Not rolled yet') : 'Stays unknown until the bank data is in'}</span>
                       </RowText>
                       {open && (
                         <>
                           <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked })} disabled={!st.roll.can_roll || st.roll.done !== null} />
-                          {on && <RowDate label={`${u.key}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
-                          {on && <RowInput label={`${u.key}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
+                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
+                          {on && <RowInput label={`${u.label}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                         </>
                       )}
                     </FieldRow>
@@ -460,7 +473,8 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           </>
         ) : (
           <>
-            <Handover lead={`${prep} saved the inputs and Chidi worked out the forecast.`}>Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
+            <Handover lead={`${prep} saved the inputs and Chidi worked out the forecast.`}>
+              {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
             <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `Naira · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : 'Naira · read only'} />
             {st.weeks.length > 0 && (
               <>
@@ -491,7 +505,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
             {st.unsettled.length > 0 && (
               <FieldRow label="Still owed after its month" agent="Chidi" whyHeading="what is carried." why="These items had an amount still owed, or unknown, after their expected date.">
                 <RowText label="Still owed">
-                  <strong>{plural(st.unsettled.length, 'item', 'items')}</strong> <span className="fls-aside">{st.unsettled.map((u) => u.key).join(', ')}</span>
+                  <strong>{plural(st.unsettled.length, 'item', 'items')}</strong> <span className="fls-aside">{st.unsettled.map((u) => u.label).join(', ')}</span>
                 </RowText>
               </FieldRow>
             )}

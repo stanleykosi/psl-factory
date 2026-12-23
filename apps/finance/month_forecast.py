@@ -22,8 +22,9 @@ from apps.core.models import Evidence
 from apps.core.services import add_evidence
 
 from . import cash, month_books, report_register, signed_billing
-from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue, ReportLedgerReading
+from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
 from .report_calculations import period_after, period_start
+from .report_models import ReportLedgerReading
 from .rules import number
 
 MONTHS = 3
