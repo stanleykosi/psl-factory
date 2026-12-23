@@ -142,7 +142,7 @@ describe('a review', () => {
     fireEvent.click(button('Withdraw approval'));
     await waitFor(() => expect(writes().length).toBe(1));
     const body = await fetchStub.mock.calls.find(([q]) => q.method === 'POST')?.[0].clone().json();
-    expect(body).toEqual({ kind: 'schedule', expected_revision: 4, case_revision: 9, target_id: 504, verdict: 'revoke', evidence_id: 801, note: 'Not right' });
+    expect(body).toEqual({ kind: 'asset', purpose: 'schedule', expected_revision: 4, case_revision: 9, target_id: 504, verdict: 'revoke', evidence_id: 801, note: 'Not right' });
   });
   it('8308: the server hold is shown as returned, the form stays and nothing is resent', async () => {
     await open(8308);

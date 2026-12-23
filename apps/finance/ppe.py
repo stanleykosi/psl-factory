@@ -281,9 +281,16 @@ def prepare(a,case_id,reference,register_id,prior_id=None,ledger_id=None,expecte
 
 @transaction.atomic
 def review(a,case_id,work_id,purpose,verdict,evidence_id,note,expected=None):
- c=locked(a,case_id,'ppe.review',expected);w=exact(c,work_id);analysis.note(note)
+ c=locked(a,case_id,'ppe.review',expected);w=exact(c,work_id)
+ # approving needs no written reason (P55); sending back, rejecting and withdrawing do
+ if verdict=='approve' and isinstance(note,str) and not note.strip():note='Approved'
+ analysis.note(note)
  if purpose not in (['register','basis'] if w.kind=='ppe_register' else ['schedule']) or verdict not in ['approve','return','reject','revoke']:raise ValidationError('Exact typed PPE purpose/verdict required')
  auth=authority(a,w,purpose);need='ppe_basis_explanation' if purpose=='basis' else 'finance_review'
+ if evidence_id is None:
+  from .register_file import decision_evidence
+  attached=decision_evidence(a,c,w,w if w.kind=='ppe_register' else exact(c,w.payload['register_id']),purpose,need)
+  if attached:evidence_id=attached.pk;c.refresh_from_db(fields=['revision'])
  if not c.evidence.filter(pk=evidence_id,kind=need).exists():raise ValidationError(EVIDENCE_WORDS[need])
  e=subject(c,evidence_id,need)
  prior=latest(w,purpose)

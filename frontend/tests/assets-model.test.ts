@@ -42,7 +42,7 @@ describe('the review body', () => {
     expect(reviewInputs(register.option, 'approve', '801', '')).toEqual({ kind: 'asset', purpose: 'register', target_id: 501, verdict: 'approve', evidence_id: 801, note: '' });
     const schedule = reviewForms(read(8305))[0];
     const body = reviewInputs(schedule.option, 'revoke', '802', 'because');
-    expect(body).toEqual({ kind: 'schedule', target_id: 504, verdict: 'revoke', evidence_id: 802, note: 'because' });
+    expect(body).toEqual({ kind: 'asset', purpose: 'schedule', target_id: 504, verdict: 'revoke', evidence_id: 802, note: 'because' });
     expect('purpose' in body).toBe(false);
   });
   it('needs evidence for every verdict and a note for return, reject and revoke only', () => {
