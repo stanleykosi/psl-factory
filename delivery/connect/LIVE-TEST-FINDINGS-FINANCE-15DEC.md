@@ -292,3 +292,13 @@ Signed in as the Finance Lead. Production runs main 549aa0683 (API 1.144.0).
 - P45: all 8 held accounts on work 51 are income or cost accounts with no figure in any month, so the ₦0 rule covers all of them once QuickBooks is back.
 
 - **P47 fixed 23 Dec 14:31:** key set on the API and worker, saved login re-encrypted, books and account names back. A fresh QuickBooks read is not tested yet.
+
+## 23 Dec, local end-to-end test with made-up November figures (main 9c3dc591c, in progress)
+
+- ✅ Ledger finishes start to end, once its reviewer rule exists. Totals agree by hand. PM and HR refused. Pressing twice records once.
+- **P51 (blocker) Schedules is held for every month after January.** Where: apps/finance/month_books.py, trial_balance_csv (closing balances, year to date) against income_body (the month's sales). What: compare like with like. Confirmed by reading the code; production's November will hit it after the zero button.
+- **P52 (blocker) Saving the "must match" check reopens the account maps confirmation, and Confirm then always says the mapping changed.** Where: month_books.mapping reuses the older draft without checking it is current. Do not set the check on production until this is fixed.
+- **P53 (blocker) Fixed assets cannot finish from an uploaded Excel register.** Opening depreciation, useful life and closing totals are left unknown, no screen can fill them, and the result is then compared with all assets, not only fixed assets. Where: apps/finance/register_file.py, apps/finance/ppe.py.
+- **P54 (blocker on a new setup) Reviewer rules for the ledger, schedules and accounting reviews have no screen or set-up command,** and the page wrongly says to invite a second person. Production has some of these set by the Admin on 19 Dec; the rest need checking.
+- **P55 Approve without a reason is refused for the asset register,** though the screen asks for one only when sending back.
+- **P56 Management accounts and the Business-unit report never offer Start while an older request is "waiting"** (production, read only). Fixed by the "go ahead and list what is missing" build.
