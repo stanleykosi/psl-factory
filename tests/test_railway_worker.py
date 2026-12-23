@@ -133,7 +133,7 @@ esac
 if [ "$1" = -m ]; then shift; fi
 case "$2" in
     work_agent_uploads) exit 17 ;;
-    work_assistant|work_specialist_readings|work_finance_reports) exec sleep 60 ;;
+    work_assistant|work_specialist_readings|work_finance_reports|work_weekly) exec sleep 60 ;;
 esac
 """, PSL_WORKER_MAX_CONSECUTIVE_FAILURES='2')
         self.assertEqual(worker.wait(timeout=12), 1)

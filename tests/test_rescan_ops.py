@@ -71,7 +71,7 @@ class ContextTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(exist_ok=True, parents=True)
                 path.write_text("synthetic", encoding="ascii")
-            shutil.copyfile(ROOT / ".dockerignore", root)
+            shutil.copyfile(ROOT / ".dockerignore", root / ".dockerignore")
             subprocess.run(["docker", "build", "-f", "-", "--output", f"type=local,dest={output}", str(root)],
                            input="FROM scratch\nCOPY . /\n", text=True, check=True, timeout=90)
             self.assertSetEqual({p.relative_to(output).as_posix() for p in output.rglob("*") if p.is_file()},
