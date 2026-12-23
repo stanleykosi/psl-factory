@@ -12,7 +12,7 @@ from apps.identity.models import Grant
 from apps.finance import billing_evidence as d,invoices,invoice_delivery
 from apps.finance.models import BillingControlReceipt,InvoiceIssue,InvoiceJob,BillingReleaseAssessment
 from .d03_helpers import fixture,observe,bound,evidence
-from .obligation_helpers import identified
+from .obligation_helpers import approve_identified
 class BillingEvidenceConcurrencyTests(TransactionTestCase):
  def setUp(self):self.f=fixture()
  def parallel(self,call):
@@ -41,13 +41,13 @@ class BillingEvidenceConcurrencyTests(TransactionTestCase):
   with ThreadPoolExecutor(max_workers=2) as pool:
    a=pool.submit(first);self.assertTrue(locked.wait(10));b=pool.submit(second);commit.set();a.result(timeout=30);self.assertEqual(b.result(timeout=30),'held')
  def test_unavailable_control_commits_before_invoice_dispatch(self):
-  f=self.f;identified(f['actor'],f['case'],f['invoice']);bound(f);j=invoices.reserve(f['actor'],f['case'].pk,f['invoice'].pk,'issue','Finance',None);pk,fence=invoice_delivery.claim();self.race(lambda:observe(f,changes={'source_version':'v2','outcome':'unavailable'}),lambda:invoice_delivery.deliver_local(pk,fence));self.assertFalse(InvoiceIssue.objects.exists())
+  f=self.f;approve_identified(f['actor'],f['case'],f['invoice'],f['settlement_e']);bound(f);j=invoices.reserve(f['actor'],f['case'].pk,f['invoice'].pk,'issue','Finance',None);pk,fence=invoice_delivery.claim();self.race(lambda:observe(f,changes={'source_version':'v2','outcome':'unavailable'}),lambda:invoice_delivery.deliver_local(pk,fence));self.assertFalse(InvoiceIssue.objects.exists())
  def test_source_read_revocation_commits_before_binding(self):
   f=self.f;observe(f);r=d.assess(f['actor'],f['case'].pk,f['invoice'].pk,'issue');self.race(lambda:Grant.objects.filter(case=f['case'],user=f['owner'],action='d03.source.read').update(active=False),lambda:d.bind(f['owner'],f['case'].pk,r.pk))
  def test_competing_reservations_have_one_job_and_effect(self):
-  f=self.f;identified(f['actor'],f['case'],f['invoice']);bound(f);out=self.parallel(lambda _:invoices.reserve(f['actor'],f['case'].pk,f['invoice'].pk,'issue','Finance',None).pk);self.assertEqual(out[0],out[1]);self.parallel(lambda _:invoice_delivery.run_once());self.assertEqual(InvoiceIssue.objects.count(),1)
+  f=self.f;approve_identified(f['actor'],f['case'],f['invoice'],f['settlement_e']);bound(f);out=self.parallel(lambda _:invoices.reserve(f['actor'],f['case'].pk,f['invoice'].pk,'issue','Finance',None).pk);self.assertEqual(out[0],out[1]);self.parallel(lambda _:invoice_delivery.run_once());self.assertEqual(InvoiceIssue.objects.count(),1)
  def test_separate_worker_recovers_committed_receipt_after_source_revocation(self):
-  f=self.f;identified(f['actor'],f['case'],f['invoice']);bound(f);j=invoices.reserve(f['actor'],f['case'].pk,f['invoice'].pk,'issue','Finance',None);pk,fence=invoice_delivery.claim();invoice_delivery.deliver_local(pk,fence)
+  f=self.f;approve_identified(f['actor'],f['case'],f['invoice'],f['settlement_e']);bound(f);j=invoices.reserve(f['actor'],f['case'].pk,f['invoice'].pk,'issue','Finance',None);pk,fence=invoice_delivery.claim();invoice_delivery.deliver_local(pk,fence)
   InvoiceJob.objects.filter(pk=pk).update(lease_until=timezone.now()-timedelta(seconds=1));Grant.objects.filter(case=f['case'],user=f['owner'],action='d03.source.read').update(active=False)
   env=os.environ.copy();env['PGDATABASE']=connections['default'].settings_dict['NAME'];env['PYTHONIOENCODING']='utf-8'
   result=subprocess.run([sys.executable,str(settings.BASE_DIR/'manage.py'),'work_invoices','--limit','1'],cwd=settings.BASE_DIR,env=env,capture_output=True,text=True,timeout=60)

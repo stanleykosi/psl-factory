@@ -21,11 +21,12 @@ from apps.identity.team_models import StaffMembership
 def seed():
     from apps.finance import invoices
     from tests.helpers import admit_department, rev
-    from tests.settlement_helpers import approve, draft, fixture
+    from tests.obligation_helpers import approve_identified
+    from tests.settlement_helpers import draft, fixture
 
     actor, case, _, preparation, evidence = fixture()
     invoice = draft(actor, case, preparation)
-    approve(actor, case, invoice, evidence)
+    approve_identified(actor, case, invoice, evidence)
     invoices.reserve(actor, case.pk, invoice.pk, "issue", "Finance", rev(case))
     admit_department(actor, case, "pmo-lead")
 
