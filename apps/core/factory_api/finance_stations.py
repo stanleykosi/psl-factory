@@ -22,7 +22,8 @@ from apps.workflows import finance_forecast_records as forecast_records
 from apps.workflows import finance_line_records as records
 
 from .commands import require_line
-from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable, obj
+from .finance_reports import MAPPING_REVIEW
+from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import WORK_RESULT, observed_work
 
@@ -195,6 +196,8 @@ def ppe_read(request, work_id):
             'correction': ppe_correction(actor, work, panel) if permitted and stage == 'calculation' else None}
 
 
+SCHEDULE_CONFIRMATION = obj({'work_revision': REVISION, 'case_revision': REVISION, 'source_head_id': ID, **MAPPING_REVIEW})
+
 # --- FL5 Schedules ------------------------------------------------------------------------------------------------------------
 
 GAP_WORDS = {
@@ -281,7 +284,7 @@ def maps_to_confirm(actor, case, parent, body):
     'header': HEADER, 'workbook': nullable(TEXT), 'coverage': nullable(TEXT), 'holds': array(TEXT, limit=40),
     'fixes': array(obj({'text': TEXT, 'url': TEXT, 'where': TEXT}), limit=20),
     'accounts': array(obj({'account': TEXT, 'why': TEXT, 'url': TEXT, 'where': TEXT}), limit=30), 'accounts_total': {'type': 'integer'},
-    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT)})), 'schedules': array(SCHEDULE_ROW, limit=100),
+    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
@@ -354,6 +357,9 @@ def schedules_read(request, work_id):
             policy = 'undecided'
     held_accounts, held_total = finding_words.accounts(parent.result['rows'], names) if parent is not None and kind == 'income' else ([], 0)
     confirm = maps_to_confirm(actor, work.case, parent, body) if parent is not None and kind == 'income' else None
+    if confirm:
+        confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
+                             'source_head_id': work.source_head_id, **month_books.mapping_review(parent)}
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
@@ -521,11 +527,11 @@ def station_record(request, work_id, *, body):
     return result(work)
 
 
-@endpoint(method='POST', request=obj({}), response=obj({'confirmed': BOOLEAN}), status=201,
+@endpoint(method='POST', request=SCHEDULE_CONFIRMATION, response=obj({'confirmed': BOOLEAN}), status=201,
           summary='Finance confirms the account maps for the month where the schedules hold is, then the schedule is drawn again on them')
 def schedule_confirm_maps(request, work_id, *, body):
     require_line(request.user, work_id, factory_schedules.DEFINITION)
-    factory_schedules.confirm_maps(request.user, work_id)
+    factory_schedules.confirm_maps(request.user, work_id, **body)
     return {'confirmed': True}
 
 

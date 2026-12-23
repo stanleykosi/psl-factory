@@ -655,6 +655,20 @@ def cancellation_status(work):
     from apps.agents.factory_coordinator import pending,has_receipt
     planning=pending(work)
     if planning and not has_receipt(planning):return 'waiting_effect'
+    if work.definition == 'planning/v1':
+        from apps.pmo.models import ApprovalRouteJob, ApprovalRouteReceipt
+        routes = ApprovalRouteJob.objects.filter(request__case=work.case, intent__factory_execution__work=work.pk)
+        if routes.filter(status__in=['pending', 'leased', 'unknown', 'held']).exists():
+            return 'waiting_effect'
+        if ApprovalRouteReceipt.objects.filter(job__in=routes).exists():
+            return 'followup_needed'
+    if work.definition == 'delivery-archive/v1':
+        from apps.pmo.models import ArchiveCopyJob, ArchiveCopyReceipt
+        copies = ArchiveCopyJob.objects.filter(file__plan__work=work)
+        if copies.filter(status__in=['pending', 'leased', 'unknown', 'held']).exists():
+            return 'waiting_effect'
+        if ArchiveCopyReceipt.objects.filter(file__plan__work=work).exists():
+            return 'followup_needed'
     if work.definition=='finance-bu/v1':
         from .factory_bu import publication_history
         if publication_history(work).exists():return 'followup_needed'
@@ -1060,17 +1074,102 @@ def adapter_for(work,adapter=None):
     if selected is not None and not work.case.synthetic:raise PermissionDenied('Mock factory bindings cannot serve operational data')
     return selected
 
+RECONCILIATION_PINS = ('revision', 'fence', 'source_head_id', 'execution_binding_id', 'policy_id',
+                       'status', 'cancel_requested', 'definition', 'preparer_id')
+
+
+def reconciliation_access(actor, work):
+    access(actor, work.case, 'factory.execute', work.definition)
+    if work.definition == 'finance-accounts/v1':
+        require(actor, work.case, 'document.publish')
+    if work.definition in {'delivery-go-live/v1', 'pmo-weekly-report/v1', 'pmo-change/v1',
+                           'pmo-emergency/v1', 'pmo-escalation/v1', 'pmo-leadership-report/v1'} and actor.pk != work.actor_id:
+        require(actor, work.case, 'factory.manage')
+
+
+def confirmed_original(work, jobs, job):
+    from apps.agents.factory_coordinator import pending
+    if (work.status != 'waiting_effect' or pending(work) is not None or
+            jobs.filter(status__in=['pending', 'leased', 'unknown', 'held']).exists()):
+        return False
+    publication = job.publication
+    if (job.status != 'confirmed' or publication.factory_work_id != work.pk or
+            publication.factory_source_id != work.source_head_id or publication.factory_policy_id != work.policy_id):
+        return False
+    # A prior confirmed version on this work cannot satisfy a later wait.
+    if work.definition in {'pmo-weekly-report/v1', 'pmo-emergency/v1', 'pmo-escalation/v1',
+                           'pmo-leadership-report/v1', 'delivery-go-live/v1', 'commercial/v1'}:
+        from importlib import import_module
+        from .factory_publications import PUBLICATION_MODULES
+        version = import_module(PUBLICATION_MODULES[work.definition], __package__).document(work)
+        return bool(version and version.pk == publication.version_id)
+    if work.definition == 'rfp-response/v1':
+        from .factory_rfp import document_for
+        version = document_for(work, profile(work, recovery=True)[1])
+        return bool(version and version.pk == publication.version_id)
+    if work.definition == 'pmo-change/v1':
+        from .factory_change import document
+        from apps.pmo.models import ChangeDocumentBinding
+        binding = ChangeDocumentBinding.objects.filter(version_id=publication.version_id).first()
+        version = document(work, binding.purpose) if binding else None
+        return bool(version and version.pk == publication.version_id)
+    last = Attempt.objects.filter(activity__work=work, phase='observed', result__has_key='publication_job'
+                                  ).order_by('-pk').values_list('result__publication_job', flat=True).first()
+    return last == job.pk
+
+
+def reconcile_publication(actor, work_id, expected, name, adapter=None, *, confirmed_only=False, progress=None):
+    from apps.documents.models import PublicationJob
+    from apps.documents.delivery import run_publication_once
+    from .factory_execution import require_control
+    with transaction.atomic():
+        work = Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id, definition=name)
+        if progress is not None:
+            from .factory_progress import owns_request
+            if not owns_request(progress, work.pk):
+                return None
+        reconciliation_access(actor, work)
+        require_control(actor, work)
+        if type(expected) is not int or work.revision != expected or work.status in {'verified', 'cancelled', 'followup_needed'}:
+            raise ValidationError('STALE_VERSION: refresh the original delivery')
+        if work.lease_until and work.lease_until > timezone.now():
+            raise ValidationError('CONFLICT: worker owns this work')
+        if name == 'rfp-response/v1':
+            from .factory_rfp import native_publications
+            jobs = PublicationJob.objects.filter(publication__in=native_publications(work))
+        else:
+            jobs = PublicationJob.objects.filter(publication__factory_work=work)
+        job = jobs.filter(Q(status='unknown') | Q(status='leased', lease_until__lte=timezone.now())).order_by('pk').first()
+        if not job:
+            if work.status == 'waiting_effect':
+                for original in jobs.filter(status='confirmed', publication__factory_source_id=work.source_head_id,
+                                            publication__factory_policy_id=work.policy_id).select_related('publication').order_by('-pk'):
+                    if confirmed_original(work, jobs, original):
+                        return finish_reconciliation(actor, work, original)
+            if confirmed_only:
+                return None
+            raise ValidationError('No original uncertain publication needs reconciliation.')
+        if confirmed_only:
+            return None
+        if name == 'finance-accounts/v1':
+            event(actor, work.case, 'factory.accounting_reconciliation_requested', work=work.pk, job=job.pk, lookup_only=True)
+        else:
+            event(actor, work.case, 'factory.reconciliation_requested', work=work.pk, publication_job=job.pk)
+    run_publication_once(adapter, case_id=work.case_id, job_id=job.pk, lookup_only=True,
+                         reconcile_internal=name != 'finance-accounts/v1')
+    return finish_reconciliation(actor, work, job)
+
+
 @transaction.atomic
 def finish_reconciliation(actor, original, job):
     from adapters.approvals import InternalApprovalRoutingAdapter
-    from adapters.publications import InternalPublicationAdapter
     from apps.documents.models import PublicationJob
     from apps.identity.models import Grant
     from apps.pmo.models import ApprovalRouteJob
     from .factory_execution import require_control
 
     work = Work.objects.select_for_update().get(pk=original.pk)
-    pins = ('revision', 'fence', 'source_head_id', 'execution_binding_id', 'status', 'cancel_requested')
+    pins = RECONCILIATION_PINS
     if (any(getattr(work, key) != getattr(original, key) for key in pins)
             or work.status in {'verified', 'cancelled', 'followup_needed'}
             or work.lease_until and work.lease_until > timezone.now()):
@@ -1078,9 +1177,11 @@ def finish_reconciliation(actor, original, job):
     work.case = lock_case(actor, work.case_id, 'factory.execute')
     list(Grant.objects.select_for_update().filter(case=work.case).order_by('pk'))
     require_control(actor, work)
-    if work.definition in {'delivery-go-live/v1', 'pmo-weekly-report/v1'} and actor.pk != work.actor_id:
-        require(actor, work.case, 'factory.manage')
-    profile(work, recovery=True)
+    reconciliation_access(actor, work)
+    if work.definition != 'finance-accounts/v1':
+        profile(work, recovery=True)
+    # Accounting permits historical receipt checks after execution is disabled.
+    # Native execution still requires an active profile before any further work.
 
     if work.definition == 'planning/v1':
         jobs = ApprovalRouteJob.objects.filter(request__case=work.case, intent__factory_execution__work=work.pk)
@@ -1092,11 +1193,22 @@ def finish_reconciliation(actor, original, job):
     current = jobs.select_for_update(of=('self',)).filter(pk=job.pk).first()
     if not current or current.status not in {'unknown', 'held', 'confirmed', 'pending'}:
         raise ValidationError('CONFLICT: original operation changed or is still owned by a worker')
+    if isinstance(current, PublicationJob):
+        publication = current.publication
+        if publication.factory_work_id and (publication.factory_work_id != work.pk or publication.factory_source_id != work.source_head_id
+                or publication.factory_policy_id != work.policy_id):
+            raise ValidationError('STALE_VERSION: the publication belongs to another source or policy')
     if current.status == 'confirmed':
-        receipt = (InternalApprovalRoutingAdapter().lookup(current) if isinstance(current, ApprovalRouteJob)
-                   else InternalPublicationAdapter().lookup(current.publication))
-        if not receipt:
+        if isinstance(current, ApprovalRouteJob) and not InternalApprovalRoutingAdapter().lookup(current):
             raise ValidationError('The original confirmed operation requires its exact receipt.')
+        if isinstance(current, PublicationJob):
+            from apps.documents.delivery import exact_internal_receipts
+            exact_internal_receipts(current.publication)
+            if work.status == 'waiting_effect' and not work.cancel_requested:
+                if not confirmed_original(work, jobs, current):
+                    raise ValidationError('Resolve the exact current publication before continuing.')
+                event(actor, work.case, 'factory.publication_receipt_checked',
+                      work=work.pk, publication_job=current.pk, source=work.source_head_id)
     if current.status == 'pending' and not (isinstance(current, ApprovalRouteJob) and
             Audit.objects.filter(case=work.case, action='approval.route_absence_reconciled',
                                  data__job=current.pk, data__fence=current.fence - 1, data__status='pending').exists()):
@@ -1114,46 +1226,15 @@ def finish_reconciliation(actor, original, job):
     return work
 
 
-def reconcile(actor,work_id,expected):
-    if Work.objects.filter(pk=work_id,definition='pmo-minutes/v1').exists():
-        from .factory_minutes import reconcile as minutes_reconcile
-        return minutes_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='pmo-leadership-report/v1').exists():
-        from .factory_leadership import reconcile as reporting_reconcile
-        return reporting_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='pmo-weekly-report/v1').exists():
-        from .factory_reporting import reconcile as reporting_reconcile
-        return reporting_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='rfp-response/v1').exists():
-        from .factory_rfp import reconcile as rfp_reconcile
-        return rfp_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='finance-forecast/v1').exists():
-        from .factory_forecast import reconcile as forecast_reconcile
-        return forecast_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='pmo-escalation/v1').exists():
-        from .factory_escalation import reconcile as escalation_reconcile
-        return escalation_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='finance-accounts/v1').exists():
-        from .factory_accounting import reconcile as accounting_reconcile
-        return accounting_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='pmo-emergency/v1').exists():
-        from .factory_emergency import reconcile as emergency_reconcile
-        return emergency_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='pmo-change/v1').exists():
-        from .factory_change import reconcile as change_reconcile
-        return change_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='delivery-go-live/v1').exists():
-        from .factory_go_live import reconcile as go_live_reconcile
-        return go_live_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='delivery-handover/v1').exists():
-        from .factory_handover import reconcile as handover_reconcile
-        return handover_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='commercial/v1').exists():
-        from .factory_commercial import reconcile as commercial_reconcile
-        return commercial_reconcile(actor,work_id,expected)
-    if Work.objects.filter(pk=work_id,definition='planning/v1').exists():
-        from .factory_planning import reconcile as planning_reconcile
-        return planning_reconcile(actor,work_id,expected)
+def reconcile(actor, work_id, expected):
+    from importlib import import_module
+    from .factory_publications import PUBLICATION_MODULES
+    registry = {**PUBLICATION_MODULES, 'planning/v1': '.factory_planning'}
+    name = Work.objects.values_list('definition', flat=True).get(pk=work_id)
+    if name in registry:
+        return import_module(registry[name], __package__).reconcile(actor, work_id, expected)
+    if name != 'pmo-finance/v1':
+        raise ValidationError('No original operation to reconcile for this work.')
     from apps.identity.models import Grant
     from .factory_execution import require_control
     from .factory_invoice_receipts import confirmed_waiting_job, current_receipt, reconcile_confirmed, record_reconciliation

@@ -33,6 +33,9 @@ class FactoryRecoveryTests(TransactionTestCase):
         activity.refresh_from_db()
         self.assertEqual(activity.status, 'succeeded')
         self.assertFalse(activity.attempts.filter(phase='failed').exists())
+        from django.db import IntegrityError, transaction
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            FactoryAttempt.objects.create(activity=activity, number=1, phase='failed', fence=token, observation={})
 
     def test_native_worker_rechecks_the_reserved_factory_profile_before_sending(self):
         from .obligation_helpers import factory_approve_identified

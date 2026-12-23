@@ -178,6 +178,10 @@ def retry(actor,case_id,job_id):
     if j.status not in ['held','unknown']:raise ValidationError('Reconcile only an original held/uncertain publication')
     j.status='pending';j.save(update_fields=['status']);return j
 
+def owns(j, fence):
+    return j.status == 'leased' and j.fence == fence and j.lease_until and j.lease_until > timezone.now()
+
+
 def finish(j,receipt):
     if j.lease_until is None or j.lease_until<=timezone.now():raise ValidationError('Expired original companion fence')
     j.status,j.receipt,j.error='confirmed',receipt,'';j.save(update_fields=['status','receipt','error'])
@@ -191,7 +195,7 @@ def run_once():
         j.save(update_fields=['status','fence','attempts','lease_until']);pk,fence=j.pk,j.fence
     with transaction.atomic():
         j=Job.objects.select_for_update().select_related('packet__mapping__plan__case','packet__mapping__plan__recovery__plan__case','packet__observation','packet__destination__contract','actor').get(pk=pk)
-        if j.status!='leased' or j.fence!=fence:return True
+        if not owns(j, fence):return True
         try:
             receipt=adapter.lookup(j.intent) # Reconcile the original file before effect authority/budget.
             if receipt is None:
@@ -199,9 +203,11 @@ def run_once():
                 evidence,v=pin(j.actor,m);evidence=packet_pin(j.actor,p,evidence,v)
                 r=reviewed(m,evidence,v,packet=p)
                 if evidence!=j.intent['pin'] or v!=j.intent['rules'] or r.pk!=j.intent['authorization'] or j.attempts>v['max_attempts']:raise ValidationError('Current companion publication controls/original attempt budget differ')
+                if not owns(j, fence):return True
                 receipt=adapter.deliver(j.intent)
             finish(j,receipt)
         except (ValidationError,PermissionDenied,OSError,ValueError,psycopg.Error):
+            if not owns(j, fence):return True
             j.status,j.error='held','native_finance_controls_held';j.save(update_fields=['status','error'])
     return True
 

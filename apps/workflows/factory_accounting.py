@@ -417,28 +417,10 @@ def publication_scope(actor,case,version,work_id):
     if binding.version_id!=version.pk or binding.run.source_id!=source_for(work).pk or binding_findings(binding):raise ValidationError('Current exact accounting output and source required')
     return {'factory_work_id':work.pk,'factory_policy_id':config.pk,'factory_source_id':work.source_head_id}
 
-def reconcile(actor,work_id,expected):
-    """Read original local receipts without authorising another delivery or new inputs."""
-    from .factory import access,cancellation_status
-    from apps.documents.delivery import run_publication_once
-    with transaction.atomic():
-        work=Work.objects.select_for_update(of=('self',)).select_related('case','actor').get(pk=work_id,definition=DEFINITION)
-        access(actor,work.case,'factory.execute',DEFINITION);require(actor,work.case,'document.publish')
-        from .factory_execution import require_control
-        require_control(actor,work)
-        if work.revision!=expected:raise ValidationError('STALE_VERSION: accounting work changed')
-        if work.lease_until and work.lease_until>timezone.now():raise ValidationError('CONFLICT: worker owns this work')
-        job=PublicationJob.objects.filter(publication__factory_work=work).filter(Q(status='unknown')|Q(status='leased',lease_until__lte=timezone.now())).order_by('pk').first()
-        if job is None:raise ValidationError('No original uncertain report operation to reconcile')
-        event(actor,work.case,'factory.accounting_reconciliation_requested',work=work.pk,job=job.pk,lookup_only=True)
-    run_publication_once(case_id=work.case_id,job_id=job.pk,lookup_only=True)
-    with transaction.atomic():
-        work=Work.objects.select_for_update().get(pk=work_id);job.refresh_from_db()
-        if work.revision!=expected:return work
-        work.status=cancellation_status(work) if work.cancel_requested else 'waiting_effect' if job.status=='unknown' else 'ready'
-        work.finding='The original report result remains uncertain; no new delivery is authorised' if job.status=='unknown' else ''
-        work.observation_hash='';work.revision+=1;work.save()
-    return work
+def reconcile(actor, work_id, expected, adapter=None):
+    from .factory import reconcile_publication
+    return reconcile_publication(actor, work_id, expected, DEFINITION, adapter)
+
 
 @transaction.atomic
 def recheck(actor,work_id,expected,source_id,adjustment_ids,reason):

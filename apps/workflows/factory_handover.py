@@ -505,10 +505,13 @@ def reconcile(actor,work_id,expected):
                 return acknowledge_original_receipt(w, actor, original)
             raise ValidationError('No original uncertain handover delivery to reconcile.')
         event(actor,w.case,'factory.reconciliation_requested',work=w.pk,publication_job=job.pk)
-    run_publication_once(case_id=w.case_id, job_id=job.pk, lookup_only=True)
+    run_publication_once(case_id=w.case_id, job_id=job.pk, lookup_only=True, reconcile_internal=True)
+    from .factory import RECONCILIATION_PINS
+    original = w
     with transaction.atomic():
         w = lock_controlled_work(actor, work_id)
-        if w.revision != expected or w.lease_until and w.lease_until > timezone.now():
+        if (any(getattr(w, key) != getattr(original, key) for key in RECONCILIATION_PINS)
+                or w.lease_until and w.lease_until > timezone.now()):
             return w
         job = PublicationJob.objects.select_for_update(of=('self',)).get(pk=job.pk)
         if job.status == 'leased':

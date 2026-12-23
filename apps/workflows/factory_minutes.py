@@ -706,10 +706,13 @@ def reconcile(actor,work_id,expected,adapter=None):
             raise ValidationError('No original uncertain minutes delivery')
         event(actor,w.case,'factory.reconciliation_requested',work=w.pk,publication_job=job.pk)
     # Receipt lookup only: even authoritative absence cannot silently resend.
-    run_publication_once(adapter,case_id=w.case_id,job_id=job.pk,lookup_only=True)
+    run_publication_once(adapter,case_id=w.case_id,job_id=job.pk,lookup_only=True, reconcile_internal=True)
+    from .factory import RECONCILIATION_PINS
+    original = w
     with transaction.atomic():
         w=Work.objects.select_for_update(of=('self',)).select_related('case').get(pk=work_id)
-        if w.revision != expected or w.lease_until and w.lease_until > timezone.now():
+        if (any(getattr(w, key) != getattr(original, key) for key in RECONCILIATION_PINS)
+                or w.lease_until and w.lease_until > timezone.now()):
             return w
         w.case = lock_case(actor, w.case_id, 'factory.execute')
         list(Grant.objects.select_for_update().filter(case=w.case).order_by('pk'))

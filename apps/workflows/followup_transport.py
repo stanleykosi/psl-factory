@@ -49,6 +49,31 @@ def retry(actor,case_id,job_id,operation='retry',reason='',expected=None):
     if operation!='retry' or j.status not in ['held','unknown']:raise ValidationError('Reconcile only original held/unknown intake; no cancellation or replacement')
     j.status='pending';j.save(update_fields=['status']);return j
 
+def owns(job, fence):
+    return (job.status == 'leased' and job.fence == fence and job.lease_until
+            and job.lease_until > timezone.now())
+
+
+@transaction.atomic
+def dispatch_snapshot(pk, fence, transport, *, sending=False):
+    job = Job.objects.select_for_update(of=('self',)).select_related(
+        'packet__mapping__plan__case', 'packet__mapping__plan__recovery__plan__case',
+        'packet__observation', 'actor').get(pk=pk)
+    if not owns(job, fence):
+        return None
+    if type(transport) is not adapter.FinanceFollowupTransport and not job.packet.mapping.plan.case.synthetic:
+        raise PermissionDenied('Fault adapters are synthetic only')
+    # A signed lookup uses only the original operation identity. A POST also
+    # requires current publication, principal, destination and budget authority.
+    if sending:
+        pin, rules, projection, binding = controls(job.actor, job.packet)
+        if (pin != job.intent['pin'] or rules != job.intent['rules'] or
+                projection != job.intent['envelope']['projection'] or binding != job.intent['binding']
+                or job.attempts > rules['max_attempts']):
+            raise ValidationError('Current transport controls/budget changed')
+    return job if owns(job, fence) else None
+
+
 def run_once(transport=None):
     d.d.cold.control();transport=transport or adapter.FinanceFollowupTransport()
     with transaction.atomic():
@@ -62,25 +87,33 @@ def run_once(transport=None):
             return True
         j.status,j.fence,j.attempts='leased',j.fence+1,j.attempts+1;j.lease_until=timezone.now()+timedelta(seconds=j.intent['rules']['lease_seconds'])
         j.save(update_fields=['status','fence','attempts','lease_until']);pk,fence=j.pk,j.fence
+    try:
+        snapshot = dispatch_snapshot(pk, fence, transport)
+        if not snapshot or not owns(snapshot, fence):
+            return True
+        receipt = transport.lookup(snapshot)
+        if receipt is None:
+            snapshot = dispatch_snapshot(pk, fence, transport, sending=True)
+            if not snapshot or not owns(snapshot, fence):
+                return True
+            receipt = transport.deliver(snapshot)
+        wire.result(receipt, snapshot.intent['envelope'])
+        status, error = 'confirmed', ''
+    except (ConnectionError, TimeoutError, OSError):
+        status = 'held' if j.attempts >= j.intent['rules']['max_attempts'] else 'unknown'
+        error = 'source_intake_outcome_unresolved'
+    except (ValidationError, PermissionDenied, ValueError):
+        status, error = 'held', 'source_intake_controls_held'
     with transaction.atomic():
-        j=Job.objects.select_for_update().select_related('packet__mapping__plan__case','packet__mapping__plan__recovery__plan__case','packet__observation','actor').get(pk=pk)
-        if j.status!='leased' or j.fence!=fence:return True
-        try:
-            if type(transport) is not adapter.FinanceFollowupTransport and not j.packet.mapping.plan.case.synthetic:raise PermissionDenied('Fault adapters are synthetic only')
-            receipt=transport.lookup(j)
-            if receipt is None:
-                pin,v,projection,binding=controls(j.actor,j.packet)
-                if pin!=j.intent['pin'] or v!=j.intent['rules'] or projection!=j.intent['envelope']['projection'] or binding!=j.intent['binding'] or j.attempts>v['max_attempts']:raise ValidationError('Current transport controls/budget changed')
-                receipt=transport.deliver(j)
-            if j.lease_until<=timezone.now():raise ConnectionError('Transport fence expired; reconcile original acknowledgement')
-            wire.result(receipt,j.intent['envelope'])
-            j.status,j.receipt,j.error='confirmed',receipt,''
-        except (ConnectionError,TimeoutError,OSError):
-            j.status = 'held' if j.attempts >= j.intent['rules']['max_attempts'] else 'unknown'
-            j.error = 'source_intake_outcome_unresolved'
-        except (ValidationError,PermissionDenied,ValueError):j.status,j.error='held','source_intake_controls_held'
-        j.save(update_fields=['status','receipt','error'])
+        current = Job.objects.select_for_update().get(pk=pk)
+        if not owns(current, fence):
+            return True
+        if status == 'confirmed':
+            current.receipt = receipt
+        current.status, current.error = status, error
+        current.save(update_fields=['status', 'receipt', 'error'])
     return True
+
 
 @transaction.atomic
 def report(actor,case_id,job_id):

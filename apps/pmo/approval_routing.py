@@ -86,7 +86,7 @@ def claim(case_id=None,job_id=None,*,include_previous=False,seen_jobs=None):
  return (j.pk,j.fence,previous) if include_previous else (j.pk,j.fence)
 
 def check(j,fence):
- if j.status!='leased' or j.fence!=fence or j.lease_until<=timezone.now():raise ValidationError('Expired prerequisite routing worker fence')
+ if j.status!='leased' or j.fence!=fence or not j.lease_until or j.lease_until<=timezone.now():raise ValidationError('Expired prerequisite routing worker fence')
 
 @transaction.atomic
 def finish(pk,fence,status,error=''):
@@ -100,7 +100,9 @@ def deliver_local(pk,fence):
  from apps.workflows.readiness import gate
  gate(c,'approval')
  if intent(j.actor,j.request,j.purpose,j.intent.get('factory_execution',{}).get('work'))!=j.intent:raise ValidationError('Current owner, subject, contract or authority differs from reserved routing intent')
+ check(j,fence)
  receipt=ApprovalRouteReceipt.objects.create(job=j,recipient_id=j.intent['recipient'],operation_key=j.operation_key,payload=j.intent['public'])
+ check(j,fence)
  event(j.actor,c,'approval.request_received',receipt=receipt.pk,approval_granted=False);return receipt.pk
 
 @transaction.atomic
