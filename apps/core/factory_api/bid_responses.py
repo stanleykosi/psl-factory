@@ -13,7 +13,7 @@ from apps.core.evidence_access import public_evidence, restricted
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence, bump, event, lock_case
 from apps.core.views import accessible_case
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import can, require
 from apps.pmo import rfp, rfp_answers, rfp_loss, rfp_outcomes, rfp_pricing, winning_answers
 from apps.pmo.models import RFPCase, RFPDisposition, RFPOutcome, RFPSubmission
 from apps.policy.services import active_component, reference_values
@@ -74,7 +74,6 @@ def team_inputs(request, case_id):
     current = bid.current_intake
     rows = (current.contributions.filter(team__in=rfp.TEAMS).select_related('evidence')
             .defer('evidence__body').order_by('team', '-pk').distinct('team'))
-    actions = active_case_grants(actor, [case.pk])
     proofs = public_evidence(case.evidence.all()).only('kind', 'version').order_by('-pk')
     received = {row.team: row for row in rows if not restricted(row.evidence)}
     requests = {team: team_request(row) for team in rfp.TEAMS if (row := case.audit.filter(
@@ -86,7 +85,7 @@ def team_inputs(request, case_id):
                              'request': requests.get(team), 'receipt_id': received[team].pk if team in received else None}
                             for team in rfp.TEAMS],
             'choices': [{'team': team, 'proofs': proof_rows(proofs.filter(kind=kind)[:40])}
-                        for team, kind in rfp.TEAMS.items() if (case.pk, f'rfp.contribute:{team}') in actions]}
+                        for team, kind in rfp.TEAMS.items() if can(actor, case, f'rfp.contribute:{team}')]}
 
 
 def team_request(row):

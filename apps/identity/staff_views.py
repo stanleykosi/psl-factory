@@ -27,7 +27,7 @@ class DepartureForm(forms.Form):
             accounts = get_user_model().objects.filter(is_active=True, pk__in=owners).filter(pk__in=visible).exclude(
                 pk=items[0].current.owner_id)
             allowed = []
-            for user in accounts.order_by('username')[:100]:
+            for user in accounts.order_by('username', 'pk').iterator(chunk_size=200):
                 current = eligibility(case, values, user.pk)
                 if current['eligible_role_bundle'] and set(current['roles']).intersection(original['roles']):
                     allowed.append((user.pk, user.get_full_name() or user.username))

@@ -13,7 +13,7 @@ from apps.core.services import lock_case
 from apps.core.views import accessible_case
 from apps.finance import payments
 from apps.finance.models import BillingCoverage, PaymentAssessment, PaymentDecision, PaymentException, PaymentReleaseReservation
-from apps.identity.services import active_case_grants, require
+from apps.identity.services import effective_actions, require
 from apps.pmo.models import DeliveryDossier
 from apps.policy.payment_drafts import draft_payment_policy
 from apps.policy.payment_validators import PEOPLE, SCHEMAS
@@ -84,7 +84,7 @@ def verbs(actor, case, grants):
 def options(request, case_id):
     actor = request.user
     case = scope(actor, case_id)
-    grants = {action for _, action in active_case_grants(actor, [case.pk])}
+    grants = effective_actions(actor, case, (*GRANTS.values(), 'payment.exception.withdraw', 'payment.exception.decide'))
     actions = [action for action, grant in GRANTS.items() if grant in grants]
     number = page_number(request)
     offset = (number - 1) * 20

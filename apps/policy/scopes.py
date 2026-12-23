@@ -3,6 +3,7 @@ from datetime import datetime
 import uuid
 from django.core.exceptions import PermissionDenied, ValidationError, ObjectDoesNotExist
 from django.db import connection, transaction
+from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from apps.core.models import Case, Evidence
 from apps.core.services import event
@@ -24,6 +25,12 @@ def mutex(source):
     # Local workflow transactions retain this lock until their effect reservation commits.
     # Source transitions take the same lock, so revocation cannot interleave that boundary.
     if connection.in_atomic_block:
+        from .costing_validators import COMPONENT as COSTING
+
+        # costing_studio.selected calls source_health before source_case locks
+        # the owner. Take the owner first, as publication already does.
+        if source.kind == 'organization' and source.configuration.component == COSTING:
+            Case.objects.select_for_update().only('pk').get(pk=source.configuration.case_id)
         with connection.cursor() as cursor:
             cursor.execute('SELECT pg_advisory_xact_lock(%s, %s)', [74123, source.pk])
 
@@ -141,8 +148,14 @@ def transition(actor, source_id, target):
     if source.kind == 'organization' and target != 'revoked':
         authorize_publication(actor, case)
     # Lock every existing version before supersession (canonical order).
-    for item in family(source).order_by('pk'):
-        mutex(item)
+    with connection.cursor() as cursor:
+        cursor.execute('''
+            SELECT pg_advisory_xact_lock(74123, ordered.id::integer)
+            FROM (SELECT v.id FROM policy_scopeversion v
+                  JOIN policy_configuration c ON c.id = v.configuration_id
+                  WHERE c.case_id = %s AND c.component = %s AND v.kind = %s AND v.ref = %s
+                  ORDER BY v.id) ordered
+        ''', [case.pk, source.configuration.component, source.kind, source.ref])
     if (state(source), target) not in [('draft', 'validated'), ('validated', 'active'), ('active', 'revoked')]:
         raise ValidationError('Invalid scoped policy lifecycle transition')
     if target != 'revoked':
@@ -153,7 +166,9 @@ def transition(actor, source_id, target):
     if target == 'active':
         if family(source).order_by('-revision').first().pk != source.pk:
             raise ValidationError('Stale scope draft')
-        active = [other for other in family(source).exclude(pk=source.pk) if state(other) == 'active']
+        last = ScopeState.objects.filter(source_id=OuterRef('pk')).order_by('-pk')
+        active = list(family(source).exclude(pk=source.pk).alias(current=Subquery(last.values('state')[:1]))
+                      .filter(current='active').only('pk').order_by('pk'))
         if source.kind == 'organization' and len(active) > 1:
             raise ValidationError('Conflicting active organisation sources require review.')
         if active:
@@ -170,9 +185,16 @@ def transition(actor, source_id, target):
 def apply(actor, source_id, case_id, decision_id, bindings):
     from .services import register_reference, save_draft, validate_envelope
     source = ScopeVersion.objects.select_related('configuration__case').get(pk=source_id)
-    # One order for cross-case writes; never grant source rights from a target grant.
-    cases = {c.pk: c for c in Case.objects.select_for_update().filter(pk__in=[source.configuration.case_id, case_id]).order_by('pk')}
-    case = cases[uuid.UUID(str(case_id))]
+    # A registered home is last for either direction. Unrelated pairs retain
+    # their stable UUID order, including historical cross-applications.
+    from .organisation_rules import current_set
+    origin = source.configuration.case
+    registration = current_set(origin.tenant, origin.synthetic)
+    target = uuid.UUID(str(case_id))
+    ids = sorted({target, origin.pk}, key=lambda pk: (bool(registration and pk == registration.home_id), pk))
+    locked = {pk: Case.objects.select_for_update().get(pk=pk) for pk in ids}
+    case = locked[target]
+    source.configuration.case = locked[origin.pk]
     authorized(actor, source.configuration.case, 'policy.read')
     authorized(actor, case, 'policy.configure')
     if case.tenant != source.configuration.case.tenant or case.synthetic != source.configuration.case.synthetic:
@@ -241,16 +263,21 @@ def _application_health(config, application, at=None, *, budget=None):
             budget.load(source.configuration, 'envelope')
             budget.load(source, 'binding_paths')
             budget.load(application, 'bindings')
-        bound = bind(values(source.configuration, budget=budget), source.binding_paths, application.bindings,
-            cross_case=config.case_id != source.configuration.case_id)
-        if bound != values(config, budget=budget):
+        if not application_matches(config, application, values(source.configuration, budget=budget),
+                                   values(config, budget=budget)):
             return 'INVALID'
-        for key in ['effective_from','effective_until','implementation_id','implementation_version','reviewed_implementation_ref','component_schema_ref','schema_version','fixture_scope']:
-            if config.envelope.get(key) != source.configuration.envelope.get(key):
-                return 'INVALID'
     except (PermissionDenied, ValidationError, ValueError, KeyError, ObjectDoesNotExist):
         return 'INVALID'
     return source_health(application.source, at, budget=budget)
+
+
+def application_matches(config, application, original, local):
+    source = application.source
+    bound = bind(original, source.binding_paths, application.bindings,
+                 cross_case=config.case_id != source.configuration.case_id)
+    keys = ('effective_from', 'effective_until', 'implementation_id', 'implementation_version',
+            'reviewed_implementation_ref', 'component_schema_ref', 'schema_version', 'fixture_scope')
+    return bound == local and all(config.envelope.get(k) == source.configuration.envelope.get(k) for k in keys)
 
 
 def readable_application(actor, application):

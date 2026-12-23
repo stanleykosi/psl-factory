@@ -4,7 +4,8 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import render, redirect
-from apps.identity.services import visible_cases, require
+from apps.identity.factory_access import readable_cases
+from apps.identity.services import require
 from apps.policy.registry import components
 from apps.policy.services import resolve, save_draft, transition, register_reference
 from apps.policy.models import Configuration, RegisteredReference
@@ -13,7 +14,7 @@ from .forms import PolicyForm, ReferenceForm
 
 def accessible_case(actor, case_id, *, source_action=None):
     try:
-        cases = visible_cases(actor)
+        cases = readable_cases(actor)
         if source_action:
             from .workbench import source_workspaces
 

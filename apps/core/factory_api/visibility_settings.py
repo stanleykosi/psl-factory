@@ -15,7 +15,7 @@ from apps.policy.hrfinance_drafts import draft_disclosure_fields, disclosure_fie
 from apps.policy.hrfinance_validators import DISCLOSURE, EXTENDED_FIELD_LIST, FIELDS
 from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.ledger_validators import SCHEMAS as LEDGER_RULES
-from apps.policy.models import Configuration, RegisteredReference
+from apps.policy.models import Configuration
 from apps.policy.payroll_drafts import draft_payroll_policy
 from apps.policy.payroll_validators import SCHEMAS as PAYROLL_RULES, SUCCESSOR_SCHEMAS
 from apps.policy.ppe_drafts import draft_ppe_policy
@@ -148,8 +148,8 @@ ENVELOPE = {key: value for key, value in envelope_schema().items() if key not in
 REFERENCE = obj({'id': ID, 'ref': TEXT, 'version': REVISION, 'schema_ref': TEXT, 'sha256': TEXT})
 
 
-@endpoint(method='POST', request=obj({'case_revision': REVISION, 'ref': {**TEXT, 'maxLength': 160},
-    'schema_ref': {**TEXT, 'pattern': '^schema:', 'maxLength': 240}, 'content': {}, 'evidence_id': ID}),
+@endpoint(method='POST', request=obj({'case_revision': REVISION, 'ref': {**TEXT, 'maxLength': 150},
+    'schema_ref': {**TEXT, 'pattern': '^schema:', 'maxLength': 200}, 'content': {}, 'evidence_id': ID}),
     response=REFERENCE, status=201, summary='Register exact supplied owner evidence for a policy document')
 @transaction.atomic
 def register_policy_reference(request, case_id, *, body):
@@ -159,11 +159,6 @@ def register_policy_reference(request, case_id, *, body):
     require(actor, case, 'policy.read')
     if not policy_decisions(case).filter(pk=body['evidence_id']).exists():
         raise Problem(422, 'invalid_input', 'Choose an available owner decision from this project.')
-    # Preserve the published request schema while enforcing the narrower storage limits.
-    for field in ('ref', 'schema_ref'):
-        limit = RegisteredReference._meta.get_field(field).max_length
-        if len(body[field]) > limit:
-            raise Problem(422, 'invalid_input', f'{field} must be at most {limit} characters.')
     reference = register_reference(actor, case.pk, body['ref'], body['schema_ref'], body['content'], body['evidence_id'])
     bump(case)
     return {key: getattr(reference, key) for key in REFERENCE['properties']}
