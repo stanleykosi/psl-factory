@@ -56,14 +56,20 @@ def _day(value):
 
 def amounts(total, stages):
     """Each stage's share of the signed price, the last stage taking the rounding (as Costing's Client signs station shows it)."""
+    if not total.is_finite() or total <= 0 or not stages:
+        raise ValidationError('Supply a positive signed price and a billing schedule.')
     out, given = [], Decimal('0.00')
     for i, row in enumerate(stages):
         if i == len(stages) - 1:
             amount = (total - given).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         else:
             amount = (total * Decimal(row['percent']) / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if amount <= 0:
+            raise ValidationError(f'Billing stage {i+1} would be zero or negative after rounding. Review the signed split.')
         given += amount
         out.append(amount)
+    if given != total:
+        raise ValidationError('Rounded billing stages must match the exact signed price.')
     return out
 
 
@@ -317,6 +323,9 @@ def _snapshot(coverage, value, position, handoff, prepared_on, replaces=None):
 
 def _result(coverage, value, snapshot):
     stage = value['stages'][snapshot['stage']]
+    expected = amounts(Decimal(value['total']), value['stages'])
+    if any(Decimal(row['amount']) != calculated for row, calculated in zip(value['stages'], expected)):
+        raise ValidationError('The stored billing stages do not reconcile to the signed price.')
     findings = []
     if snapshot['stage_terms'] != {k: stage[k] for k in ('name', 'percent', 'trigger', 'amount', 'on_signing')}:
         findings.append('The signed SOW’s billing stage changed; prepare the invoice again.')

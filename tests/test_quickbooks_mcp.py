@@ -14,6 +14,19 @@ OUTPUT=copy.deepcopy(INPUT)
 TOOL={'name':m.READ_TOOL,'inputSchema':INPUT,'description':'Synthetic fixture only; not an Intuit schema.'}
 
 class MCPTests(unittest.TestCase):
+    def test_exact_numeric_output_is_validated_before_json_persistence(self):
+        from decimal import Decimal
+        schema = {'type':'object','properties':{'TotalAmt':{'type':'number'}},
+                  'required':['TotalAmt'],'additionalProperties':False}
+        value = m.decode(b'{"TotalAmt":100000000000000.01}')
+        self.assertEqual(value['TotalAmt'], Decimal('100000000000000.01'))
+        client = self.client()
+        with patch.object(client,'discover',return_value=[TOOL]), patch.object(client,'request',
+                return_value={'structuredContent':value}):
+            result = client.call(TOOL,{'id':'123'},schema)
+        self.assertEqual(json.loads(json.dumps(result)),{'TotalAmt':'100000000000000.01'})
+        self.assertEqual(m.fingerprint(result),m.fingerprint(value))
+
     def test_duplicate_nonfinite_and_size_rejected(self):
         for value in [b'{"x":1,"x":2}',b'{"x":NaN}',b'x'*(m.LIMIT+1)]:
             with self.assertRaises(m.MCPError):m.decode(value)

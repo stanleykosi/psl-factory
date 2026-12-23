@@ -23,6 +23,18 @@ def capture(actor,case_id,parent_id,evidence_id,verification_id,legal_id,reason,
         legal_evidence=subject(case,legal_id,'cash_correction'),payload=value,reason=reason,actor=actor)
     event(actor,case,'cash.successor_requested',request=r.pk,parent=parent.pk);bump(case);return r
 
+def rejection_snapshot(r):
+    if r.parent.receipt.case_id != r.case_id or any(e.case_id != r.case_id for e in (
+            r.evidence, r.verification_evidence, r.legal_evidence)):
+        raise ValidationError('Select the successor and evidence for this case.')
+    if (CashSuccessorAcceptance.objects.filter(parent=r.parent).exists() or
+            CashVerification.objects.filter(receipt=r.parent.receipt, pk__gt=r.parent_id).exists()):
+        raise ValidationError('This transaction already advanced. Preserve the verified successor.')
+    return dict(implementation='successor-rejection/v1', request=r.pk, parent=r.parent_id,
+                report_hash=r.evidence.sha256, verification_hash=r.verification_evidence.sha256,
+                legal_hash=r.legal_evidence.sha256)
+
+
 def review_snapshot(r):
     require(r.actor,r.case,'finance.cash.successor.request')
     parent=r.parent;receipt=parent.receipt

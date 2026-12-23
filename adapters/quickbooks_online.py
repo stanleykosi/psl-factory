@@ -1,5 +1,6 @@
 """Exact-ID QBO invoice reads with an externally resolved credential."""
 from dataclasses import dataclass
+from .quickbooks_limits import retry_seconds
 from datetime import date, datetime, timezone
 import json
 from http.client import HTTPException
@@ -107,8 +108,9 @@ def transport(url, token):
     except urllib.error.HTTPError as error:
         # Do not read or expose provider error bodies/headers.
         code = error.code
+        delay = retry_seconds(error.headers) if code == 429 else None
         error.close()
-        return code, '', b''
+        return (code, '', b'', delay) if delay else (code, '', b'')
 
 
 def pairs(items):
@@ -158,13 +160,13 @@ def read(intent, current_binding, secrets, resolve_secret, *, send=transport):
     def result(status, **kwargs):
         return Observation(intent, datetime.now(timezone.utc).isoformat(), status, **kwargs)
     try:
-        status, content_type, raw = send(url, token)
+        status, content_type, raw, *delay = send(url, token)
     except (OSError, TimeoutError, HTTPException):
-        return result('unavailable')
+        return result('transport_unknown')
     if status in (401, 403):
         return result('authentication_required')
     if status == 429:
-        return result('throttled', retry_after_seconds=60)
+        return result('throttled', retry_after_seconds=delay[0] if delay else 60)
     if status == 404:
         return result('not_observed')  # Not proof of business nonexistence.
     if status >= 500:

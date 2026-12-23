@@ -54,6 +54,17 @@ class QuickBooksReadTests(unittest.TestCase):
         self.body['Invoice']['CurrencyRef'] = ['NGN']
         self.assertEqual(self.read().status,'protocol_mismatch')
 
+    def test_provider_retry_duration_is_preserved(self):
+        from adapters.quickbooks_limits import retry_seconds
+        self.assertEqual(retry_seconds({'Retry-After':'173'}),173)
+        for invalid in ('-1','nan','9'*120,''):
+            self.assertEqual(retry_seconds({'retry-after':invalid}),60)
+        error = q.urllib.error.HTTPError('https://example.invalid',429,'private',{'Retry-After':'137'},None)
+        with patch.object(q.urllib.request,'build_opener') as build:
+            build.return_value.open.side_effect = error
+            reply = q.transport('https://sandbox-quickbooks.api.intuit.com/v3/company/123/invoice/42?minorversion=75','synthetic')
+        self.assertEqual(reply,(429,'',b'',137))
+
     def test_statuses(self):
         for code, expected in [(401,'authentication_required'),(403,'authentication_required'),
                                (404,'not_observed'),(429,'throttled'),(500,'unavailable'),
@@ -96,7 +107,7 @@ class QuickBooksReadTests(unittest.TestCase):
             calls.append(1)
             raise TimeoutError('secret provider response')
         result = q.read(self.intent, self.binding, self.secrets, lambda _: 'token', send=send)
-        self.assertEqual(result.status, 'unavailable')
+        self.assertEqual(result.status, 'transport_unknown')
         self.assertEqual(len(calls), 1)
         self.assertNotIn('secret provider', repr(result))
 
@@ -104,7 +115,7 @@ class QuickBooksReadTests(unittest.TestCase):
         for error in (BadStatusLine('private response'), IncompleteRead(b'private response'), LineTooLong('private response')):
             def send(*_, error=error): raise error
             result = q.read(self.intent, self.binding, self.secrets, lambda _: 'synthetic', send=send)
-            self.assertEqual(result.status, 'unavailable')
+            self.assertEqual(result.status, 'transport_unknown')
             self.assertNotIn('private response', repr(result))
 
     def test_http_error_closed_without_reading(self):

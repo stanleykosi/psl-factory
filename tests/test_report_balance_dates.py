@@ -59,6 +59,7 @@ class ReportBalanceDateTests(TestCase):
         pin = digest(['finance-build/v1', str(self.case.pk), '2026-01', 'receivables', links,
                       run.result['input_ids']])
         run.result['source_pin'] = pin
+        run.result.pop('classification_rules', None)
         run.rows['control'] = legacy.records
         run.missing.clear()
         raw = run.calculate().render()

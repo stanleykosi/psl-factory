@@ -12,6 +12,7 @@ from xml.etree.ElementTree import ParseError
 
 MAIN = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 REL = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+CELL_LIMIT = 60_000
 ADDRESS = re.compile(r'[A-Z]{1,3}[1-9]\d{0,6}')
 REFERENCE = re.compile(r"(?<![A-Za-z0-9_.])(?:(?:'([^']+)'|([A-Za-z][A-Za-z0-9_.]*))!)?([A-Z]{1,3}[1-9]\d{0,6})(?![A-Za-z0-9_(])")
 
@@ -59,6 +60,8 @@ class Book:
                 value = cell.findtext(MAIN+'v')
                 typ = cell.get('t', 'n')
                 formula = cell.findtext(MAIN+'f')
+                if formula == '':
+                    formula = '(shared formula)'
                 if typ == 'inlineStr':
                     value = content(cell)
                 elif value is not None and typ == 's':
@@ -69,15 +72,22 @@ class Book:
                     value = Decimal(value)
                     if not value.is_finite() or abs(value) >= 10**22 or value.as_tuple().exponent < -100:
                         raise ValueError()
-                if value is None and formula is None:
+                if formula is None and (value is None or typ == 'n' and value == ''):
                     continue
-                if not ADDRESS.fullmatch(address) or address in cells or len(cells) >= 60000:
+                if not ADDRESS.fullmatch(address) or address in cells or len(cells) >= CELL_LIMIT:
                     raise ValueError()
                 cells[address] = (value, (formula or '')[:512])
             self.cache[sheet] = cells
             return cells
         except (BadZipFile, ParseError, IndexError, DefusedXmlException, InvalidOperation, ValueError, KeyError) as exc:
             raise ValidationError(f'Check cell formats and duplicate addresses in {sheet}.') from exc
+
+    def blank(self, sheet, address):
+        return address not in self.read(sheet)
+
+    def unresolved(self, sheet, address):
+        value, formula = self.read(sheet).get(address, (None, ''))
+        return bool(formula) and not isinstance(value, Decimal)
 
     def value(self, sheet, address):
         return self.read(sheet).get(address, (None, ''))[0]

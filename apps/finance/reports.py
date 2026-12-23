@@ -72,6 +72,13 @@ def number(row,key):
 
 
 def cross_checks(rows):
+    from decimal import localcontext
+    with localcontext() as context:
+        context.prec = 256
+        return _cross_checks(rows)
+
+
+def _cross_checks(rows):
     if 'accounts' not in rows or 'units' not in rows:
         return []
     result = []
@@ -85,8 +92,8 @@ def cross_checks(rows):
             # The unit report includes impairment and financing in operating expenses.
             components = [other,number(rows['accounts'],'finance_cost'),number(rows['accounts'],'impairment')]
             other = sum(components) if None not in components else None
-        delta = money(sum(values)-sign*other) if None not in values and other is not None else None
-        result.append(dict(label=label,difference=delta,passed=delta=='0.00',
+        delta = sum(values)-sign*other if None not in values and other is not None else None
+        result.append(dict(label=label,difference=money(delta),passed=delta == 0,
                            action='Review both workbooks. Matching profit does not resolve differences in sales or costs.'))
     return result
 
@@ -130,7 +137,7 @@ def read(actor,row,*,rows=None):
     pin = digest([row.sha256,pins,evidence])
     from .generation import outdated
     # Uploaded drafts must pass the current period and tax checks before a new sign-off.
-    legacy_upload = (not row.result.get('source_pin') and row.kind in ('accounts','units','forecast')
+    legacy_upload = (not row.result.get('source_pin') and row.kind in TITLES
                      and row.result.get('workbook_rules') != WORKBOOK_RULES)
     stale = bool(submitted and submitted.payload['pin']!=pin) or outdated(row) or (
         legacy_upload and state in ('draft','submitted'))

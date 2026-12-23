@@ -17,7 +17,7 @@ def pack(root):
     return ET.tostring(root,encoding='utf-8',xml_declaration=True)
 
 
-EXPORT_FORMAT = 'finance-review/figures-v2'
+EXPORT_FORMAT = 'finance-review/figures-v3'
 
 
 def _review_sheets(row):
@@ -57,14 +57,16 @@ def build(data, view, *, review_sheets=None):
         label = figure['label'].removeprefix(figure['section']+' · ')
         headings.setdefault((sheet,'A'+row),label)
         headings.setdefault((sheet,column+'1'),figure['section'])
-        headings[sheet,'A1'] = view['period']
+        thousands = sheet in ('Income statement', 'Notes 1-4', 'BalanceSheet', 'Statement of Cashflows')
+        units = "Amounts in thousands (NGN '000)" if thousands else "Amounts in NGN"
+        headings[sheet,'A1'] = view['period'] + ' · ' + units
     for (sheet, address), heading in headings.items():
         if (sheet,address) not in cells:
             layout.set(sheet,address,heading)
 
     for sheet in book.paths:
         name, _, page = sheet.rpartition(' ')
-        base = name if page.isdecimal() and name.startswith(('Source ', 'Service checks')) else sheet
+        base = name if page.isdecimal() and name.startswith(('Source ', 'Service checks', 'Open invoices', 'Invoice Report', 'GL')) else sheet
         last = (review_sheets or {}).get(base)
         if not last:
             continue
@@ -72,6 +74,7 @@ def build(data, view, *, review_sheets=None):
             column = address.rstrip('0123456789')
             if len(column) == 1 and column <= last and not formula:
                 layout.set(sheet, address, value)
+        layout.set(sheet, 'A1', book.label(sheet, 'A1') + ' · Amounts in NGN')
         layout.heading.add((sheet, 1))
         if base.startswith('Source '):
             layout.heading.add((sheet, 2))

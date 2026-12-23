@@ -41,8 +41,24 @@ def options():
     }
 
 
+def token_roots():
+    current = os.getenv('PSL_QBO_TOKEN_KEY', '')
+    old = [k.strip() for k in os.getenv('PSL_QBO_TOKEN_KEY_FALLBACKS', '').split(',') if k.strip()]
+    if not current and not old:
+        return []
+    keys = [current, *old]
+    if (len(keys) > 8 or any(len(key.strip()) < 32 or key in (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+                             for key in keys)):
+        raise ValidationError('Configure independent QuickBooks vault keys of at least 32 characters.')
+    return keys
+
+
 def ready(cfg):
     try:
+        keys = token_roots()
+        if cfg['environment'] == 'production' and (
+                settings.DEBUG or settings.ENVIRONMENT != 'production' or not keys):
+            return False
         url = urlsplit(cfg['redirect'])
         origin = f'{url.scheme}://{url.netloc}'
         return bool(cfg['client'] and cfg['secret'] and ID.fullmatch(cfg['realm']) and
@@ -50,7 +66,7 @@ def ready(cfg):
                     not (cfg['environment'] == 'production' and cfg['synthetic']) and
                     url.scheme == 'https' and origin in settings.CSRF_TRUSTED_ORIGINS and
                     cfg['redirect'] == origin + CALLBACK)
-    except ValueError:
+    except (ValueError, ValidationError):
         return False
 
 
@@ -74,24 +90,54 @@ def administrator(actor, cfg):
     return home
 
 
-def vault(row):
+def vault(row, *, legacy=False):
     # Domain-separated keys bind the encrypted bundle to its original home and grant.
     context = f'{row.home_id}:{row.generation}'
-    keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+    keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS) if legacy else token_roots()
+    salt = 'psl.intuit.token-vault.v1' if legacy else 'psl.intuit.token-vault.v2'
+    if not keys and not legacy and settings.ENVIRONMENT != 'production':
+        # Non-production sandbox/test environments without PSL_QBO_TOKEN_KEY use an
+        # isolated development salt; production always fails closed in token_roots()/ready().
+        keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+        salt = 'psl.intuit.token-vault.v2-dev-sandbox'
+    if not keys:
+        raise ValidationError('The dedicated QuickBooks vault key is unavailable.')
     return MultiFernet([Fernet(base64.urlsafe_b64encode(salted_hmac(
-        'psl.intuit.token-vault.v1', context, secret=key, algorithm='sha256').digest())) for key in keys])
+        salt, context, secret=key, algorithm='sha256').digest())) for key in keys])
 
 
 def unseal(row):
     try:
-        return json.loads(vault(row).decrypt(row.sealed_tokens.encode()))
+        legacy = not row.sealed_tokens.startswith('v2.')
+        encrypted = row.sealed_tokens if legacy else row.sealed_tokens[3:]
+        return json.loads(vault(row, legacy=legacy).decrypt(encrypted.encode()))
     except (InvalidToken, ValueError):
         raise ValidationError('The stored connection needs its original encryption key.') from None
 
 
+def seal(row, tokens):
+    legacy = not token_roots()
+    if legacy and settings.ENVIRONMENT != 'development':
+        raise ValidationError('Set PSL_QBO_TOKEN_KEY before storing accounting credentials.')
+    return ('' if legacy else 'v2.') + vault(row, legacy=legacy).encrypt(json.dumps(tokens).encode()).decode()
+
+
+@transaction.atomic
+def reencrypt_connection(pk):
+    """Lock one grant against refresh. Preserve generation and both provider expiry times."""
+    if not token_roots():
+        raise ValidationError('Configure PSL_QBO_TOKEN_KEY before rotating stored grants.')
+    row = IntuitConnection.objects.select_for_update().get(pk=pk)
+    if row.sealed_tokens:
+        row.sealed_tokens = seal(row, unseal(row))
+        row.save(update_fields=['sealed_tokens'])
+        return True
+    return False
+
+
 def store_tokens(row, issued):
     access, refresh, access_life, refresh_life = issued
-    row.sealed_tokens = vault(row).encrypt(json.dumps([access, refresh]).encode()).decode()
+    row.sealed_tokens = seal(row, [access, refresh])
     now = timezone.now()
     row.access_until, row.refresh_until = now + access_life, now + refresh_life
 
@@ -131,7 +177,7 @@ def last_reads(home):
             'company': lanes.get('company'), 'receivables': lanes.get('receivables')}
 
 
-def describe(actor):
+def describe(actor, *, include_refresh=False):
     cfg = options()
     home, manage = reader(actor, cfg)
     row = IntuitConnection.objects.filter(home=home).first()
@@ -150,6 +196,8 @@ def describe(actor):
             'sample': cfg['synthetic'],
             'company_name': (row.company_name or None) if row and status != 'disconnected' else None,
             'connected_by': person(connected), 'connected_at': connected.created_at if connected else None,
+            # The current public STATUS schema is closed. Opt in only for the extended service projection.
+            **({'refresh_until': row.refresh_until if row and status == 'connected' else None} if include_refresh else {}),
             'access_until': row.access_until if row and status == 'connected' else None,
             'waiting_at_intuit': bool(manage and row and row.pending_until and row.pending_until > timezone.now() and
                                       row.pending_actor_id == actor.pk and status in ('disconnected', 'reconnect_required')),
