@@ -73,7 +73,7 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
     <Table caption="Report totals" rows={[
         ['Report figures', String(row.figures.length)],
         [row.kind==='receivables' && row.sheets.includes('Book comparison') ? 'Balance checks passed' : 'Checks passed', `${row.checks.length-fails.length} / ${row.checks.length}`],
-        ['Evidence needed', String(row.pending)],
+        [row.not_in?.length ? 'Figures not in yet or needing evidence' : 'Evidence needed', String(row.pending)],
         ...(row.activity!==null ? [['Accepted service fees', naira(row.activity)]] : []),
       ]} rowKey={r=>r[0]} empty="No totals."
       columns={[{key:'name',header:'Measure',cell:r=>r[0]},{key:'value',header:'Value',num:true,cell:r=>r[1]}]} />
@@ -90,8 +90,8 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
       <Table caption="Checks" rows={row.checks} rowKey={c=>c.label} empty="No checks for this report."
         columns={[
           {key:'check',header:'Check',cell:c=><b>{c.label}</b>},
-          {key:'result',header:'Result',cell:c=><Tag tone={c.passed ? 'done' : 'person'}>{c.passed ? 'Matches' : 'Differs'}</Tag>},
-          {key:'diff',header:'Difference',num:true,cell:c=>c.passed ? '' : naira(c.difference)},
+          {key:'result',header:'Result',cell:c=><Tag tone={c.passed ? 'done' : c.difference===null ? 'neutral' : 'person'}>{c.passed ? 'Matches' : c.difference===null ? 'Not checked' : 'Differs'}</Tag>},
+          {key:'diff',header:'Difference',num:true,cell:c=>c.passed || c.difference===null ? '' : naira(c.difference)},
           {key:'action',header:'What to do',cell:c=>c.passed ? '' : c.action},
         ]} />
     </Disclosure>
