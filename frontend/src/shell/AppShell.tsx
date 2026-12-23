@@ -134,8 +134,8 @@ function FramedShell({ pathname, children }: { pathname: string; children: React
 
   return (
     <>
-      {state.status === 'ready' && <SessionCheck key={generation} accept={accept} denied={denied} />}
-      <SessionFrame key={generation} pathname={pathname} state={state} load={load}>{children}</SessionFrame>
+      {state.status === 'ready' && <SessionCheck key={`check-${generation}`} accept={accept} denied={denied} />}
+      <SessionFrame key={`frame-${generation}`} pathname={pathname} state={state} load={load}>{children}</SessionFrame>
     </>
   );
 }

@@ -9,8 +9,8 @@ import type { LiveTracking } from '@/api/types';
 export type LiveTrackingState = { tracking: LiveTracking | null; error: ApiError | null };
 const empty: LiveTrackingState = { tracking: null, error: null };
 
-export function useLiveTracking(id: number, url: string | null, readAt: Date | null, onAccessLost: (error: ApiError) => void, revision?: number | null) {
-  const identity = url && readAt ? JSON.stringify([id, url, revision]) : null;
+export function useLiveTracking(id: number, url: string | null, readAt: Date | null, onAccessLost: (error: ApiError) => void, revision?: number | null, caseId?: string) {
+  const identity = url && readAt ? JSON.stringify([id, url, caseId, revision]) : null;
   const [state, setState] = useState({ identity, ...empty });
   if (state.identity !== identity) setState({ identity, ...empty });
   const request = useRef<AbortController | null>(null);

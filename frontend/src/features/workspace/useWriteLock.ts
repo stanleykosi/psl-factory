@@ -79,7 +79,7 @@ export function useScopedWriteLock(scope: string, item?: { revision: number | nu
     const retained = new Map(current.locked);
     for (const key of retained.keys()) {
       const previous = /@(\d+)$/.exec(key);
-      if (previous && item.revision !== null && Number(previous[1]) < item.revision) retained.delete(key);
+      if (previous && item.revision !== null && Number.parseInt(previous[1], 10) < item.revision) retained.delete(key);
     }
     const unread = current.unread === readStamp(item) ? current.unread : null;
     if (retained.size !== current.locked.size || unread !== current.unread) change(scope, { locked: retained, unread });

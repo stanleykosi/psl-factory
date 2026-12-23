@@ -263,8 +263,8 @@ export function WorkItemHistoryPane() {
 
 /**
  * The work item's frame: the header (with the tabs) and the refresh notice, around the tab's content. It is the layout
- * of Overview and History, so changing tab keeps it and reads the item once. An RFP item that follows another item of
- * the same RFP keeps that RFP's frame on screen while it loads (the item's own read still decides what it shows).
+ * of Overview and History, so changing tab keeps it and reads the item once. Changing item, even within one RFP,
+ * waits for the new item's authorized read before showing its frame.
  */
 export function WorkItemFrame({ id, tab, children }: { id: string; tab: WorkItemTab; children: ReactNode }) {
   const { state, retry } = useWorkItem(id);

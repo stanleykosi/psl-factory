@@ -553,6 +553,40 @@ describe('the line write-form slot (Actions)', () => {
     });
   });
 
+  it('keeps the draft but blocks the old command until the replacement panel is verified', async () => {
+    let release!: (data: { n: number }) => void;
+    const next = new Promise<{ n: number }>(resolve => { release = resolve; });
+    function Form(props: LineActionsProps<{ n: number }>) {
+      const send = useWorkCommand({ item: props.ctx, reload: props.reload });
+      const command = props.commands[0];
+      return (
+        <>
+          <input aria-label="Draft" />
+          <button type="button" onClick={() => void props.reload()}>Refresh panel</button>
+          <button type="button" disabled={send.busy} onClick={() => void send.run(command)}>
+            Submit {props.readback.n} at {command.tokens.expected_revision}
+          </button>
+        </>
+      );
+    }
+    registerLineAdapter({ ...adapter(false), read: async (_ref, ctx) => ctx?.revision === 3 ? { n: 1 } : next, Actions: Form } as LineAdapter);
+    withPanel(4121);
+    render(<LiveWorkItemView id="4121" tab="overview" />);
+    const draft = await screen.findByLabelText('Draft');
+    fireEvent.change(draft, { target: { value: 'Keep this note' } });
+    const prior = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async request => new URL(request.url).pathname === '/api/v1/work/4121'
+      ? json(200, { ...item(4121), revision: 4, panels: [{ key, url: '/api/v1/work/4121/slot' }] }) : prior(request));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh panel' }));
+    const submit = screen.getByRole('button', { name: 'Submit 1 at 3' });
+    await waitFor(() => expect(submit).toHaveProperty('disabled', true));
+    fireEvent.click(submit);
+    expect(posts()).toEqual([]);
+    await act(async () => { release({ n: 2 }); });
+    expect(await screen.findByRole('button', { name: 'Submit 2 at 4' })).toHaveProperty('disabled', false);
+    expect(screen.getByDisplayValue('Keep this note')).toBe(draft);
+  });
+
   it('treats a removed panel as an unverified read and clears its detail', async () => {
     registerLineAdapter(adapter(true) as LineAdapter);
     withPanel(4121);

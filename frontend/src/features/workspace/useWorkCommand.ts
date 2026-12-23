@@ -4,7 +4,7 @@
 // A write happens only from a press: no timer, effect or loop here ever sends. One write at a time (the shared lock); a failed
 // write with an unknown result locks that command until a re-read shows a newer revision. The result is told from the re-read,
 // never from the 200/202 alone. Words for errors come from ApiError; the server's own message is shown as given.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 import { liveApi, recoverCsrf, sessionEpoch } from '@/api/client';
 import { expectResponse, record, revision } from '@/api/validate';
@@ -86,6 +86,8 @@ async function send(command: CommandDescriptor, inputs: Record<string, unknown>)
   throw error;
 }
 
+export const PanelRefreshing = createContext(false);
+
 export function useWorkCommand({ item, reload, onAccessLost }: Args) {
   // Locks live per work item, above the components: they survive History and back, and a failed panel re-read.
   const { pending, locked, unread: unreadAt, begin, end, lock, setUnread: setUnreadAt } = useScopedWriteLock(String(item.workId ?? item.id ?? 'item'), item);
@@ -97,7 +99,8 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
   useEffect(() => {
     latest.current = item;
   });
-  const busy = pending !== null || unreadAt === readStamp(item);
+  const refreshing = useContext(PanelRefreshing);
+  const busy = refreshing || pending !== null || unreadAt === readStamp(item);
   /** A command locked after an unknown result stays locked while the item's revision is the one it was sent with. */
   const lockKey = (id: string, revision: number | null) => `${id}@${revision}`;
   const lockedReason = (id: string) => (locked.has(lockKey(id, item.revision)) ? WORK_COMMAND_TEXT.lockedBeside : null);

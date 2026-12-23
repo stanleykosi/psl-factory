@@ -10,6 +10,7 @@ import { usePathname } from 'next/navigation';
 import { Component, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { expectResponse } from '@/api/validate';
+import { PanelRefreshing } from '@/features/workspace/useWorkCommand';
 import { shareReadStamp } from '@/features/workspace/useWriteLock';
 import type { ApiError } from '@/api/errors';
 import {
@@ -298,7 +299,8 @@ async function fetchPanel(panel: PanelRef, ctx: LineContext): Promise<PanelData>
   const adapter = await loadAdapter(panel.key);
   if (!adapter) throw new Error('Unavailable panel.');
   const readback = await adapter.read(panel, ctx);
-  expectResponse(readback != null);
+  // The read-only invoice adapter deliberately omits an unavailable invoice.
+  expectResponse(readback != null || (panel.key === 'invoice' && readback === null && !adapter.Actions));
   const sections = adapter.sections(readback, ctx);
   expectResponse(Array.isArray(sections));
   return { adapter, readback, sections };
@@ -315,17 +317,17 @@ function contextOf(item: LiveWorkItem): LineContext {
 function PanelView({ panel, ctx, reloadItem, onAccessLost, onRead, onFail, pending = false, lead = false }: { panel: PanelRef; ctx: LineContext; reloadItem: ReloadItem; onAccessLost: (error: ApiError) => void; onRead?: (key: string, readback: unknown) => void; /** The panel's read failed or is not this reader's. */ onFail?: (key: string) => void; /** 7 Dec 2026: the Costing line's page before its SOW read says which layout it is in: nothing is drawn on the page yet (no card, no skeleton card). */ pending?: boolean; lead?: boolean }) {
   const ref = useReference();
   const viewing = useContext(StationViewContext);
-  const identity = JSON.stringify([ctx.workId, ctx.caseId, ctx.revision, ctx.caseRevision, ctx.state, panel.key, panel.url]);
-  const [loaded, setReady] = useState<(PanelData & { identity: string }) | null>(null);
-  if (loaded && loaded.identity !== identity) setReady(null);
-  const ready = loaded?.identity === identity ? loaded : null;
+  // The parent keys this component by case and panel route. A revision change is a
+  // refresh of the same form: keep its draft, but never pair old data with new tokens.
+  const [ready, setReady] = useState<(PanelData & { ctx: LineContext }) | null>(null);
   const adapter = ready?.adapter;
+  const refreshing = ready !== null && ready.ctx !== ctx;
   const [failed, setFailed] = useState(false);
   // 404 and 403 on a panel read are the backend's access answer for this reader ("missing or not yours"): not an error to retry
   const [notYours, setNotYours] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const { workId, caseId, revision, caseRevision, state: itemState } = ctx;
-  const commands = useMemo(() => (adapter && ready ? (adapter.commands?.(ready.readback, ctx) ?? []) : []), [adapter, ready, ctx]);
+  const { caseId } = ctx;
+  const commands = useMemo(() => (adapter && ready ? (adapter.commands?.(ready.readback, ready.ctx) ?? []) : []), [adapter, ready]);
   // Panel adapters may not support cancellation. Discard superseded answers even
   // when the most recent read was a refusal or the panel has been unmounted.
   const generation = useRef(0);
@@ -333,14 +335,13 @@ function PanelView({ panel, ctx, reloadItem, onAccessLost, onRead, onFail, pendi
   const readPanel = useCallback(async () => {
     if (!hasAdapter(panel.key)) return;
     const ticket = ++generation.current;
-    const here = { workId, caseId, revision, caseRevision, state: itemState };
     try {
       const shared = verification.get(panel);
-      const { adapter, readback, sections } = await (shared ?? fetchPanel(panel, here));
+      const { adapter, readback, sections } = await (shared ?? fetchPanel(panel, ctx));
       if (ticket !== generation.current) return;
       verification.delete(panel);
       generation.current++;
-      setReady({ adapter, sections, readback, identity });
+      setReady({ adapter, sections, readback, ctx });
       onRead?.(panel.key, readback);
       setFailed(false);
       setNotYours(false);
@@ -359,7 +360,7 @@ function PanelView({ panel, ctx, reloadItem, onAccessLost, onRead, onFail, pendi
       onFail?.(panel.key);
       return;
     }
-  }, [identity, panel, workId, caseId, revision, caseRevision, itemState, onRead, onFail, onAccessLost]);
+  }, [panel, ctx, onRead, onFail, onAccessLost]);
   const reloadPanel = useCallback(() => reloadItem(async fresh => {
     const next = fresh.panels.find(p => p.key === panel.key && p.url === panel.url);
     if (!next || fresh.case_id !== caseId) return false;
@@ -414,13 +415,15 @@ function PanelView({ panel, ctx, reloadItem, onAccessLost, onRead, onFail, pendi
   const sections = viewing !== null && STATION_RECORDS.has(panel.key) ? [] : ready?.sections.map((section) => <SectionView key={section.key} section={section} level={2} />);
   const actions = ready && Actions && (
     <PanelBoundary>
-      <Actions
-        readback={ready.readback}
-        ctx={ctx}
-        commands={commands}
-        onAccessLost={onAccessLost}
-        reload={reloadPanel}
-      />
+      <PanelRefreshing.Provider value={refreshing}>
+        <Actions
+          readback={ready.readback}
+          ctx={ready.ctx}
+          commands={commands}
+          onAccessLost={onAccessLost}
+          reload={reloadPanel}
+        />
+      </PanelRefreshing.Provider>
     </PanelBoundary>
   );
   if (ref && drawn) {
@@ -569,7 +572,6 @@ function Overview({
   reads,
   onRead,
 }: {
-  /** Counts the re-reads that follow a press: every panel reads again after it, even when the item's own stamp did not change. */
   reads: Record<string, unknown>;
   onRead: (key: string, readback: unknown) => void;
   item: LiveWorkItem;
@@ -593,7 +595,9 @@ function Overview({
     setSeenCurrent(costing.current ?? null);
     setPicked(null);
   }
-  const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null) : null;
+  // Remember only the selected station during a refresh, never its old permissions or header data.
+  const viewing = costing ? (picked ?? costing.current ?? costing.stations[costing.stations.length - 1]?.key ?? null)
+    : (reads.sow === undefined && item.panels.some(p => p.key === 'sow') ? picked ?? seenCurrent : null);
   // the Costing line draws its More actions button in the header
   const inHeader = item.line === COSTING_LINE;
   const sourceCheck = item.line === 'pmo-finance/v1' && (item.invoice_check === 'review' ||
@@ -605,7 +609,8 @@ function Overview({
   const sowBid = (reads.sow as { bid_document?: BidDocument | null } | undefined)?.bid_document ?? null;
   const page = costing ?? linePageOf(tracking);
   const engage = stationLine(item.line) ? page : null;
-  const [engageViewing, setEngageViewing] = useViewing(engage);
+  const waitingForTrack = stationLine(item.line) && !!item.tracking_url && !tracking && !trackingError;
+  const [engageViewing, setEngageViewing] = useViewing(engage, waitingForTrack);
   // 14 Dec 2026: the invoice line's station words come from its own read; while "Correct this invoice" is open there is no station row
   const invoice = item.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
   const financeTexts = isFinanceLine(item.line) ? (reads[FINANCE_LINES[item.line].panel] as { st?: { texts?: Record<string, string | null> } } | undefined)?.st?.texts : undefined;
@@ -615,16 +620,16 @@ function Overview({
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
   const invoiceReview = item.line===INVOICE_LINE && item.tasks.find(t=>t.kind==='factory_review' && t.status==='open');
   const reviewHref = invoiceReview ? decisionHref(item.id,invoiceReview) : null;
-  if (engage) {
+  if (engage || (waitingForTrack && engageViewing !== null)) {
     // 10 Dec 2026 (L04 boards): the station bar, then the one station on screen (the engagement panel draws it); the engagement's records are behind Reference
     return (
       <div className="work-columns work-columns--lone">
         <div className="work-column">
-          {!(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts ?? financeTexts} />}
+          {engage && !(item.line === INVOICE_LINE && correcting) && <StationBar page={engage} label={STATION_LINES[item.line]} viewing={engageViewing} onSelect={setEngageViewing} texts={invoice?.texts ?? financeTexts} />}
           {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {/* 10 Dec 2026: while the factory hands Planning's plan to delivery by itself there is nothing stuck and nothing for the person to do */}
           {/* the invoice line says why it is held on its Prepare station, in words, with what to do */}
-          {showsBlocker(item) && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
+          {engage && showsBlocker(item) && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>
@@ -675,7 +680,7 @@ function Overview({
               }
             >
               {item.panels.map((panel) => (
-                <PanelView key={JSON.stringify([panel.key, panel.url])} panel={panel} ctx={ctx} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} pending={pending} lead={false} />
+                <PanelView key={JSON.stringify([panel.key, panel.url])} panel={panel} ctx={ctx} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} pending={pending && viewing === null} lead={false} />
               ))}
             </ReferenceProvider>
           </StationViewContext.Provider>
@@ -837,8 +842,8 @@ function WorkItem({ workId, tab }: { workId: number; tab: 'overview' | 'history'
     () => (readItem ? contextOf(readItem) : null),
     [readItem],
   );
-  const tracking = useLiveTracking(workId, readItem?.tracking_url ?? null, state.status === 'ready' ? state.loadedAt : null, lose, readItem?.revision);
-  const stamp = readItem && JSON.stringify([readItem.id, readItem.case_id, readItem.revision, readItem.case_revision,
+  const tracking = useLiveTracking(workId, readItem?.tracking_url ?? null, state.status === 'ready' ? state.loadedAt : null, lose, readItem?.revision, readItem?.case_id);
+  const stamp = readItem && JSON.stringify([readItem.id, readItem.case_id, readItem.line, readItem.revision, readItem.case_revision,
     readItem.state, readItem.panels.map(p => [p.key, p.url])]);
   const [cache, setCache] = useState<{ stamp: string | null; entries: Record<string, unknown> }>({ stamp, entries: {} });
   if (cache.stamp !== stamp) setCache({ stamp, entries: {} });
@@ -886,7 +891,7 @@ function WorkItem({ workId, tab }: { workId: number; tab: 'overview' | 'history'
           />
           {state.refreshFailed && <Callout kind="warning">We couldn’t refresh this item. Showing what we had at {formatDayTime(state.loadedAt)}.</Callout>}
           {tab === 'overview' ? (
-            ctx && <Overview item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} reads={reads} onRead={onRead} />
+            ctx && <Overview key={JSON.stringify([ctx.caseId, state.item.line, state.item.tracking_url])} item={state.item} ctx={ctx} reload={reload} lose={lose} tracking={tracking.tracking} trackingError={tracking.error} retryTracking={() => void tracking.retry()} reads={reads} onRead={onRead} />
           ) : (
             <History id={workId} />
           )}

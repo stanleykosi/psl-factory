@@ -38,12 +38,12 @@ export function ChangeActions({ readback, ctx, commands, reload, onAccessLost }:
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const locked = [...IDS, ...FOLLOW_IDS].some((id) => send.lockedReason(id) !== null);
-  const blocked = (id: string) => send.lockedReason(id) ?? (locked ? TEXT.locked : null) ?? (spent === c ? TEXT.reading : null);
+  const blocked = (id: string) => spent === c ? TEXT.reading : send.lockedReason(id) ?? (locked ? TEXT.locked : null);
   const run = async (id: string, inputs: Record<string, unknown>) => {
     const command = byId(id);
     if (!command) return false;
     const outcome = await send.run(command, inputs);
-    if (outcome === 'sent') setSpent(c);
+    if (outcome === 'sent' || outcome === 'pending_verification') setSpent(c);
     return outcome === 'sent';
   };
 
