@@ -68,10 +68,10 @@ export function reviewHeld(verdict: Verdict, evidenceCount: number, evidenceId: 
   return null;
 }
 
-/** The body parts of a review; the schedule variant carries no `purpose`. The tokens are the descriptor's. */
+/** The body parts of a review. The asset line's schedule review is an asset review too: the server's `schedule` kind belongs to the
+ *  income schedules line. With nothing chosen the server attaches the register file itself. The tokens are the descriptor's. */
 export function reviewInputs(option: Option, verdict: Verdict, evidenceId: string, note: string): Record<string, unknown> {
-  const common = { target_id: option.target_id, verdict, evidence_id: Number(evidenceId), note };
-  return option.purpose === 'schedule' ? { kind: 'schedule', ...common } : { kind: 'asset', purpose: option.purpose, ...common };
+  return { kind: 'asset', purpose: option.purpose, target_id: option.target_id, verdict, evidence_id: evidenceId === '' ? null : Number(evidenceId), note };
 }
 
 export function captureHeld(evidenceCount: number, evidenceId: string, reference: string): string | null {

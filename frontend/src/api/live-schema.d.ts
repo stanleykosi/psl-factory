@@ -18155,7 +18155,7 @@ export interface operations {
                     purpose: "register" | "basis" | "schedule";
                     /** @enum {string} */
                     verdict: "approve" | "return" | "reject" | "revoke";
-                    evidence_id: number;
+                    evidence_id: number | null;
                     note: string;
                 } | {
                     /** @constant */
@@ -23065,6 +23065,7 @@ export interface operations {
                         reviewers: string[];
                         can_record: boolean;
                         can_review: boolean;
+                        attached: string | null;
                         hold: string | null;
                         correction: {
                             register_id: number;

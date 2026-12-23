@@ -37,13 +37,12 @@ describe('the forms the read offers', () => {
 });
 
 describe('the review body', () => {
-  it('asset variant carries the purpose; the schedule variant carries none', () => {
+  it('every asset review, the schedule included, is an asset review with its purpose', () => {
     const [register] = reviewForms(read(8303));
     expect(reviewInputs(register.option, 'approve', '801', '')).toEqual({ kind: 'asset', purpose: 'register', target_id: 501, verdict: 'approve', evidence_id: 801, note: '' });
     const schedule = reviewForms(read(8305))[0];
     const body = reviewInputs(schedule.option, 'revoke', '802', 'because');
-    expect(body).toEqual({ kind: 'schedule', target_id: 504, verdict: 'revoke', evidence_id: 802, note: 'because' });
-    expect('purpose' in body).toBe(false);
+    expect(body).toEqual({ kind: 'asset', purpose: 'schedule', target_id: 504, verdict: 'revoke', evidence_id: 802, note: 'because' });
   });
   it('needs evidence for every verdict and a note for return, reject and revoke only', () => {
     expect(reviewHeld('approve', 0, '', '')).toBe(TEXT.noEvidence);

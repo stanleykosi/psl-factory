@@ -284,10 +284,10 @@ function RegisterStation({ st, phone, reference, send, action, dates, opening, e
 // --- station 2: review the register -------------------------------------------------------------------------------------------
 
 /** One review's buttons: Approve and Send back; with two reviews open (the register and its dates) each says which. */
-function decisionButtons(forms: ReviewForm[], decision: ReturnType<typeof useDecision>, send: Send, command: CommandDescriptor | undefined, press: Press) {
+function decisionButtons(forms: ReviewForm[], decision: ReturnType<typeof useDecision>, send: Send, command: CommandDescriptor | undefined, press: Press, attached: string | null) {
   if (!command) return { primary: undefined, more: [] as PrimaryAction[] };
   const several = forms.length > 1;
-  const evidenceHeld = decision.evidence === undefined ? 'Choose the evidence for this decision.' : null;
+  const evidenceHeld = !attached && decision.evidence === undefined ? 'Choose the evidence for this decision.' : null;
   const out: PrimaryAction[] = [];
   for (const f of forms) {
     for (const v of f.verdicts) {
@@ -295,7 +295,7 @@ function decisionButtons(forms: ReviewForm[], decision: ReturnType<typeof useDec
       const noun = f.option.purpose === 'basis' ? 'dates' : f.option.purpose;
       const label = v.verdict === 'approve' ? (several ? `Approve ${noun}` : 'Approve') : several ? `Send ${noun} back` : 'Send back';
       const held = evidenceHeld ?? (v.verdict === 'return' && decision.note.trim() === '' ? 'Write the reason for sending it back.' : null);
-      out.push(press(command, label, v.verdict === 'approve' ? 'primary' : 'secondary', held, () => void send.run(command, reviewInputs(f.option, v.verdict, decision.evidence ?? '', decision.note)).then((o) => o === 'sent' && decision.reset())));
+      out.push(press(command, label, v.verdict === 'approve' ? 'primary' : 'secondary', held, () => void send.run(command, reviewInputs(f.option, v.verdict, attached ? '' : (decision.evidence ?? ''), decision.note)).then((o) => o === 'sent' && decision.reset())));
     }
   }
   return { primary: out.find((a) => a.kind === 'primary'), more: out.filter((a) => a.kind !== 'primary') };
@@ -304,7 +304,7 @@ function decisionButtons(forms: ReviewForm[], decision: ReturnType<typeof useDec
 function ReviewRegister({ st, phone, reference, r, decision, evidence, send, command, pressAction }: Common & { r: Readback; decision: ReturnType<typeof useDecision>; evidence: { value: string; label: string }[]; send: Send; command?: CommandDescriptor; pressAction: Press }) {
   const reg = st.register;
   const forms = reviewFormsOf(r).filter((f) => f.option.purpose === 'register' || f.option.purpose === 'basis');
-  const { primary, more } = decisionButtons(forms, decision, send, command, pressAction);
+  const { primary, more } = decisionButtons(forms, decision, send, command, pressAction, st.attached);
   const mine = forms.length > 0;
   const approved = st.register_review?.verdict === 'approve';
   const unknown = reg ? reg.undated.length : 0;
@@ -360,7 +360,7 @@ function ReviewRegister({ st, phone, reference, r, decision, evidence, send, com
                 <strong>{unknown === 0 ? 'All given' : `${unknown} unknown`}</strong> <span className="fls-aside">{unknown === 0 ? '' : 'Left unknown'}</span>
               </RowText>
             </FieldRow>
-            {mine && <DecisionFields decision={decision} evidence={evidence} />}
+            {mine && <DecisionFields decision={decision} evidence={evidence} attached={st.attached} />}
             <Foot>You see what was changed from Chidi’s draft. Chidi never approves.</Foot>
           </>
         )
@@ -470,7 +470,7 @@ function PrepareStation({ st, phone, reference, send, note, pressAction }: Commo
 function ReviewSchedule({ st, phone, reference, r, decision, evidence, send, command, pressAction }: Common & { r: Readback; decision: ReturnType<typeof useDecision>; evidence: { value: string; label: string }[]; send: Send; command?: CommandDescriptor; pressAction: Press }) {
   const sc = st.schedule;
   const forms = reviewFormsOf(r).filter((f) => f.option.purpose === 'schedule');
-  const { primary, more } = decisionButtons(forms, decision, send, command, pressAction);
+  const { primary, more } = decisionButtons(forms, decision, send, command, pressAction, st.attached);
   const mine = forms.length > 0;
   const note = r.assets?.accounting_note_url ?? null;
   const chain: ChainRow[] = [
@@ -528,7 +528,7 @@ function ReviewSchedule({ st, phone, reference, r, decision, evidence, send, com
                 </RowText>
               </FieldRow>
             )}
-            {mine && <DecisionFields decision={decision} evidence={evidence} />}
+            {mine && <DecisionFields decision={decision} evidence={evidence} attached={st.attached} />}
             <Foot>Chidi explains; the factory calculates; you decide. Nothing is posted.</Foot>
           </>
         )

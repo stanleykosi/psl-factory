@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
-from apps.finance import finding_words, month_books, month_forecast, ppe, reviewers
+from apps.finance import finding_words, month_books, month_forecast, ppe, register_file, reviewers
 from apps.finance import schedules as finance_schedules
 from apps.finance.models import ForecastReview, ScheduleWork
 from apps.finance.rules import number, total
@@ -177,7 +177,7 @@ def ppe_correction(actor, work, panel):
 @endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'], 'header': HEADER,
     'sent': WHEN, 'register_review': DECISION, 'schedule_review': DECISION, 'register': nullable(PPE_REGISTER), 'schedule': nullable(PPE_SCHEDULE),
     'rules': CONFIRMED, 'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN,
-    'hold': nullable(TEXT), 'correction': nullable(PPE_CORRECTION)}),
+    'attached': nullable(TEXT), 'hold': nullable(TEXT), 'correction': nullable(PPE_CORRECTION)}),
     summary='Read the fixed asset line as its stations: the register check, the schedule and what was reviewed')
 def ppe_read(request, work_id):
     from apps.policy.ppe_validators import CALC, SOURCE
@@ -204,6 +204,7 @@ def ppe_read(request, work_id):
             'register': register_summary(register) if register else None, 'schedule': schedule_summary(result, register) if result else None,
             'rules': 'confirmed' if active(work.case, SOURCE) == 'confirmed' and active(work.case, CALC) == 'confirmed' else 'not_confirmed',
             'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'register'), 'can_review': bool(panel['can_review']),
+            'attached': register_file.attached_words(registered) if registered and permitted and panel['can_review'] else None,
             'hold': (panel['native'] or {}).get('finding') or None if stage == 'calculation' and permitted else None,
             'correction': ppe_correction(actor, work, panel) if permitted and stage != 'complete' else None}
 
