@@ -740,6 +740,9 @@ def confirm(actor, case, period, reviewed):
     stale = not is_current(run)
     if stale and not _same_rows(actor, run):
         raise MappingChanged
+    from . import reviewers
+    if needs_confirming(actor, case, run) and reviewers.missing(case, 'accounts'):
+        raise ValidationError('No one is named to review the account mapping yet. ' + reviewers.ASK)
     if not needs_confirming(actor, case, run):
         if stale:
             return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)

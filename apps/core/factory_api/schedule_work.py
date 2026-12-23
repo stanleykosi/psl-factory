@@ -105,8 +105,9 @@ def detail(request, work_id):
         live = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
         grants = effective_actions(actor, work.case, ('factory.manage', 'schedules.prepare', 'schedules.report',
             'finance.calculate', 'evidence.add', 'schedules.adjust', 'finance.adjust'))
-        can_fix = live and can_control(actor, work) and {
-            'factory.manage', 'schedules.prepare', 'schedules.report', 'finance.calculate', 'evidence.add',
+        can_fix = live and native.may_correct(actor, work.case, native.DEFINITION, 'schedules.prepare') and (
+            'factory.manage' not in grants or can_control(actor, work)) and {
+            'schedules.prepare', 'schedules.report', 'finance.calculate', 'evidence.add',
         } <= grants
         returned = native.returned_income_review(current) if can_fix and stage in ('returned', 'source_correction') and actor.pk == work.actor_id else None
         exports = list(current.scheduleadjustment_set.order_by('-pk').values('id', 'kind', 'adjustment_id')[:20]) if current and can_read else []

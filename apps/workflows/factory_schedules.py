@@ -209,11 +209,56 @@ def settled(w):
     p=pending(w)
     if p and not has_receipt(p):raise ValidationError('Reconcile original planning response first')
 
+def corrector(actor,case,definition,action):
+    """Who may replace a line's source (P61). Someone who controls factory work corrects it as before (False). Otherwise only a person who
+    could have started this line on this project and holds its preparing action, recorded as an intake of their own (True)."""
+    from apps.core.factory_api.intake import start_projects
+    from apps.identity.services import can
+    from .factory import access
+    if can(actor,case,'factory.manage'):
+        access(actor,case,'factory.manage',definition);return False
+    access(actor,case,'factory.start',definition);require(actor,case,action)
+    if not start_projects(actor,definition).filter(pk=case.pk).exists():raise PermissionDenied('You cannot change this work.')
+    return True
+
+
+def may_correct(actor,case,definition,action):
+    try:corrector(actor,case,definition,action);return True
+    except (ValidationError,PermissionDenied):return False
+
+
+def newer_source(work,actor):
+    """What a held schedule can be drawn again from: the latest confirmed mapping and the latest records of its month, or the same ones
+    when it was compared with the year so far. None when there is nothing to change. Nothing anyone recorded is altered."""
+    from apps.finance import month_books
+    data,e,parent,_=source(work,actor,False)
+    s=schedule(work)
+    if s is not None and s.result['status']=='ready':return None
+    parent_id=data['parent_id']
+    if parent is not None:
+        latest=month_books.latest_mapping(work.case,parent.result['period'])
+        if latest and month_books.is_current(latest) and not month_books.unconfirmed(work.case,latest):parent_id=latest.pk
+    period=e_period(e) or (parent.result['period'] if parent else None)
+    evidence_id=e.pk
+    for row in work.case.evidence.filter(kind=e.kind,pk__gt=e.pk).order_by('-pk')[:20]:
+        if e_period(row)==period and not restricted(row):evidence_id=row.pk;break
+    changed=(parent_id,evidence_id)!=(data['parent_id'],data['evidence_id'])
+    if not changed and not native.stale_comparison(s):return None
+    month=month_books.month_label(period) if period else 'the month'
+    return {'label':'Use the newer records' if changed else f'Compare {month} again',
+            'source':{'kind':data['kind'],'parent_id':parent_id,'evidence_id':evidence_id,'payload':data['payload'] if evidence_id==e.pk else None}}
+
+
+def e_period(evidence):
+    try:return str(json.loads(evidence.body).get('period') or '')[:7] or None
+    except (ValueError,TypeError,AttributeError):return None
+
+
 @transaction.atomic
 def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payload,reason):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
-    access(actor,w.case,'factory.manage',DEFINITION);c=lock_case(actor,w.case_id,'evidence.add',case_expected);w.case=c
+    own=corrector(actor,w.case,DEFINITION,'schedules.prepare');c=lock_case(actor,w.case_id,'evidence.add',case_expected);w.case=c
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh active schedule work')
     settled(w);analysis.note(reason);old=source(w,actor,False)[0];new=inputs(actor,c,kind,parent_id,evidence_id,payload)[0]
     if kind!=w.request['kind']:raise ValidationError('Correction must retain native work kind')
@@ -225,7 +270,7 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
         except (ValidationError,PermissionDenied):pass
         else:
             if not native.stale_comparison(s):raise ValidationError('Current target awaits human review or has already been reviewed; do not rebuild that wait')
-    before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.schedules_source');w.status='ready';w.finding='';w.revision+=1;w.save()
+    before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.schedules_intake' if own else 'factory.schedules_source');w.status='ready';w.finding='';w.revision+=1;w.save()
     event(actor,c,'factory.schedules_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason)
     from .factory_progress import wake_waiting
     wake_waiting(w.pk)
@@ -336,7 +381,8 @@ def resubmit_returned_row(actor, work_id, expected, case_expected, target, retur
     require_control(actor, work)
     case = native.locked(actor, work.case_id, 'schedules.prepare', case_expected)
     work.case = case
-    for action in ('factory.manage', 'schedules.report', 'evidence.add'):
+    corrector(actor, case, DEFINITION, 'schedules.prepare')
+    for action in ('schedules.report', 'evidence.add'):
         require(actor, case, action)
     if work.revision != expected or work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
         raise ValidationError('Open the current returned schedule before submitting a correction.')
@@ -360,7 +406,8 @@ def resubmit_returned_row(actor, work_id, expected, case_expected, target, retur
     event(actor, case, 'finance.schedule_returned_row_corrected', work=work.pk, previous_schedule=current.pk,
           return_review=returned.pk, row=row_key, previous_relationship=selected['relationship'],
           relationship=relationship, current_source=revised.source_head_id)
-    set_progress(actor, revised.pk, revised.revision, True)
+    if can_control(actor, revised):
+        set_progress(actor, revised.pk, revised.revision, True)
     return revised
 
 
@@ -379,7 +426,7 @@ def resolve_duplicates(actor, work_id, expected, case_expected, target, choices,
 
     work = Work.objects.select_for_update(of=('self',)).select_related('case', 'actor', 'source_head').get(
         pk=work_id, definition=DEFINITION)
-    access(actor, work.case, 'factory.manage', DEFINITION)
+    corrector(actor, work.case, DEFINITION, 'schedules.prepare')
     case = lock_case(actor, work.case_id, 'schedules.prepare', case_expected)
     require(actor, case, 'schedules.report')
     work.case = case
@@ -408,7 +455,8 @@ def resolve_duplicates(actor, work_id, expected, case_expected, target, choices,
                       dict(body, rows=updated_rows), reason)
     event(actor, case, 'finance.schedule_duplicates_resolved', work=work.pk, previous_schedule=target,
           current_source=revised.source_head_id, evidence=proof.pk, choices=choices)
-    set_progress(actor, revised.pk, revised.revision, True)
+    if can_control(actor, revised):
+        set_progress(actor, revised.pk, revised.revision, True)
     return revised
 
 

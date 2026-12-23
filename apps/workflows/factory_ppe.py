@@ -15,6 +15,7 @@ from apps.finance.models import FinanceRun,ScheduleWork
 from .models import FactoryWork as Work,FactoryActivity as Activity,FactoryAttempt as Attempt
 from .factory_delivery import investigation_key
 from . import reference_rule
+from .factory_schedules import corrector
 
 DEFINITION='finance-ppe/v1'
 KIND='agent_private_ppe_intake'
@@ -165,7 +166,7 @@ def correct(actor,work_id,expected,case_expected,register_id,prior_id,ledger_id,
     from .factory import access
     from .factory_progress import wake_waiting
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION)
-    access(actor,w.case,'factory.manage',DEFINITION);ppe.readable(actor,w.case);c=lock_case(actor,w.case_id,'evidence.add',case_expected);w.case=c
+    own=corrector(actor,w.case,DEFINITION,'ppe.capture');ppe.readable(actor,w.case);c=lock_case(actor,w.case_id,'evidence.add',case_expected);w.case=c
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('Refresh current active PPE work')
     settled(w);analysis.note(reason);old,data=source(w,actor,False);r,new=inputs(c,register_id,prior_id,ledger_id)
     if r.reference!=old.reference:raise ValidationError('Correction must retain the same native register identity')
@@ -178,7 +179,7 @@ def correct(actor,work_id,expected,case_expected,register_id,prior_id,ledger_id,
         try:source(w,actor);ppe.current(current);ppe.approved(current,'schedule')
         except (ValidationError,PermissionDenied):pass
         else:raise ValidationError('Current reviewed output requires a genuine source change')
-    before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.ppe_source');w.status='ready';w.finding='';w.revision+=1;w.save()
+    before=w.source_head_id;w.source_head=capture(actor,c,new,'factory.ppe_intake' if own else 'factory.ppe_source');w.status='ready';w.finding='';w.revision+=1;w.save()
     event(actor,c,'factory.ppe_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason)
     wake_waiting(w.pk)
     return w
