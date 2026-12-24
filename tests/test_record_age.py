@@ -586,8 +586,9 @@ class ClientMinutesTests(TestCase):
         version = self.minutes_read()['document']['version_id']
         self.minutes_post('/review-request', {'version_id': version})
         self.advance()
-        read = self.minutes_read()
-        self.minutes_post_review(read, version)
+        self.client.force_login(self.pat)                       # the PMO Lead reviews client minutes, not their PM
+        self.minutes_post_review(self.minutes_read(), version)
+        self.client.force_login(self.camala)
         self.advance()
         self.minutes_post('/sent', {'sent_to': 'Client lead', 'how': 'email', 'sent_on': timezone.localdate().isoformat(),
                                     'operation_key': str(uuid.uuid4())})
