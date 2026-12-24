@@ -14,10 +14,14 @@ from django.shortcuts import get_object_or_404
 from adapters import case_uploads
 from apps.core.services import event
 from apps.documents.contracts import digest
+from apps.policy.finance_validators import FINANCE_KEY_MAX
 from . import revenue
 from .report_books import Book, MAIN, xml
 from .report_calculations import period_start, period_after
 from .report_models import ReportInput
+
+POOL_TOKEN_MAX = FINANCE_KEY_MAX + 1  # leading @
+FIELD_LIMITS = {'customer': 120, 'unit': POOL_TOKEN_MAX, 'pool': POOL_TOKEN_MAX}
 
 # Classification follows the supplied Notes 1–4, income detail and position rows.
 NOTES = {
@@ -213,7 +217,7 @@ def parse(source,period,file,raw,*,from_books=False):
         require(len(row)==len(header),'Check the column count.')
         require(not legacy or not row[-1].strip(),'Add the classification_ref heading above the last column.')
         d = {k:v.strip() for k,v in zip(header,row)}
-        require(all(len(v)<=(120 if key=='customer' else 100) and not re.search(r'[\x00-\x1f]',v)
+        require(all(len(v)<=FIELD_LIMITS.get(key, 100) and not re.search(r'[\x00-\x1f]',v)
                     for key,v in d.items()),'Use short, plain text.')
         try:
             day = date.fromisoformat(d['date'])
@@ -270,7 +274,7 @@ def parse(source,period,file,raw,*,from_books=False):
                 company = d.get('code') in ('other_income','exchange_gain','revaluation','tax')
                 require(d['unit']=='Company' if company else d['unit'] in UNITS or
                         ((source=='posted' or (source=='costs' and from_books)) and d['unit']=='Company') or
-                        (source in ('pay','costs','posted') and re.fullmatch(r'@.{1,80}',d['unit'])),
+                        (source in ('pay','costs','posted') and d['unit'].startswith('@') and len(d['unit']) > 1),
                         'Use Company for this line.' if company else 'Choose a reporting unit from '+', '.join(UNITS)+'.')
             if source=='sales':
                 require(d['product'] in PRODUCTS, 'Choose a product listed for this report.')
@@ -280,7 +284,7 @@ def parse(source,period,file,raw,*,from_books=False):
                 else:
                     require(d['quantity'] and d['rate'], 'Give quantity and price or link a checked activity.')
             if source=='split':
-                require(d['pool'].startswith('@'),'Use a pool name starting with @.')
+                require(d['pool'].startswith('@') and len(d['pool']) > 1,'Use a pool name starting with @.')
             if source in ('bills','settlements'):
                 require(d['type'] in (DUE[:2]+['factory'] if source=='bills' else DUE[2:]),'Check the record type.')
                 require(d['type']!='opening' or Decimal(d['tax'])==0,'Opening debts already include tax.')

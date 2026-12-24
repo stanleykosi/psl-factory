@@ -369,6 +369,9 @@ def _row(actor, work):
     if visible is None:
         return None, None
     try:
+        if visible.status == 'verified':
+            # List rows deliberately suppress later changes to verified work.
+            return visible, factory_views.presentation(actor, visible, queue=True)
         return visible, factory_views.listed_presentation(actor, visible)
     except (ValidationError, PermissionDenied, ReadLimit):
         return visible, {'state': '', 'needs_me': False, 'owner': '', 'tasks': [], 'readiness_changed': True}
@@ -422,6 +425,9 @@ def _work_item(actor, case, period, key, item, work):
         item['finished'] = {'by': by, 'prepared_by': prepared, 'at': at}
         _set(item, 'ready', text=(f'Reviewed by {by}, {_stamp(at)}. Prepared by {prepared}.' if by else f'Verified {_stamp(at)}. Prepared by {prepared}.'))
         item['action'] = _action('open', OPEN_WORDS.get(key, 'Open'), url=f'/work/{work.pk}')
+    elif work.status == 'verified':
+        _set(item, 'attention', text='The records changed after verification. Check the updated sources.')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif work.status == 'cancelled':
         _set(item, 'stopped', text='This work was stopped.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')

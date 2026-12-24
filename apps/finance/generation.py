@@ -18,6 +18,7 @@ from .report_models import ReportEdition, RevenueEntry
 
 ACTIVITY_RULES = 'service-sales/v3'
 CLASSIFICATION_RULES = 'explicit-inventory/v3'
+SPLIT_RULES = 'exact-pool/v1'
 
 
 def label(code):
@@ -48,19 +49,23 @@ def active_inputs(case,period,kind,*,gap_rules=gaps_rules.RULES):
         raise ValidationError('Select a supported month and report.')
     batches = inputs.current(case,period)
     required = list(inputs.REQUIRED[kind])
-    if kind=='units' and any(d['unit'].startswith('@') for s in ('costs','pay') for d in records(batches.get(s))):
-        required.append('split')
     if gap_rules and kind in gaps_rules.KINDS and gaps_rules.POSTED in batches:
-        # Retain the original batch in history, but stop using it once detail covers the year to date.
-        months = {period[:4]+f'-{m:02d}' for m in range(1,int(period[5:])+1)}
-        if any(not batches.get(s) or not months <= {r['date'][:7] for r in batches[s].records}
-               for s in ('sales', 'pay')):
+        # A fallback only speaks for the source and month of its own rows.
+        covered = {s: {r['date'][:7] for r in batches[s].records} if batches.get(s) else set()
+                   for s in ('sales', 'pay')}
+        posted = batches[gaps_rules.POSTED]
+        posted.records = [r for r in posted.records
+                          if r['date'][:7] not in covered['pay' if r['code'] == 'staff_total' else 'sales']]
+        if posted.records:
             required.append(gaps_rules.POSTED)
+    if kind == 'units' and any(r['unit'].startswith('@') for s in ('costs', 'pay', gaps_rules.POSTED)
+                               if s in required for r in records(batches.get(s))):
+        required.append('split')
     return {k:batches.get(k) for k in required}
 
 
 def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,classification_rules=CLASSIFICATION_RULES,
-            gap_rules=gaps_rules.RULES):
+            gap_rules=gaps_rules.RULES, split_rules=SPLIT_RULES):
     start = period_start(period)
     active = active_inputs(case,period,kind,gap_rules=gap_rules)
     links = {k:v.sha256 if v else None for k,v in active.items()}
@@ -85,10 +90,13 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
             from .ledger_schedules import assignments_current
             maps = links['account_maps'] = gaps_rules.year_maps(case, period)
             for source in ('costs', gaps_rules.POSTED):
-                if source in ledger and not assignments_current(ledger[source], maps):
+                if source in ledger and not assignments_current(ledger[source], maps, rows=active[source].records):
                     active[source].current_reading = None
         if kind == 'units':
             links['setup_split'] = gaps_rules.split_mark(case, period)
+            if 'split' in active and split_rules:
+                # Drafts made under the previous pool aliases require recalculation before approval.
+                links['split_rules'] = split_rules
         else:
             links['lines_in'] = gaps_rules.lines_in(case, period)
     checked = {}
@@ -133,7 +141,8 @@ def outdated(row,*,for_new_report=False):
     # must instead pass the current closing-date checks on the prior debt.
     current = sources(row.case,row.period,row.kind,activity_rules=rules,historical=approved and not for_new_report,
                       classification_rules=row.result.get('classification_rules') if approved and not for_new_report else CLASSIFICATION_RULES,
-                      gap_rules=row.result.get('gap_rules') if approved and not for_new_report else gaps_rules.RULES)
+                      gap_rules=row.result.get('gap_rules') if approved and not for_new_report else gaps_rules.RULES,
+                      split_rules=row.result.get('split_rules') if approved and not for_new_report else SPLIT_RULES)
     return row.result['source_pin']!=current[3]
 
 
@@ -168,7 +177,9 @@ class Run:
         if kind in ('accounts','units'):
             self.result['gap_rules'] = gaps_rules.RULES
             if kind == 'units':
-                self.setup_split = gaps_rules.setup_split(case, self.months)
+                if 'split' in self.batches:
+                    self.result['split_rules'] = SPLIT_RULES
+                self.setup_split, self.excluded_units = gaps_rules.split_policy(case, self.months)
                 self.result['setup_split'] = gaps_rules.split_mark(case, period)
                 self.lines_in = []
             else:
@@ -290,9 +301,9 @@ class Run:
                 self.check(input_label(k),None,None,message,needs={k})
         self.result['requirements'] = self.checklist()
         if self.kind in gaps_rules.KINDS:
-            # an input that is in but has something wrong with it is not a gap: it holds approval
+            # Invalid inputs and unresolved unit assignments or splits always hold approval.
             self.result['problems'] = [input_label(k) for k,items in self.missing.items()
-                                       if items and (self.batches.get(k) or k == 'assignment')]
+                                       if items and (self.batches.get(k) or k in ('assignment', 'split'))]
             keys = {s for s,messages in self.missing.items() if messages}
             if self.kind == 'accounts':
                 keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)

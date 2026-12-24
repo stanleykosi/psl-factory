@@ -146,21 +146,31 @@ def year_maps(case, period):
     return monthly_maps(case, months)
 
 
-def setup_split(case, months):
-    """Only unambiguous, effective fixed weights for this company and pool."""
+def split_policy(case, months):
+    """Effective weights and exclusions, keyed by month and exact pool token."""
     from .books_rules import POOLS_RULE
-    units, found = _units(), {}
+    units, found, excluded = _units(), {}, {}
     pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
     for month, rules in pools.items():
         for pool, rule in rules.items():
-            if not rule or rule['method'] != 'fixed_weights':
+            key = month, '@' + pool
+            if not rule:
+                excluded[key] = set(inputs.UNITS)  # ambiguous policy
+                continue
+            if rule['excluded_bu_keys']:
+                excluded[key] = {units[b] for b in rule['excluded_bu_keys'] if b in units}
+            if rule['method'] != 'fixed_weights':
                 continue
             if any(w['bu'] in rule['excluded_bu_keys'] for w in rule['weights']):
                 continue
             weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
             if None not in weights and len(weights) == len(rule['weights']) and sum(weights.values()) > 0:
-                found[month, '@' + pool] = weights
-    return found
+                found[key] = weights
+    return found, excluded
+
+
+def setup_split(case, months):
+    return split_policy(case, months)[0]
 
 
 def lines_in(case, period):
@@ -202,8 +212,11 @@ def arrived(case, row):
 
 def split_mark(case, period):
     months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    found = setup_split(case, months)
-    return digest([[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]) if found else None
+    found, excluded = split_policy(case, months)
+    weights = [[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]
+    if excluded:
+        return digest([weights, [[k, sorted(v)] for k, v in sorted(excluded.items())]])
+    return digest(weights) if weights else None
 
 
 # --- the one press ----------------------------------------------------------------------------------------------------------------------

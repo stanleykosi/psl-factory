@@ -884,6 +884,13 @@ def _compare(conversation, case, request, key, view):
     lines = [f"{_label(case)} · {TITLES[request['kind']]}\n"
              f"{month_label(earlier['period'])} (v{earlier['version']}, {earlier['state']}) to "
              f"{month_label(later['period'])} (v{later['version']}, {later['state']})"]
+    for edition in (earlier, later):
+        month_name = month_label(edition['period'])
+        if edition.get('not_in'):
+            lines.append(f"{month_name} · Not in yet: {_not_in(edition)}.")
+        for label, figure in workbook.headlines(request['kind'], edition['figures']):
+            if figure.get('note'):
+                lines.append(f"{month_name} · {label} · {figure['note']}")
     metrics = []
     for label, figure in workbook.headlines(request['kind'], later['figures']):
         old, new = workbook.amount(first.get(figure['key'], {})), workbook.amount(figure)

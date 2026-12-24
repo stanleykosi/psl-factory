@@ -616,6 +616,38 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     expect(await body(1)).toMatchObject({ case_revision: 41, payload: { changes: [{ amount: '150', why: 'New rent' }] } });
   });
 
+  it('drops an old edit when the same item has a newer amount after a conflict', async () => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Old draft' } });
+    const items = inputs().items as { key: string; amount: string }[];
+    current.read = { ...current.read, case_revision: 41, expected_revision: 6,
+      inputs: { ...inputs(), items: items.map((i) => i.key === 'RENT-JAN' ? { ...i, amount: '275' } : i) } };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('275'));
+    expect(screen.queryByDisplayValue('Old draft')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(await body(1)).toMatchObject({ case_revision: 41, expected_revision: 6, payload: { changes: [] } });
+  });
+
+  it.each(['scenario_id', 'version_id'] as const)('resets a draft on a changed %s even if the amounts match', async (field) => {
+    const forecast = { scenario_id: 1, version_id: 2, review_roles: [], audience: 'internal', result: null, disclosure: null, jobs: [] };
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
+    await open('forecast', /Chidi’s read of money in and out/);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Old draft' } });
+    forecast[field] = 3;
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(screen.queryByDisplayValue('Old draft')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect((await body(1)).payload).toEqual({ changes: [] });
+  });
+
   it('drops a stale replacement list after another person saves an addition', async () => {
     const saved = { key: 'added-1', label: 'First row', added: true, kind: 'outflow', amount: '5', expected_on: '2026-12-09', why: 'Rent' };
     await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...drafted.inputs, items: [saved] } });

@@ -416,7 +416,8 @@ def schedules_read(request, work_id):
     nothing = [{'account': names.get(r['account']) or r['account'], 'basis': month_books.NO_POSTINGS}
                for r in (parent.result['rows'] if empty else []) if r['account'] in empty]
     confirm = None
-    if parent is not None and kind == 'income':
+    # A verified schedule adopts a confirmed successor through correction only.
+    if parent is not None and kind == 'income' and work.status != 'verified':
         latest = month_books.latest_mapping(work.case, parent.result['period']) or parent
         confirm = maps_to_confirm(actor, work.case, parent, body, names, latest)
     counting = set(confirm.pop('counting', ())) if confirm else set()
@@ -428,7 +429,7 @@ def schedules_read(request, work_id):
                              'source_head_id': work.source_head_id, **month_books.mapping_review(
                                  parent if confirm['fingerprint'] or not confirm['can'] else latest)}
     correction = None
-    if (can(actor, work.case, 'schedules.report') and not work.cancel_requested and work.status not in ('verified', 'cancelled', 'followup_needed')
+    if (can(actor, work.case, 'schedules.report') and not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
             and factory_schedules.may_correct(actor, work.case, factory_schedules.DEFINITION, 'schedules.prepare')):
         try:
             correction = factory_schedules.newer_source(work, actor)

@@ -1,4 +1,5 @@
 {
+  "finance_final_eight_20261224": {"completed": "Implemented the eight follow-up fixes against 0f906eb2a with regression coverage. See BUILD-TESTS.md.", "next": "Run locked frontend verification and the full CI matrix before release."},
   "finance_round3_20261224": {"completed": "Addressed the 23 Finance findings from both verification reports on 9c6f81cf5. See BUILD-TESTS.md for coverage.", "remaining": "Verify the locked frontend typecheck and official live-schema drift test when npm dependencies are available."},
   "finance_audit_20261224": {"completed": "Implemented the 27 items from Finance rechecks A, B and C on a306c5e54, including recovery after #471. See BUILD-TESTS.md for evidence.", "next": "Run locked frontend checks and the complete CI matrix before release."},
   "regressions_20261223": {"completed": "Fixed the nine reported regressions and added forecast receipt recovery to mandatory CI.", "next": "Verify the locked frontend checks in CI. See BUILD-TESTS.md for local coverage."},

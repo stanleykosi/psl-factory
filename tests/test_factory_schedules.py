@@ -620,6 +620,8 @@ class FactorySchedulesTests(TestCase):
         period = f['parent'].result['period']
         FinanceMonthWork.objects.create(case=f['case'], work=self.work, period=period, input='schedules', actor=f['actor'])
         self.assertIn('schedules', lines_in(f['case'], period))
+        from apps.finance.month_hub import input_item
+        self.assertEqual(input_item(f['actor'], f['case'], period, 'schedules')['state'], 'ready')
         old = f['source']
         actor, case = f['actor'], f['case']
         self.assertEqual(s.result['status'], 'ready')
@@ -629,6 +631,7 @@ class FactorySchedulesTests(TestCase):
                                             old.extracted_at, 'complete', old.control_total, old.evidence_id, rev(case),
                                             unit_declaration=units)
         self.assertNotIn('schedules', lines_in(case, period))
+        self.assertEqual(input_item(actor, case, period, 'schedules')['state'], 'attention')
         analysis.map_source(actor, case.pk, successor.pk, [], rev(case))
         self.assertIsNone(flow.newer_source(self.work, actor))
         analysis.review(actor, case.pk, 'source', successor.pk, 'Finance', 'approve', f['e']['finance_review'].pk,
@@ -637,3 +640,30 @@ class FactorySchedulesTests(TestCase):
         self.assertEqual(flow.newer_source(self.work, actor)['source']['parent_id'], mapping.pk)
         with self.assertRaises((ValidationError,PermissionDenied)):flow.verify(self.work,f['actor'])
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')
+
+    def test_verified_schedule_can_adopt_a_confirmed_mapping_with_changed_rows(self):
+        from .schedule_helpers import parent_amount
+        from apps.finance.month_books import only_counted
+        actor = self.f['actor']
+        self.start()
+        self.advance()
+        s = flow.schedule(self.work)
+        review(self.f, s)
+        self.advance()
+        self.assertEqual(self.work.status, 'verified')
+        prior = self.f['parent']
+        mapping = parent_amount(self.f, '-1100')
+        self.assertFalse(only_counted(prior, mapping, set()))
+        self.client.force_login(actor)
+        url = f'/api/v1/work/{self.work.pk}'
+        panel = self.client.get(url + '/schedules-stations').json()
+        source = panel['correction']['source']
+        self.assertEqual(source['parent_id'], mapping.pk)
+        result = self.client.post(url + '/corrections', dict(line=flow.DEFINITION, source=source,
+            expected_revision=panel['expected_revision'], case_revision=panel['case_revision'],
+            reason='Use the reviewed successor mapping.'), content_type='application/json')
+        self.assertEqual(result.status_code, 200, result.content[:400])
+        self.work.refresh_from_db()
+        self.assertEqual(self.work.status, 'ready')
+        self.assertEqual(json.loads(self.work.source_head.body)['parent_id'], mapping.pk)
+        self.assertTrue(s.reviews.exists())

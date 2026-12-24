@@ -8,7 +8,8 @@ from .document_validators import typed,ROLES
 SUPPORTED={'D06.statement_contract','D06.account_bu_maps','D06.rule_oracle_refs','D07.authorized_input_refs','D07.join_overlap_rule_id',
     'D07.effective_membership_ref','D07.allocation_pool_rules','D07.rounding_residual_rule_id',
     'D10.report_category_effective_dates','D10.audience_projection_rules','D10.restatement_rule_id','D10.forecast_inclusion_rule_id'}
-KEY={'type':'string','pattern':'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'}
+FINANCE_KEY_MAX = 100
+KEY={'type':'string','pattern':'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,%d}$' % (FINANCE_KEY_MAX - 1)}
 ACCOUNT={'type':'string','minLength':1,'maxLength':160,'pattern':r'^[^\x00-\x1f\x7f]+$'}
 DEC={'type':'string','pattern':'^-?(0|[1-9][0-9]{0,23})(\\.[0-9]{1,8})?$'}
 PERIOD={'type':'string','pattern':'^[0-9]{4}-(0[1-9]|1[0-2])$'}

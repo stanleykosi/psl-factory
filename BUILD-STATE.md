@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 24 December 2026 - Eight Finance verification fixes
+
+On `fix/codex-final-8-zero-issues`, verified schedules can adopt a confirmed successor, and MonthHub checks current evidence. Unit reports enforce exact pools and exclusions, preserve manual choices outside policy and accept the full policy key length. Sales and payroll detail independently retire fallback rows. Month comparisons include qualifications. Forecast edits follow their source version. See BUILD-TESTS.md for local evidence.
+
 ## 24 December 2026 - Finance verification round 3
 
 The 23 findings against `9c6f81cf5` are addressed on `fix/codex-zero-issues-round3`. Forecasts use the opening cutoff for monthly drafts. Schedule recovery, register replay, report approvals and unit allocations now check their source records more precisely. API 1.161.0 includes both regenerated contracts. The locked frontend checks remain open. See BUILD-TESTS.md for the offline coverage.

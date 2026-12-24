@@ -1,5 +1,9 @@
 # Build progress log
 
+## 24 December 2026 - Eight Finance verification fixes
+
+Connected verified schedule recovery to the existing correction endpoint and checked fresh station readiness in MonthHub. Corrected allocation scope, pool lengths, manual assignments, fallback coverage, qualified comparisons and forecast draft resets. API 1.162.0 increases the unit selection length to 101. The TypeScript field remains a string. No migration or authority change.
+
 ## 24 December 2026 - Finance verification round 3
 
 Updated monthly forecast validation, schedule correction and hold visibility, register upload locking, and Finance report generation through review, export and agent answers. Added PostgreSQL and frontend regression coverage. Existing approved editions and input versions remain in history. No change to the Finance Lead self-review rule, roles, process catalogue or deferred BaaS scope.

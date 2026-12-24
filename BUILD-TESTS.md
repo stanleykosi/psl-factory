@@ -1,5 +1,18 @@
 # Actual test execution ledger
 
+## 24 December 2026 - Eight Finance verification fixes
+
+184 distinct Django tests passed on `fix/codex-final-8-zero-issues`. The isolated PostgreSQL 16.15 cluster applied 537 migrations. The first process loaded the importer before the code change and stopped during startup. A fresh process passed all 12 focused regressions. The three broader runs used separate test databases, synthetic fixtures and the CI test password hasher. No live provider was called.
+
+- 30 passed in `test_finance_schedules_holds` and `test_chat_report_history`.
+- 56 passed in `test_finance_month_forecast`, `test_finance_analysis` and `test_ppe_finish`.
+- 84 passed in `test_finance_report_gaps`, `test_finance_report_ledger`, `test_finance_month_hub`, `test_finance_generation` and the scoped discovery and comparison test in `test_chat_reports`.
+- The additional 14 were the verified schedule correction and mapping successor tests, the PPE source withdrawal test, five chat report intent tests and six factory API contract tests. Repeated tests count once.
+
+203 Vitest tests passed across the 13 suites listed in the previous entry, including `frontend-boundaries.test.ts` and `finance-line-stations.test.tsx`. The offline copy used cached Vitest 5.1.2, React 19.3.1, local jsdom 27.3.0 and Ajv, and Next.js import substitutes. Twelve suites passed together (166 tests). The month-end suite passed separately (37 tests) after resolving Ajv. Registry access failed and the escalation request failed. The offline typecheck lacked dependencies and reported 2,283 diagnostics with explicit Node and React types, none in the two changed files. The locked install, typecheck, lint and official schema drift test remain unverified.
+
+The Django export matched API 1.162.0 byte for byte. The cached openapi-typescript 7.13.0 transform with local reference resolution reproduced `live-schema.d.ts` for both 1.161.0 and 1.162.0. Django checks, parsing of 15 changed Python files and `git diff --check` passed.
+
 ## 24 December 2026 - Finance verification round 3
 
 ### Coverage on fix/codex-zero-issues-round3

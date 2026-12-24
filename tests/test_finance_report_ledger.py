@@ -210,6 +210,39 @@ class LedgerReportCase(TestCase):
 
 
 class LedgerReports(LedgerReportCase):
+    def test_pool_key_limit_in_policy_ledger_api_and_import(self):
+        from jsonschema import Draft202012Validator
+        from apps.policy.finance_validators import SCHEMAS
+        pool = Draft202012Validator(SCHEMAS['D07.allocation_pool_rules'][1]['properties']['pool'])
+        self.reading('company')
+        for length in (60, 80, 81, 100, 101):
+            with self.subTest(length=length):
+                key = 'p' * length
+                self.assertEqual(pool.is_valid(key), length <= 100)
+                path, body = self.choices('accounts', 'costs')
+                rent = next(r for r in body['selection'] if r['code'] == 'rent')
+                rent['unit'] = '@' + key
+                response = self.post(path, **body)
+                if length > 100:
+                    self.assertIn(response.status_code, (400, 422))
+                    continue
+                self.assertEqual(response.status_code, 201, response.content[:300])
+                records = ReportInput.objects.get(pk=response.json()['id']).records
+                self.assertEqual(next(r for r in records if r['code'] == 'rent')['unit'], '@' + key)
+
+    def test_unrelated_maps_preserve_manual_units_on_automatic_refresh(self):
+        self.reading('company')
+        self.confirm('accounts', 'costs')
+        read = self.reading('company', changed=True)
+        past = ledger.previous_choices(self.case, read.period, self.tag, ['costs'])
+        maps = {'501': ('direct', 'IT Services', 'direct_cost')}
+        rows = ledger_schedules.projection(read, None, 'accounts', past, maps=maps)
+        decisions = [r for r in rows if r['source'] == 'costs']
+        raw, selected = ledger_schedules.materialise(read, 'costs', decisions, by_month={read.period: maps})
+        self.assertIn(b',rent,SaaS,', raw)
+        self.assertIn(b',baas_cost,IT Services,', raw)
+        self.assertNotIn('monthly_units', next(r for r in selected if r['code'] == 'rent'))
+
     def test_waiting_run_sees_new_grant_once_and_respects_actor(self):
         from apps.finance import preparation
         from apps.finance.report_models import ReportPreparation
