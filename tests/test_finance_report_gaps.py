@@ -692,3 +692,37 @@ class TheMonthIsNotTheYearSoFar(GapCase):
             self.assertEqual((self.amount(row, 'X' + key), self.amount(row, 'units_ytd_' + key)), (month, year), key)
         self.assertEqual(figures['units_ytd_4']['section'], 'Year to date')
         self.assert_passing(row)
+
+    def test_invalid_pool_policy_fails_closed_for_all_pools(self):
+        from apps.policy.services import Resolution
+        invalid = Resolution('INVALID', 'D06.shared_cost_pools', reason='Legacy unassigned pool name')
+        with patch('apps.policy.services.resolve', return_value=invalid):
+            _, pools = report_gaps.monthly_rules(self.case, ['2026-01'])
+        self.assertFalse(report_gaps.pool_allows(pools['2026-01'], '@shared', '502', 'opex'))
+        self.assertEqual(report_gaps.checked_unit('@shared', '502', 'rent', pools['2026-01']), report_gaps.UNASSIGNED)
+
+    def test_manual_reconfirmation_preserves_prior_month_pool_on_february_only_exclusion(self):
+        import csv
+        import io
+        from apps.finance import ledger_schedules
+        read = SimpleNamespace(
+            period='2026-02',
+            payload=dict(
+                complete=True,
+                through='2026-02-28',
+                accounts=[account('502', 'Office Rent', '100.00', months=['50.00', '50.00'])],
+            ),
+        )
+        ref = ledger_schedules.identity(read.payload['accounts'][0])
+        pools = {
+            '2026-01': {'shared': {'metric': 'opex', 'excluded_accounts': []}},
+            '2026-02': {'shared': {'metric': 'opex', 'excluded_accounts': ['502']}},
+        }
+        past = {ref: {'ref': ref, 'code': 'rent', 'unit': '@shared'}}
+        raw, chosen = ledger_schedules.materialise(
+            read, 'costs', [{'ref': ref, 'code': 'rent', 'unit': ledger_schedules.UNASSIGNED}],
+            by_month={'2026-01': {}, '2026-02': {}}, pools=pools, manual=True, past=past,
+        )
+        rows = list(csv.DictReader(io.StringIO(raw.decode('utf-8'))))
+        self.assertEqual([(r['date'], r['unit']) for r in rows], [('2026-01-01', '@shared'), ('2026-02-01', '@unassigned')])
+        self.assertEqual(chosen[0]['unit'], '@shared')

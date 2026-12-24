@@ -209,7 +209,7 @@ def selected(read, source, decisions, *, layout=None):
     return [(candidates[k],selected_rows[k]) for k in sorted(selected_rows)]
 
 
-def materialise(read, source, decisions, *, layout=None, by_month=None, pools=None, manual=False):
+def materialise(read, source, decisions, *, layout=None, by_month=None, pools=None, manual=False, past=None):
     """Input rows use the normal import validators, versioning, storage and wake-up path."""
     rows = selected(read,source,decisions,layout=layout)
     records = []
@@ -232,11 +232,20 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, pools=No
             from .month_books import account_key
             key = account_key(account)
             unit = choice['unit'] or 'Company'
+            restored = False
             if by_month and code not in COMPANY_ONLY and any(key in maps for maps in by_month.values()):
                 assignments = {m: mapped_unit(account, maps, source) or UNASSIGNED for m, maps in by_month.items()}
                 if manual:
                     require(unit == assignments[read.period], 'Review the unit or pool in the current account maps.')
                 choice['monthly_units'] = assignments
+            elif manual and pools and unit == UNASSIGNED and code not in COMPANY_ONLY:
+                old = (past or {}).get(choice['ref']) or {}
+                old_unit = old.get('unit', '')
+                if ('monthly_units' not in old and old_unit.startswith('@') and old_unit != UNASSIGNED
+                        and checked_unit(old_unit, key, code, pools[read.period]) == UNASSIGNED):
+                    unit = old_unit
+                    choice['unit'] = old_unit
+                    restored = True
             for index, value in enumerate(account['monthly'],1):
                 if value is None:
                     continue
@@ -244,7 +253,7 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, pools=No
                 assigned = choice.get('monthly_units', {}).get(period, unit)
                 if pools and assigned.startswith('@'):
                     checked = checked_unit(assigned, key, code, pools[period])
-                    if manual and period == read.period:
+                    if manual and not restored and period == read.period:
                         require(checked == assigned, 'This pool excludes the account or uses a different metric.')
                     assigned = checked
                 n = Decimal(value)*(-1 if code in CREDIT else 1)

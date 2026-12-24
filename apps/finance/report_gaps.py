@@ -84,18 +84,35 @@ def _units():
     return found
 
 
+POLICY_INVALID = '*'
+
+
+def _rule_status(case, component):
+    from apps.policy.services import resolve, reference_values
+    resolved = resolve(component, case)
+    if resolved.status == 'ACTIVE':
+        return 'ACTIVE', reference_values(resolved.configuration)
+    return resolved.status, []
+
+
 def _rule(case, component):
-    from .month_books import _rule as active_rule
-    return active_rule(case, component) or []
+    return _rule_status(case, component)[1]
+
+
+def _scoped_status(case, component):
+    from .books_rules import connection, entity
+    status, rows = _rule_status(case, component)
+    if status != 'ACTIVE':
+        return status, []
+    live = connection(case)
+    if not live:
+        return status, []
+    company = entity(live['realm'])
+    return status, [r for r in rows if r['entity'] == company]
 
 
 def _scoped(case, component):
-    from .books_rules import connection, entity
-    live = connection(case)
-    if not live:
-        return []
-    company = entity(live['realm'])
-    return [r for r in _rule(case, component) if r['entity'] == company]
+    return _scoped_status(case, component)[1]
 
 
 def _monthly(rows, months, key):
@@ -112,6 +129,8 @@ def _monthly(rows, months, key):
 
 def pool_allows(rules, unit, account, metric):
     """A supplied split can fill a missing pool, but cannot override an effective rule."""
+    if POLICY_INVALID in rules:
+        return False
     pool = unit[1:]
     if pool not in rules:
         return True
@@ -137,8 +156,13 @@ def monthly_rules(case, months):
     from .month_books import MAPS
     from .books_rules import POOLS_RULE
     units = _units()
-    maps = _monthly(_scoped(case, MAPS), months, 'account')
-    pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
+    maps_status, map_rows = _scoped_status(case, MAPS)
+    pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
+    maps = _monthly(map_rows, months, 'account')
+    pools = _monthly(pool_rows, months, 'pool')
+    if maps_status == 'INVALID' or pools_status == 'INVALID':
+        for month in months:
+            pools[month][POLICY_INVALID] = None
     for month, accounts in maps.items():
         for account, rule in accounts.items():
             if not rule:
