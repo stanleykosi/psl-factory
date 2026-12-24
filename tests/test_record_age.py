@@ -578,7 +578,7 @@ class ClientMinutesTests(TestCase):
         self.assertIsNotNone(factory_minutes.document(self.work), self.work.finding)      # its next step: the draft
         self.assertGreater(self.work.budget_used, facts['budget_used'])
 
-    def test_minutes_the_pm_recorded_as_sent_are_not_asked_to_be_sent_again(self):
+    def test_finished_minutes_the_pm_recorded_as_sent_stay_finished(self):
         from apps.pmo.models import MinutesSentRecord
 
         self.confirmed()
@@ -592,13 +592,16 @@ class ClientMinutesTests(TestCase):
         self.advance()
         self.minutes_post('/sent', {'sent_to': 'Client lead', 'how': 'email', 'sent_on': timezone.localdate().isoformat(),
                                     'operation_key': str(uuid.uuid4())})
-        self.work.refresh_from_db()
-        self.assertNotIn(self.work.status, record_age.OVER, self.work.finding)     # recorded, not yet verified
-        self.run_command('--apply')
         self.advance()
-        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        self.assertEqual(self.work.status, 'verified', self.work.finding)     # the PM's record finishes the line
+        before = FactoryWork.objects.filter(pk=self.work.pk).values().get()
+        out = self.run_command('--apply')
+        self.assertIn(f'Skipped work {self.work.pk} ', out)
+        self.assertIn('it is finished', out)
+        self.assertEqual(FactoryWork.objects.filter(pk=self.work.pk).values().get(), before)
         self.assertEqual(MinutesSentRecord.objects.count(), 1)
-        self.assertEqual(self.minutes_read()['document']['version_id'], version)
+        read = self.minutes_read()
+        self.assertEqual((read['stage'], read['document']['version_id']), ('complete', version))
 
     def minutes_post_review(self, read, version):
         response = self.client.post(f'/api/v1/work/{self.work.pk}/reviews', {
