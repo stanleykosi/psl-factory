@@ -2,6 +2,8 @@
 
 Real services and PostgreSQL over a stored company read, as the report preparation stores it. Every account and figure is made up.
 """
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 
 from apps.core.evidence_access import public_evidence
@@ -198,3 +200,19 @@ class AssetBooksTests(GapCase):
         check = next(c for c in page['schedule']['checks'] if c['key'] == 'books')
         self.assertEqual(check['state'], 'agrees')
         self.assertIn('no separate fixed asset total', check['text'])
+
+    def test_an_opening_the_shared_rule_counts_as_nought_says_so_and_is_not_listed_as_missing(self):
+        data = books()
+        listed = sum(Decimal(a['opening']) for a in data['accounts'] if a['opening'] is not None)
+        data['accounts'].append(account('900', 'Opening reserve', 'Equity', str(-listed), str(-listed)))
+        self.read_books(data)
+        page = self.confirm()
+        words = 'Not in QuickBooks at the start of the year'
+        office = next(c for t in page['schedule']['tables'] if t['key'] == 'tangible' for c in t['columns'] if c['key'] == 'office')
+        self.assertEqual(office['cells']['cost_opening'], {'state': 'amount', 'amount': '0.00', 'note': words})
+        self.assertEqual(page['schedule']['missing'], [])
+        self.client.force_login(self.lead)
+        from apps.finance.report_books import Book
+        book = Book(self.client.get(self.url('/export')).content)
+        notes = ' '.join(str(book.value('PPE movement', f'{column}{n}')) for column in 'ABCDEFG' for n in range(1, 32))
+        self.assertIn(words, notes)

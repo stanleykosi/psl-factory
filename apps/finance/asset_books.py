@@ -23,7 +23,7 @@ from apps.core.services import add_evidence, event, lock_case
 from apps.documents.contracts import digest
 from apps.identity.factory_access import finance_lead_membership
 
-from . import month_books, report_ledger
+from . import ledger_schedules, month_books, report_ledger
 from .report_models import ReportLedgerReading
 from .rules import number, total
 
@@ -202,14 +202,8 @@ def _closing(data, account, part):
     return None if amount is None else number(amount)
 
 
-def _openings(data):
-    """Each account's opening balance in this read: the one place the schedule takes it from.
-    The shared rule for accounts not listed at the start of the year (branch fix/opening-not-listed) plugs in here when it is on main."""
-    return {a['id']: a['opening'] for a in data['accounts']}
-
-
 def _opening(openings, account, part):
-    amount = _amount(openings[account['id']], -1 if part in ('accumulated', 'impairment') else 1)
+    amount = _amount(openings[account['id']][0], -1 if part in ('accumulated', 'impairment') else 1)
     return None if amount is None else number(amount)
 
 
@@ -271,6 +265,17 @@ def _part(placed, data, keys, part, of):
     return _cell(_sum([of(a) for a in rows]))
 
 
+def _counted_note(accounts, openings):
+    """What an opening figure says when the shared rule counted any of it as ₦0."""
+    counted = sum(openings[a['id']][1] == ledger_schedules.OPENING_NOT_LISTED for a in accounts)
+    if not counted:
+        return None
+    words = ledger_schedules.OPENING_NOT_LISTED_WORDS
+    if counted == len(accounts):
+        return words
+    return f'Includes {counted} account{"s" if counted != 1 else ""} counted as ₦0: {words}'
+
+
 def _group(placed, data, openings, group, title, types, word, lower):
     """One of PSL's two movement tables: its columns by type that has an account, then the total."""
     keys = [key for key, _ in types]
@@ -291,6 +296,9 @@ def _group(placed, data, openings, group, title, types, word, lower):
         if not is_total:
             for part in unsplit_parts:  # an account for the whole group is in the total only
                 opening[part] = closing[part] = _cell(None, 'unsplit')
+        for part in BALANCE_PARTS:
+            if opening[part]['state'] == 'amount':
+                opening[part]['note'] = _counted_note([a for a, p in placed if p['part'] == part and p['asset'] in members], openings)
         change = {part: _difference(closing[part], opening[part]) for part in BALANCE_PARTS}
         charged = [a for a, p in placed if p['part'] == 'charge' and p['asset'] in members]
         if both or (unsplit_charge and not is_total):
@@ -310,6 +318,8 @@ def _group(placed, data, openings, group, title, types, word, lower):
                 net[name] = _cell(None)
             else:  # an account that does not exist takes nothing away
                 net[name] = _cell(_minus(at['cost']['amount'] or '0', at['accumulated']['amount'] or '0', at['impairment']['amount'] or '0'))
+        if net['opening']['state'] == 'amount':
+            net['opening']['note'] = _counted_note([a for a, p in placed if p['part'] in BALANCE_PARTS and p['asset'] in members], openings)
         other = change['accumulated']
         if charge['state'] == 'unsplit':
             other = _cell(None, 'unsplit')
@@ -426,12 +436,14 @@ def schedule(read, rows):
     by_id = {a['id']: a for a in data['accounts']}
     placed = [(by_id[r['id']], {'asset': r['asset'], 'part': r['part']}) for r in rows if r['placed']]
     unplaced = [by_id[r['id']] for r in rows if not r['placed']]
-    openings = _openings(data)
+    openings = ledger_schedules.openings(data)  # the shared rule for accounts not listed at the start of the year
     tables = [t for t in (_group(placed, data, openings, *group) for group in GROUPS) if t]
-    missing = []
-    opening = sorted(a['name'] for a, p in placed if p['part'] in BALANCE_PARTS and openings[a['id']] is None)
-    if opening:
-        missing.append(f'Opening balance for {", ".join(opening)}: {NOT_IN.lower()}. QuickBooks listed none at the start of the year.')
+    unknown = {}
+    for account, part in placed:
+        amount, _, words = openings[account['id']]
+        if part['part'] in BALANCE_PARTS and amount is None:
+            unknown.setdefault(words or 'QuickBooks lists neither an opening nor a closing balance for it.', []).append(account['name'])
+    missing = [f'Opening balance for {", ".join(sorted(names))}: {NOT_IN.lower()}. {words}' for words, names in sorted(unknown.items())]
     return {'tables': tables, 'checks': checks(data, openings, placed, unplaced), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
 
 
@@ -575,9 +587,12 @@ def workbook(actor, case, period):
                 continue
             for line in lines:
                 cells = [c['cells'][line['key']] for c in table['columns']]
-                quiet = [c['label'] for c, v in zip(table['columns'], cells) if v['note']]
+                said = {}
+                for c, v in zip(table['columns'], cells):
+                    if v['note']:
+                        said.setdefault(v['note'], []).append(c['label'])
                 book.row(sheet, n, [line['label'], *(Decimal(v['amount']) if v['state'] == 'amount' else CELL_WORDS[v['state']] for v in cells),
-                                    f'{", ".join(quiet)}: {month_books.NO_POSTINGS_WORDS}' if quiet else ''])
+                                    '; '.join(f'{", ".join(labels)}: {note}' for note, labels in said.items())])
                 n += 1
     book.row('Checks', 1, ['Check', 'Result', 'Detail'], True)
     notes = [(c['title'], CHECK_WORDS[c['state']], c['text']) for c in page['schedule']['checks']]

@@ -9002,6 +9002,9 @@ export interface operations {
                                 category: string;
                                 opening: string | null;
                                 closing: string | null;
+                                /** @enum {string} */
+                                opening_basis: "" | "opening_not_listed";
+                                opening_words: string;
                                 months: (string | null)[];
                                 source: string;
                                 options: string[];

@@ -1,6 +1,6 @@
 # Build progress log
 
-## 24 December 2026 · Fixed assets start from QuickBooks; the asset register is optional (API 1.163.0, no migration)
+## 24 December 2026 · Fixed assets start from QuickBooks; the asset register is optional (API 1.164.0, no migration)
 
 Branch `feature/assets-from-quickbooks`.
 
@@ -13,9 +13,14 @@ Branch `feature/assets-from-quickbooks`.
 - The schedule takes the full page width with the review under it; line names and the total stay in view if the types ever scroll. A section with no account is one line. A ₦0 for nothing posted says so, on screen and in Excel.
 - The read now keeps the balance sheet's fixed asset total (`adapters/quickbooks_close.py`); reads stored before this have none and say so.
 
+## 24 December 2026 - Accounts not listed at the start of the year
+
+The balance sheet schedule, Connected books, the report figure notes, the Excel review and the chat review sheets now read openings through one rule. Connected books lists accounts with no report line first, with a count. API 1.163.0 adds `opening_basis` and `opening_words` to a ledger row. No migration or authority change.
+
 ## 24 December 2026 - Finance verification round 4
 
 Addressed the three follow-ups to `b39433790` on `fix/codex-final-3-clean`. Added effective pool checks and review invalidation, reserved the unassigned token in pool definitions and account maps, and moved forecast command feedback above the draft reset. No migration or API contract change.
+
 
 ## 24 December 2026 - Eight Finance verification fixes
 
