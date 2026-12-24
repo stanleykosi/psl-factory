@@ -26,7 +26,7 @@ from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
 
 from . import reviewers as reviewers_rules
-from . import asset_books, month_books, month_forecast, register_file, report_gaps, report_inputs, report_ledger, revenue
+from . import asset_books, month_books, month_finished, month_forecast, register_file, report_gaps, report_inputs, report_ledger, revenue
 from .reports import provisional, read as read_edition, status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
                      PayrollRun, ScheduleReview, ScheduleWork)
@@ -426,8 +426,12 @@ def _work_item(actor, case, period, key, item, work):
         _set(item, 'ready', text=(f'Reviewed by {by}, {_stamp(at)}. Prepared by {prepared}.' if by else f'Verified {_stamp(at)}. Prepared by {prepared}.'))
         item['action'] = _action('open', OPEN_WORDS.get(key, 'Open'), url=f'/work/{work.pk}')
     elif work.status == 'verified':
-        _set(item, 'attention', text='The records changed after verification. Check the updated sources.')
-        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+        if key == 'ledger' and month_finished.reopened(work):
+            _set(item, 'attention', text=f'QuickBooks’ figures for {month_label(period)} changed after this was approved. Check the new figures.')
+            item['action'] = _action('start', 'Check the new figures', **({} if may_start(actor, LINE[key]) else {'enabled': False, 'why': NOT_YOURS}))
+        else:
+            _set(item, 'attention', text='The records changed after verification. Check the updated sources.')
+            item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif work.status == 'cancelled':
         _set(item, 'stopped', text='This work was stopped.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
@@ -710,7 +714,7 @@ def _confirming(actor, case, period, item, run, stations):
 
 
 def ledger_checked(actor, case, period, read):
-    """Only the reviewed copy of this exact company reading can support the draft."""
+    """The month's check is approved and still finished, and this read is the approved one or holds the same figures (24 Dec 2026)."""
     from apps.workflows import factory_ledger
     work = work_for(case, period, 'ledger')
     if not work or work.status != 'verified':
@@ -721,10 +725,7 @@ def ledger_checked(actor, case, period, read):
         return False
     if panel['readiness_changed']:
         return False
-    lineage = panel['lineage']
-    reviewed = month_books.month_reading(lineage) if lineage else None
-    return bool(reviewed and reviewed['period'] == period and reviewed['evidence'].source == month_books.origin(read)
-                and _body(reviewed['evidence']).get('reading_id') == read.pk)
+    return read.period == period and month_finished.covers(read)
 
 
 def _missing_now(case, period, key, found):
@@ -971,6 +972,8 @@ def start(actor, case_id, period, key, chosen=None):
     case = _case(actor, case_id)
     existing = work_for(case, period, key)
     if existing is not None:
+        if key == 'ledger' and existing.status == 'verified' and month_finished.reopened(existing):
+            return _check_again(actor, case, period, line, existing), False
         with transaction.atomic():
             _remember(actor, case, period, key, existing)
         return existing, False
@@ -984,6 +987,23 @@ def start(actor, case_id, period, key, chosen=None):
         work = _begin(actor, case, period, key, line, chosen, drafts)
     intake.progress_result(actor, work, True)
     return work, True
+
+
+def _check_again(actor, case, period, line, work):
+    """QuickBooks' figures changed after the approval: the same line starts over from Chidi's new reading. The approved check stays as history."""
+    from apps.core.factory_api import intake
+    from apps.workflows import factory_ledger
+    require_line(actor, line)
+    try:
+        month_books.prepare(actor, case, period, 'ledger')
+    except month_books.Held as held:
+        raise ValidationError(' '.join(text for _, text in held.items)) from None
+    source, _ = source_for(case, period, 'ledger')
+    case.refresh_from_db(fields=['revision'])
+    work = factory_ledger.correct(actor, work.pk, work.revision, case.revision, source['evidence_id'], factory_ledger.lineage(work).pk,
+                                  f'QuickBooks’ figures for {month_label(period)} changed after the approval.', reopened=True)
+    intake.progress_result(actor, work, False)
+    return work
 
 
 def _begin(actor, case, period, key, line, chosen, drafts):

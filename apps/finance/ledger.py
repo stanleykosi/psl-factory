@@ -119,17 +119,26 @@ def named(w,r):
  """The observation names the source's own QuickBooks record, or, for Chidi's whole-month reading, no record at all."""
  t=w.payload['target_reference']
  return r['target_reference']==t if t else r['target_reference'] is None and month_read(w)
-def current(x):
- w=x.lineage;readable(w.actor,w.case);require(w.actor,w.case,'ledger.capture');readable(x.actor,w.case);require(x.actor,w.case,'ledger.verify');p,v=context(w)
+def current(x,finished=False):
+ w=x.lineage;finished=finished and month_read(w)
+ if finished:
+  # 24 Dec 2026 (P73): an approved month stays finished unless QuickBooks' figures change. Time, a new rule version or a change of staff
+  # does not reopen it; another connected company does.
+  from .month_finished import require_unchanged
+  _,v=config(w.case,RULES);pin=x.snapshot.get(RULES)
+  if any(w.payload[k]!=v[k] for k in ['entity','realm','provider']):raise ValidationError('Configured incumbent scope and Finance treatment required')
+  require_unchanged(w)
+ else:
+  readable(w.actor,w.case);require(w.actor,w.case,'ledger.capture');readable(x.actor,w.case);require(x.actor,w.case,'ledger.verify');p,v=context(w);pin=p.pk
  if target_conflict(w):raise ValidationError('Incumbent target reference claimed by another source')
  from .ledger_resolution import exclusions,enrolled
- retired,resolution=exclusions(w);pins={RULES:p.pk}
+ retired,resolution=exclusions(w);pins={RULES:pin}
  if resolution:pins['resolution']=resolution
  if x.status!='candidate' or not is_head(w) or w.checks.order_by('-pk').first().pk!=x.pk or x.snapshot!=pins:raise ValidationError('Fresh current unambiguous verification required')
  if w.predecessor_id and enrolled(w.case) and (not resolution or resolution['selected']!=w.pk):raise ValidationError('Current reviewed correction resolution required')
  if resolution and (x.created_at<=timestamp(resolution['reviewed_at']) or timestamp(x.payload['observed_at'])<=timestamp(resolution['reviewed_at'])):raise ValidationError('Fresh post-decision incumbent verification required')
  age=(timezone.now()-timestamp(x.payload['observed_at'])).total_seconds()
- if not 0<=age<=v['max_age_seconds']:raise ValidationError('Incumbent observation expired')
+ if age<0 or not finished and age>v['max_age_seconds']:raise ValidationError('Incumbent observation expired')
  # A later duplicate anywhere invalidates an earlier review immediately.
  ancestors=set();cur=w
  while cur.predecessor_id:ancestors.add(cur.predecessor_id);cur=cur.predecessor
@@ -160,7 +169,8 @@ def review(a,case_id,pk,evidence_id,verdict='approve',expected=None,*,reason='')
  r=LedgerDecision.objects.create(verification=x,actor=a,evidence=evidence,verdict=verdict,authority=auth)
  event(a,c,'ledger.review',decision=r.pk,verdict=verdict,**({'reason':reason} if reason else {}));bump(c);return r
 @transaction.atomic
-def report(a,case_id,pk):
+def report(a,case_id,pk,finished=False):
+ # `finished`: the caller's work is verified, so an approved whole month is read by the rule in current() above.
  # 20 Dec 2026: a page view is a read-only observation and may not take command locks, so it reads the same checks unlocked.
  # Without this every verified ledger line read as needing revalidation on its work page. Commands still lock.
  if is_observing():
@@ -169,6 +179,6 @@ def report(a,case_id,pk):
  else:c=locked(a,case_id,'ledger.read');w=exact(c,pk);identity_lock(w.identity);target_lock(c,w.payload)
  x=w.checks.order_by('-pk').first()
  if not x:raise ValidationError('Incumbent verification required')
- current(x);r=x.decisions.order_by('-pk').first()
- if not r or r.verdict!='approve' or r.authority!=authority(r.actor,x):raise ValidationError('Current Finance review required')
+ finished=finished and month_read(w);current(x,finished);r=x.decisions.order_by('-pk').first()
+ if not r or r.verdict!='approve' or not finished and r.authority!=authority(r.actor,x):raise ValidationError('Current Finance review required')
  return {'lineage_id':w.pk,'source':w.payload,'check_id':x.pk,'review_id':r.pk,'incumbent':x.payload,'verification_mode':'supplied_read_only','native_authenticity_verified':False,'posting_performed':False}

@@ -6,6 +6,7 @@ register file is replaced by its reply; the file's text is really extracted.
 """
 import io
 import json
+from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -19,7 +20,7 @@ from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.evidence_access import restricted
 from apps.core.models import Audit, Case, Evidence
 from apps.finance import intuit_connection as oauth, ledger, month_books, month_hub, ppe, report_ledger
-from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, ScheduleWork
+from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, LedgerStationRecord, ScheduleWork
 from apps.finance.report_models import ReportLedgerReading, ReportPreparation
 from apps.identity.factory_access import finance_lead_membership
 from apps.policy import organisation_rules
@@ -330,7 +331,135 @@ class MonthBooksTests(TestCase):
         from apps.finance.month_hub import ledger_checked
         original = ReportLedgerReading.objects.get()
         self.assertTrue(ledger_checked(self.lead, self.case, PERIOD, original))
-        self.assertFalse(ledger_checked(self.lead, self.case, PERIOD, self.read()))
+        # 24 Dec 2026 (P73): a later read with the same figures leaves the month finished
+        self.assertTrue(ledger_checked(self.lead, self.case, PERIOD, self.read()))
+
+    def finished_month(self):
+        self.review_rules(self.lead)
+        work = self.month_line()
+        self.assertEqual(self.command(work, {'action': 'confirm_month'}, self.lead).status_code, 201)
+        factory.run_until_wait(work.pk)
+        check = factory_ledger.lineage(work).checks.get()
+        approved = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': self.f['e']['policy_decision'].pk,
+                                       'verdict': 'approve', 'reason': ''}, self.lead)
+        self.assertEqual(approved.status_code, 201, approved.content[:400])
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        return work
+
+    @contextmanager
+    def later(self, **ahead):
+        """The same clock, moved on, for every module the finished month is read through."""
+        at = timezone.now() + timedelta(**ahead)
+        with patch('django.utils.timezone.now', return_value=at):
+            yield
+
+    def state(self, key='ledger'):
+        row = item(self.hub(), key)
+        return row['state'], row['text'], row['action'] and row['action']['label']
+
+    def test_an_approved_month_stays_finished_when_time_passes(self):
+        """P73: the ledger rules' hour, and the day of the read, limit the approval, not the month after it."""
+        work = self.finished_month()
+        read = ReportLedgerReading.objects.get()
+        with self.later(days=45):
+            self.assertEqual(self.state()[0], 'ready')
+            self.assertTrue(month_hub.ledger_checked(self.lead, self.case, PERIOD, read))
+            panel = factory_ledger.projection(self.lead, work)
+            self.assertEqual((panel['native']['stage'], panel['readiness_changed']), ('complete', False), panel['finding'])
+            self.assertTrue(factory_ledger.verify(work, self.lead)['verified'])
+        with self.later(days=1, hours=2):   # another day, with the connection still signed in: the lines still work from the approved read
+            self.assertEqual(month_books.current(self.lead, self.case, PERIOD)[1].pk, read.pk)
+
+    def test_a_month_not_approved_in_time_still_expires(self):
+        self.review_rules(self.lead)
+        work = self.month_line()
+        self.assertEqual(self.command(work, {'action': 'confirm_month'}, self.lead).status_code, 201)
+        factory.run_until_wait(work.pk)
+        check = factory_ledger.lineage(work).checks.get()
+        with self.later(hours=3):
+            with self.assertRaisesMessage(ValidationError, 'Incumbent observation expired'):
+                ledger.current(check)
+            with self.assertRaisesMessage(ValidationError, 'Incumbent observation expired'):
+                factory_ledger.verify(work, self.lead)
+        read = ReportLedgerReading.objects.get()
+        self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, read))
+        with self.later(days=1):
+            self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
+
+    def test_a_new_rule_or_a_change_of_staff_does_not_reopen_an_approved_month(self):
+        work = self.finished_month()
+        self.ledger_rules()   # the same rules saved again: a new version
+        self.assertEqual(self.state()[0], 'ready')
+        self.review_rules(self.member)   # another reviewer from now on
+        self.assertEqual(self.state()[0], 'ready')
+        self.assertTrue(factory_ledger.verify(work, self.lead)['verified'])
+
+    def test_a_later_read_reopens_the_month_only_when_the_figures_differ(self):
+        self.finished_month()
+        first = ReportLedgerReading.objects.get()
+        # a rename, a new account with nothing in the month, 0.00 for one that was left out, and more journal entries: the same money
+        same = books(changed=True)
+        same['accounts'][0]['name'] = 'Sales, renamed'
+        same['accounts'][4]['closing'] = '0.00'
+        same['accounts'].append(account('6', 'new', 'Expense', None))
+        second = self.read(same)
+        self.assertEqual(self.state()[0], 'ready')
+        self.assertTrue(month_hub.ledger_checked(self.lead, self.case, PERIOD, second))
+        # a partial read proves nothing: the month stays finished, and the partial read itself is not covered
+        partial = books(complete=False)
+        partial['accounts'][0]['closing'] = '-900.00'
+        third = self.read(partial)
+        self.assertEqual(self.state()[0], 'ready')
+        self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, third))
+        # one amount moves
+        moved = books()
+        moved['accounts'][0]['closing'], moved['accounts'][1]['closing'] = '-1100.00', '300.00'
+        fourth = self.read(moved)
+        self.assertEqual(self.state(), ('attention', 'QuickBooks’ figures for October 2026 changed after this was approved. Check the new figures.',
+                                        'Check the new figures'))
+        for read in (first, fourth):
+            self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, read))
+        # and back again: the approved figures stand
+        self.read()
+        self.assertEqual(self.state()[0], 'ready')
+
+    def test_a_changed_month_is_checked_again_on_the_same_line_and_keeps_its_history(self):
+        work = self.finished_month()
+        before = factory_ledger.lineage(work)
+        page = self.client.get(f'/api/v1/work/{work.pk}/ledger-stations').json()
+        accept = {'action': 'accept', 'expected_revision': page['expected_revision'], 'case_revision': page['case_revision']}
+        self.assertEqual(self.client.post(f'/api/v1/work/{work.pk}/ledger-stations', accept, content_type='application/json').status_code, 201)
+        with self.assertRaisesMessage(ValidationError, 'have not changed'):
+            work.refresh_from_db()
+            self.case.refresh_from_db()
+            factory_ledger.correct(self.lead, work.pk, work.revision, self.case.revision, before.evidence_id, before.pk, 'Again', reopened=True)
+        moved = books()
+        moved['accounts'][0]['closing'], moved['accounts'][1]['closing'] = '-1100.00', '300.00'
+        self.read(moved)
+        started = self.post('ledger/start')
+        self.assertIn(started.status_code, (200, 201), started.content[:400])
+        work.refresh_from_db()
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        again = factory_ledger.lineage(work)
+        self.assertEqual((again.predecessor_id, again.checks.count()), (before.pk, 0))
+        self.assertEqual(before.checks.get().decisions.get().verdict, 'approve')
+        self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, ReportLedgerReading.objects.latest('pk')))
+        self.assertEqual(self.command(work, {'action': 'confirm_month'}, self.lead).status_code, 201)
+        factory.run_until_wait(work.pk)
+        check = again.checks.get()
+        review = {'action': 'review', 'check_id': check.pk, 'evidence_id': self.f['e']['policy_decision'].pk, 'verdict': 'approve', 'reason': ''}
+        self.assertEqual(self.command(work, review, self.lead).status_code, 201)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        self.assertEqual(self.state()[0], 'ready')
+        # the later stations start over from the new reading; the trial balance accepted before stays as history only
+        trial = self.client.get(f'/api/v1/work/{work.pk}/ledger-stations').json()['trial']
+        self.assertEqual((trial['totals']['debit']['chidi'], trial['accepted']), ('1100.00', None))
+        self.assertEqual(LedgerStationRecord.objects.filter(work=work, station='trial_accept').count(), 1)
 
     def test_a_finance_member_who_confirmed_the_month_still_cannot_review_it(self):
         """Only the Finance Lead may review her own work: anyone else who confirmed, even when named as a reviewer, is held by

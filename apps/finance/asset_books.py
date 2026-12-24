@@ -72,14 +72,12 @@ def lead(actor, case):
 
 
 def usable_read(actor, case, period):
-    """(connection settings, the month's stored company read) when it is complete; else (settings or None, None)."""
-    found = report_ledger.inspect_current(actor, case, period, 'accounts')
-    if not found:
+    """(connection settings, the month's stored company read) when it is current and complete; else (None, None).
+    Current means what every other line means by it: `month_books.current`."""
+    found = month_books.current(actor, case, period)
+    if not found or not found[1].payload.get('complete'):
         return None, None
-    cfg, tag, read = found
-    if not read or not report_ledger.usable(read, tag) or not read.payload.get('complete') or read.payload.get('lane') != 'company':
-        return cfg, None
-    return cfg, read
+    return found
 
 
 # --- the account list -----------------------------------------------------------------------------------------------------------------------
