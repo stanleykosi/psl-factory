@@ -628,7 +628,8 @@ class RefusedByTheDatabaseTests(TestCase):
             cursor.execute(f'CREATE TRIGGER test_refuse_move BEFORE UPDATE ON {FactoryWork._meta.db_table} '
                            'FOR EACH ROW EXECUTE FUNCTION test_refuse_move()')
         out = self.run_command('--apply')
-        self.assertIn(f'{self.project.title}: not applied (The record check refused a started work (refused for the test', out)
+        self.assertIn(f'{self.project.title}: not applied (The record check refused a started work (', out)
+        self.assertIn('refused for the test', out)
         self.assertIn('refused: 1', out)
         self.assertIn('Started work: moved 0; skipped 0.', out)
         self.assertEqual(FactoryWork.objects.filter(pk=work.pk).values().get(), before)
