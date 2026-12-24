@@ -632,7 +632,7 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     expect(await body(1)).toMatchObject({ case_revision: 41, expected_revision: 6, payload: { changes: [] } });
   });
 
-  it.each(['scenario_id', 'version_id'] as const)('resets a draft on a changed %s even if the amounts match', async (field) => {
+  it.each(['scenario_id', 'version_id'] as const)('keeps the conflict alert but resets the draft on a changed %s even if the amounts match', async (field) => {
     const forecast = { scenario_id: 1, version_id: 2, review_roles: [], audience: 'internal', result: null, disclosure: null, jobs: [] };
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
@@ -643,6 +643,7 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await waitFor(() => expect(screen.queryByDisplayValue('Old draft')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toContain('This changed while you were working. Showing the latest version. Changed');
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect((await body(1)).payload).toEqual({ changes: [] });

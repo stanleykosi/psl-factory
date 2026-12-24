@@ -48,14 +48,21 @@ const displayMoney = (currency?: string) => (amount: string | null | undefined) 
 
 export function ForecastStations(props: LineActionsProps<Readback>) {
   const { forecast, st } = props.readback;
+  const send = useWorkCommand({ item: props.ctx, reload: props.reload, onAccessLost: props.onAccessLost });
+  useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
+  const notice = send.notice?.kind === 'error' ? send.notice : null;
+  const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
   // Bind every draft to the forecast it was edited against, independently of case activity.
   const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.run_id, forecast?.version_id,
     st.inputs, st.inputs_saved, st.opening_saved]);
-  return <ForecastEditor key={source} {...props} />;
+  return (
+    <ReceiptProblem.Provider value={problem}>
+      <ForecastEditor key={source} {...props} send={send} />
+    </ReceiptProblem.Provider>
+  );
 }
 
-function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
-  const send = useWorkCommand({ item: ctx, reload, onAccessLost });
+function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<Readback> & { send: ReturnType<typeof useWorkCommand> }) {
   const viewed = useViewedStation();
   const phone = useIsPhone();
   const st = r.st;
@@ -73,9 +80,6 @@ function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: Li
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);
   const evidence = useForecastEvidence(ctx.workId, !!f && ((f.review_roles.length > 0 && f.audience !== 'group') || showsActuals(f)), r);
-  useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
-  const notice = send.notice?.kind === 'error' ? send.notice : null;
-  const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
   const ids = [SAVE_INPUTS, SAVE_OPENING, RELEASE, ROLL, ...Object.values(FC)];
   const act = (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void): PrimaryAction | undefined => {
     const c = byId(id);
@@ -166,8 +170,7 @@ function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: Li
   );
 
   return (
-    <ReceiptProblem.Provider value={problem}>
-      <div className="wr-actions fls">
+    <div className="wr-actions fls">
         {station === 'inputs' && (
           <StationLayout
             id="station-inputs"
@@ -463,8 +466,7 @@ function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: Li
           />
         )}
         {records.drawer}
-      </div>
-    </ReceiptProblem.Provider>
+    </div>
   );
 }
 
