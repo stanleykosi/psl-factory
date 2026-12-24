@@ -13,6 +13,7 @@ from .report_calculations import money
 COMPANY_ONLY = {'tax', 'revaluation', 'other_income', 'exchange_gain'}
 CREDIT = {'other_income', 'exchange_gain', 'revaluation'}
 PAY_GROUP = 'payroll'
+SHARED = '@shared'
 UNASSIGNED = '@unassigned'
 SOURCES = {'accounts':('costs','position'), 'units':('costs',), 'receivables':('control',), 'forecast':('banks',)}
 CODES = set(inputs.COSTS) | {PAY_GROUP}
