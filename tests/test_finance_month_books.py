@@ -775,7 +775,7 @@ class MonthBooksTests(TestCase):
         self.assertTrue(all(a[k] is None for a in assets.values() for k in ('life', 'residual', 'fraction')))
         self.assertEqual(register.payload['completeness'], 'partial')
         shown = item(self.hub(period=LATER), 'ppe')
-        self.assertEqual(shown['action']['kind'], 'start')
+        self.assertEqual((shown['needs'], shown['register']['source']), (None, added.json()['source']))
         self.assertEqual(shown['reading']['read'], 2)
         self.assertEqual(shown['reading']['unread'], [{'row': 3, 'text': lines[3], 'reason': 'The cost is not clear.'}])
         # Finance confirms Chidi's draft at the Register station; a second person reviews it

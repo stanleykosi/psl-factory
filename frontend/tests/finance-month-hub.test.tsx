@@ -487,3 +487,20 @@ it('offers to read a month that has not been read', async () => {
   expect(new URL(fetcher.mock.calls[0][0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/coordinate/accounts');
   await screen.findAllByText('Chidi is reading the books.');
 });
+
+it('offers the asset register under the schedule card as optional, and only adds it: checking it is its own press', async () => {
+  const fetcher = vi.fn(async (r: Request) => new URL(r.url).pathname.endsWith('/source') ? reply({ source: 'r7' }, 201) : reply({ work_id: 9, url: '/work/9', created: true }));
+  vi.stubGlobal('fetch', fetcher);
+  const value = hub();
+  value.inputs[1] = item({ key: 'ppe', title: 'Fixed asset schedule', state: 'ready_to_start', state_label: 'Ready to start', tone: 'info',
+    action: { kind: 'open', label: 'Prepare the schedule', url: '/finance/reports/assets?case=c&period=2026-11', enabled: true, why: null, report: null },
+    register: { accept: ['.xlsx'], added: null, source: null } });
+  render(<MonthHub {...props(value)} />);
+  const card = screen.getByRole('article', { name: 'Fixed asset schedule' });
+  expect(within(card).getByRole('link', { name: 'Prepare the schedule' }).getAttribute('href')).toBe('/finance/reports/assets?case=c&period=2026-11');
+  expect(within(card).queryByText(/Missing/)).toBeNull();
+  fireEvent.click(within(card).getByRole('button', { name: 'Add an asset register (optional)' }));
+  fireEvent.change(card.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['a'], 'register.xlsx')] } });
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(nav.push).not.toHaveBeenCalled();
+});
