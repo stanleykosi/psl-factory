@@ -408,7 +408,10 @@ def claim(work_id, *, progress=None):
         from .factory_progress import owns_request
         if work.cancel_requested or not owns_request(progress, work.pk):
             return None
-    access(work.execution_actor,work.case,'factory.execute',work.definition);config,value=profile(work)
+    access(work.execution_actor,work.case,'factory.execute',work.definition)
+    from .record_age import catch_up
+    catch_up(work)    # reopened finished work follows the longer record age (24 Dec 2026)
+    config,value=profile(work)
     if work.policy_id is None:
         work.policy=config;work.budget_limit=value['max_tokens']
     work.fence+=1;work.lease_until=timezone.now()+timedelta(seconds=value['lease_seconds']);work.save()

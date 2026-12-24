@@ -138,7 +138,7 @@ def plan(rule_set, case):
             for work, reason in _assessed(rule_set, case, lock=False)]
 
 
-def _move(applier, work, config):
+def _move(applier, work, config, *, wake=True):
     previous, before = work.policy_id, work.status
     work.policy = config
     for task in HumanTask.objects.select_for_update().filter(
@@ -154,9 +154,30 @@ def _move(applier, work, config):
     work.save(update_fields=['policy', 'status', 'finding', 'revision', 'updated_at'])
     event(applier, work.case, 'factory.record_age_raised', work=work.pk, previous=previous, current=config.pk,
           reason=REASON, status_before=before, status=work.status)
-    from .factory_progress import wake_waiting
+    if wake:
+        from .factory_progress import wake_waiting
 
-    wake_waiting(work.pk)
+        wake_waiting(work.pk)
+
+
+def catch_up(work):
+    """Finished work reopened after the raise (a month checked again, a correction) is still bound to the old setting.
+
+    It was left alone while it was finished; it follows as it is claimed, on the command's own conditions: only the record
+    age differs, both settings are the organisation's, and nothing about it (something sent, reviewed or unconfirmed)
+    keeps it where it is. The caller holds the work and has checked no one else is running it.
+    """
+    if work.policy_id is None:
+        return
+    component = definition(work.definition)['component']
+    config = _current(component, work.case)
+    if (config is None or config.pk == work.policy_id or _age(config) < TARGET
+            or not execution_settings.organisation_setting(work.policy)
+            or not execution_settings.organisation_setting(config)
+            or not factory.only_record_age_raised(work.policy, reference_values(config)[0])
+            or _blocker(work)):
+        return
+    _move(work.execution_actor, work, config, wake=False)
 
 
 @transaction.atomic

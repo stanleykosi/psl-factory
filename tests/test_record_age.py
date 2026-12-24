@@ -4,24 +4,35 @@ existing organisation there, work already started included (audited, repeatable,
 Real services and PostgreSQL. The 24-hour settings are put in force first, as they are on production. Time is moved
 forward only where a line reads the age of its record; no model call is made.
 """
+import os
+import uuid
 from contextlib import contextmanager
 from datetime import timedelta
 from io import StringIO
 from unittest import mock
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from apps.core.models import Audit, Evidence
+from apps.core.models import Audit, Case, Evidence
 from apps.core.services import add_evidence
 from apps.policy import execution_settings as settings_
+from apps.policy import organisation_rules, scopes
 from apps.policy.models import Configuration
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import reference_values, resolve, transition
 from apps.workflows import factory, native_stations, record_age
 from apps.workflows.models import FactoryWork, HumanTask
+from tests import factory_rfp_helpers as rfp_helpers
 from tests import test_execution_allowance as allowance
+from tests import test_finance_month_books as books
+from tests import test_finance_schedules_finish as schedules_finish
+from tests import test_intuit_connection as grants
+from tests import test_minutes_transcript as transcript
+from tests.helpers import rev
 
 DAY, MONTH = 86400, 31 * 86400
 HANDOFF = allowance.HANDOFF
@@ -206,3 +217,383 @@ class RaiseRecordAgeTests(TestCase):
     def test_an_organisation_without_a_home_is_refused(self):
         with self.assertRaisesMessage(CommandError, 'nothing was changed'):
             self.run_command('--apply', tenant='nobody')
+
+
+def borrow(namespace, source, *names):
+    """Take another test class's helpers without also running its tests."""
+    for name in names:
+        namespace[name] = next(k.__dict__[name] for k in source.__mro__ if name in k.__dict__)
+
+
+@contextmanager
+def later(days):
+    """Every clock read is `days` on."""
+    at = timezone.now() + timedelta(days=days)
+    with mock.patch('django.utils.timezone.now', return_value=at):
+        yield
+
+
+@contextmanager
+def the_fixture_is_the_organisation():
+    """The raise is for real (operational) organisations only. The Finance and RFP fixtures are built on sample projects
+    with sample providers, so here the command is pointed at the sample organisation; everything else is unchanged."""
+    current, sources, copy = (organisation_rules.current_set, organisation_rules.active_sources,
+                              organisation_rules.apply_to_existing_projects)
+
+    def setting(config):
+        return config.component in settings_.COMPONENTS and Audit.objects.filter(
+            case_id=config.case_id, action__in=(settings_.IN_FORCE, settings_.COPIED), data__configuration=config.pk).exists()
+
+    with mock.patch.object(organisation_rules, 'current_set', lambda tenant, synthetic: current(tenant, True)), \
+            mock.patch.object(organisation_rules, 'active_sources', lambda tenant, synthetic, **kw: sources(tenant, True, **kw)), \
+            mock.patch.object(organisation_rules, 'apply_to_existing_projects',
+                              lambda tenant, synthetic, *a, **kw: copy(tenant, True, *a, **kw)), \
+            mock.patch.object(settings_, 'organisation_setting', setting), \
+            mock.patch.object(record_age, '_projects', lambda rows: Case.objects.filter(
+                tenant=rows.tenant, synthetic=True, kind='project').exclude(pk=rows.home_id).order_by('pk')):
+        yield
+
+
+class Organisation:
+    """The fixture's project becomes its organisation's home, and its line setting the organisation's (as put_in_force
+    leaves a home: its own version in force, and the same values published for the organisation). Projects that are not
+    the home are covered by the real-organisation cases."""
+
+    def as_the_organisations(self, actor, case, component):
+        if organisation_rules.current_set(case.tenant, True) is None:
+            organisation_rules.register(actor, case, actor)
+        registered = organisation_rules.current_set(case.tenant, True)
+        self.assertEqual(registered.home_id, case.pk)
+        applier = registered.applier
+        organisation_rules._grant(applier, case)
+        proof = add_evidence(applier, case.pk, 'policy_decision', 'The organisation’s line settings.', 'synthetic:test')
+        current = resolve(component, case).configuration
+        twin = draft_operator_policy(applier, case.pk, component, reference_values(current)[0], proof.pk, timezone.now())
+        transition(applier, twin.pk, 'validated')
+        source = scopes.create(applier, twin.pk, 'organization', case.tenant, [])
+        scopes.transition(applier, source.pk, 'validated')
+        scopes.transition(applier, source.pk, 'active')
+        Audit.objects.create(case=case, actor=applier, action=settings_.IN_FORCE,
+                             data={'configuration': current.pk, 'component': component})
+
+    def raise_(self, *flags):
+        out = StringIO()
+        with the_fixture_is_the_organisation():
+            call_command('raise_record_age', '--tenant', self.tenant, *flags, stdout=out)
+        return out.getvalue()
+
+    def age(self, component, case):
+        return reference_values(resolve(component, case).configuration)[0]['max_age_seconds']
+
+    @staticmethod
+    def row(work):
+        return FactoryWork.objects.filter(pk=work.pk).values().get()
+
+    def assert_stays(self, work, component, why):
+        """Skipped with its reason; the work is untouched and the project keeps that line's old setting."""
+        before = self.row(work)
+        out = self.raise_('--apply')
+        self.assertIn(f'Skipped work {work.pk} ', out)
+        self.assertIn(why, out)
+        self.assertEqual(self.row(work), before)
+        self.assertEqual(self.age(component, work.case), DAY)
+        self.assertEqual(resolve(component, work.case).configuration.pk, work.policy_id)
+        self.assertFalse(Audit.objects.filter(action='factory.record_age_raised', data__work=work.pk).exists())
+
+
+SCHEDULES = 'OPS.factory_schedules_execution'
+LEDGER = 'OPS.factory_ledger_execution'
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class SchedulesFollowTests(Organisation, TestCase):
+    """Like production work 51: started from the QuickBooks read, its station records written, stopped on a 2 day old source."""
+    borrow(locals(), schedules_finish.SchedulesFinishTests, 'base', 'setup', 'read', 'url', 'hub', 'post', 'page', 'save', 'draft',
+           'map_rows', 'set_maps', 'api', 'read_later', 'review_rules', 'setUp', 'unset_controls', 'prepared', 'confirm', 'quiet_books',
+           'parent', 'offered', 'press', 'recorded', 'set_check', 'set_all_maps', 'started', 'draw', 'year_to_date_books')
+
+    def test_it_follows_the_raise_and_runs_its_next_step(self):
+        from apps.workflows import factory_schedules
+        from apps.workflows.models import FactoryActivity, FactoryAttempt
+
+        work, api = self.started(self.quiet_books())
+        self.tenant = self.case.tenant
+        self.as_the_organisations(self.f['actor'], self.case, SCHEDULES)
+        self.assertEqual(self.age(SCHEDULES, self.case), DAY)
+        factory.run_once(work.pk)                       # the first step: investigate
+        with later(2):
+            factory.run_once(work.pk)
+        work.refresh_from_db()
+        self.assertEqual((work.status, work.finding), ('blocked', 'Current configured intake evidence required'))
+        self.assertIsNone(factory_schedules.schedule(work))
+        pinned, facts = work.policy_id, self.row(work)
+        records = list(FactoryAttempt.objects.filter(activity__work=work).order_by('pk').values_list('pk', flat=True))
+        self.assertTrue(records)
+
+        self.assertIn(f'Moved work {work.pk} ', self.raise_('--apply'))
+        work.refresh_from_db()
+        self.assertNotEqual(work.policy_id, pinned)
+        self.assertEqual((work.status, self.age(SCHEDULES, self.case)), ('ready', MONTH))
+        for kept in ('actor_id', 'source_head_id', 'request', 'budget_used', 'budget_limit', 'plan_revision', 'business_key'):
+            self.assertEqual(self.row(work)[kept], facts[kept], kept)
+        self.assertEqual(list(FactoryAttempt.objects.filter(activity__work=work).order_by('pk').values_list('pk', flat=True)), records)
+
+        with later(2):                                  # still 2 days on: the same source now serves
+            factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertNotIn('policy_changed', work.finding)
+        self.assertIsNotNone(factory_schedules.schedule(work), work.finding)     # its next step: the schedule is prepared
+        self.assertGreater(work.budget_used, facts['budget_used'])
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class VerifiedMonthTests(Organisation, TestCase):
+    """A month the Finance Lead approved stays finished through the raise (#481), and can still be checked again."""
+    borrow(locals(), books.MonthBooksTests, 'setUp', 'read', 'ledger_rules', 'url', 'hub', 'post', 'chidi', 'month_line',
+           'review_rules', 'confirmer', 'detail', 'command', 'finished_month', 'state', 'later')
+
+    def approved(self):
+        work = self.finished_month()
+        self.tenant = self.case.tenant
+        self.as_the_organisations(self.f['actor'], self.case, LEDGER)
+        return work
+
+    def test_the_approved_month_is_untouched_and_still_reads_as_finished(self):
+        from apps.finance.month_hub import ledger_checked
+        from apps.finance.report_models import ReportLedgerReading
+        from apps.workflows import factory_ledger
+
+        work = self.approved()
+        before = self.row(work)
+        out = self.raise_('--apply')
+        self.assertIn(f'Skipped work {work.pk} ', out)
+        self.assertIn('it is finished', out)
+        self.assertEqual(self.row(work), before)
+        self.assertEqual(self.age(LEDGER, self.case), MONTH)
+        work = FactoryWork.objects.select_related('case', 'actor', 'policy', 'source_head').get(pk=work.pk)
+        self.assertEqual(self.state()[0], 'ready')
+        self.assertTrue(ledger_checked(self.lead, self.case, books.PERIOD, ReportLedgerReading.objects.get()))
+        panel = factory_ledger.projection(self.lead, work)
+        self.assertEqual((panel['native']['stage'], panel['readiness_changed']), ('complete', False), panel['finding'])
+
+    def test_checking_it_again_after_the_raise_runs_under_the_new_setting(self):
+        work = self.approved()
+        pinned = work.policy_id
+        self.raise_('--apply')
+        changed = books.books(changed=True)
+        changed['accounts'][0]['closing'] = '-1200.00'
+        self.read(changed)
+        self.assertEqual(self.state()[2], 'Check the new figures')
+        with the_fixture_is_the_organisation():
+            self.assertEqual(self.post('ledger/start').status_code, 200)
+            factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertNotIn('policy_changed', work.finding)
+        self.assertNotEqual(work.status, 'blocked', work.finding)
+        self.assertNotEqual(work.policy_id, pinned)
+        self.assertEqual(work.policy_id, resolve(LEDGER, self.case).configuration.pk)
+        self.assertTrue(Audit.objects.filter(action='factory.record_age_raised', data__work=work.pk).exists())
+
+
+class InvoiceStaysTests(Organisation, TestCase):
+    """An accepted milestone proof, then Finance's review, then the issued invoice: each keeps the invoice on its setting."""
+
+    def test_proof_review_and_issue_each_keep_the_work_and_the_setting(self):
+        from apps.finance.models import InvoiceIssue, InvoiceReview
+        from tests import test_invoice_milestone_proof as proof
+
+        kept = {}
+        real = proof.factory_progress.run_once
+        case = self
+
+        def watch(*args, **kwargs):
+            done = real(*args, **kwargs)
+            if not kept:
+                from apps.workflows.models import InvoiceMilestoneProof
+                row = InvoiceMilestoneProof.objects.order_by('-pk').first()
+                task = row and HumanTask.objects.filter(kind='factory_review', status='open', context__work=row.work_id).first()
+                if task:                                  # the proof is accepted and the invoice waits for Finance
+                    work = FactoryWork.objects.select_related('case', 'actor').get(pk=row.work_id)
+                    FactoryWork.objects.filter(pk=work.pk).update(lease_until=None)
+                    work.refresh_from_db()
+                    case.tenant = work.case.tenant
+                    case.as_the_organisations(work.actor, work.case, 'OPS.factory_execution')
+                    case.assertFalse(InvoiceReview.objects.exists())
+                    case.assert_stays(work, 'OPS.factory_execution', 'milestone proof was accepted')
+                    kept['work'] = work.pk
+            return done
+
+        with mock.patch.object(proof.factory_progress, 'run_once', watch):
+            proof.InvoiceMilestoneProofTests.test_private_pdf_and_successor_unlock_only_exact_draft_and_finance_review(self)
+        work = FactoryWork.objects.select_related('case', 'actor').get(pk=kept['work'])
+
+        self.assertEqual(InvoiceReview.objects.filter(invoice=work.invoice).count(), 1)
+        self.assert_stays(work, 'OPS.factory_execution', 'Finance has already reviewed its invoice')
+
+        for _ in range(20):
+            factory.run_once(work.pk)
+            if InvoiceIssue.objects.filter(invoice=work.invoice).exists():
+                break
+        FactoryWork.objects.filter(pk=work.pk).update(lease_until=None)
+        work.refresh_from_db()
+        self.assertTrue(InvoiceIssue.objects.filter(invoice=work.invoice).exists(), work.finding)
+        self.assertNotIn(work.status, record_age.OVER, work.finding)
+        self.assert_stays(work, 'OPS.factory_execution', 'already sent or recorded something')
+
+
+class RfpSentStaysTests(Organisation, TestCase):
+    def test_a_sent_bid_keeps_the_work_and_the_setting(self):
+        from apps.documents.models import PublicationReceipt
+
+        data = rfp_helpers.configured()
+        actor, case = data['actor'], data['case']
+        value = dict(data['value'], max_age_seconds=DAY)
+        config = draft_operator_policy(actor, case.pk, 'OPS.factory_rfp_execution', value, data['evidence']['policy_decision'].pk,
+                                       timezone.now())
+        transition(actor, config.pk, 'validated')
+        transition(actor, config.pk, 'active')
+        data['value'] = value
+        work = rfp_helpers.start(data)
+        rfp_helpers.reviewed_document(data, work)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertTrue(PublicationReceipt.objects.filter(publication__factory_work=work).exists(), work.finding)
+        self.assertNotIn(work.status, record_age.OVER, work.finding)
+        self.tenant = case.tenant
+        self.as_the_organisations(actor, case, 'OPS.factory_rfp_execution')
+        self.assert_stays(work, 'OPS.factory_rfp_execution', 'already sent or recorded something')
+
+
+class ClientMinutesTests(TestCase):
+    """The real organisation path, like production work 12: the PM uploads the transcript, Tola reads it (mocked), the PM
+    confirms, and two days later the line says the notes are too old."""
+    borrow(locals(), RaiseRecordAgeTests, 'setUp_organisation', 'url', 'read', 'send', 'draft', 'review', 'in_force_rules', 'fresh',
+           'screen', 'post', 'command', 'value', 'lines', 'old_settings', 'run_command', 'kept_facts')
+    set_up_organisation = allowance.RaiseExecutionAllowanceTests.__dict__['setUp']
+    MINUTES = 'OPS.factory_minutes_execution'
+
+    def setUp(self):
+        self.set_up_organisation()
+        self.old_settings()
+        out = StringIO()
+        call_command('apply_minutes_reading', '--tenant', 'acme', '--apply', stdout=out)
+        self.assertEqual(self.value(self.MINUTES, self.project)['max_age_seconds'], DAY)
+        self.actor = self.camala
+        self.client.force_login(self.camala)
+
+    def api(self, suffix=''):
+        return f'/api/v1/work/{self.work.pk}/minutes{suffix}'
+
+    def minutes_read(self):
+        return self.client.get(self.api()).json()
+
+    def minutes_post(self, suffix, body):
+        read = self.minutes_read()
+        response = self.client.post(self.api(suffix), {'expected_revision': read['expected_revision'],
+                                                       'case_revision': read['case_revision'], **body}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def advance(self):
+        factory.run_until_wait(self.work.pk)
+        self.work.refresh_from_db()
+
+    def confirmed(self):
+        from apps.pmo import minutes_template
+
+        template = minutes_template.ensure(self.project)
+        reading = transcript.TranscriptMinutesTests.reading(self)
+        with mock.patch.dict(os.environ, {'OPENROUTER_MODEL': 'test/model'}), mock.patch('adapters.case_uploads.put'), \
+                mock.patch('adapters.openrouter.completion', return_value=(reading, 'gen-1', 'test/model')):
+            response = self.client.post(f'/api/v1/projects/{self.project.pk}/minutes/intake', {
+                'idempotency_key': 'age-1', 'case_revision': rev(self.project), 'audience': 'client', 'template_id': template.pk,
+                'background': 'false',
+                'notes_file': SimpleUploadedFile('kickoff.pdf', transcript.TRANSCRIPT.read_bytes(), 'application/pdf')})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.work = FactoryWork.objects.get(key='age-1')
+            self.advance()
+        read = self.minutes_read()
+        self.minutes_post('/confirmation', {'minutes': {
+            'kind': 'status', 'occurred_at': (timezone.now() - timedelta(hours=1)).isoformat(), 'purpose': 'Kick-off',
+            'summary': 'The plan was agreed.', 'participant_ids': [self.camala.pk], 'existing_action_ids': [], 'actions': [],
+            'decisions': [{'text': 'Start from the signed scope.', 'evidence_id': read['notes_evidence_id'], 'change_evidence_id': None}],
+        }, 'extraction_id': read['extraction_id']})
+
+    def test_it_follows_the_raise_and_the_minutes_are_drafted(self):
+        from apps.workflows import factory_minutes
+
+        self.confirmed()
+        with later(2):
+            self.advance()
+            self.assertTrue(self.minutes_read()['notes']['too_old'])
+        self.assertIsNone(factory_minutes.document(self.work))
+        pinned, facts = self.work.policy_id, self.kept_facts(self.work)
+        evidence = list(Evidence.objects.filter(case=self.project).exclude(kind='policy_decision').order_by('pk')
+                        .values_list('pk', 'sha256'))
+
+        self.assertIn(f'Moved work {self.work.pk} ', self.run_command('--apply'))
+        self.work.refresh_from_db()
+        self.assertNotEqual(self.work.policy_id, pinned)
+        self.assertEqual(self.kept_facts(self.work), facts)
+        self.assertEqual(list(Evidence.objects.filter(case=self.project).exclude(kind='policy_decision').order_by('pk')
+                              .values_list('pk', 'sha256')), evidence)
+
+        with later(2):
+            self.advance()
+            read = self.minutes_read()
+        self.assertNotIn('policy_changed', self.work.finding)
+        self.assertFalse(read['notes']['too_old'])
+        self.assertIsNotNone(factory_minutes.document(self.work), self.work.finding)      # its next step: the draft
+        self.assertGreater(self.work.budget_used, facts['budget_used'])
+
+    def test_minutes_the_pm_recorded_as_sent_are_not_asked_to_be_sent_again(self):
+        from apps.pmo.models import MinutesSentRecord
+
+        self.confirmed()
+        self.advance()
+        version = self.minutes_read()['document']['version_id']
+        self.minutes_post('/review-request', {'version_id': version})
+        self.advance()
+        read = self.minutes_read()
+        self.minutes_post_review(read, version)
+        self.advance()
+        self.minutes_post('/sent', {'sent_to': 'Client lead', 'how': 'email', 'sent_on': timezone.localdate().isoformat(),
+                                    'operation_key': str(uuid.uuid4())})
+        self.work.refresh_from_db()
+        self.assertNotIn(self.work.status, record_age.OVER, self.work.finding)     # recorded, not yet verified
+        self.run_command('--apply')
+        self.advance()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        self.assertEqual(MinutesSentRecord.objects.count(), 1)
+        self.assertEqual(self.minutes_read()['document']['version_id'], version)
+
+    def minutes_post_review(self, read, version):
+        response = self.client.post(f'/api/v1/work/{self.work.pk}/reviews', {
+            'kind': 'document', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+            'version_id': version, 'verdict': 'approve', 'note': 'Reviewed.'}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+
+
+class RefusedByTheDatabaseTests(TestCase):
+    borrow(locals(), RaiseRecordAgeTests, 'setUp_organisation', 'url', 'read', 'send', 'draft', 'review', 'in_force_rules', 'setUp',
+           'fresh', 'screen', 'post', 'command', 'value', 'enrol', 'lines', 'old_settings', 'run_command', 'started')
+
+    def test_one_refusal_undoes_that_project_and_leaves_the_others_raised(self):
+        self.old_settings()
+        work = self.started()
+        before = FactoryWork.objects.filter(pk=work.pk).values().get()
+        with connection.cursor() as cursor:       # a real database refusal for this project's work; the test rolls it back
+            cursor.execute(
+                'CREATE FUNCTION test_refuse_move() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN '
+                f"IF NEW.case_id = {work.case_id} AND NEW.policy_id <> OLD.policy_id THEN RAISE EXCEPTION 'refused for the test'; "
+                'END IF; RETURN NEW; END $$')
+            cursor.execute(f'CREATE TRIGGER test_refuse_move BEFORE UPDATE ON {FactoryWork._meta.db_table} '
+                           'FOR EACH ROW EXECUTE FUNCTION test_refuse_move()')
+        out = self.run_command('--apply')
+        self.assertIn(f'{self.project.title}: not applied (The record check refused a started work (refused for the test', out)
+        self.assertIn('refused: 1', out)
+        self.assertIn('Started work: moved 0; skipped 0.', out)
+        self.assertEqual(FactoryWork.objects.filter(pk=work.pk).values().get(), before)
+        for name in self.lines():
+            self.assertEqual(self.value(name, self.project)['max_age_seconds'], DAY, name)
+            for case in (self.home, self.earlier):
+                self.assertEqual(self.value(name, case)['max_age_seconds'], MONTH, (case.title, name))
