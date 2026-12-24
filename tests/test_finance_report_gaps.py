@@ -509,6 +509,71 @@ class UnitsFromBooks(GapCase):
         self.assertEqual(self.amount(revised, 'unsplit_cost'), 50)
         self.assertIn('assignment', [i['key'] for i in revised['not_in']])
 
+    def manual_rent(self):
+        self.rules['D06.account_bu_maps'] = [r for r in maps_rule() if r['account'] != '502']
+        self.detailed_books()
+        pending = self.client.get(self.url('units', PERIOD)).json()
+        rows = pending['books']['rows']
+        selection = [dict(ref=r['ref'], code=r['code'], unit='@shared-costs' if r['number']=='502' else r['unit'])
+                     for r in rows if r['source']=='costs']
+        path = self.url('units', PERIOD).replace('/generate/', '/ledger/')
+        return self.post(path, source='costs', pin=pending['books']['pin'], prior='0', selection=selection,
+                         confirmed=True, note='Checked the statement')
+
+    def test_excluded_account_cannot_be_manually_assigned_to_the_pool(self):
+        rule, = shared_split()
+        rule['excluded_accounts'] = ['502']
+        self.rules['D07.allocation_pool_rules'] = [rule]
+        response = self.manual_rent()
+        self.assertEqual(response.status_code, 422, response.content[:300])
+        self.assertIn(b'This pool excludes the account', response.content)
+        self.assertFalse(ReportInput.objects.filter(source='costs').exists())
+
+    def test_new_account_exclusion_withholds_manual_pool_on_refresh(self):
+        rule, = shared_split()
+        self.rules['D07.allocation_pool_rules'] = [rule]
+        self.assertEqual(self.manual_rent().status_code, 201)
+        first = self.draft('units')
+        self.assertEqual(self.amount(first, 'E11'), 20)
+        self.assertFalse(first['hold'])
+        rule['excluded_accounts'] = ['502']
+        self.assertTrue(reports.read(self.lead, reports.source(self.lead, self.case.pk, first['id']))['stale'])
+        row = self.draft('units')
+        self.assertEqual(self.amount(row, 'unsplit_cost'), 50)
+        self.assertEqual(self.amount(row, 'E11'), 0)
+        self.assertIn('assignment', [i['key'] for i in row['not_in']])
+        self.assertTrue(row['hold'])
+        self.assertNotIn('approved', self.act(row, 'submitted').json()['allowed'])
+
+    def test_revenue_pool_cannot_split_rent_even_with_uploaded_weights(self):
+        rule, = shared_split()
+        self.rules['D07.allocation_pool_rules'] = [rule]
+        self.assertEqual(self.manual_rent().status_code, 201)
+        self.supply('split', '2026-01-01,W,@shared-costs,BaaS,1')
+        first = self.draft('units')
+        self.assertEqual(self.amount(first, 'E11'), 50)
+        rule['metric'] = 'revenue'
+        self.assertTrue(reports.read(self.lead, reports.source(self.lead, self.case.pk, first['id']))['stale'])
+        row = self.draft('units')
+        self.assertEqual(self.amount(row, 'unsplit_cost'), 50)
+        self.assertTrue(row['hold'])
+        self.assertNotIn('approved', self.act(row, 'submitted').json()['allowed'])
+
+    def test_uploaded_costs_cannot_bypass_the_pool_policy(self):
+        rule, = shared_split()
+        self.rules['D07.allocation_pool_rules'] = [rule]
+        self.detailed_books()
+        self.supply('costs', fixtures.with_zero_inventory('costs', '2026-01-01,Rent,502,rent,@shared-costs,50'))
+        self.supply('split', '2026-01-01,W,@shared-costs,BaaS,1')
+        for metric, exclusions in [('opex', ['502']), ('revenue', [])]:
+            with self.subTest(metric=metric):
+                rule.update(metric=metric, excluded_accounts=exclusions)
+                row = self.draft('units')
+                self.assertEqual(self.amount(row, 'unsplit_cost'), 50)
+                self.assertEqual(self.amount(row, 'E11'), 0)
+                self.assertIn('assignment', [i['key'] for i in row['not_in']])
+                self.assertTrue(row['hold'])
+
     def test_shared_does_not_borrow_shared_costs_weights(self):
         self.rules['D07.allocation_pool_rules'] = shared_split()
         next(r for r in self.rules['D06.account_bu_maps'] if r['account'] == '502')['pool'] = 'shared'
