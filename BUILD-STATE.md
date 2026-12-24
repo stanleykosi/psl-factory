@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 24 December 2026 - Finance verification round 4
+
+Unit reports enforce pool account exclusions and posting metrics on manual choices, refreshed ledger rows and uploaded costs. Forecast conflicts remain visible after a source change clears old edits. Finance pool keys reserve `unassigned`. See BUILD-TESTS.md for verification.
+
 ## 24 December 2026 - Eight Finance verification fixes
 
 On `fix/codex-final-8-zero-issues`, verified schedules can adopt a confirmed successor, and MonthHub checks current evidence. Unit reports enforce exact pools and exclusions, preserve manual choices outside policy and accept the full policy key length. Sales and payroll detail independently retire fallback rows. Month comparisons include qualifications. Forecast edits follow their source version. See BUILD-TESTS.md for local evidence.

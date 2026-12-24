@@ -1,3 +1,7 @@
+## 24 December 2026 - Finance verification round 4
+
+The three follow-ups to `b39433790` are on `fix/codex-final-3-clean`. Run locked frontend checks and full CI before release. Local evidence and dependency differences are in BUILD-TESTS.md.
+
 ## 24 December 2026 - Eight Finance verification fixes
 
 The follow-up against `0f906eb2a` is on `fix/codex-final-8-zero-issues`. See BUILD-TESTS.md for the PostgreSQL and offline frontend results. Run the locked install, frontend checks including official live-schema drift, and full CI before release. No live provider or deployment was used.

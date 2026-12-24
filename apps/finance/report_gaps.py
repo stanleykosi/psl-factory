@@ -110,7 +110,30 @@ def _monthly(rows, months, key):
     return found
 
 
-def monthly_maps(case, months):
+def pool_allows(rules, unit, account, metric):
+    """A supplied split can fill a missing pool, but cannot override an effective rule."""
+    pool = unit[1:]
+    if pool not in rules:
+        return True
+    rule = rules[pool]
+    return bool(rule and rule['metric'] == metric and account not in rule['excluded_accounts'])
+
+
+def checked_unit(unit, account, code, rules):
+    if unit.startswith('@') and not pool_allows(rules, unit, account, posting_metric(code)):
+        return UNASSIGNED
+    return unit
+
+
+def posting_metric(code):
+    if code in inputs.SALES or code == 'sales_total':
+        return 'revenue'
+    if code in inputs.PAY or code == 'staff_total':
+        return 'staff_cost'
+    return 'direct_cost' if code in inputs.DIRECT else 'opex'
+
+
+def monthly_rules(case, months):
     from .month_books import MAPS
     from .books_rules import POOLS_RULE
     units = _units()
@@ -127,23 +150,21 @@ def monthly_maps(case, months):
             elif treatment == 'company':
                 unit = 'Company'
             elif treatment == 'pool':
-                pool = rule['pool']
-                policy = pools[month].get(pool)
-                if pool not in pools[month] or (policy and policy['metric'] == rule['metric']
-                                               and account not in policy['excluded_accounts']):
-                    unit = '@' + pool
+                token = '@' + rule['pool']
+                if pool_allows(pools[month], token, account, rule['metric']):
+                    unit = token
             accounts[account] = (treatment, unit, rule['report_line'])
-    return maps
+    return maps, pools
 
 
 def account_maps(case, period):
     """Account treatments in force for this company and month."""
-    return monthly_maps(case, [period])[period]
+    return monthly_rules(case, [period])[0][period]
 
 
-def year_maps(case, period):
+def year_rules(case, period):
     months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    return monthly_maps(case, months)
+    return monthly_rules(case, months)
 
 
 def split_policy(case, months):
@@ -166,7 +187,7 @@ def split_policy(case, months):
             weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
             if None not in weights and len(weights) == len(rule['weights']) and sum(weights.values()) > 0:
                 found[key] = weights
-    return found, excluded
+    return found, excluded, pools
 
 
 def setup_split(case, months):
@@ -212,11 +233,13 @@ def arrived(case, row):
 
 def split_mark(case, period):
     months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    found, excluded = split_policy(case, months)
+    found, excluded, pools = split_policy(case, months)
     weights = [[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]
-    if excluded:
-        return digest([weights, [[k, sorted(v)] for k, v in sorted(excluded.items())]])
-    return digest(weights) if weights else None
+    limits = [[month, pool, rule['metric'], rule['method'], sorted(rule['excluded_accounts'])]
+              for month, rules in sorted(pools.items()) for pool, rule in sorted(rules.items()) if rule]
+    if limits or excluded:
+        return digest([weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits])
+    return None
 
 
 # --- the one press ----------------------------------------------------------------------------------------------------------------------
@@ -234,8 +257,9 @@ def plan(actor, case, period, kind):
     batches = inputs.current(case, period)
     linked = ledger.existing_sources({k: batches.get(k) for k in (*schedules.SOURCES[kind], POSTED)})
     past = ledger.previous_choices(case, period, tag, schedules.SOURCES[kind])
-    by_month = year_maps(case, period)
+    by_month, pools = year_rules(case, period)
     maps = by_month[period]
+    # Carry the manual choice into materialisation. A pool may exclude it in only some months.
     rows = schedules.projection(read, layout, kind, past, maps=maps)
     controls = read.payload.get('controls', {}).get('checks', {})
     accept, left, used, classified = {}, {}, [], {}
@@ -247,7 +271,7 @@ def plan(actor, case, period, kind):
     for source in schedules.SOURCES[kind]:
         link = linked.get(source)
         if batches.get(source) and (not link or (link.reading_id == read.pk and
-                (source != 'costs' or schedules.assignments_current(link, by_month)))):
+                (source != 'costs' or schedules.assignments_current(link, by_month, pools=pools)))):
             if link:
                 used.append(source)
             continue   # a supplied file wins; a schedule already used from this reading stays
@@ -263,16 +287,13 @@ def plan(actor, case, period, kind):
                             'Choose it in Connected books.')
             continue
         try:
-            _, selection = schedules.materialise(read, source, decisions, layout=layout, by_month=by_month)
-            if link and link.reading_id == read.pk and link.selection == selection:
-                used.append(source)
-                continue
+            schedules.materialise(read, source, decisions, layout=layout, by_month=by_month, pools=pools)
         except ValidationError as exc:
             left[source] = exc.messages[0]
             continue
         accept[source] = decisions
         used.append(source)
-    records, totals = _posted(case, period, kind, read, layout, batches, by_month, classified['costs'], linked.get('costs'))
+    records, totals = _posted(case, period, kind, read, layout, batches, by_month, pools, classified['costs'], linked.get('costs'))
     old = linked.get(POSTED)
     post = bool(records) and not (old and old.reading_id == read.pk and batches[POSTED].records == records)
     active = generation.active_inputs(case, period, kind, gap_rules=RULES)
@@ -280,10 +301,10 @@ def plan(actor, case, period, kind):
     pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
                   {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period)])
     return dict(pin=pin, read=read, layout=layout, accept=accept, left=left, used=used, totals=totals,
-                posted=records if post else None, rows=rows, by_month=by_month)
+                posted=records if post else None, rows=rows, by_month=by_month, pools=pools)
 
 
-def _posted(case, period, kind, read, layout, batches, maps, costs, costs_link):
+def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs_link):
     """Income and staff totals for the months the detailed sales and pay files do not cover, carried apart from those files."""
     from . import ledger_layout, ledger_schedules as schedules
     from .month_books import account_key
@@ -318,7 +339,8 @@ def _posted(case, period, kind, read, layout, batches, maps, costs, costs_link):
                 code = 'other_income' if line == 'other' else 'sales_total'
             if code in ('other_income', 'exchange_gain') or treatment == 'company':
                 unit = 'Company'
-            add('sales', month, account, unit or UNASSIGNED, code, -Decimal(account['monthly'][index]))
+            unit = checked_unit(unit or UNASSIGNED, account_key(account), code, pools[month])
+            add('sales', month, account, unit, code, -Decimal(account['monthly'][index]))
     # Staff accounts are the ones the expense classification marks as payroll. Unless every expense account is classified, a total
     # could leave one out, so there is none.
     if costs_link and costs_link.reading.fingerprint == read.fingerprint:
@@ -381,7 +403,7 @@ def draft(actor, case_id, period, kind, pin):
               version=batch.version, layout=layout.pk if layout else None, records=len(batch.records))
 
     for source, decisions in found['accept'].items():
-        raw, selection = schedules.materialise(read, source, decisions, layout=layout, by_month=found['by_month'])
+        raw, selection = schedules.materialise(read, source, decisions, layout=layout, by_month=found['by_month'], pools=found['pools'])
         use(source, raw, selection)
     if found['posted']:
         use(POSTED, schedules.encode(POSTED, found['posted']), [])

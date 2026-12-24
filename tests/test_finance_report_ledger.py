@@ -42,6 +42,28 @@ def sample(lane):
 
 
 class Controls(SimpleTestCase):
+    def test_unassigned_is_reserved_for_unallocated_rows(self):
+        from apps.policy.finance_validators import validate_reference
+        rule = dict(key='rent', entity='company', from_period='2026-01', to_period='2026-12',
+                    pool='unassigned', metric='opex', method='fixed_weights',
+                    weights=[dict(bu='BaaS', weight='1')], excluded_bu_keys=[], excluded_accounts=[])
+        target = SimpleNamespace(schema_ref='schema:psl/finance-pool/v1', content=rule)
+        with self.assertRaisesMessage(ValidationError, 'unassigned'):
+            validate_reference('D07.allocation_pool_rules', target, None)
+        rule['pool'] = 'unassigned-costs'
+        validate_reference('D07.allocation_pool_rules', target, None)
+
+    def test_manual_pool_exclusion_only_withholds_the_affected_month(self):
+        rent = account('502', 'Expense', '110.00', months=['50.00', '60.00'])
+        read = SimpleNamespace(period='2026-02', payload=dict(accounts=[rent], complete=True, through='2026-02-28'))
+        choices = [dict(ref=ledger_schedules.identity(rent), code='rent', unit='@rent')]
+        maps = {'2026-01': {}, '2026-02': {}}
+        pools = {'2026-01': {}, '2026-02': {'rent': dict(metric='opex', excluded_accounts=['502'])}}
+        raw, selection = ledger_schedules.materialise(read, 'costs', choices, by_month=maps, pools=pools)
+        self.assertIn(b',rent,@rent,50.00', raw)
+        self.assertIn(b',rent,@unassigned,60.00', raw)
+        self.assertEqual(selection[0]['unit'], '@rent')
+
     def test_structural_zero_requires_complete_reviewed_inventory(self):
         data = sample('company')
         read = SimpleNamespace(payload=data,period=data['period'])
