@@ -6,7 +6,7 @@ from django.http import JsonResponse
 from django.urls import path, re_path
 from django.views.decorators.http import require_safe
 
-from . import bid_review, finance_readings, finance_reports, intuit, pmo_document_checks, support_contract
+from . import asset_books, bid_review, finance_readings, finance_reports, intuit, pmo_document_checks, support_contract
 from . import (
     accounting, accounting_work, accounts, accounts_stations, agents, archive_files, assets, assistant_drafts, authority_recovery,
     bank_payments, bid_assignments, bid_delivery, bid_pricing, bid_requirements, bid_responses, bid_submission, business_units, bu_stations, changes,
@@ -38,6 +38,10 @@ ROUTES = (
     ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/prepare', finance_reports.hub_prepare),
     ('finance/reports/<uuid:case_id>/month/<str:period>/hub/<str:key>/confirm', finance_reports.hub_confirm),
     ('finance/reports/<uuid:case_id>/month/<str:period>/invoice-register', finance_reports.register, finance_reports.link_invoices),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/assets', asset_books.page),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/assets/accounts', asset_books.confirm_accounts),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/assets/approve', asset_books.approve),
+    ('finance/reports/<uuid:case_id>/month/<str:period>/assets/export', asset_books.export),
     ('finance/reports/<uuid:case_id>/ledger-template', finance_reports.reference_layout),
     ('finance/reports/<uuid:case_id>/month/<str:period>/ledger/<str:kind>', finance_reports.confirm_books),
     ('finance/reports/<uuid:case_id>/month/<str:period>/sales-sheet/<str:kind>', finance_reports.sales_sheet),
@@ -529,7 +533,7 @@ def contract():
                               'headers': {'Location': {'schema': TEXT}}}},
     }}
     return {
-        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.163.0',
+        'openapi': '3.1.0', 'info': {'title': 'PSL Operations Factory live API', 'version': '1.164.0',
             'description': 'Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or '
                            'GET /api/v1/me. Use the typed API routes for the Next.js app.'},
         'security': [{'Session': []}], 'paths': paths,

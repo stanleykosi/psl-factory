@@ -70,8 +70,9 @@ class HubTests(TestCase):
         self.assertEqual([i['key'] for i in hub['inputs']], ['ledger', 'ppe', 'schedules', 'payroll'])
         self.assertEqual([i['key'] for i in hub['reports']], ['accounts', 'units', 'receivables', 'forecast'])
         ppe = item(hub, 'ppe')
-        self.assertEqual((ppe['state_label'], ppe['action']['kind'], ppe['action']['label']), ('Not started', 'start', 'Prepare it'))
-        self.assertIn('station 1 of 5', ppe['start']['where'])
+        # 24 Dec 2026: the schedule comes from the books; the register added for the month is offered under the card, never asked for
+        self.assertEqual((ppe['state_label'], ppe['action'], ppe['needs']), ('Not started', None, None))
+        self.assertTrue(ppe['register']['source'])
         ledger = item(hub, 'ledger')
         self.assertEqual((ledger['action']['kind'], ledger['needs']['upload']), ('where', None))   # no structured file for Finance
         self.assertIn('October 2026', ledger['needs']['title'])
@@ -236,27 +237,23 @@ class HubTests(TestCase):
         return SimpleUploadedFile(name, json.dumps(body).encode())
 
     def test_one_match_is_used_several_are_listed_and_none_asks_for_the_file(self):
-        # exactly one register matches the month: the line starts from it without asking
+        # one register was added for the month: it is offered under the card
         one = item(self.board(self.lead), 'ppe')
-        self.assertEqual(one['action']['kind'], 'start')
-        self.assertEqual(one['needs'], None)
-        # a month with no register: the panel offers the upload in place, and a file for another month is refused
+        self.assertEqual((one['needs'], bool(one['register']['source'])), (None, True))
+        # a month with no register: nothing is missing, one can be added, and a file for another month is refused
         self.client.force_login(self.lead)
         none = self.client.get(f'/api/v1/finance/reports/{self.case.pk}/month/2026-09').json()['hub']
         empty = item(none, 'ppe')
-        self.assertEqual(empty['action']['kind'], 'upload')
-        self.assertEqual(empty['needs']['upload']['label'], 'Add the fixed asset register')
-        self.assertEqual(empty['needs']['choices'], [])
+        self.assertEqual((empty['action'], empty['needs'], empty['register']['source']), (None, None, None))
         refused = self.client.post(f'/api/v1/finance/reports/{self.case.pk}/month/2026-09/hub/ppe/source', {'file': self.register_file()})
         self.assertEqual(refused.status_code, 422)
         self.assertIn('not for September 2026', refused.content.decode())
         # a second register for the month is added right there: now two match and Finance picks
         added = self.client.post(f'{self.base}/hub/ppe/source', {'file': self.register_file()})
         self.assertEqual(added.status_code, 201, added.content[:400])
+        # now two match: the newest is offered on the card, and a start that names none is still refused
         many = item(self.board(self.lead), 'ppe')
-        self.assertEqual(many['action']['kind'], 'pick')
-        self.assertEqual(len(many['needs']['choices']), 2)
-        self.assertTrue(all(c['by'] and c['title'] and c['at'] for c in many['needs']['choices']))
+        self.assertEqual(many['register']['source'], added.json()['source'])
         self.assertEqual(self.post('ppe/start').status_code, 422)
         chosen = added.json()['source']
         started = self.client.post(f'{self.base}/hub/ppe/start', {'source': chosen}, content_type='application/json')
