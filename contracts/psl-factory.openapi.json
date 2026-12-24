@@ -61526,7 +61526,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 13
+                      "maxItems": 14
                     },
                     "lowest_week": {
                       "anyOf": [
@@ -62053,45 +62053,176 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "expected_revision": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 2147483647
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "station": {
+                        "type": "string",
+                        "enum": [
+                          "inputs"
+                        ]
+                      },
+                      "payload": {
+                        "type": "object",
+                        "properties": {
+                          "changes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                },
+                                "amount": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                },
+                                "expected_on": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "format": "date"
+                                }
+                              },
+                              "required": [
+                                "key",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 100
+                          },
+                          "added": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "direction": {
+                                  "type": "string",
+                                  "enum": [
+                                    "in",
+                                    "out"
+                                  ]
+                                },
+                                "what": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                "amount": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "expected_on": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "format": "date"
+                                },
+                                "why": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                }
+                              },
+                              "required": [
+                                "direction",
+                                "what",
+                                "amount",
+                                "expected_on",
+                                "why"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50
+                          }
+                        },
+                        "required": [
+                          "changes"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "expected_revision",
+                      "case_revision",
+                      "station"
+                    ],
+                    "additionalProperties": false
                   },
-                  "case_revision": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 2147483647
-                  },
-                  "station": {
-                    "type": "string",
-                    "enum": [
-                      "register",
-                      "inputs",
-                      "opening",
-                      "release",
-                      "roll",
-                      "inventory",
-                      "requests",
-                      "reminder"
-                    ]
-                  },
-                  "note": {
-                    "type": "string",
-                    "maxLength": 2000
-                  },
-                  "payload": {
-                    "type": "object"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "expected_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "case_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "note": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "station": {
+                        "type": "string",
+                        "enum": [
+                          "register",
+                          "opening",
+                          "release",
+                          "roll",
+                          "inventory",
+                          "requests",
+                          "reminder"
+                        ]
+                      },
+                      "payload": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "expected_revision",
+                      "case_revision",
+                      "station"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "expected_revision",
-                  "case_revision",
-                  "station"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -144257,6 +144388,15 @@
                           },
                           "maxItems": 20
                         },
+                        "lead_user_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "maxItems": 20
+                        },
                         "can_set": {
                           "type": "boolean"
                         },
@@ -144312,6 +144452,7 @@
                         "title",
                         "anchor",
                         "lead",
+                        "lead_user_ids",
                         "can_set",
                         "note",
                         "rows"
@@ -145273,6 +145414,15 @@
                           },
                           "maxItems": 20
                         },
+                        "lead_user_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9223372036854775807
+                          },
+                          "maxItems": 20
+                        },
                         "can_set": {
                           "type": "boolean"
                         },
@@ -145328,6 +145478,7 @@
                         "title",
                         "anchor",
                         "lead",
+                        "lead_user_ids",
                         "can_set",
                         "note",
                         "rows"
@@ -146259,6 +146410,16 @@
                       "rule": {
                         "const": "reviewers"
                       },
+                      "expected_lead_ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
+                        },
+                        "maxItems": 20,
+                        "minItems": 1
+                      },
                       "missing": {
                         "type": "array",
                         "items": {
@@ -146272,6 +146433,7 @@
                     },
                     "required": [
                       "rule",
+                      "expected_lead_ids",
                       "missing"
                     ],
                     "additionalProperties": false

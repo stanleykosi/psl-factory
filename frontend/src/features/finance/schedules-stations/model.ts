@@ -12,14 +12,16 @@ import { recordCommand } from '../line-stations/record';
 
 type Get<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { 'application/json': infer B } } } } } ? B : never;
 type Station = Get<'/api/v1/work/{work_id}/schedules-stations'>;
-export type ScheduleReview = MappingReview & { work_revision: number; case_revision: number; source_head_id: number };
+type MappingTokens = MappingReview & { work_revision: number; case_revision: number; source_head_id: number };
+export type ScheduleReview = MappingTokens & { fingerprint?: string };
 // Track 3 adds the binding to confirm.review. Never infer a mapping from the work ID.
-export type SchedulesRead = Station & Partial<ScheduleReview> & {
-  confirm: (NonNullable<Station['confirm']> & Partial<ScheduleReview> & { review?: Partial<ScheduleReview> }) | null;
+export type SchedulesRead = Station & Partial<MappingTokens> & {
+  confirm: (NonNullable<Station['confirm']> & Partial<MappingTokens> & { review?: Partial<MappingTokens> }) | null;
 };
 
 export function scheduleReview(st: SchedulesRead): ScheduleReview | null {
   if (!st.confirm?.can) return null;
+  if (st.confirm.accounts.length && !st.confirm.fingerprint) return null;
   const offer = { ...st.confirm, ...(st.confirm.review ?? {}) };
   for (const key of ['work_revision', 'case_revision', 'source_head_id', 'mapping_id', 'source_version', 'review_fingerprint'] as const) {
     if (key in st && key in offer && st[key] !== offer[key]) return null;
@@ -29,7 +31,7 @@ export function scheduleReview(st: SchedulesRead): ScheduleReview | null {
   const { work_revision = st.expected_revision, case_revision, source_head_id } = fields;
   if (!mapping || !revision(work_revision) || !revision(case_revision) || !positiveId(source_head_id) ||
       work_revision !== st.expected_revision || case_revision !== st.case_revision) return null;
-  return { work_revision, case_revision, source_head_id, ...mapping };
+  return { work_revision, case_revision, source_head_id, ...mapping, ...(st.confirm.fingerprint ? { fingerprint: st.confirm.fingerprint } : {}) };
 }
 export type Readback = { st: SchedulesRead; schedule: LiveSchedule | null };
 export type SchedStation = 'inventory' | 'ask' | 'wait' | 'review' | 'verify' | 'export';
@@ -63,7 +65,7 @@ export function scheduleStationCommands(r: Readback, ctx: LineContext): CommandD
   }
   // the hold on the account maps' review is acted on where it is (the server checks who may record it and refuses in words)
   const tokens = scheduleReview(r.st);
-  if (tokens && r.st.confirm) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens, fixed: r.st.confirm.fingerprint ? { fingerprint: r.st.confirm.fingerprint } : {}, action: null, successStatuses: [201] }));
+  if (tokens && r.st.confirm) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens, action: null, successStatuses: [201] }));
   // a held schedule is drawn again from the latest records of its month (the server says which)
   if (r.st.correction) {
     out.push(makeCommand({ id: CORRECT, label: r.st.correction.label, url: `/api/v1/work/${ctx.workId}/corrections`, tokens: { expected_revision: r.st.expected_revision, case_revision: r.st.case_revision }, action: null, fixed: { line: 'finance-schedules/v1', source: r.st.correction.source, reason: `${r.st.correction.label}.` }, successStatuses: [200] }));

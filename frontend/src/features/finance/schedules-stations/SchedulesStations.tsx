@@ -14,7 +14,7 @@ import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/row
 import { useReference } from '@/features/stations/useReference';
 import { useViewedStation } from '@/features/stations/viewing';
 import { IncomeSchedulesActions } from '@/features/workspace/IncomeSchedulesActions';
-import { offeredVerdicts, VERDICTS } from '@/features/workspace/incomeSchedulesAdapter';
+import { HOLD_TEXT, offeredVerdicts, VERDICTS } from '@/features/workspace/incomeSchedulesAdapter';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
@@ -373,7 +373,7 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
       badge={done ? <Tag tone="done">VERIFIED</Tag> : undefined}
       work={
         <>
-          {st.review_hold && <Fact tone="held" lead={<strong>The review is on hold</strong>} mark="!"><span className="fls-aside">{st.review_hold}</span></Fact>}
+          {st.review_hold && <Fact tone="held" lead={<strong>The review is on hold</strong>} mark="!"><span className="fls-aside">{st.review_hold === 'review_rule_missing' || st.review_hold === 'reviewer_missing' ? HOLD_TEXT[st.review_hold] : st.review_hold}</span></Fact>}
           <ColHead title="Schedules" note={plural(st.schedules.length, 'schedule', 'schedules')} />
           {st.schedules.map((s) => (
             <FieldRow key={s.key} label={s.key} bare>

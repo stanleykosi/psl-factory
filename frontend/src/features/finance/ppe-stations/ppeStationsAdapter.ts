@@ -14,7 +14,7 @@ async function read(_ref: { key: string; url: string }, ctx?: { workId: number }
   const [st, assets] = await Promise.all([
     call(liveApi.GET('/api/v1/work/{work_id}/ppe-stations', { params: { path } })),
     call(liveApi.GET('/api/v1/work/{work_id}/assets', { params: { path } })).catch((e: unknown) => {
-      if (e instanceof ApiError && ['forbidden', 'not_found'].includes(e.kind)) return null;
+      if (e instanceof ApiError && (['forbidden', 'not_found'].includes(e.kind) || e.status === 422)) return null;
       throw e;
     }),
   ]);

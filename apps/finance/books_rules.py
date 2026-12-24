@@ -444,7 +444,8 @@ def _stale(case, component, version):
 
 
 def _decision(actor, runner_, case, title, value):
-    when = timezone.localtime().strftime('%-d %b %Y %H:%M')
+    now = timezone.localtime()
+    when = f'{now.day} {now:%b %Y %H:%M}'
     text = f'{name(actor)} set {title} in Setup › Finance rules on {when}.\n\n{json.dumps(value, sort_keys=True, default=str)}'
     return add_evidence(runner_, case.pk, 'policy_decision', text[:100000], SOURCE)
 

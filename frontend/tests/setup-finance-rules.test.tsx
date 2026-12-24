@@ -37,7 +37,7 @@ const LINES = [{ key: 'revenue', label: 'Revenue', needs_unit: true }, { key: 'o
   { key: 'staff_cost', label: 'Staff costs', needs_unit: true }, { key: 'other', label: 'Other income and expenses', needs_unit: true },
   { key: 'asset', label: 'Assets', needs_unit: false }];
 const POOLS = [{ key: 'shared-costs', label: 'Shared costs' }, { key: 'staff-costs', label: 'Staff costs' }];
-const reviewers = { title: 'Who reviews Finance work', anchor: 'finance-reviewers', lead: ['Funke Adebayo'], can_set: false, note: null,
+const reviewers = { title: 'Who reviews Finance work', anchor: 'finance-reviewers', lead: ['Funke Adebayo'], lead_user_ids: [17], can_set: false, note: null,
   rows: [{ key: 'ledger', label: 'Ledger sources', set: true, who: ['Funke Adebayo'] }] };
 const unset = {
   reviewers,
@@ -314,13 +314,14 @@ describe('Setup › Finance rules', () => {
   });
 
   it('lets the Admin name the Finance Lead for every review with no rule, after a second press', async () => {
-    current = { ...set, reviewers: { ...reviewers, can_set: true, rows: [...reviewers.rows, { key: 'schedules', label: 'Schedules', set: false, who: [] }] } };
+    current = { ...set, reviewers: { ...reviewers, can_set: true, rows: [...reviewers.rows, { key: 'schedules', label: 'Schedules', set: false, who: ['Inventory reviewer'] }] } };
     open();
     const section = await screen.findByRole('region', { name: /^Who reviews Finance work/ });
+    expect(within(section).getByText(/Inventory reviewer.*Some reviews still need a reviewer/)).toBeTruthy();
     fireEvent.click(within(section).getByRole('button', { name: 'Name the Finance Lead for all missing' }));
     expect(sent).toEqual([]);
     fireEvent.click(within(section).getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(sent).toEqual([{ rule: 'reviewers', missing: ['schedules'] }]));
+    await waitFor(() => expect(sent).toEqual([{ rule: 'reviewers', missing: ['schedules'], expected_lead_ids: [17] }]));
   });
 
   it('keeps the treatment already chosen when the rules are saved again', async () => {

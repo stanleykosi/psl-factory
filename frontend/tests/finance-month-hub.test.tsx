@@ -159,6 +159,24 @@ it('lists several matching sources with who added them and starts from the one c
   expect(await (fetcher.mock.calls[0] as unknown as [Request])[0].json()).toEqual({ source: 'r2' });
 });
 
+it('starts the forecast from the selected report source', async () => {
+  const fetcher = vi.fn(async () => reply({ work_id: 9, url: '/work/9', created: true }));
+  vi.stubGlobal('fetch', fetcher);
+  const value = hub();
+  const forecast = value.reports.find(r => r.key === 'forecast')!;
+  forecast.needs = { title: 'Choose a forecast', text: 'Choose a source.', items: [], upload: null, where: null, stations: [],
+    choices: ['First', 'Second'].map((title, i) => ({ ref: 'f' + (i + 1), title, at: '2026-12-10T09:00:00Z', by: 'Bisi Ade' })) };
+  forecast.action = { kind: 'pick', label: 'Choose the source', url: '#mh-needs-forecast', enabled: true, why: null, report: null };
+  render(<MonthHub {...props(value)} />);
+  expect(document.getElementById('mh-needs-forecast')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: /Second/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare the cash forecast' }));
+  await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/work/9'));
+  const request = (fetcher.mock.calls[0] as unknown as [Request])[0];
+  expect(request.url).toContain('/hub/forecast/start');
+  expect(await request.json()).toEqual({ source: 'f2' });
+});
+
 it('drafts the mapping from the books, then Finance confirms it in the panel', async () => {
   const fetcher = vi.fn(async (r: Request) => new URL(r.url).pathname.endsWith('/prepare') ? reply({ prepared: ['Account mapping'] }) : reply({ mapping_id: 12 }));
   vi.stubGlobal('fetch', fetcher);

@@ -22,9 +22,10 @@ import { useWorkCommand } from '@/features/workspace/useWorkCommand';
 import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 import { Checkbox, Select, TextArea } from '@/components';
 
-import { buildAction, Chain, chidi, dayOf, Fact, Figures, Foot, Handover, NOTE_LIMIT, naira, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
-import { AddedRows, addedHeld, addedPayload } from './AddedRows';
-import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type AddedRow, type FcStation, type Readback } from './model';
+import { buildAction, Chain, chidi, dayOf, Fact, Figures, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
+import { money } from '../naira';
+import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
+import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type AddedRow, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -43,7 +44,15 @@ const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
-export function ForecastStations({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
+const displayMoney = (currency?: string) => (amount: string | null | undefined) => money(amount, currency ?? UNKNOWN, UNKNOWN);
+
+export function ForecastStations(props: LineActionsProps<Readback>) {
+  // A replacement list belongs only to the revision on which Finance edited it.
+  const { expected_revision, case_revision } = props.readback.st;
+  return <ForecastEditor key={JSON.stringify([props.ctx.workId, expected_revision, case_revision])} {...props} />;
+}
+
+function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
   const send = useWorkCommand({ item: ctx, reload, onAccessLost });
   const viewed = useViewedStation();
   const phone = useIsPhone();
@@ -80,6 +89,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
   ];
   const months = monthsOf(f);
   const inp = st.inputs;
+  const amountText = displayMoney(inp?.currency);
   const returned = st.stage === 'rework';
   const reference = records.links;
   const prep = st.header.preparer ?? 'The preparer';
@@ -112,10 +122,12 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
   const liveOut = live.outflow.total;
   const liveNet = liveIn === null && liveOut === null ? null : plainOf((units(liveIn) ?? 0n) - (units(liveOut) ?? 0n));
   const badRow = rows.find((x) => (x.amountChanged || x.dateChanged) && (x.why.trim() === '' || (x.amountChanged && units(x.amount) === null) || (x.dateChanged && x.date === '')));
-  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? []);
+  const addedLimit = additionLimit(rows.length);
+  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
   const inputChanges = rows
     .filter((x) => x.amountChanged || x.dateChanged)
     .map((x) => ({ key: x.i.key, ...(x.amountChanged ? { amount: x.amount } : {}), ...(x.dateChanged ? { expected_on: x.date } : {}), why: x.why.trim() }));
+  const inputPayload: ForecastInputs = { changes: inputChanges, ...(addedDraft ? { added: addedPayload(addedDraft) } : {}) };
   const orows = (inp?.openings ?? []).map((o) => {
     const e = openEdit[o.account] ?? {};
     const baseAmount = o.changed ? o.was_amount : o.amount;
@@ -174,7 +186,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                   <Figures
                     label="Money in and out"
                     head={['Group', 'Items', 'Unknown', 'Known total']}
-                    rows={groups.map(([name, g]) => [name, g.count, g.unknown, naira(g.total)])}
+                    rows={groups.map(([name, g]) => [name, g.count, g.unknown, amountText(g.total)])}
                   />
                   {live.outflow.count === 0 && inp.outflows === 'unknown' && <Fact tone="held" lead={<strong>{NO_PAYMENTS}</strong>} />}
                   {st.asks.map((ask) => (
@@ -184,7 +196,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                   {rows.map((x) => {
                     const { i } = x;
                     const changed = x.amountChanged || x.dateChanged;
-                    const was = [x.amountChanged ? naira(x.baseAmount) : null, x.dateChanged ? day(x.baseDate) : null].filter(Boolean).join(' · ');
+                    const was = [x.amountChanged ? amountText(x.baseAmount) : null, x.dateChanged ? day(x.baseDate) : null].filter(Boolean).join(' · ');
                     return (
                       <FieldRow
                         key={i.key}
@@ -194,14 +206,14 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                         changed={changed ? { was } : null}
                         why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
-                        <MoneyBox label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                        <MoneyBox currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
                         <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
                         <span className="fls-aside">{[KIND[i.kind] ?? i.kind, i.owner].filter(Boolean).join(' · ')}</span>
                         {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
                       </FieldRow>
                     );
                   })}
-                  <AddedRows rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
+                  <AddedRows currency={inp.currency} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
                   {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
                       <span className="fls-aside">{inp.omissions.filter((o) => !o.startsWith(NO_PAYMENTS)).join(' ')}</span>
@@ -214,9 +226,9 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
             receipt={
               <Receipt
                 title="Inputs · updates as you change"
-                lines={inp ? lines(['Money in, known', naira(liveIn)], ['Money out, known', naira(liveOut), live.outflow.count === 0 && inp.outflows === 'unknown' ? NO_PAYMENTS : undefined], ['Net, known', naira(liveNet), 'Before the unknown amounts'], ['Unknown amounts', live.receivable.unknown + live.other.unknown + live.outflow.unknown], ['Changed', rows.filter((x) => x.amountChanged || x.dateChanged).length], ['Added', added.length]) : []}
+                lines={inp ? lines(['Money in, known', amountText(liveIn)], ['Money out, known', amountText(liveOut), live.outflow.count === 0 && inp.outflows === 'unknown' ? NO_PAYMENTS : undefined], ['Net, known', amountText(liveNet), 'Before the unknown amounts'], ['Unknown amounts', live.receivable.unknown + live.other.unknown + live.outflow.unknown], ['Changed', rows.filter((x) => x.amountChanged || x.dateChanged).length], ['Added', added.length]) : []}
                 card={phone}
-                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, () => void send.run(byId(SAVE_INPUTS)!, { payload: { changes: inputChanges, ...(addedDraft ? { added: addedPayload(addedDraft) } : {}) } }).then((o) => o === 'sent' && (setEdit({}), setAddedDraft(null))))}
+                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, () => void send.run(byId(SAVE_INPUTS)!, { payload: inputPayload }).then((o) => o === 'sent' && (setEdit({}), setAddedDraft(null))))}
                 note={st.inputs_saved ? `Saved by ${st.inputs_saved.by} on ${when(st.inputs_saved.at)}.` : 'Records you and the time. Saves a new version of the inputs. No cash moves and nothing is approved. Opening cash comes next.'}
                 reference={reference}
               >
@@ -241,10 +253,10 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                     label={x.o.label}
                     agent="Chidi"
                     whyHeading="why this balance."
-                    changed={x.changed ? { was: naira(x.baseAmount) } : null}
+                    changed={x.changed ? { was: amountText(x.baseAmount) } : null}
                     why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
-                    <MoneyBox label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                    <MoneyBox currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
                     <span className="fls-aside">{st.basis ? `At close of ${day(addDays(x.o.observed_on, -1))}` : `Observed ${day(x.o.observed_on)}`}</span>
                     {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
                   </FieldRow>
@@ -261,7 +273,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
             receipt={
               <Receipt
                 title="Opening cash · updates as you change"
-                lines={lines(['Opening cash', naira(openingTotal), inp ? plural(inp.openings.length, 'account', 'accounts') : undefined], ['Changed', orows.filter((x) => x.changed).length], ['Currency', inp?.currency ?? UNKNOWN, 'Other currencies: PSL to confirm'])}
+                lines={lines(['Opening cash', amountText(openingTotal), inp ? plural(inp.openings.length, 'account', 'accounts') : undefined], ['Changed', orows.filter((x) => x.changed).length], ['Currency', inp?.currency ?? UNKNOWN, 'Other currencies: PSL to confirm'])}
                 card={phone}
                 action={act(SAVE_OPENING, 'Save the opening cash', 'primary', openingHeld, () => void send.run(byId(SAVE_OPENING)!, { payload: { changes: openingChanges } }).then((o) => o === 'sent' && setOpenEdit({})))}
                 note={st.opening_saved ? `Saved by ${st.opening_saved.by} on ${when(st.opening_saved.at)}.` : 'Records you and the time. The forecast is then worked out.'}
@@ -409,7 +421,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
                       why={open ? `${KIND[u.kind] ?? u.kind}, still owed after ${day(u.expected_on)}. Chidi can’t set new dates; you do, with a reason.` : 'The amount is not known, so it stays unknown and is not rolled.'}
                     >
                       <RowText label={`${u.label}, still owed`}>
-                        <strong>{naira(u.residual)}</strong> <span className="fls-aside">{open ? (u.rolled > 0 ? `Rolled ${plural(u.rolled, 'time', 'times')}` : 'Not rolled yet') : 'Stays unknown until the bank data is in'}</span>
+                        <strong>{amountText(u.residual)}</strong> <span className="fls-aside">{open ? (u.rolled > 0 ? `Rolled ${plural(u.rolled, 'time', 'times')}` : 'Not rolled yet') : 'Stays unknown until the bank data is in'}</span>
                       </RowText>
                       {open && (
                         <>
@@ -436,7 +448,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
             receipt={
               <Receipt
                 title="Roll · updates as you change"
-                lines={lines(['Rolled', plural(rollRows.filter((r) => r.on).length, 'item', 'items'), known(rollRows.filter((r) => r.on).map((r) => r.u.residual)) !== null ? naira(known(rollRows.filter((r) => r.on).map((r) => r.u.residual))) : undefined], ['Not rolled', plural(rollRows.filter((r) => !r.on).length, 'item', 'items')], ['Horizon', `${st.roll.weeks ?? (horizon || '?')} weeks`, `from ${day(st.roll.start ?? (start || rollStart))}`])}
+                lines={lines(['Rolled', plural(rollRows.filter((r) => r.on).length, 'item', 'items'), known(rollRows.filter((r) => r.on).map((r) => r.u.residual)) !== null ? amountText(known(rollRows.filter((r) => r.on).map((r) => r.u.residual))) : undefined], ['Not rolled', plural(rollRows.filter((r) => !r.on).length, 'item', 'items')], ['Horizon', `${st.roll.weeks ?? (horizon || '?')} weeks`, `from ${day(st.roll.start ?? (start || rollStart))}`])}
                 card={phone}
                 action={st.roll.done ? undefined : act(ROLL, 'Roll the items', 'primary', rollHeld, () => void send.run(byId(ROLL)!, { payload: { start: start || rollStart, weeks: Number(horizon), items: rollRows.filter((r) => r.on).map((r) => ({ key: r.u.key, new_date: r.date, why: r.why.trim() })) } }).then((o) => o === 'sent' && setCarry({})))}
                 note={st.roll.done ? `Recorded by ${st.roll.done.by} on ${when(st.roll.done.at)}.` : 'Records you and the time. Nothing is cancelled.'}
@@ -454,6 +466,7 @@ export function ForecastStations({ readback: r, ctx, commands, reload, onAccessL
 type Decide = { form: React.ReactNode; approve?: PrimaryAction; back?: PrimaryAction } | null;
 
 function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, st_f }: { st: Readback['st']; months: ReturnType<typeof monthsOf>; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; prep: string; decide: Decide; st_f: Readback['forecast'] }) {
+  const amountText = displayMoney(st.inputs?.currency);
   const calculating = st.stage === 'calculate' || st.stage === 'source';
   const approved = st.review?.verdict === 'approve';
   const peakWeek = Math.max(0, ...st.weeks.map((w) => Math.abs(Number(w.closing ?? 0))));
@@ -478,10 +491,10 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           <>
             <Handover lead={`${prep} saved the inputs and Chidi worked out the forecast.`}>
               {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
-            <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `Naira · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : 'Naira · read only'} />
+            <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `${st.inputs?.currency ?? UNKNOWN} · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : `${st.inputs?.currency ?? UNKNOWN} · read only`} />
             {st.weeks.length > 0 && (
               <>
-                <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${naira(st.lowest_week.closing)}` : UNKNOWN}`}>
+                <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${amountText(st.lowest_week.closing)}` : UNKNOWN}`}>
                   {st.weeks.map((w) => (
                     <div key={w.week} className="fls-chart__bar" data-low={st.lowest_week?.week === w.week} data-unknown={w.closing === null}>
                       {w.closing !== null && <div className="fls-chart__fill" style={{ height: `${peakWeek > 0 ? Math.round((Math.abs(Number(w.closing)) / peakWeek) * 100) : 0}%` }} />}
@@ -494,13 +507,13 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
                 </Foot>
               </>
             )}
-            <Figures label="The months" head={['Month', 'Opening', 'In', 'Out', 'Closing']} rows={months.map((m) => [monthWord(m.month), naira(m.opening), naira(m.inflow), naira(m.outflow), naira(m.closing)])} />
+            <Figures label="The months" head={['Month', 'Opening', 'In', 'Out', 'Closing']} rows={months.map((m) => [monthWord(m.month), amountText(m.opening), amountText(m.inflow), amountText(m.outflow), amountText(m.closing)])} />
             {st.asks.map((ask) => (
               <Fact key={ask} tone="held" lead={<strong>{ask}</strong>} mark="!" />
             ))}
             <FieldRow label="Lowest week" agent="Chidi" whyHeading="why this week." why="The week with the smallest closing cash among the weeks that have a known closing figure.">
               <RowText label="Lowest week">
-                <strong>{st.lowest_week ? `Week ${st.lowest_week.week}` : UNKNOWN}</strong> <span className="fls-aside">{st.lowest_week ? `Closing ${naira(st.lowest_week.closing)}` : ''}</span>
+                <strong>{st.lowest_week ? `Week ${st.lowest_week.week}` : UNKNOWN}</strong> <span className="fls-aside">{st.lowest_week ? `Closing ${amountText(st.lowest_week.closing)}` : ''}</span>
               </RowText>
             </FieldRow>
             {st.changes > 0 && (
@@ -530,7 +543,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
       receipt={
         <Receipt
           title="Review · the cash forecast"
-          lines={lines(['Opening cash', naira(st.opening_cost)], ['Closing cash', naira(st.closing)], ['Lowest week', st.lowest_week ? `Week ${st.lowest_week.week}` : UNKNOWN, st.lowest_week ? naira(st.lowest_week.closing) : undefined])}
+          lines={lines(['Opening cash', amountText(st.opening_cost)], ['Closing cash', amountText(st.closing)], ['Lowest week', st.lowest_week ? `Week ${st.lowest_week.week}` : UNKNOWN, st.lowest_week ? amountText(st.lowest_week.closing) : undefined])}
           card={phone}
           action={decide?.approve}
           more={decide?.back ? [decide.back] : undefined}

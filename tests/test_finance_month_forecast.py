@@ -4,7 +4,7 @@ Real services and PostgreSQL, the real organisation grant, invoice issue and for
 stored as the report preparation stores it. Every name and amount is made up.
 """
 import json
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from apps.core.models import Evidence
 from apps.finance import forecast, intuit_connection as oauth, month_forecast, month_hub, report_ledger
-from apps.finance.models import FinanceMonthWork, ForecastRun, ForecastScenario
+from apps.finance.models import FinanceMonthWork, ForecastRun, ForecastScenario, InvoiceIssue
 from apps.finance.report_calculations import period_after, period_start
 from apps.finance.report_models import ReportLedgerReading
 from apps.identity.factory_access import LEAD_ACTIONS
@@ -56,7 +56,16 @@ class MonthForecastTests(TestCase):
     def setUp(self):
         actor, project, coverage, prep, proof = settlement.fixture()
         self.project, self.coverage = project, coverage
-        self.issue = issue_identified(actor, project, settlement.draft(actor, project, prep), proof)
+        self.issuer, self.proof = actor, proof
+        # Date this synthetic issuance before both closing dates exercised below.
+        issued = datetime.combine(period_start(PERIOD) - timedelta(days=1), time.min, timezone.get_current_timezone())
+
+        def date_issue(instance, add):
+            instance.created_at = issued
+            return issued
+
+        with patch.object(InvoiceIssue._meta.get_field('created_at'), 'pre_save', date_issue):
+            self.issue = issue_identified(actor, project, settlement.draft(actor, project, prep), proof)
         self.admin, self.case = setup_case(username='forecast-owner')
         self.lead, self.member = admit_department(self.admin, self.case, 'finance-lead', member=True)
         self.enterContext(patch.dict('os.environ', dict(grants.CFG, PSL_QBO_TENANT=self.case.tenant)))
@@ -236,6 +245,58 @@ class MonthForecastTests(TestCase):
 
     # --- the rows Finance adds -----------------------------------------------------------------------------------------------------------
 
+    def test_project_collection_after_close_does_not_reduce_opening_receivables(self):
+        actor, project = self.issuer, self.project
+        receipt, lot = settlement.receipt(actor, project, '1.00')
+        settlement.assign(actor, project, receipt, self.coverage, self.proof)
+        settlement.allocate(actor, project, lot, self.issue, '1.00', self.proof)
+        self.read()
+        scenario = month_forecast.prepare(self.lead, self.case, PERIOD)
+        self.assertEqual(Decimal(scenario.payload['items'][0]['amount']), self.issue.invoice.amount)
+        later = month_forecast._outstanding_at(self.issue, timezone.now() + timedelta(seconds=1))
+        self.assertEqual(later, self.issue.invoice.amount - 1)
+
+    def test_unreconciled_planner_blocks_replacement_without_writing_evidence(self):
+        from apps.documents.contracts import digest
+        from apps.workflows.models import FactoryActivity, FactoryAttempt
+
+        self.read()
+        work = self.started()
+        activity = FactoryActivity.objects.create(work=work, key=digest(['pending', work.pk]), kind='ACT03',
+                                                  plan_revision=work.plan_revision, status='running')
+        FactoryAttempt.objects.create(activity=activity, number=1, phase='started', fence=work.fence,
+                                      observation={}, result={'schema': 'factory-provider-request/v1', 'operation_key': activity.key})
+        before = Evidence.objects.count()
+        response = self.save_inputs(work, {'changes': [], 'added': [self.row()]})
+        self.assertEqual(response.status_code, 422, response.content[:400])
+        self.assertIn('planning response', response.json()['message'])
+        self.assertEqual(Evidence.objects.count(), before)
+        self.assertEqual(ForecastScenario.objects.count(), 1)
+
+    def test_late_input_cannot_replace_a_newer_scenario(self):
+        self.read()
+        work = self.started()
+        original = ForecastScenario.objects.get()
+        self.run_of(work)
+        proof = evidence(self.lead, self.case, 'forecast_input', json.dumps(dict(original.payload, entity='updated')))
+        latest = forecast.capture(self.lead, self.case.pk, original.reference, proof.pk, 'Revised entity', rev(self.case))
+        before = Evidence.objects.count()
+        response = self.save_inputs(work, {'changes': [], 'added': [self.row()]})
+        self.assertIn(response.status_code, (409, 422))
+        self.assertEqual(ForecastScenario.objects.latest('number'), latest)
+        self.assertEqual(Evidence.objects.count(), before)
+
+    def test_last_day_of_three_month_horizon_and_exact_amount(self):
+        from apps.workflows.finance_forecast_records import weeks
+
+        amount = '123456789012345678901234.12345678'
+        self.assertEqual(month_forecast.number(Decimal(amount)), amount)
+        result = {'as_of': '2026-07-01', 'periods': [{'month': m, 'opening': '0'} for m in ('2026-07', '2026-08', '2026-09')],
+                  'items': [{'kind': 'other_inflow', 'expected_on': '2026-09-30', 'residual': '19'}]}
+        result['periods'][0]['opening'] = amount
+        last = weeks(result)[-1]
+        self.assertEqual((last['week'], last['to'], last['closing']), (14, '2026-09-30', '123456789012345678901253.12345678'))
+
     def test_added_rows_reach_the_calculation_and_the_earlier_version_stays(self):
         self.read(books(savings='500.00'))
         work = self.started()
@@ -252,6 +313,7 @@ class MonthForecastTests(TestCase):
         read = self.stations(work)
         added = [i for i in read['inputs']['items'] if i['added']]
         self.assertEqual([(i['label'], i['amount']) for i in added], [('Sample office rent', '250'), ('Sample grant', None)])
+        self.assertTrue(all(i['owner'] for i in read['inputs']['items']))
         self.assertIsNotNone(read['inputs_saved'])
         # sending the same rows again makes no new version; leaving one out removes it
         keep = {'key': added[0]['key'], **self.row()}
@@ -267,7 +329,10 @@ class MonthForecastTests(TestCase):
         work = self.started()
         self.run_of(work)
         for row in (self.row(expected_on=CLOSED.isoformat()), self.row(why=' '), self.row(what=''), self.row(direction='sideways')):
-            self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [row]}).status_code, 422)
+            response = self.save_inputs(work, {'changes': [], 'added': [row]})
+            self.assertEqual(response.status_code, 422)
+            if row['direction'] == 'sideways':
+                self.assertEqual(response.json()['code'], 'invalid_input')  # the request schema rejects this before the service
         self.assertEqual(ForecastScenario.objects.count(), 1)
 
     # --- months nothing is recorded for -----------------------------------------------------------------------------------------------

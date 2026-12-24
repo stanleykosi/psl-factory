@@ -1,4 +1,5 @@
 {
+  "finance_audit_20261224": {"completed": "Implemented the 27 items from Finance rechecks A, B and C on a306c5e54, including recovery after #471. See BUILD-TESTS.md for evidence.", "next": "Run locked frontend checks and the complete CI matrix before release."},
   "regressions_20261223": {"completed": "Fixed the nine reported regressions and added forecast receipt recovery to mandatory CI.", "next": "Verify the locked frontend checks in CI. See BUILD-TESTS.md for local coverage."},
   "final_rescan_20261223": {"completed": "Implemented the 22 final verification fixes on fix/final-rescan-polish. See BUILD-TESTS.md for evidence.", "next": "Run the full locked frontend checks and verify trusted ingress in the target environment."},
   "enterprise_ops_20261222": {"completed": "Phase 2 CI, migration serialization, worker monitoring, runtime hardening and request observability on fix/audit-p2-ops.", "next": "Verify the Linux and PostgreSQL CI matrix, image builds and Railway runtime. See BUILD-TESTS.md and docs/runbooks/railway.md."},

@@ -35,6 +35,19 @@ class FactorySchedulesTests(TestCase):
             for n in names:c.execute('SELECT to_jsonb(t)::text FROM '+connection.ops.quote_name(n)+' t ORDER BY to_jsonb(t)::text');result[n]=c.fetchall()
             return result
 
+    def test_replacement_search_uses_the_whole_month_and_never_guesses_inventory(self):
+        self.start()
+        replacement = evidence(self.f, 'income_detail', json.dumps(self.payload))
+        for n in range(21):
+            evidence(self.f, 'income_detail', json.dumps(dict(self.payload, period='2099-01', example=n)))
+        offered = flow.newer_source(self.work, self.f['actor'])
+        self.assertEqual(offered['source']['evidence_id'], replacement.pk)
+
+    def test_inventory_has_no_implicit_month_for_replacement(self):
+        self.start(inventory=True)
+        evidence(self.f, 'schedule_inventory', json.dumps(self.f['values']['inventory']))
+        self.assertIsNone(flow.newer_source(self.work, self.f['actor']))
+
     def test_start_uses_selected_income_and_inventory_evidence_without_json_override(self):
         f = self.f
         income_source = evidence(f, 'income_detail', json.dumps(self.payload))

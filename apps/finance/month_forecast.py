@@ -2,7 +2,7 @@
 
 The forecast on month M's hub starts on the first day of month M+1, from month M's closing balances, and covers three calendar months
 (design engineer, Dec 2026). Opening cash is each Bank account in the month's stored QuickBooks read (never a new call). Money in is the
-issued, unpaid invoices the Finance Lead may read, at the amount still owed, on their due date. Money out is only what records show; the
+invoices issued and outstanding at that same close that the Finance Lead may read, on their due date. Money out is only what records show; the
 factory holds none, so it is unknown, never 0. Everything goes through the forecast line's own validator and service
 (`apps.finance.forecast.capture`); nothing here reviews, releases or moves money.
 
@@ -12,18 +12,20 @@ project access as the receivables schedule (`report_register.project_scope`). Ea
 """
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from decimal import localcontext
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
 from apps.identity.services import require
 
-from . import cash, month_books, report_register, signed_billing
-from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
+from . import cash, corrections, month_books, report_register, revenue, signed_billing
+from .models import CashAllocation, ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
 from .report_calculations import period_after, period_start
 from .report_models import ReportLedgerReading
 
@@ -32,13 +34,14 @@ LIMIT = 100                      # the forecast's own limit on items and on open
 ADDED_KIND = 'forecast_added_row'
 INPUT_KIND = 'forecast_input'
 NO_PAYMENTS = 'Chidi has no record of planned payments yet.'
-ONLY_INVOICES = 'Money in covers issued invoices only; other expected money is not included.'
+ONLY_INVOICES = 'Money in covers invoices outstanding at the opening date. Later invoices and project receipts are outside this snapshot.'
 DIRECTIONS = {'in': 'other_inflow', 'out': 'outflow'}
 
 
 def number(value):
     """An amount without trailing zeros: the forecast keeps the text, and the page shows it in its input."""
-    return f'{value.normalize():f}'
+    whole, _, fraction = format(value, 'f').partition('.')
+    return (whole + '.' + fraction.rstrip('0')).rstrip('.')
 
 
 def reference(period):
@@ -81,13 +84,24 @@ def offer(actor, case, period):
     return {'ready': True, 'text': basis_line(starts)}
 
 
-def _invoices(actor, case, ending):
-    """(issue, amount still owed, due date) for each issued invoice the Finance Lead may read that is still owed, and what is left out."""
-    rows = InvoiceIssue.objects.filter(invoice__case__in=report_register.project_scope(actor, case)).select_related(
+def _outstanding_at(issue, cutoff):
+    """Replay the same exclusive cutoff as the receivables report, including reversals only when already recorded."""
+    adjustments = corrections.accepted(issue).filter(created_at__lt=cutoff)
+    applied = CashAllocation.objects.filter(issue=issue, created_at__lt=cutoff).exclude(
+        Q(cashreversal__created_at__lt=cutoff) | Q(lot__cashreversal__created_at__lt=cutoff))
+    with localcontext() as context:
+        context.prec = 512
+        return corrections.adjusted_face(issue, adjustments) - cash.sum_amount(applied)
+
+
+def _invoices(actor, case, starts, ending):
+    """Opening receivables, including projects whose later receipts are outside the workspace actuals ledger."""
+    cutoff = datetime.combine(starts, time.min, revenue.ZONE)
+    rows = InvoiceIssue.objects.filter(created_at__lt=cutoff, invoice__case__in=report_register.project_scope(actor, case)).select_related(
         'invoice__case', 'invoice__preparation__coverage', 'number').order_by('pk')
     owed, left = [], []
     for issue in rows:
-        amount = cash.open_amount(issue)
+        amount = _outstanding_at(issue, cutoff)
         if amount <= 0:
             continue
         invoice, named = issue.invoice, invoice_number(issue)
@@ -160,7 +174,7 @@ def prepare(actor, case, period):
         return found
     starts, horizon = start_day(period), months(period)
     openings, left = _opening(actor, case, read, starts)
-    owed, more = _invoices(actor, case, period_start(period_after(period_start(horizon[-1]), 1)))
+    owed, more = _invoices(actor, case, starts, period_start(period_after(period_start(horizon[-1]), 1)))
     if len(owed) > LIMIT:
         raise ValidationError('There are more unpaid invoices than one forecast holds (100).')
     items = []
@@ -312,6 +326,7 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
     from apps.documents.models import PublicationJob
     if PublicationJob.objects.filter(publication__factory_work=work, status__in=['pending', 'unknown', 'leased', 'held']).exists():
         raise ValidationError('Finish the delivery of this forecast before changing its rows.')
+    flow.require_settled_planning(work)
     root = forecast.root_of(scenario)
     if (scenario.parent_id or payload.get('workbook_chain') or ForecastMatch.objects.filter(root=root).exists()
             or ForecastItemSupport.objects.filter(root=root).exists()):

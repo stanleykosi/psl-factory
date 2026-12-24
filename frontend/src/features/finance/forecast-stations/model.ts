@@ -10,6 +10,8 @@ import type { CommandDescriptor, LineContext } from '@/features/workspace/adapte
 import { recordCommand } from '../line-stations/record';
 
 type Get<P extends keyof paths> = paths[P] extends { get: { responses: { 200: { content: { 'application/json': infer B } } } } } ? B : never;
+type StationBody = paths['/api/v1/work/{work_id}/station-record']['post']['requestBody']['content']['application/json'];
+export type ForecastInputs = NonNullable<Extract<StationBody, { station: 'inputs' }>['payload']>;
 export type ForecastRead = Get<'/api/v1/work/{work_id}/forecast-stations'>;
 export type Readback = { st: ForecastRead; forecast: LiveForecast | null };
 /** A row Finance added: `key` is null until it has been saved. */

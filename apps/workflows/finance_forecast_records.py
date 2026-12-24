@@ -60,7 +60,7 @@ def _rows(given, name, allowed):
 
 def scenario_of(work, actor):
     from . import factory_forecast as native
-    return native.source(work, actor, False)[0]
+    return native.source(work, actor)[0]
 
 
 def inputs_payload(actor, work, given):
@@ -288,7 +288,9 @@ def weeks(result):
     start = _day(result['as_of'])
     last_month = result['periods'][-1]['month']
     end = date(int(last_month[:4]) + (int(last_month[5:]) == 12), int(last_month[5:]) % 12 + 1, 1) - timedelta(days=1)
-    count = min(13, max(1, -(-((end - start).days + 1) // 7)))
+    # Preserve the 13-week preview for longer supplied plans. A three-month quarter can span 92 days.
+    limit = 14 if len(result['periods']) == 3 else 13
+    count = min(limit, max(1, -(-((end - start).days + 1) // 7)))
     months = {p['month'] for p in result['periods']}
     undated = any(not i['expected_on'] or i['expected_on'][:7] not in months for i in result['items'])
     out, closing = [], result['periods'][0]['opening']
@@ -305,7 +307,7 @@ def weeks(result):
             silent = {first.isoformat()[:7], min(last, end).isoformat()[:7]} & set((result.get('unrecorded') or {}).get(direction, ()))
             flow[direction] = None if silent else Decimal(0) if not rows else total([i['residual'] for i in rows])
         # once a week is unknown every later closing stands on it and stays unknown
-        closing = None if closing is None or None in flow.values() else closing + flow['inflow'] - flow['outflow']
+        closing = None if closing is None or None in flow.values() else total([closing, flow['inflow'], flow['outflow'].copy_negate()])
         out.append({'week': n + 1, 'from': first.isoformat(), 'to': min(last, end).isoformat(), 'inflow': number(flow['inflow']),
                     'outflow': number(flow['outflow']), 'closing': number(closing)})
     return out

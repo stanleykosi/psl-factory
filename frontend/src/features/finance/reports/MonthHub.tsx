@@ -115,7 +115,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     } finally { setBusy(''); }
   }
   const all = [...hub.inputs, ...hub.reports];
-  const needingAll = hub.inputs.filter(i => i.needs && !i.work_id);
+  const needingAll = all.filter(i => i.needs && !i.work_id);
   const reviewing = all.find(i => i.review);
   const focus = needingAll.length > 0 || !!reviewing?.review;
   const waiting = hub.reports.find(r => r.state === 'waiting_inputs' && r.why);
@@ -164,7 +164,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       <p className="mh-small">Nothing here changes by itself while a station is still open. The page updates when a station finishes.</p>
     </Panel>}
     </div>
-    {needingAll.map(need => <Needs key={JSON.stringify([scope, period, need.key, mappingReview(need.needs?.mapping), need.needs?.mapping?.total, need.action?.enabled])} scope={scope} period={period} item={need} hub={hub} monthName={monthName} busy={busy === need.key}
+    {needingAll.map(need => <Needs key={JSON.stringify([scope, period, need.key, need.needs?.choices, mappingReview(need.needs?.mapping), need.needs?.mapping?.total, need.action?.enabled])} scope={scope} period={period} item={need} hub={hub} monthName={monthName} busy={busy === need.key}
       onPick={ref => void act({ ...need, action: { ...need.action!, kind: 'start' } }, ref)} onFile={file => void add(need, file)}
       onConfirm={snapshot => void act(need, undefined, snapshot)} you={you} />)}
     {reviewing?.review && <Review item={reviewing} hub={hub} built={BUILT_FROM[reviewing.key]} monthName={monthName} you={you} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}

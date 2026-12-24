@@ -77,7 +77,7 @@ function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; 
         Every value the Finance lines need before Chidi can start them from the books. Each is PSL’s decision; Chidi never guesses one. Saving makes a new version and keeps the earlier ones.
       </p>
       {read.set_note && <Callout kind="info">{read.set_note}</Callout>}
-      <ReviewersSection caseId={caseId} read={read} done={done} />
+      <ReviewersSection key={JSON.stringify([read.reviewers.lead_user_ids, read.reviewers.rows])} caseId={caseId} read={read} done={done} />
       <LedgerSection caseId={caseId} read={read} done={done} />
       <MapsSection caseId={caseId} read={read} done={done} />
       <IncomeSection caseId={caseId} read={read} done={done} />
@@ -112,13 +112,13 @@ function ReviewersSection({ caseId, read, done }: { caseId: string; read: Read; 
   return (
     <Panel id={who.anchor} headingLevel={2} className="fr-section" bodyClassName="fr-body"
       head={<span className="fr-head"><span>{who.title}</span><Tag tone={missing.length ? 'neutral' : 'done'}>{missing.length ? 'Not set' : 'Set'}</Tag></span>}>
-      <Facts rows={who.rows.map((r) => [r.label, r.set ? r.who.join(', ') : <span key={r.key} className="fr-notset">No one is named</span>])} />
+      <Facts rows={who.rows.map((r) => [r.label, r.set ? r.who.join(', ') : <span key={r.key} className="fr-notset">{r.who.length ? `${r.who.join(', ')} · Some reviews still need a reviewer` : 'No one is named'}</span>])} />
       {who.note && <p className="setup-help">{who.note}</p>}
       {who.can_set && !confirming && <Button onClick={() => setConfirming(true)}>Name the Finance Lead for all missing</Button>}
       {who.can_set && confirming && (
         <div className="fr-form fr-inline">
           <p className="setup-help">{lead} will review {missing.length === 1 ? 'this' : `these ${missing.length}`}, their own work included.</p>
-          <Button busy={busy} onClick={() => void send({ rule: 'reviewers', missing }, 'Reviewers set.')}>Confirm</Button>
+          <Button busy={busy} onClick={() => void send({ rule: 'reviewers', missing, expected_lead_ids: who.lead_user_ids }, 'Reviewers set.')}>Confirm</Button>
           <Button kind="secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
         </div>
       )}

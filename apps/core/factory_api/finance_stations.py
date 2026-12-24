@@ -306,14 +306,18 @@ def count_offer(actor, case, parent, names):
             'fingerprint': month_books.counted_fingerprint(parent, read, keys), 'said': None}
 
 
-def maps_to_confirm(actor, case, parent, body, names):
+def maps_to_confirm(actor, case, parent, body, names, latest=None):
     """The hold on the mapping has an action where it is (factory_schedules.confirm_maps): confirm the account maps for the month, or, for
     a mapping still missing figures for accounts with no postings, count them as ₦0 and confirm it, naming each one first."""
     month = month_name(body.get('period') or '') or 'the month'
     offer = count_offer(actor, case, parent, names) if parent.kind == 'mapping' else None
     if offer:
         return offer
-    latest = month_books.latest_mapping(case, parent.result['period']) or parent
+    latest = latest or month_books.latest_mapping(case, parent.result['period']) or parent
+    if latest.pk != parent.pk and not month_books.only_counted(parent, latest, set()):
+        return {'label': f'Check the account maps for {month}', 'can': False,
+                'why': 'The account rows changed. Review the new mapping on the monthly reports page, then use the newer records.',
+                'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': None}
     if not (latest.pk != parent.pk or month_books.maps_unreviewed(case) or month_books.unconfirmed(case, latest)):
         return None
     pending = latest.pk != parent.pk or month_books.rules_pending(actor, case, latest) or month_books.unconfirmed(case, latest)
@@ -412,13 +416,16 @@ def schedules_read(request, work_id):
     empty = month_books.mapped_without_postings(parent) if parent is not None and kind == 'income' else set()
     nothing = [{'account': names.get(r['account']) or r['account'], 'basis': month_books.NO_POSTINGS}
                for r in (parent.result['rows'] if empty else []) if r['account'] in empty]
-    confirm = maps_to_confirm(actor, work.case, parent, body, names) if parent is not None and kind == 'income' else None
+    confirm = None
+    if parent is not None and kind == 'income':
+        latest = month_books.latest_mapping(work.case, parent.result['period']) or parent
+        confirm = maps_to_confirm(actor, work.case, parent, body, names, latest)
     # The maps hold stays said when the button on offer does not cover it.
     answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
     if confirm:
         confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
                              'source_head_id': work.source_head_id, **month_books.mapping_review(
-                                 parent if confirm['fingerprint'] else month_books.latest_mapping(work.case, parent.result['period']) or parent)}
+                                 parent if confirm['fingerprint'] or not confirm['can'] else latest)}
     correction = None
     if (can(actor, work.case, 'schedules.report') and not work.cancel_requested and work.status not in ('verified', 'cancelled', 'followup_needed')
             and factory_schedules.may_correct(actor, work.case, factory_schedules.DEFINITION, 'schedules.prepare')):
@@ -460,7 +467,7 @@ def group_sum(items):
     return {'count': len(items), 'known': len(known), 'unknown': len(items) - len(known), 'known_total': dec_sum(known)}
 
 
-def inputs_summary(payload, labels=None, accounts=None, added=(), own=False):
+def inputs_summary(payload, labels=None, accounts=None, added=()):
     labels, accounts = labels or {}, accounts or {}
     items = payload['items']
     kinds = {'receivable': 'receivable', 'other_inflow': 'other_inflow', 'outflow': 'outflow'}
@@ -468,13 +475,13 @@ def inputs_summary(payload, labels=None, accounts=None, added=(), own=False):
     commitments = {c: group_sum([i for i in items if i['kind'] == 'outflow' and i['commitment'] == c]) for c in ('reported_commitment', 'forecast_only')}
     money_in = [i['amount'] for i in items if i['kind'] != 'outflow' and i['amount'] is not None]
     money_out = [i['amount'] for i in items if i['kind'] == 'outflow' and i['amount'] is not None]
-    net = None if not (money_in or money_out) else number((total(money_in) or Decimal(0)) - (total(money_out) or Decimal(0)))
+    net = number(total([*money_in, *(Decimal(value).copy_negate() for value in money_out)]))
     return {
         'as_of': payload['as_of'], 'months': payload['months'], 'currency': payload['currency'], 'entity': payload['entity'],
         'receivable': groups['receivable'], 'other_inflow': groups['other_inflow'], 'outflow': groups['outflow'], 'commitments': commitments,
         'money_in_known': dec_sum(money_in), 'money_out_known': dec_sum(money_out), 'net_known': net,
         'items': [{'key': i['key'], 'label': labels.get(i['key'], i['key']), 'added': i['key'] in added, 'kind': i['kind'],
-                   'owner': '' if own or i['key'] in added else i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
+                   'owner': i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
                    'commitment': i['commitment'], 'uncertainty': i.get('uncertainty'), 'changed': sorted(i.get('was', {})),
                    'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': added[i['key']]['why'] if i['key'] in added else i.get('why')} for i in items[:100]],
         'openings': [{'account': o['account'], 'label': accounts.get(o['account'], o['account']), 'amount': o['amount'], 'observed_on': o['observed_on'], 'changed': 'was' in o,
@@ -516,7 +523,7 @@ ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'i
 @endpoint(response=obj({**VERSIONS, 'stage': TEXT, 'audience': choice('internal', 'management', 'group'), 'investigated': BOOLEAN,
     'texts': STATION_WORDS['texts'], 'header': HEADER, 'inputs': nullable(INPUTS), 'inputs_saved': WHEN, 'opening_saved': WHEN,
     'review': FORECAST_DECISION, 'method': CONFIRMED, 'lowest': nullable(obj({'month': TEXT, 'closing': AMOUNT})),
-    'opening_cost': AMOUNT, 'closing': AMOUNT, 'weeks': array(WEEK, limit=13), 'lowest_week': nullable(obj({'week': {'type': 'integer'}, 'closing': AMOUNT})),
+    'opening_cost': AMOUNT, 'closing': AMOUNT, 'weeks': array(WEEK, limit=14), 'lowest_week': nullable(obj({'week': {'type': 'integer'}, 'closing': AMOUNT})),
     'release': RELEASE, 'roll': ROLL, 'changes': {'type': 'integer'},
     'basis': nullable(TEXT), 'asks': array(TEXT, limit=200), 'unsettled': array(obj({'key': TEXT, 'label': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT), 'owner': TEXT, 'rolled': {'type': 'integer'},
                             'carry': nullable(CARRY)}), limit=200),
@@ -541,7 +548,7 @@ def forecast_read(request, work_id):
     drafted = month_forecast.drafted(scenario)
     labels = month_forecast.item_labels(actor, scenario) if permitted else {}
     added = month_forecast.added_rows(scenario)
-    inputs = inputs_summary(laid, labels, month_forecast.account_labels(scenario) if permitted else {}, added, drafted) if permitted and panel['intake_current'] else None
+    inputs = inputs_summary(laid, labels, month_forecast.account_labels(scenario) if permitted else {}, added) if permitted and panel['intake_current'] else None
     result = run.result if permitted and run is not None and stage not in ('source', 'rework') else None
     review = ForecastReview.objects.filter(run=run).select_related('actor').order_by('-pk').first() if result else None
     periods = result['periods'] if result else []
@@ -588,8 +595,24 @@ def forecast_read(request, work_id):
 
 # --- the one new command -------------------------------------------------------------------------------------------------------
 
-@endpoint(method='POST', request=obj({**VERSIONS, 'station': choice('register', 'inputs', 'opening', 'release', 'roll', 'inventory', 'requests', 'reminder'),
-    'note': {'type': 'string', 'maxLength': 2000}, 'payload': {'type': 'object'}}, optional=('note', 'payload')),
+INPUT_AMOUNT = {**TEXT, 'pattern': r'^[0-9]{1,23}(\.[0-9]{1,8})?$'}
+INPUT_DATE = {**TEXT, 'format': 'date'}
+INPUT_WHY = {**TEXT, 'maxLength': forecast_records.WHY_LIMIT}
+INPUT_CHANGE = obj({'key': TEXT, 'why': INPUT_WHY, 'amount': INPUT_AMOUNT, 'expected_on': INPUT_DATE},
+                   optional=('amount', 'expected_on'))
+INPUT_ADDITION = obj({'key': TEXT, 'direction': choice('in', 'out'), 'what': {**TEXT, 'maxLength': forecast_records.WHAT_LIMIT},
+                      'amount': nullable(INPUT_AMOUNT), 'expected_on': INPUT_DATE, 'why': INPUT_WHY}, optional=('key',))
+INPUT_PAYLOAD = obj({'changes': array(INPUT_CHANGE, limit=month_forecast.LIMIT),
+                     'added': array(INPUT_ADDITION, limit=forecast_records.ADDED_LIMIT)}, optional=('added',))
+STATION_FIELDS = {**VERSIONS, 'note': {'type': 'string', 'maxLength': 2000}}
+STATION_RECORD = {'oneOf': [
+    obj({**STATION_FIELDS, 'station': choice('inputs'), 'payload': INPUT_PAYLOAD}, optional=('note', 'payload')),
+    obj({**STATION_FIELDS, 'station': choice('register', 'opening', 'release', 'roll', 'inventory', 'requests', 'reminder'),
+         'payload': {'type': 'object'}}, optional=('note', 'payload')),
+]}
+
+
+@endpoint(method='POST', request=STATION_RECORD,
     response=WORK_RESULT, summary='Record that you checked a Finance station: the register, the inputs, the opening cash, the inventory or the requests')
 def station_record(request, work_id, *, body):
     from .work import result

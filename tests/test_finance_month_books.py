@@ -509,6 +509,21 @@ class MonthBooksTests(TestCase):
             self.assertEqual(month_books.no_postings(data), set(), data['period'])
         self.assertEqual(month_books.no_postings(self.quiet_books()), {'6', '7'})
 
+    def test_truncated_months_and_stale_readings_cannot_create_zeroes(self):
+        data = self.quiet_books()
+        quiet = next(a for a in data['accounts'] if a['id'] == '6')
+        quiet['monthly'] = [None] * 9
+        self.assertNotIn('6', month_books.no_postings(data))
+        self.ledger_rules()
+        self.read(self.quiet_books())
+        mapping = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        read = month_books.read_of(mapping)
+        with patch('apps.finance.report_ledger.timezone.now', return_value=read.created_at + timedelta(days=1)):
+            self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
+            self.assertEqual(month_books.mapped_without_postings(mapping), set())
+            self.assertIsNone(month_books.month_activity(mapping, mapping.result['rows'][0]['report_line'])['amount'])
+            self.assertIn('quiet_cost,,NGN', month_books.trial_balance_csv(read))
+
     def test_an_incomplete_read_keeps_the_cost_account_unknown(self):
         self.ledger_rules()
         self.read(self.quiet_books(complete=False))

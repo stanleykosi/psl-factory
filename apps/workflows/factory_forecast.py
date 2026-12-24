@@ -293,10 +293,16 @@ def verify(work, actor=None):
     return {'verified':True,'head':work.source_head_id,'forecast_run':r.pk,'forecast_review':review.pk,'document_version':v.pk,'publication':p.pk,'receipt_ids':[x.pk for x in receipts],'cash_mutated':False,'execution_authorized':False}
 
 
+def require_settled_planning(work):
+    from apps.agents.factory_coordinator import pending, has_receipt
+    planning = pending(work)
+    if planning and not has_receipt(planning):
+        raise ValidationError('Reconcile original planning response before source correction')
+
+
 @transaction.atomic
 def correct(actor, work_id, expected, case_expected, selected, reason):
     from .factory import access
-    from apps.agents.factory_coordinator import pending, has_receipt
     w = Work.objects.select_for_update(of=('self',)).select_related('case','actor','source_head').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.manage',DEFINITION)
     w.case = lock_case(actor,w.case_id,'evidence.add',case_expected)
@@ -304,9 +310,7 @@ def correct(actor, work_id, expected, case_expected, selected, reason):
         raise ValidationError('STALE_VERSION: refresh exact forecast work')
     if w.lease_until and w.lease_until > timezone.now() or PublicationJob.objects.filter(publication__factory_work=w,status__in=['pending','unknown','leased','held']).exists():
         raise ValidationError('Resolve original effects before source correction')
-    planning = pending(w)
-    if planning and not has_receipt(planning):
-        raise ValidationError('Reconcile original planning response before source correction')
+    require_settled_planning(w)
     old,previous = source(w,actor,False)
     scenario,rows = sources.selection(actor,w.case,selected)
     if (selected['audience']=='group')!=(previous['audience']=='group'):
