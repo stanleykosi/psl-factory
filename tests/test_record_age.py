@@ -12,6 +12,8 @@ from io import StringIO
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test import TestCase, override_settings
@@ -19,6 +21,8 @@ from django.utils import timezone
 
 from apps.core.models import Audit, Case, Evidence
 from apps.core.services import add_evidence
+from apps.identity import intake
+from apps.identity.actions import ACTIONS
 from apps.policy import execution_settings as settings_
 from apps.policy import organisation_rules, scopes
 from apps.policy.models import Configuration
@@ -260,6 +264,16 @@ class Organisation:
     the home are covered by the real-organisation cases."""
 
     def as_the_organisations(self, actor, case, component):
+        try:                                    # the RFP and invoice fixtures have no organisation set-up account yet
+            intake.current(actor, case.tenant, 'manage_access')
+        except PermissionDenied:
+            root = get_user_model().objects.create_superuser('record-age-root')
+            intake.provision(root, actor, case.tenant, {
+                'format': 'psl.tenant-access/v3', 'create_cases': True, 'manage_access': True, 'kinds': ['project'],
+                'allowed_actions': sorted(set(ACTIONS)), 'initial_actions': sorted(set(ACTIONS)), 'classification': 'synthetic',
+                'staff_lifecycle': {'invite_minutes': 30, 'allow_invite': True, 'allow_deactivation': True,
+                                    'allow_profile_edit': True, 'allow_roster': True}},
+                timezone.now() + timedelta(days=1), True, 'Synthetic organisation set-up')
         if organisation_rules.current_set(case.tenant, True) is None:
             organisation_rules.register(actor, case, actor)
         registered = organisation_rules.current_set(case.tenant, True)
@@ -478,6 +492,7 @@ class ClientMinutesTests(TestCase):
         out = StringIO()
         call_command('apply_minutes_reading', '--tenant', 'acme', '--apply', stdout=out)
         self.assertEqual(self.value(self.MINUTES, self.project)['max_age_seconds'], DAY)
+        self.post(self.camala)                                  # the bid assignment makes her the project's PM
         self.actor = self.camala
         self.client.force_login(self.camala)
 
