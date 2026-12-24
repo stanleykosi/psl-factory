@@ -194,7 +194,8 @@ def split_policy(case, months):
     """Effective weights and exclusions, keyed by month and exact pool token."""
     from .books_rules import POOLS_RULE
     units, found, excluded = _units(), {}, {}
-    pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
+    pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
+    pools = _monthly(pool_rows, months, 'pool')
     for month, rules in pools.items():
         for pool, rule in rules.items():
             key = month, '@' + pool
@@ -210,6 +211,9 @@ def split_policy(case, months):
             weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
             if None not in weights and len(weights) == len(rule['weights']) and sum(weights.values()) > 0:
                 found[key] = weights
+    if pools_status == 'INVALID':
+        for month in months:
+            pools[month][POLICY_INVALID] = None
     return found, excluded, pools
 
 

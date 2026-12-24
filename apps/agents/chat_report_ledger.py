@@ -476,13 +476,17 @@ def _page(state, case, snapshot, *, message='', details=None):
 
 def _input(snapshot, state):
     """Use the precise native row selection, sign rules and CSV validator before asking for confirmation."""
-    from apps.finance import ledger_schedules as schedules
+    from apps.finance import ledger_schedules as schedules, report_gaps, report_ledger
     if interim(state['kind'], state.get('cutoff')):
         raise ValidationError('Review the full period before using the ledger as a source.')
     if snapshot.editions.get(state['kind'], [None])[-1] == 'submitted' or _target(state) != snapshot.signed:
         raise ValidationError('Reopen the current report before changing its inputs.')
     source = state['source']
-    raw, selected = schedules.materialise(snapshot.reading, source, state.get('selection', []), layout=snapshot.layout)
+    case = snapshot.reading.case
+    past = report_ledger.previous_choices(case, state['period'], snapshot.reading.grant, schedules.SOURCES[state['kind']])
+    maps, pools = report_gaps.year_rules(case, state['period']) if 'costs' in schedules.SOURCES[state['kind']] else ({}, {})
+    raw, selected = schedules.materialise(snapshot.reading, source, state.get('selection', []), layout=snapshot.layout,
+                                          by_month=maps, pools=pools, manual=True, past=past.get(source))
     rows = report_inputs.parse(source, state['period'], SimpleUploadedFile(source + '.csv', raw), raw)
     batch = snapshot.active.get(source)
     data = dict(source=source, selection=state['selection'], note=state.get('note', ''), confirmed=True,
