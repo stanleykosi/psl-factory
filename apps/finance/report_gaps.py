@@ -274,12 +274,10 @@ def split_mark(case, period):
     limits = [[month, pool, rule['metric'], rule['method'], sorted(rule['excluded_accounts'])]
               for month, rules in sorted(pools.items()) for pool, rule in sorted(rules.items()) if rule]
     invalid = [month for month, rules in sorted(pools.items()) if POLICY_INVALID in rules]
-    if limits or excluded or invalid:
-        parts = [weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits]
-        if invalid:
-            parts.append(['invalid', invalid])
-        return digest(parts)
-    return None
+    parts = [weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits]
+    if invalid:
+        parts.append(['invalid', invalid])
+    return digest(parts)
 
 
 # --- the one press ----------------------------------------------------------------------------------------------------------------------
