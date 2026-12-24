@@ -193,7 +193,9 @@ def year_rules(case, period):
 def split_policy(case, months):
     """Effective weights and exclusions, keyed by month and exact pool token."""
     from .books_rules import POOLS_RULE
+    from .month_books import MAPS
     units, found, excluded = _units(), {}, {}
+    maps_status, _ = _scoped_status(case, MAPS)
     pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
     pools = _monthly(pool_rows, months, 'pool')
     for month, rules in pools.items():
@@ -211,7 +213,7 @@ def split_policy(case, months):
             weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
             if None not in weights and len(weights) == len(rule['weights']) and sum(weights.values()) > 0:
                 found[key] = weights
-    if pools_status == 'INVALID':
+    if maps_status == 'INVALID' or pools_status == 'INVALID':
         for month in months:
             pools[month][POLICY_INVALID] = None
     return found, excluded, pools
@@ -271,8 +273,12 @@ def split_mark(case, period):
     weights = [[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]
     limits = [[month, pool, rule['metric'], rule['method'], sorted(rule['excluded_accounts'])]
               for month, rules in sorted(pools.items()) for pool, rule in sorted(rules.items()) if rule]
-    if limits or excluded:
-        return digest([weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits])
+    invalid = [month for month, rules in sorted(pools.items()) if POLICY_INVALID in rules]
+    if limits or excluded or invalid:
+        parts = [weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits]
+        if invalid:
+            parts.append(['invalid', invalid])
+        return digest(parts)
     return None
 
 

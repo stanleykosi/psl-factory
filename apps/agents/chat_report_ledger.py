@@ -487,7 +487,7 @@ def _input(snapshot, state):
     maps, pools = report_gaps.year_rules(case, state['period']) if 'costs' in schedules.SOURCES[state['kind']] else ({}, {})
     raw, selected = schedules.materialise(snapshot.reading, source, state.get('selection', []), layout=snapshot.layout,
                                           by_month=maps, pools=pools, manual=True, past=past.get(source))
-    rows = report_inputs.parse(source, state['period'], SimpleUploadedFile(source + '.csv', raw), raw)
+    rows = report_inputs.parse(source, state['period'], SimpleUploadedFile(source + '.csv', raw), raw, from_books=True)
     batch = snapshot.active.get(source)
     data = dict(source=source, selection=state['selection'], note=state.get('note', ''), confirmed=True,
                 prior=str(batch.pk if batch else 0), pin=snapshot.view['pin'])

@@ -696,12 +696,22 @@ class TheMonthIsNotTheYearSoFar(GapCase):
     def test_invalid_pool_policy_fails_closed_for_all_pools(self):
         from apps.policy.services import Resolution
         invalid = Resolution('INVALID', books_rules.POOLS_RULE, reason='Legacy unassigned pool name')
-        with patch.object(report_gaps, '_rule', return_value=None):
+        with patch.object(report_gaps, '_rule', side_effect=lambda c, comp: None if comp == books_rules.POOLS_RULE else []):
             _, pools = report_gaps.monthly_rules(self.case, ['2026-01'])
             _, _, split_pools = report_gaps.split_policy(self.case, ['2026-01'])
-        for resolved_pools in (pools, split_pools):
+            mark_invalid_pool = report_gaps.split_mark(self.case, '2026-01')
+        with patch.object(report_gaps, '_rule', side_effect=lambda c, comp: None if comp == 'D06.account_bu_maps' else []):
+            _, _, split_pools_maps = report_gaps.split_policy(self.case, ['2026-01'])
+            mark_invalid_maps = report_gaps.split_mark(self.case, '2026-01')
+        with patch.object(report_gaps, '_rule', return_value=[]):
+            mark_absent = report_gaps.split_mark(self.case, '2026-01')
+        for resolved_pools in (pools, split_pools, split_pools_maps):
             self.assertFalse(report_gaps.pool_allows(resolved_pools['2026-01'], '@shared', '502', 'opex'))
             self.assertEqual(report_gaps.checked_unit('@shared', '502', 'rent', resolved_pools['2026-01']), report_gaps.UNASSIGNED)
+        self.assertIsNotNone(mark_invalid_pool)
+        self.assertIsNotNone(mark_invalid_maps)
+        self.assertNotEqual(mark_invalid_pool, mark_absent)
+        self.assertNotEqual(mark_invalid_maps, mark_absent)
         with patch('apps.finance.month_books._rule', return_value=None), patch('apps.policy.services.resolve', return_value=invalid):
             real_rule = report_gaps._rule.__wrapped__ if hasattr(report_gaps._rule, '__wrapped__') else None
             if real_rule is not None:
