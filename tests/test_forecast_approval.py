@@ -67,13 +67,18 @@ class ForecastApprovalTests(MonthForecastBase):
         return self.client.post(f'/api/v1/work/{work.pk}/forecast', {**fields, 'action': action, **values}, content_type='application/json')
 
     def name_releaser(self):
-        """Stands in for PSL's undecided releaser: the workspace owner is given the Finance role and already holds the publish right."""
+        """Stands in for PSL's undecided releaser: the workspace owner, who holds the publish right, in a second role the made-up rule names.
+        The Finance role stays with one person, who is how the factory knows who prepares."""
         a, c = self.admin, self.case
         c.refresh_from_db()
         proof = evidence(a, c, 'policy_decision', 'Synthetic release approver decision')
-        refs = [register_reference(a, c.pk, f'forecast:releaser-{u.pk}', 'schema:psl/role-assignment/v1', {'role': 'Finance', 'user_id': u.pk},
-                                   proof.pk).ref for u in (self.lead, a)]
+        refs = [register_reference(a, c.pk, f'forecast:releaser-{user.pk}', 'schema:psl/role-assignment/v1', {'role': role, 'user_id': user.pk},
+                                   proof.pk).ref for role, user in (('Finance', self.lead), ('CEO', a))]
         activate(a, c, 'D05.role_principal_assignments', refs, proof)
+        projection = json.loads((settings.BASE_DIR / 'fixtures/finance-forecast.json').read_text(encoding='utf-8'))['projection']
+        for row in projection['forecast']:
+            row['publisher_roles'] = ['Finance', 'CEO']
+        policy(a, c, 'D10.audience_projection_rules', projection)
         c.refresh_from_db()
 
     def station(self, work, station, payload, user=None):
@@ -91,7 +96,9 @@ class ForecastApprovalTests(MonthForecastBase):
                               for n in (1, 2) for d in ('in', 'out')]]
         saved = self.save_inputs(work, {'changes': [], 'added': rows})
         self.assertEqual(saved.status_code, 200, saved.content[:500])
-        return work, self.run_of(work)
+        run = self.run_of(work)
+        self.assertIsNotNone(run, work.finding)
+        return work, run
 
     def approve(self, work, run):
         self.assertEqual(run.actor, self.lead)   # she approves the calculation that is her own
@@ -115,8 +122,6 @@ class ForecastApprovalTests(MonthForecastBase):
 
     def test_the_walk_from_start_to_the_roll_forward(self):
         publication(self.admin, self.case)
-        projection = json.loads((settings.BASE_DIR / 'fixtures/finance-forecast.json').read_text(encoding='utf-8'))['projection']
-        policy(self.admin, self.case, 'D10.audience_projection_rules', projection)
         self.name_releaser()
         self.name_reviewer()
         work, run = self.drafted()
