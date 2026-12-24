@@ -88,9 +88,10 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
         links['gap_rules'] = gap_rules
         if gap_rules == gaps_rules.RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
             from .ledger_schedules import assignments_current
-            maps = links['account_maps'] = gaps_rules.year_maps(case, period)
+            maps, pools = gaps_rules.year_rules(case, period)
+            links['account_maps'] = maps
             for source in ('costs', gaps_rules.POSTED):
-                if source in ledger and not assignments_current(ledger[source], maps, rows=active[source].records):
+                if source in ledger and not assignments_current(ledger[source], maps, pools=pools, rows=active[source].records):
                     active[source].current_reading = None
         if kind == 'units':
             links['setup_split'] = gaps_rules.split_mark(case, period)
@@ -179,7 +180,7 @@ class Run:
             if kind == 'units':
                 if 'split' in self.batches:
                     self.result['split_rules'] = SPLIT_RULES
-                self.setup_split, self.excluded_units = gaps_rules.split_policy(case, self.months)
+                self.setup_split, self.excluded_units, self.pools = gaps_rules.split_policy(case, self.months)
                 self.result['setup_split'] = gaps_rules.split_mark(case, period)
                 self.lines_in = []
             else:

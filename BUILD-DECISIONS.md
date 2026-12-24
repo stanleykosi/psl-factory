@@ -1,5 +1,9 @@
 # Build decisions
 
+## 24 December 2026 - Finance verification round 4
+
+A pool's metric describes the postings it can split. Its method determines the basis. An incompatible posting stays unassigned and holds approval even when weights were uploaded. A manual assignment outside the relevant policy remains valid. Forecast command feedback belongs to the work item and only the editor resets on a source change.
+
 ## 24 December 2026 - Finance follow-up
 
 MonthHub uses current verification evidence while work lists retain their historical completion display. A verified schedule adopts a confirmed mapping through the existing authorised correction path. A pool token has room for the prefix and the full 100-character policy key. Pooled drafts record the exact-matching rule and effective exclusions so outdated allocations require a fresh review. Forecast drafts reset on source, scenario or calculation changes and survive unrelated case revisions.

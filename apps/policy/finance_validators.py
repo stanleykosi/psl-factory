@@ -10,6 +10,7 @@ SUPPORTED={'D06.statement_contract','D06.account_bu_maps','D06.rule_oracle_refs'
     'D10.report_category_effective_dates','D10.audience_projection_rules','D10.restatement_rule_id','D10.forecast_inclusion_rule_id'}
 FINANCE_KEY_MAX = 100
 KEY={'type':'string','pattern':'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,%d}$' % (FINANCE_KEY_MAX - 1)}
+POOL_KEY = {**KEY, 'not': {'const': 'unassigned'}}
 ACCOUNT={'type':'string','minLength':1,'maxLength':160,'pattern':r'^[^\x00-\x1f\x7f]+$'}
 DEC={'type':'string','pattern':'^-?(0|[1-9][0-9]{0,23})(\\.[0-9]{1,8})?$'}
 PERIOD={'type':'string','pattern':'^[0-9]{4}-(0[1-9]|1[0-2])$'}
@@ -27,7 +28,7 @@ def rows(item,minimum=1):return {'type':'array','minItems':minimum,'maxItems':10
 SCHEMAS={
 'D06.account_bu_maps':('finance-account-map',obj(dict(BASE,account=ACCOUNT,report_line=KEY,
     metric={'enum':['revenue','direct_cost','staff_cost','opex','asset','liability','equity','other']},
-    treatment={'enum':['company','direct','pool']},bu={'anyOf':[KEY,{'type':'null'}]},pool={'anyOf':[KEY,{'type':'null'}]},
+    treatment={'enum':['company','direct','pool']},bu={'anyOf':[KEY,{'type':'null'}]},pool={'anyOf':[POOL_KEY,{'type':'null'}]},
     source_rows={'enum':['reject_duplicate_accounts','preserve_explicit_rows']}))),
 'D06.rule_oracle_refs':('finance-formula',obj(dict(BASE,implementation={'const':'linear_decimal_v1'},scope={'enum':['company_only','company_and_bu']},
     terms=rows(obj({'kind':{'enum':['line','formula']},'key':KEY,'coefficient':DEC,'value_stage':{'enum':['base_value','rounded_formula','unrounded_formula']}})),divisor=DEC,
@@ -35,7 +36,7 @@ SCHEMAS={
     oracle_evidence_id={'type':'integer','minimum':1},oracles=rows(obj({'key':KEY,'inputs':rows(obj({'kind':{'enum':['line','formula']},'key':KEY,'value':{'anyOf':[DEC,{'type':'null'}]}})),
         'expected':{'anyOf':[DEC,{'type':'null'}]}}),2)))),
 'D10.report_category_effective_dates':('finance-bu',obj(dict(BASE,name={'type':'string','minLength':1,'maxLength':160}))),
-'D07.allocation_pool_rules':('finance-pool',obj(dict(BASE,pool=KEY,metric={'enum':['revenue','direct_cost','staff_cost','opex','other']},method={'enum':['fixed_weights','headcount_weighted','salary_weighted']},
+'D07.allocation_pool_rules':('finance-pool',obj(dict(BASE,pool=POOL_KEY,metric={'enum':['revenue','direct_cost','staff_cost','opex','other']},method={'enum':['fixed_weights','headcount_weighted','salary_weighted']},
     weights=rows(obj({'bu':KEY,'weight':DEC}),0),excluded_bu_keys=KEYS,excluded_accounts={'type':'array','maxItems':100,'uniqueItems':True,'items':ACCOUNT}))),
 'D07.rounding_residual_rule_id':('finance-rounding',obj({'decimal_places':{'type':'integer','minimum':0,'maximum':8},'rounding':{'enum':['half_even','half_up','down']},
     'residual':{'enum':['hold','assign_to_configured_bu']},'residual_bu':{'anyOf':[KEY,{'type':'null'}]},'source_precision':{'const':'reject_excess_precision'}})),

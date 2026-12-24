@@ -42,6 +42,7 @@ POSITION = {8:'bank',9:'other_assets',10:'securities',11:'associates',12:'equipm
 CASH = {11:'sale_gain_adjustment',13:'disposal_loss',23:'tax_paid',28:'sale_proceeds',29:'investments',
         30:'derecognition',31:'equipment_purchased',32:'intangibles_purchased',39:'other_financing'}
 SALES = list(NOTES.values())[:6]
+DIRECT = [NOTES[k] for k in range(18,22)]
 PAY = list(NOTES.values())[13:18]
 OTHER = ['depreciation','amortisation','impairment','revaluation','tax','shared_services']
 COSTS = [v for v in NOTES.values() if v not in SALES+PAY]+OTHER
