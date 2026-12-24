@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 24 December 2026 - Cash forecast to approval
+
+On `fix/cash-forecast-to-approval` the Finance Lead can approve a month's cash forecast. Sending the internal version still needs settings PSL has not decided. See HANDOFF.md.
+
 ## 24 December 2026 - Accounts not listed at the start of the year
 
 On `fix/opening-not-listed`, the month's balance sheet can be made when the listed openings balance without the unlisted accounts. See BUILD-TESTS.md. Choosing report lines for unplaced accounts remains the Finance Lead's action.
