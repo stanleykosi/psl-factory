@@ -179,7 +179,7 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
         ['Provider', live ? `${live.provider}, read only` : 'No accounting system is connected'],
         ['Postings checked', ledger.posted_by ?? notSet(null)],
         ['The Finance treatment', notSet(ledger.treatment?.title || (ledger.treatment ? `Record ${ledger.treatment.id}` : null))],
-        ['How long a confirmed check stays current', notSet(age)],
+        ['How old a reading may be when you approve it', notSet(age)],
       ]} />
       {read.can_set && (live ? (
         <Disclosure lazy summary="Change the ledger check rules" defaultOpen={ledger.status !== 'set'}>
@@ -203,7 +203,7 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
     { value: NEW_TREATMENT, label: 'Describe a new treatment' },
   ];
   const reason = !treatment || (describing && !text.trim()) ? 'Choose or describe the Finance treatment first.'
-    : !age ? 'Choose how long a check stays current first.' : undefined;
+    : !age ? 'Choose how old a reading may be first.' : undefined;
   const submit = () => void send({
     rule: 'ledger', version: ledger.version, treatment: describing ? null : Number(treatment),
     treatment_text: describing ? text.trim() : null, max_age_seconds: Number(age) as LedgerSave['max_age_seconds'],
@@ -212,7 +212,7 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
     <form className="fr-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) submit(); }}>
       <Select label="The Finance treatment" hint="PSL’s booking guide: how Finance books these postings. Chosen once, it is kept for every month." placeholder="Not set" options={options} value={treatment || undefined} onChange={setTreatment} disabled={busy} />
       {describing && <TextArea label="Describe the Finance treatment" hint="Saved as a Finance record on the organisation’s workspace, with your name and the time." value={text} limit={4000} disabled={busy} onChange={(e) => setText(e.target.value)} />}
-      <Select label="How long a confirmed check stays current" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={setAge} disabled={busy}
+      <Select label="How old a reading may be when you approve it" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={setAge} disabled={busy}
         hint={ledger.max_age_seconds === null && age === String(ledger.suggested_max_age_seconds) ? AGE_SUGGESTION : undefined} />
       {notice && <OutcomeNotice notice={notice} />}
       <div className="fr-actions"><Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save the ledger check rules</Button></div>

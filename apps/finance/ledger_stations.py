@@ -258,7 +258,10 @@ def suggestions(transactions):
 # --- the records -------------------------------------------------------------------------------------------------------------
 
 def latest(work, station):
-    return LedgerStationRecord.objects.filter(work=work, station=station).select_related('actor').order_by('-pk').first()
+    """The station's record for the source the line is on now. A month checked again after QuickBooks changed starts its later stations over;
+    what was accepted for the earlier reading stays as history (24 Dec 2026)."""
+    return (LedgerStationRecord.objects.filter(work=work, station=station, created_at__gte=work.source_head.created_at)
+            .select_related('actor').order_by('-pk').first())
 
 
 def name(user):

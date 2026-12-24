@@ -34,7 +34,7 @@ from apps.core.services import add_evidence, event
 from apps.documents.contracts import digest, validate
 from apps.policy.services import reference_values, resolve
 
-from . import report_ledger
+from . import month_finished, report_ledger
 from .models import FinanceRun, FinancialImport
 from .report_models import ReportLedgerReading
 from .rules import number, total
@@ -80,7 +80,11 @@ def month_label(period):
 # --- the stored read ----------------------------------------------------------------------------------------------------------------------
 
 def _fresh(read, tag):
-    if not read or not report_ledger.current_today(read, tag):
+    if not read or not report_ledger.usable(read, tag):
+        return False
+    if month_finished.covers(read):  # an approved month stays finished: its figures do not go stale
+        return True
+    if not report_ledger.current_today(read, tag):
         return False
     rules = _rule(read.case, LEDGER_RULES)
     age = (timezone.now() - read.created_at).total_seconds()
