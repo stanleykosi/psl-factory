@@ -292,11 +292,28 @@ def statements(run):
     position(run,data['E'][0],data['E'][1],waits(data['E'][1],RULES[29]))
 
 
+# The cash lines worked out from a change in a balance, and the balance line each takes its opening from.
+USES_OPENING = {18:9, 19:21, 37:26, 38:27, 44:8}
+
+
 def position(run,ytd,values,profit_waits):
     layout = run.layout
     sheet = 'BalanceSheet'
     layout.row(sheet,5,['NGN in thousands','','Closing','Opening','Change'],True)
     positions = {}
+    from .ledger_schedules import OPENING_NOT_LISTED_WORDS
+    # The balance lines that hold an opening QuickBooks did not list, so each figure that uses one says so.
+    unlisted = [r['code'] for r in run.rows['position']
+                if r['basis']=='opening' and r['account'].endswith(OPENING_NOT_LISTED_WORDS)]
+
+    def opening_note(lines):
+        codes = {POSITION.get(n) for n in lines} | ({'placements'} if 8 in lines else set())
+        count = sum(code in codes for code in unlisted)
+        return '' if not count else (f'Opening counted as ₦0 for {count} account{"s" if count != 1 else ""}: '
+                                     f'{OPENING_NOT_LISTED_WORDS}')
+
+    def under(n, rules):
+        return {m for part in rules[n] for m in under(part, rules)} if n in rules else {n}
     for basis,column in [('opening','D'),('closing','C')]:
         rows = [r for r in run.rows['position'] if r['basis']==basis]
         missing = (set(POSITION.values()) | {'placements'}) - {r['code'] for r in rows}
@@ -327,7 +344,8 @@ def position(run,ytd,values,profit_waits):
                 run.figure('balance'+str(n),label(names[n]),sheet,column+str(n),value,'Financial position',
                            'Year to date profit after tax.' if n==29 else 'Closing accounts and applicable subtotals.',
                            [(r['account'],r['reference']) for r in rows if POSITION.get(n)==r['code']],THOUSAND,
-                           needs=waiting,subtotal=total or n==29)
+                           needs=waiting,subtotal=total or n==29,
+                           note='' if value is None or n==29 else opening_note(under(n, POSITION_SUMS)))
             else:
                 layout.set(sheet,column+str(n),signed(value,1/THOUSAND))
         run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.',
@@ -368,7 +386,8 @@ def position(run,ytd,values,profit_waits):
         run.figure('cash'+str(n),label(names[n]),sheet,'C'+str(n),v,'Historical cash',
                    ' + '.join(label(names[i]) for i in rules[n]) if n in rules else 'From year earnings, balance changes or dated cash details.',
                    [(r['reference'],r['amount']) for r in run.rows['cash'] if r['code']==CASH.get(n)],THOUSAND,
-                   needs=cash_waits(n),subtotal=n in rules)
+                   needs=cash_waits(n),subtotal=n in rules,
+                   note='' if v is None else opening_note({USES_OPENING.get(m) for m in under(n, rules)}))
     run.check('Historical closing cash less bank and placements',cf[45],cf[51],
               'Reconcile opening balances, tax, asset purchases and financing to closing bank records.',
               needs=cash_waits(45) | cash_waits(51))

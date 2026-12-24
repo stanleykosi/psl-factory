@@ -331,7 +331,8 @@ def _row_text(row, index, state, changes, *, details=False):
         else:
             figures = f"{month_label(state['period'])} {_money(months[-1]) if months else 'Unknown'}"
     elif state['source'] == 'position':
-        figures = f"Opening {_money(row['opening'])} · Closing {_money(row['closing'])}"
+        said = f" ({row['opening_words']})" if row['opening_words'] else ''
+        figures = f"Opening {_money(row['opening'])}{said} · Closing {_money(row['closing'])}"
     else:
         figures = 'Balance ' + _money(row['closing'])
     choice = changes.get(row['ref'])
@@ -752,7 +753,8 @@ def download(conversation, case, state):
     layout.row(sheet, 3, ['Blank amounts', 'Unknown', 'Changes here cannot save a Finance input.'])
     months = _months(state) if state['source'] == 'costs' else []
     layout.row(sheet, 4, ['Row', 'Account number', 'Reported name', 'Category', 'Opening', 'Closing',
-                          'Suggestion', 'Suggested unit', 'Basis', 'Your choice', 'Your unit', *months], True)
+                          'Suggestion', 'Suggested unit', 'Basis', 'Your choice', 'Your unit', *months,
+                          *(['About the opening'] if state['source'] == 'position' else [])], True)
     expected = []
     for n, item in enumerate(rows, 1):
         chosen = choices.get(item['ref'], {})
@@ -762,6 +764,8 @@ def download(conversation, case, state):
         cells = [str(n), item['number'] or None, item['name'], item['category'], *amounts[:2],
                  item['code'] or ('Selected' if item['reused'] else None), item['unit'] or None, basis,
                  (chosen['code'] or 'Selected') if chosen else None, chosen.get('unit') or None, *amounts[2:]]
+        if state['source'] == 'position':
+            cells.append(item['opening_words'] or None)
         expected.append(cells)
         layout.row(sheet, n + 4, cells)
     verify = {sheet: (5, expected)}

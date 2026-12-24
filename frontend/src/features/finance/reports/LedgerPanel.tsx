@@ -32,11 +32,16 @@ function Details({row}:{row:Account}) {
     {row.category==='Long Term Liability' && (row.options.includes('capital') || row.options.includes('premium')) &&
       <Callout kind="warning" announce={false}>The books show debt. The workbook shows equity. Check the evidence and record your choice below.</Callout>}
     {row.comparison==='matches' && <small>Agrees with April</small>}
-    <Disclosure summary={row.closing!==null ? naira(row.closing) : 'See monthly figures'}>
-      {row.opening!==null && <div>Opening {naira(row.opening)}</div>}
+    <div className="fr-account-figures">
+      {row.opening_words ? <span>{row.opening!==null ? `Opening ${naira(row.opening)} · ` : 'Opening not in yet. '}{row.opening_words}</span>
+        : row.opening!==null && <span>Opening {naira(row.opening)}</span>}
+      {row.closing!==null ? <span>Closing {naira(row.closing)}</span>
+        : row.source==='position' && <span>Closing not in yet. The books list no closing balance, and it is never counted as ₦0.</span>}
+    </div>
+    {(row.months.length>0 || row.journal) && <Disclosure summary={row.months.length ? 'Monthly figures' : 'Journal lines'}>
       {row.months.map((amount,i)=><div key={i}>{new Intl.DateTimeFormat('en',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1))} · {naira(amount)}</div>)}
       {row.journal && <div>{row.journal.entries} journal lines · Debits {naira(row.journal.debits)} · Credits {naira(row.journal.credits)}</div>}
-    </Disclosure>
+    </Disclosure>}
   </div>;
 }
 
@@ -53,6 +58,7 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
   const [filter,setFilter]=useState('');
   const [incomplete,setIncomplete]=useState(false);
   const busy=disabled || working;
+  const month=new Date(`${period}-01T00:00:00Z`).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   const update = (ref:string,choice?:Pick)=>{
     const next = {...choices};
     if (choice) next[ref]=choice; else delete next[ref];
@@ -63,9 +69,14 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
     return classify && (!choice?.code || (schedule.source==='costs' && needsUnit(choice.code) && !choice.unit));
   };
   const remaining=items.filter(missing).length;
-  const visible=items.filter(a=>(!incomplete || missing(a)) && keyFor(a).toLowerCase().includes(filter.trim().toLowerCase()));
+  // Accounts that arrived without a choice go first, so they are not buried in a long list. The order then stays put while choosing.
+  const [first]=useState(()=>new Set(items.filter(a=>classify && (!a.code || (schedule.source==='costs' && needsUnit(a.code) && !a.unit))).map(a=>a.ref)));
+  const ordered=[...items].sort((a,b)=>Number(first.has(b.ref))-Number(first.has(a.ref)));
+  const unplaced=classify ? items.filter(a=>!choices[a.ref]?.code).length : 0;
+  const held=schedule.source==='position' ? items.filter(a=>a.opening===null || a.closing===null).length : 0;
+  const visible=ordered.filter(a=>(!incomplete || missing(a)) && keyFor(a).toLowerCase().includes(filter.trim().toLowerCase()));
   const submit=async()=>{
-    if (busy || !books.pin || remaining || !checked || !note.trim()) return;
+    if (busy || !books.pin || remaining || held || !checked || !note.trim()) return;
     setWorking(true);setNotice('');
     try {
       const row=await confirmBooks(scope,period,kind,{pin:books.pin,prior:input.prior,confirmed:checked,
@@ -76,11 +87,13 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
   return <div className="fr-account-review">
     <p>{schedule.guidance}</p>
     {!items.length ? <p>No matching accounts were returned. Supply a reviewed file below.</p> : <>
+      {unplaced>0 && <strong>{unplaced===1 ? '1 account has' : unplaced+' accounts have'} no report line. {unplaced===1 ? 'It is' : 'They are'} listed first.</strong>}
+      {held>0 && <Callout kind="warning" announce={false}>{held===1 ? '1 account has' : held+' accounts have'} a balance that is not in yet, so these balances cannot be confirmed. Each one says which below.</Callout>}
       <div className="fr-fields">
         <TextField label="Find an account" value={filter} onChange={e=>setFilter(e.target.value)} />
         {classify && <Checkbox label={'Only incomplete ('+remaining+')'} checked={incomplete} onChange={e=>setIncomplete(e.target.checked)} />}
       </div>
-      <small>Amounts use the signs in the trial balance. Credits appear as negative. Open an amount for details.</small>
+      <small>Amounts use the signs in the trial balance. Credits appear as negative.</small>
       {schedule.source==='costs' && <small>Staff costs come from the HR file. Shared expenses need a monthly share for each team.</small>}
       <div className="fr-account-list" role="region" aria-label={schedule.title}>
         {visible.slice(0,limit).map(row=>{
@@ -107,15 +120,24 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
           Show more accounts · {visible.length-limit} remaining</Button>}
       </div>
       {books.complete ? <>
-        <p>{classify ? remaining ? remaining+' accounts still need a choice.' : 'All accounts have a report line.'
+        <p>{classify ? !remaining && 'All accounts have a report line.'
           : Object.keys(choices).length+' of '+items.length+' accounts selected.'} {input.version>0 &&
             'Confirming replaces version '+input.version+' for this period. The previous version stays in the history.'}</p>
         <TextField label="What did you check?" value={note} disabled={busy} onChange={e=>{setNote(e.target.value.slice(0,800));setChecked(false);}} />
-        <Checkbox label={'I have checked these accounts and any differences for '+period+'.'} disabled={busy}
+        <Checkbox label={'I have checked these accounts and any differences for '+month+'.'} disabled={busy}
           checked={checked} onChange={e=>setChecked(e.target.checked)} />
         {notice && <Callout kind="problem">{notice}</Callout>}
-        <Button kind="primary" disabled={busy || !checked || !!remaining || !note.trim() || !Object.keys(choices).length}
-          onClick={()=>void submit()}>{working ? 'Saving…' : 'Confirm '+schedule.title.toLowerCase()}</Button>
+        <div className="fr-account-confirm">
+          <Button kind="primary" disabled={busy || !checked || !!remaining || !!held || !note.trim() || !Object.keys(choices).length}
+            onClick={()=>void submit()}>{working ? 'Saving…' : 'Confirm '+schedule.title.toLowerCase()}</Button>
+          {!working && <small>{[
+            held ? 'Held until every balance is in.' : '',
+            remaining ? (remaining===1 ? '1 account still needs ' : remaining+' accounts still need ')+
+              (unplaced===remaining ? 'a report line.' : 'a report line or business unit.') : '',
+            !held && !remaining ? !Object.keys(choices).length ? 'Select at least one account.'
+              : !note.trim() || !checked ? 'Say what you checked and tick the box.' : '' : '',
+          ].filter(Boolean).join(' ')}</small>}
+        </div>
       </> : <p>Wait until the period closes to confirm these accounts.</p>}
     </>}
   </div>;
@@ -196,7 +218,9 @@ export function LedgerPanel(props:Props) {
       {books.schedules?.map(s=>{
         const input=inputs.find(i=>i.source===s.source);
         if (!input) return null;
-        return <Disclosure key={s.source} summary={<>{s.title} · {s.accepted?'Confirmed':'Review accounts'}</>}>
+        const noLine=s.accepted || !['position','costs'].includes(s.source) ? 0
+          : (books.rows ?? []).filter(r=>r.source===s.source && !r.code).length;
+        return <Disclosure key={s.source} summary={<>{s.title} · {s.accepted?'Confirmed':'Review accounts'}{noLine>0 && ` · ${noLine} with no report line`}</>}>
           <Review {...props} disabled={disabled||checking} schedule={s} input={input} />
         </Disclosure>;
       })}

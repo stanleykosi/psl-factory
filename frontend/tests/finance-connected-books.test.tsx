@@ -32,7 +32,7 @@ it('re-reads the sources when the background check completes and saves only the 
   });
   render(<Generate {...props} kind="forecast" monitor />);
   fireEvent.click(await screen.findByText(/Available opening cash · Review accounts/i));
-  expect(screen.getByText('₦150.00')).toBeTruthy();
+  expect(screen.getByText('Closing ₦150.00')).toBeTruthy();
   const confirm=screen.getByRole('button',{name:'Confirm available opening cash'}) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   fireEvent.click(screen.getByLabelText('Use this balance'));
@@ -154,4 +154,37 @@ it('keeps ordinary file intake available without a connection or grant',async()=
   render(<Generate {...props} kind="forecast"/>);
   expect(await screen.findByText('File needed')).toBeTruthy();
   expect(screen.queryByText('Connected books')).toBeNull();
+});
+
+const balance = (ref:string, name:string, extra:object) => ({ref:ref.repeat(24),source:'position',category:'Other Asset',number:'',name,
+  months:[],closing:'10.00',opening:'0.00',opening_basis:'',opening_words:'',unit:'',code:'other_assets',reused:false,
+  options:['other_assets','bank'],comparison:'',journal:null,...extra});
+const position = (rows:object[]) => ({...books,rows,guidance:[],
+  schedules:[{source:'position',title:'Opening and closing balances',guidance:'Review the accounts.',accepted:false}]});
+const positionInputs=[{...inputs[0],source:'position',title:'Opening and closing balances'}];
+
+it('lists accounts with no report line first with a count, and labels an opening QuickBooks did not list',async()=>{
+  const rows=[balance('a','Placed account',{opening_basis:'opening_not_listed',opening_words:'Not in QuickBooks at the start of the year'}),
+    balance('b','Unplaced account',{code:''})];
+  vi.stubGlobal('fetch',async()=>reply({inputs:positionInputs,checks:[],books:position(rows)}));
+  render(<Generate {...props} kind="accounts"/>);
+  fireEvent.click(await screen.findByText(/Review accounts · 1 with no report line/));
+  expect(screen.getByText(/1 account has no report line. It is listed first/)).toBeTruthy();
+  expect(screen.getByText('1 account still needs a report line.')).toBeTruthy();
+  expect(screen.getByLabelText('I have checked these accounts and any differences for February 2026.')).toBeTruthy();
+  const names=screen.getAllByText(/^(Unplaced|Placed) account$/).map(e=>e.textContent);
+  expect(names).toEqual(['Unplaced account','Placed account']);
+  expect(screen.getByText('Opening ₦0.00 · Not in QuickBooks at the start of the year')).toBeTruthy();
+});
+
+it('holds the balance schedule and says why when a balance is not in',async()=>{
+  const why='QuickBooks lists no opening balance, so this is not counted as ₦0 because the opening balances it does list do not add up to zero.';
+  const rows=[balance('a','Held account',{opening:null,opening_words:why}),balance('b','No closing account',{closing:null})];
+  vi.stubGlobal('fetch',async()=>reply({inputs:positionInputs,checks:[],books:position(rows)}));
+  render(<Generate {...props} kind="accounts"/>);
+  fireEvent.click(await screen.findByText(/Opening and closing balances · Review accounts/));
+  expect(screen.getByText('Opening not in yet. '+why)).toBeTruthy();
+  expect(screen.getByText(/Closing not in yet/)).toBeTruthy();
+  expect(screen.getByText('Held until every balance is in.')).toBeTruthy();
+  expect((screen.getByRole('button',{name:'Confirm opening and closing balances'}) as HTMLButtonElement).disabled).toBe(true);
 });

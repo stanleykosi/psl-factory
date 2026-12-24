@@ -1,8 +1,13 @@
 # Build decisions
 
+## 24 December 2026 - Accounts not listed at the start of the year
+
+Design engineer decision (finding P72): a balance sheet account with a closing balance and no opening counts as an opening of ₦0 only when the read is complete, it is the company read, and the openings QuickBooks does list add up to exactly zero. It is labelled "Not in QuickBooks at the start of the year". Otherwise the opening stays unknown with its reason. A missing closing balance is never filled in. The stored read is not changed; `ledger_schedules.openings` is the one place for the rule.
+
 ## 24 December 2026 - Finance verification round 4
 
 A pool's metric describes the postings it can split. Its method determines the basis. An incompatible posting stays unassigned and holds approval even when weights were uploaded. A manual assignment outside the relevant policy remains valid. Forecast command feedback belongs to the work item and only the editor resets on a source change.
+
 
 ## 24 December 2026 - Finance follow-up
 

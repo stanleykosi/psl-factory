@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from django.core.exceptions import ValidationError
 
 from apps.core.presentation import workspace_name
-from apps.finance import ledger_layout, ledger_sales, report_ledger
+from apps.finance import ledger_layout, ledger_sales, ledger_schedules, report_ledger
 from apps.finance.report_books import Book, MAIN, xml
 from apps.finance.report_calculations import TITLES
 from apps.finance.report_export import pack
@@ -19,7 +19,7 @@ from .chat_report_intents import month_label
 CHECK, ACCOUNTS, POSTINGS, MONTHS = 'Template check', 'Account matches', 'Posted sales', 'Monthly checks'
 TABS = {
     CHECK: ('FF225772', (39, 20, 18, 20, 39)),
-    ACCOUNTS: ('FF167965', (18, 38, 25, 23, 23, 23, 16, 22, 29)),
+    ACCOUNTS: ('FF167965', (18, 38, 25, 23, 23, 23, 16, 22, 29, 44)),
     POSTINGS: ('FF167965', (20, 15, 18, 19, 37, 16, 21, 22)),
     MONTHS: ('FFD99737', (30, 25, 24, 62)),
 }
@@ -154,7 +154,8 @@ def _account_rows(book, read, matches, layout):
     book.note(ACCOUNTS, 'Opening is the prior year end. Closing is the date above. Debits are positive and credits are negative.')
     book.note(ACCOUNTS, 'Month P&L covers this month only. Reference codes describe template rows and require Finance review.')
     book.add(ACCOUNTS, 'GL number', 'QuickBooks account', 'Account type', 'Opening NGN', 'Closing NGN',
-             'Month P&L NGN', 'TB row', 'Reference code', 'Reference check', header=True)
+             'Month P&L NGN', 'TB row', 'Reference code', 'Reference check', 'About the opening', header=True)
+    openings = ledger_schedules.openings(data)
     for account, (row, comparison) in zip(data['accounts'], matches):
         code = ledger_layout.INCOME_ROWS.get(row) or ledger_layout.POSITION_ROWS.get(row)
         if not account['number']:
@@ -173,7 +174,8 @@ def _account_rows(book, read, matches, layout):
             status = 'Number matched'
         month = account['monthly'][-1] if account['monthly'] else None
         book.add(ACCOUNTS, account['number'] or None, account['name'], account['type'],
-                 amount(account['opening']), amount(account['closing']), amount(month), str(row) if row else None, code, status)
+                 amount(openings[account['id']][0]), amount(account['closing']), amount(month), str(row) if row else None, code, status,
+                 openings[account['id']][2] or None)
 
 
 def _posted(book, read, matches, sales):

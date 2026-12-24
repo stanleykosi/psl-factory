@@ -95,7 +95,7 @@ jobs:
               tests.test_chat_line_bid_intake tests.test_chat_line_bid_answers
               tests.test_chat_line_invoice_state tests.test_invoicing_flow
               tests.test_report_editions tests.test_finance_generation tests.test_finance_report_gaps
-              tests.test_finance_report_ledger tests.test_business_units tests.test_receivable_comparison
+              tests.test_finance_report_ledger tests.test_finance_opening_not_listed tests.test_business_units tests.test_receivable_comparison
               tests.test_finance_invoice_panels tests.test_invoice_document_api
               tests.test_finance_preparation tests.test_finance_service_links
               tests.test_specialist_reliability.SpecialistEvidenceTests tests.test_specialist_coordination.CoordinatorBoundaries
