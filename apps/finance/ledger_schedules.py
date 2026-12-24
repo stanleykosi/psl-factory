@@ -277,7 +277,8 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, pools=No
             elif manual and pools and unit == UNASSIGNED and code not in COMPANY_ONLY:
                 old = (past or {}).get(choice['ref']) or {}
                 old_unit = old.get('unit', '')
-                if ('monthly_units' not in old and old_unit.startswith('@') and old_unit != UNASSIGNED
+                if ('monthly_units' not in old and old.get('signature') == choice['signature']
+                        and old.get('code') == code and old_unit.startswith('@') and old_unit != UNASSIGNED
                         and checked_unit(old_unit, key, code, pools[read.period]) == UNASSIGNED):
                     unit = old_unit
                     choice['unit'] = old_unit
