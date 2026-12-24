@@ -11,7 +11,7 @@ from apps.core.services import lock_case, add_evidence, event
 from apps.identity.services import can, require
 from apps.documents.contracts import digest
 from apps.documents.models import Publication, PublicationJob, PublicationReceipt
-from apps.finance import forecast, forecast_documents
+from apps.finance import forecast, forecast_documents, month_forecast
 from apps.finance.models import ForecastRun, ForecastBinding
 from .models import FactoryWork as Work, FactoryActivity as Activity, FactoryAttempt as Attempt
 from . import factory_forecast_sources as sources
@@ -126,7 +126,7 @@ def report(work, actor=None, *, read_verified_group=False):
         return status
     try:
         status['stage'] = 'rework'
-        forecast.ensure_current(r)
+        forecast.current(r)
         status['stage'] = 'review'
         forecast.approved(r)
         if value['audience']=='group':
@@ -159,12 +159,31 @@ def snapshot(work, value, reader=None):
     missing = [k for k in value['required_evidence_kinds'] if k not in latest]
     cutoff = timezone.now()-timedelta(seconds=value['max_age_seconds'])
     stale = [k for k in value['required_evidence_kinds'] if any(e.kind == k and e.created_at < cutoff for e in rows)]
+    if stale and monthly_in_force(work, actor, scenario):
+        stale = []
     native = report(work, actor, read_verified_group=reader is not None)
     jobs = list(PublicationJob.objects.filter(publication__factory_work=work).order_by('pk'))
     state = {'case_revision':work.case.revision, 'profile':work.policy_id, 'sources':[(e.pk, e.sha256) for e in rows]+[(work.source_head_id,work.source_head.sha256)], 'native':native, 'checks':{'selection':digest(selected)}, 'jobs':[(j.pk,j.status) for j in jobs]}
     state['hash'] = digest(state)
     state['work_revision'] = work.revision
     return state, latest, missing, stale, [], jobs
+
+
+def monthly_in_force(work, actor, scenario):
+    """Chidi's forecast from the 1st does not age out: through its first month, and afterwards once approved, it is judged by its records."""
+    if not month_forecast.drafted(scenario):
+        return False
+    if forecast.current_start(scenario.payload['as_of']):
+        return True
+    run = calculation(work, actor)
+    return bool(run and forecast.approval_stands(run))
+
+
+def outdated(work, binding):
+    """The prepared version is of an earlier calculation or approval."""
+    run = calculation(work)
+    review = forecast.latest_review(run) if run else None
+    return bool(run) and (binding.run_id != run.pk or not review or binding.snapshot.get('output_review') != review.pk)
 
 
 def eligible(work, value, state, latest, missing, stale, tasks, jobs):
@@ -180,6 +199,10 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     stage = state['native']['stage']
     if stage == 'calculate':
         return ['ACT08'], 'Calculate the exact scenario using native Finance rules'
+    scenario, selected = source(work, work.execution_actor, False)
+    drafted = month_forecast.drafted(scenario)
+    if stage == 'rework' and drafted:
+        return ['ACT08'], 'Calculate again, because the records changed'
     if stage == 'rework':
         return [], 'Native calculation changed; explicitly correct the same source selection or select a revised scenario before recalculation'
     if stage in ['group_policy','group_review']:
@@ -189,6 +212,12 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     if stage == 'complete':
         return ['ACT13'], 'Verify reviewed forecast and every aggregate recipient receipt'
     binding = document(work)
+    if binding and drafted and outdated(work, binding):
+        binding = None
+    if not binding and drafted and state['native']['audience'] != 'group':
+        why = forecast_documents.waits(work.case, selected)
+        if why:
+            return [], why
     if not binding:
         return ['ACT09'], 'Prepare the owner-permitted group rows' if state['native']['audience']=='group' else 'Prepare the reviewed aggregate forecast'
     if state['native']['audience'] != 'group':
@@ -324,7 +353,7 @@ def correct(actor, work_id, expected, case_expected, selected, reason):
         r = calculation(w,actor)
         stale = False
         try:
-            if r:forecast.ensure_current(r)
+            if r:forecast.current(r)
             if binding:
                 from apps.documents.controlled import current_version
                 current_version(w.case,binding.version_id)

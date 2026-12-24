@@ -171,6 +171,20 @@ def overlaid(payload, inputs, opening):
     return dict(payload, items=list(items.values()), openings=list(openings.values()))
 
 
+def saved_changes(scenario):
+    """The amounts and dates Finance has saved beside this forecast's own, as its approval rests on them."""
+    from . import finance_line_records as records
+    from .factory_forecast import DEFINITION
+    from .models import FactoryWork
+    out = []
+    for work in FactoryWork.objects.filter(case=scenario.case, definition=DEFINITION,
+                                           request__scenario_reference=scenario.reference).order_by('pk'):
+        for station in ('inputs', 'opening'):
+            row = records.latest(work, station)
+            out += ((row.data.get('payload') or {}).get('changes') or []) if row else []
+    return out
+
+
 # --- the release approval ----------------------------------------------------------------------------------------------------
 
 def release_roles(case, audience):

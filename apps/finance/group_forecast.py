@@ -40,6 +40,7 @@ def project(result, policy):
 
 def inputs(run):
     review=forecast.approved(run)
+    if review.snapshot.get('provisional'):raise ValidationError('PSL to confirm whether the group may receive a provisional forecast.')
     c=active_component('D10.audience_projection_rules',run.case)
     policy=reference_values(c)[0].get('group')
     if policy is None:raise ValidationError('owner_needed: Configure exact group disclosure rows, fields, recipients and review authority')

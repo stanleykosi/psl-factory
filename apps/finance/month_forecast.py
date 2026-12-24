@@ -195,8 +195,9 @@ def selection_of(scenario):
     from apps.workflows.factory_forecast_sources import PROTOCOL
     payload = scenario.payload
     ids = sorted({scenario.evidence_id, *(row['evidence_id'] for row in payload['openings'] + payload['items'])})
+    from .forecast_documents import template_for
     return {'value': {'protocol': PROTOCOL, 'scenario_id': scenario.pk, 'as_of': payload['as_of'], 'months': payload['months'],
-                      'source_ids': ids, 'template_id': None, 'audience': 'internal'}}
+                      'source_ids': ids, 'template_id': template_for(scenario.case), 'audience': 'internal'}}
 
 
 def drafted(scenario):
@@ -345,8 +346,10 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
                             month_opening=drafted(scenario))
     case.refresh_from_db(fields=['revision'])
     _, selected = flow.source(work, actor, False)
-    ids = selection_of(made)['value']['source_ids']
-    work.source_head = flow.capture(actor, case, dict(selected, scenario_id=made.pk, source_ids=ids), 'factory.forecast_source')
+    fresh = selection_of(made)['value']
+    chosen = dict(selected, scenario_id=made.pk, source_ids=fresh['source_ids'],
+                  template_id=selected['template_id'] or fresh['template_id'])
+    work.source_head = flow.capture(actor, case, chosen, 'factory.forecast_source')
     work.status, work.finding = 'ready', ''
     case.refresh_from_db(fields=['revision'])
     work.case = case

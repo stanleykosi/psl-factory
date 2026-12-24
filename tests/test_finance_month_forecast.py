@@ -52,7 +52,9 @@ def books(*, complete=True, savings=None, period=PERIOD):
 
 
 @override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
-class MonthForecastTests(TestCase):
+class MonthForecastBase(TestCase):
+    """The set-up and helpers, shared with the walk to approval (tests/test_forecast_approval.py)."""
+
     def setUp(self):
         actor, project, coverage, prep, proof = settlement.fixture()
         self.project, self.coverage = project, coverage
@@ -143,6 +145,9 @@ class MonthForecastTests(TestCase):
         work.refresh_from_db()
         return ForecastRun.objects.filter(case=self.case).order_by('-pk').first()
 
+
+
+class MonthForecastTests(MonthForecastBase):
     # --- the draft --------------------------------------------------------------------------------------------------------------------------
 
     def test_the_card_offers_the_start_and_the_draft_comes_from_the_read_and_the_invoices(self):

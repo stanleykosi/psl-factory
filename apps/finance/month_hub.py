@@ -201,7 +201,7 @@ def _chidi(ref, row, inputs):
 
 
 # The line's review and the rule that names who does it (apps/finance/reviewers.py).
-REVIEW_RULES = {'ledger': 'ledger', 'schedules': 'schedules', 'ppe': 'assets', 'accounts': 'accounts', 'bu': 'bu'}
+REVIEW_RULES = {'ledger': 'ledger', 'schedules': 'schedules', 'ppe': 'assets', 'accounts': 'accounts', 'bu': 'bu', 'forecast': 'forecast'}
 UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
 # 18 Dec 2026: the register is read from an ordinary file; the structured (.json) records stay for engineers.
 ACCEPT = {'ledger': ['.json'], 'ppe': [*register_file.FILES, '.json'], 'schedules': ['.json']}
@@ -446,7 +446,25 @@ def _work_item(actor, case, period, key, item, work):
     else:
         _set(item, 'in_progress', text=row.get('state') or 'Chidi is working on it.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    if key == 'forecast':
+        _say_provisional(actor, work, item)
     return item
+
+
+def _say_provisional(actor, work, item):
+    """A forecast approved with gaps says so on its card, and what is not in (design engineer, 24 Dec 2026)."""
+    from apps.workflows import factory_forecast
+    from . import forecast, forecast_gaps
+    try:
+        run = factory_forecast.calculation(work, actor)
+        if run is None or not forecast.approval_stands(run):
+            return
+    except (ValidationError, PermissionDenied):
+        return
+    provisional_approval, not_in = forecast_gaps.signed(run)
+    if provisional_approval:
+        item['state_label'] = 'Provisional'
+        item['text'] = 'Approved as provisional. Not in yet: ' + '; '.join(i['what'] for i in not_in) + '. ' + item['text']
 
 
 def _review_item(actor, case, key, item, work, row, prepared):

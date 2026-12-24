@@ -21,6 +21,22 @@ from . import receivables,cash,corrections
 METHOD='D10.forecast_inclusion_rule_id'
 IMPLEMENTATION='forecast/v2-continuation'
 
+# Findings that mean the figures disagree or a record is out of date. They hold approval; anything else only leaves something out.
+HISTORICAL='Scenario as-of is historical; capture a fresh actual-as-of scenario before new review/publication'
+OLD_OPENING='Opening balance exceeds configured freshness: '
+CORRECTION='Selected receivable has unresolved correction: '
+EXCEEDS='Selected residual exceeds current corrected receivable: '
+REVERSED='Matched actual source was reversed; reconciliation required'
+
+def month_opening(as_of):
+    """A forecast that starts on the 1st (design engineer, 24 Dec 2026, P77): its date does not move with the calendar."""
+    return day(as_of).day==1
+
+def current_start(as_of):
+    """Whether a forecast from this date may still be reviewed: from today, or from the 1st of this month."""
+    start,today=day(as_of),timezone.localdate()
+    return start==today or start.day==1 and (start.year,start.month)==(today.year,today.month)
+
 def exact(case,model,pk):
     r=model.objects.filter(case=case,pk=pk).first()
     if not r:raise ValidationError('Select the exact forecast subject on this case')
@@ -203,7 +219,7 @@ def record_support(actor,case_id,scenario_id,item_key,previous_id,evidence_id,mo
     require(actor,case,'finance.read');require(actor,case,'finance.forecast.review');note(reason)
     s=exact(case,ForecastScenario,scenario_id)
     if ForecastScenario.objects.filter(case=case,reference=s.reference,number__gt=s.number).exists():raise ValidationError('Select current scenario revision')
-    if s.payload['as_of']!=timezone.localdate().isoformat():raise ValidationError('Support declaration requires current actual-as-of scenario')
+    if not current_start(s.payload['as_of']):raise ValidationError('Support declaration requires current actual-as-of scenario')
     item=next((i for i in s.payload['items'] if i['key']==item_key),None)
     if not item:raise ValidationError('Select exact current forecast item')
     if mode not in ['reaffirmation','renewed_support'] or uncertainty not in UNCERTAINTY:raise ValidationError('Choose explicit support mode and declared uncertainty')
@@ -232,18 +248,20 @@ def calculate(s):
     case=s.case;v=s.payload;findings=[]
     r=resolve(METHOD,case);c=r.configuration;m=reference_values(c)[0] if r.status=='ACTIVE' else None
     provenance=item_provenance(s)
-    manifest={'implementation':IMPLEMENTATION,'item_provenance':provenance,'scenario':s.pk,'source_hash':s.evidence.sha256,'method':{'status':r.status,'id':c.pk if c else None},'today':timezone.localdate().isoformat()}
-    ledger,position=receivables.calculate(case,timezone.localdate());manifest['receivables']=ledger
+    # A forecast from the 1st is reckoned on that day, so the same records give the same calculation on any later day.
+    reckoned=day(v['as_of']) if month_opening(v['as_of']) and day(v['as_of'])<=timezone.localdate() else timezone.localdate()
+    manifest={'implementation':IMPLEMENTATION,'item_provenance':provenance,'scenario':s.pk,'source_hash':s.evidence.sha256,'method':{'status':r.status,'id':c.pk if c else None},'today':reckoned.isoformat()}
+    ledger,position=receivables.calculate(case,reckoned);manifest['receivables']=ledger
     actuals=list(ForecastActual.objects.filter(case=case).order_by('pk'));links=list(active_matches().filter(case=case).order_by('pk'))
     manifest['actuals']=[[a.pk,actual_available(a),a.evidence.sha256] for a in actuals];manifest['verifications']=list(ForecastActualVerification.objects.filter(actual__case=case).values_list('pk',flat=True));manifest['matches']=list(ForecastMatch.objects.filter(case=case).values_list('pk',flat=True));manifest['match_reversals']=list(ForecastMatchReversal.objects.filter(match__case=case).values_list('pk',flat=True))
     if not m:findings.append('Configure '+METHOD+': '+r.status)
-    if day(v['as_of'])!=timezone.localdate():findings.append('Scenario as-of is historical; capture a fresh actual-as-of scenario before new review/publication')
+    if not current_start(v['as_of']):findings.append(HISTORICAL)
     openings={o['account']:o for o in v['openings']}
     if set(openings)!=set(v['coverage']['accounts']):findings.append('Opening account coverage is incomplete')
     for o in openings.values():
         if m:
             precise(o['amount'],m)
-            if (day(v['as_of'])-day(o['observed_on'])).days>m['opening_max_age_days']:findings.append('Opening balance exceeds configured freshness: '+o['account'])
+            if (day(v['as_of'])-day(o['observed_on'])).days>m['opening_max_age_days']:findings.append(OLD_OPENING+o['account'])
     coverage_partial=any(v['coverage'][k]!='complete' for k in ['inflows','outflows']) or bool(v['coverage']['omissions'])
     if coverage_partial:findings.append('Declared source coverage is partial or unknown; omitted activity is outside this forecast')
     selected={i['issue_id'] for i in v['items'] if i['kind']=='receivable'}
@@ -253,7 +271,7 @@ def calculate(s):
     queues['verified_unallocated_cash']=[g for g in position['groups'] if g['unallocated_cash'] is None or decimal(g['unallocated_cash'])>0]
     if any(queues.values()):findings.append('Captured unbilled, unmatched, unverified or uncertain activity remains outside selected cash assumptions')
     inputs=[];unscheduled=[];invalid_actuals=[a.pk for a in actuals if not actual_available(a) and any(x.actual_id==a.pk for x in links)]
-    if invalid_actuals:findings.append('Matched actual source was reversed; reconciliation required')
+    if invalid_actuals:findings.append(REVERSED)
     if any(not actual_available(a) and not a.lot_id for a in actuals):findings.append('Unverified actuals remain in the actual queue')
     if any(a.payload['amount'] is None or decimal(a.payload['amount'])>amount_sum(x.amount for x in links if x.actual_id==a.pk) for a in actuals if actual_available(a)):findings.append('Unmatched actuals require explicit investigation; no automatic settlement inferred')
     with localcontext() as ctx:
@@ -264,8 +282,8 @@ def calculate(s):
             if m:precise(number(amount),m)
             if i['kind']=='receivable':
                 issue=InvoiceIssue.objects.get(pk=i['issue_id'],invoice__case=case)
-                if corrections.unresolved(issue):findings.append('Selected receivable has unresolved correction: '+i['key'])
-                if amount is not None and amount>cash.open_amount(issue):findings.append('Selected residual exceeds current corrected receivable: '+i['key'])
+                if corrections.unresolved(issue):findings.append(CORRECTION+i['key'])
+                if amount is not None and amount>cash.open_amount(issue):findings.append(EXCEEDS+i['key'])
             p=provenance[i['key']]
             if p['continued_review_required']:findings.append('Continued review uncertainty: '+i['key']+'; '+p['uncertainty']+'; timing review is not fresh support or reliability')
             row=dict(i,residual=number(amount),matched=number(matched(root_of(s),i['key'])),provenance=p)
@@ -338,9 +356,40 @@ def review_snapshot(run):
     ensure_current(run);c,m=method(run.case)
     if run.result['status']=='held' or run.result['status']=='partial' and m['partial_publication']=='hold':raise ValidationError('Configured policy holds this incomplete forecast')
     if any(not i['provenance']['support_authority_current'] for i in run.result['items']):raise ValidationError('Supplied support declaration authority changed; record a current authorized correction')
+    from . import forecast_gaps
+    held=forecast_gaps.hold(run)
+    if held:raise ValidationError(held)
+    missing=forecast_gaps.missing(run)
     return {'run_hash':run.sha256,'method':c.pk,'implementation':IMPLEMENTATION,
         'review_kind':'continuation_of_uncertain_expectation' if run.result['continuation'] else 'forecast_expectation',
-        'item_provenance':run.manifest['item_provenance'],'review_is_fresh_support':False}
+        'item_provenance':run.manifest['item_provenance'],'review_is_fresh_support':False,'inputs':approval_inputs(run.scenario),
+        **({'provisional':True,'not_in':missing} if missing else {})}
+
+def approval_inputs(s):
+    """What an approval rests on: the opening balances, the rows, the actuals, the matches and the method. Not today's date, and not
+    records the forecast does not use (design engineer, 24 Dec 2026, P77; the shape of month_finished)."""
+    from apps.workflows.finance_forecast_records import saved_changes
+    manifest,result=calculate(s)
+    keys=('implementation','item_provenance','scenario','source_hash','method','actuals','verifications','matches','match_reversals',
+          'workbook_comparison','opening_contract','opening_provenance')
+    selected=[InvoiceIssue.objects.get(pk=i['issue_id'],invoice__case=s.case) for i in s.payload['items'] if i['kind']=='receivable']
+    return digest({'manifest':{k:manifest.get(k) for k in keys},'items':result['items'],'periods':result['periods'],
+        'receivables':[[x.pk,number(cash.open_amount(x)),bool(corrections.unresolved(x))] for x in selected],'saved_changes':saved_changes(s)})
+
+def latest_review(run):
+    return ForecastReview.objects.filter(run=run).defer('reason').order_by('-pk').first()
+
+def approval_stands(run):
+    """Approved, and nothing it rests on has changed since."""
+    r=latest_review(run)
+    if not r or r.verdict!='approve' or 'inputs' not in r.snapshot or r.snapshot.get('run_hash')!=run.sha256:return False
+    require(run.actor,run.case,'finance.forecast.calculate');require(run.scenario.actor,run.case,'finance.forecast.capture')
+    if ForecastScenario.objects.filter(case=run.case,reference=run.scenario.reference,number__gt=run.scenario.number).exists():return False
+    return r.snapshot['inputs']==approval_inputs(run.scenario)
+
+def current(run):
+    """An approved calculation stays current while its inputs do; before approval the freshness checks apply."""
+    if not approval_stands(run):ensure_current(run)
 
 def own_record(actor,case,run):
     """The forecast's own calculation as the record a review rests on, kept once per exact result; no one has to make it by hand."""
@@ -373,7 +422,7 @@ def review_authority_matches(current, recorded):
 
 
 def approved(run,current=True):
-    r=ForecastReview.objects.filter(run=run).defer('reason').order_by('-pk').first()
+    r=latest_review(run)
     if not r or r.verdict!='approve':raise ValidationError('Exact configured human forecast approval is required')
     if not current:
         if r.snapshot.get('run_hash')!=run.sha256:raise ValidationError('Historical forecast review does not identify exact run')
@@ -381,7 +430,9 @@ def approved(run,current=True):
     require(r.actor,run.case,'finance.forecast.review')
     auth=review_authority(r.actor,run.case,'forecast_rollover' if run.scenario.parent_id else 'forecast',r.role,r.verdict,run.actor_id)
     if not review_authority_matches(auth,r.authority):raise ValidationError('Forecast review authority changed')
-    if current and r.snapshot!=review_snapshot(run):raise ValidationError('Exact current forecast review is stale')
+    if 'inputs' in r.snapshot:
+        if not approval_stands(run):raise ValidationError('The forecast’s records changed after this was approved. Approve the updated forecast.')
+    elif r.snapshot!=review_snapshot(run):raise ValidationError('Exact current forecast review is stale')
     return r
 
 @transaction.atomic

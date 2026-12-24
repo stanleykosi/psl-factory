@@ -70,7 +70,7 @@ def management_readback(actor, work, forecast_row):
     scenario, selection = flow.source(work, actor)
     if selection['audience'] != 'management' or scenario.pk != run.scenario_id:
         return None
-    forecast.ensure_current(run)
+    forecast.current(run)
     reason = ForecastReview.objects.values_list('reason', flat=True).get(pk=review.pk)
     return {'id': review.pk, 'run': run.pk, 'code': review.verdict,
             'recorded_at': review.created_at, 'reason': reason}

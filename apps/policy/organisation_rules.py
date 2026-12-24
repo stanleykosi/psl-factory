@@ -191,8 +191,12 @@ def copy(applier, source, case, decision):
         for item in refs:
             ref, version = (item['artifact_ref'], item['artifact_version']) if isinstance(item, dict) else (item, 1)
             record = RegisteredReference.objects.get(case=original.case, ref=ref, version=version)
+            content = record.content
+            from . import forecast_method
+            if original.component == forecast_method.COMPONENT:
+                content = forecast_method.with_evidence(applier, case, content)
             local.append(register_reference(applier, case.pk, f'organisation:{uuid.uuid4()}', record.schema_ref,
-                                            record.content, decision.pk))
+                                            content, decision.pk))
         if isinstance(value, dict):
             envelope['value'] = dict(value, artifact_ref=local[0].ref, artifact_version=local[0].version,
                                      sha256=local[0].sha256)

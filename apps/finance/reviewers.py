@@ -25,7 +25,9 @@ REVIEWS = {
     'schedules': ('Schedules', 'SCHEDULES.review_authority'),
     'assets': ('Fixed assets', 'F07.review_authority'),
     'bu': ('Business unit totals', 'BU.review_authority'),
+    'forecast': ('Cash forecasts', MATRIX),
 }
+MATRIX_PURPOSES = {'accounts': ACCOUNT_PURPOSES, 'forecast': ('forecast', 'forecast_rollover')}
 PURPOSES = {'schedules': ['income', 'inventory'], 'assets': ['register', 'basis', 'schedule'],
             'bu': ['rule', 'staff', 'source', 'event', 'publish', 'historical']}
 
@@ -47,9 +49,9 @@ def missing(case, key):
         return True
     if key == 'schedules':
         return bool(_missing_purposes(value))
-    if key == 'accounts':
+    if key in MATRIX_PURPOSES:
         named = {e['purpose'] for e in value.get('finance', []) if e['role'] == 'Finance'}
-        return not named.issuperset(ACCOUNT_PURPOSES)
+        return not named.issuperset(MATRIX_PURPOSES[key])
     return False
 
 
@@ -67,9 +69,9 @@ def _who(case, key):
     from apps.policy.role_assignments import COMPONENT
 
     _, value = _rule(case, key)
-    if value is None or (key == 'accounts' and missing(case, key)):
+    if value is None or (key in MATRIX_PURPOSES and missing(case, key)):
         return []
-    if key == 'accounts':
+    if key in MATRIX_PURPOSES:
         found = resolve(COMPONENT, case)
         ids = [r['user_id'] for r in reference_values(found.configuration) if r['role'] == 'Finance'] if found.status == 'ACTIVE' else []
     elif key == 'ledger':
@@ -121,8 +123,8 @@ def _value(case, key, ids):
 def _draft(actor, case, key, ids, decision):
     since = timezone.now() - timedelta(seconds=1)
     component = REVIEWS[key][1]
-    if key == 'accounts':
-        return _draft_matrix(actor, case, decision)
+    if key in MATRIX_PURPOSES:
+        return _draft_matrix(actor, case, decision, MATRIX_PURPOSES[key])
     if key == 'ledger':
         from apps.policy.ledger_drafts import draft_ledger_policy as draft
     elif key == 'schedules':
@@ -134,8 +136,8 @@ def _draft(actor, case, key, ids, decision):
     return draft(actor, case.pk, component, _value(case, key, ids), decision.pk, since)
 
 
-def _draft_matrix(actor, case, decision):
-    """The decision matrix in force with a Finance entry added for each accounting review that has none; every other entry is kept."""
+def _draft_matrix(actor, case, decision, purposes):
+    """The decision matrix in force with a Finance entry added for each of these reviews that has none; every other entry is kept."""
     from .books_rules import _envelope
     from .psl_invoice_rules import MATRIX_MINIMUM, MATRIX_SCHEMAS, _matrix_record
 
@@ -144,12 +146,13 @@ def _draft_matrix(actor, case, decision):
     if config is not None:
         record = _matrix_record(config)
         content, schema = dict(record.content), record.schema_ref
-        if MATRIX_SCHEMAS.index(schema) < MATRIX_SCHEMAS.index('schema:psl/decision-actions/v4'):
-            schema = 'schema:psl/decision-actions/v4'
+    needed = 'schema:psl/decision-actions/v7' if 'forecast' in purposes else 'schema:psl/decision-actions/v4'
+    if MATRIX_SCHEMAS.index(schema) < MATRIX_SCHEMAS.index(needed):
+        schema = needed
     named = {e['purpose'] for e in content.get('finance', []) if e['role'] == 'Finance'}
     content['finance'] = [*content.get('finance', []), *(
         {'purpose': p, 'role': 'Finance', 'actions': ['approve', 'return', 'reject'], 'allow_preparer_review': False}
-        for p in ACCOUNT_PURPOSES if p not in named)]
+        for p in purposes if p not in named)]
     record = register_reference(actor, case.pk, f'finance-reviewers:{uuid.uuid4()}', schema, content, decision.pk)
     case.refresh_from_db(fields=['revision'])
     return save_draft(actor, case.pk, _envelope(case, MATRIX, {
