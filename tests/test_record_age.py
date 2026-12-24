@@ -5,6 +5,7 @@ Real services and PostgreSQL. The 24-hour settings are put in force first, as th
 forward only where a line reads the age of its record; no model call is made.
 """
 import os
+import tempfile
 import uuid
 from contextlib import contextmanager
 from datetime import timedelta
@@ -16,9 +17,10 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.management import CommandError, call_command
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
+from adapters.factory_invoices import MockFactoryInvoiceAdapter
 from apps.core.models import Audit, Case, Evidence
 from apps.core.services import add_evidence
 from apps.identity import intake
@@ -410,9 +412,9 @@ class VerifiedMonthTests(Organisation, TestCase):
 
 
 class InvoiceStaysTests(Organisation, TestCase):
-    """An accepted milestone proof, then Finance's review, then the issued invoice: each keeps the invoice on its setting."""
+    """An accepted milestone proof, then Finance's review: each keeps the invoice on its setting."""
 
-    def test_proof_review_and_issue_each_keep_the_work_and_the_setting(self):
+    def test_proof_and_review_each_keep_the_work_and_the_setting(self):
         from apps.finance.models import InvoiceIssue, InvoiceReview
         from tests import test_invoice_milestone_proof as proof
 
@@ -444,14 +446,30 @@ class InvoiceStaysTests(Organisation, TestCase):
         self.assertEqual(InvoiceReview.objects.filter(invoice=work.invoice).count(), 1)
         self.assert_stays(work, 'OPS.factory_execution', 'Finance has already reviewed its invoice')
 
-        for _ in range(20):
-            factory.run_once(work.pk)
-            if InvoiceIssue.objects.filter(invoice=work.invoice).exists():
-                break
+
+
+class IssuedInvoiceStaysTests(Organisation, TransactionTestCase):
+    def test_an_issued_invoice_keeps_the_work_and_the_setting(self):
+        from apps.finance.models import InvoiceIssue
+        from tests import factory_helpers
+        from tests.obligation_helpers import factory_approve_identified
+
+        data = factory_helpers.fixture()
+        work = data['work']
+        factory.run_until_wait(work.pk)
+        factory_approve_identified(data)          # the invoice's identity is bound, as issuing requires, then Finance approves
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = MockFactoryInvoiceAdapter(directory)
+            for _ in range(20):
+                factory.run_once(work.pk, adapter=adapter)
+                if InvoiceIssue.objects.exists():
+                    break
         FactoryWork.objects.filter(pk=work.pk).update(lease_until=None)
-        work.refresh_from_db()
-        self.assertTrue(InvoiceIssue.objects.filter(invoice=work.invoice).exists(), work.finding)
+        work = FactoryWork.objects.select_related('case', 'actor').get(pk=work.pk)
+        self.assertTrue(InvoiceIssue.objects.exists(), work.finding)
         self.assertNotIn(work.status, record_age.OVER, work.finding)
+        self.tenant = work.case.tenant
+        self.as_the_organisations(data['actor'], work.case, 'OPS.factory_execution')
         self.assert_stays(work, 'OPS.factory_execution', 'already sent or recorded something')
 
 
