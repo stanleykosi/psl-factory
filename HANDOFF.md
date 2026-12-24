@@ -1,6 +1,11 @@
+## 24 December 2026 - Accounts not listed at the start of the year
+
+On `fix/opening-not-listed` (API 1.163.0). No migration and no command. After release the Finance Lead reads the books again, places any account with no report line in Connected books, then prepares the draft.
+
 ## 24 December 2026 - Finance verification round 4
 
 The three follow-ups to `b39433790` are on `fix/codex-final-3-clean`. Run locked frontend checks and full CI before release. Local evidence and dependency differences are in BUILD-TESTS.md.
+
 
 ## 24 December 2026 - Eight Finance verification fixes
 

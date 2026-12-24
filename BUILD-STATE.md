@@ -1,8 +1,13 @@
 # PSL Operations Factory build state
 
+## 24 December 2026 - Accounts not listed at the start of the year
+
+On `fix/opening-not-listed`, the month's balance sheet can be made when the listed openings balance without the unlisted accounts. See BUILD-TESTS.md. Choosing report lines for unplaced accounts remains the Finance Lead's action.
+
 ## 24 December 2026 - Finance verification round 4
 
 Unit reports enforce pool account exclusions and posting metrics on manual choices, refreshed ledger rows and uploaded costs. Forecast conflicts remain visible after a source change clears old edits. Finance pool keys reserve `unassigned`. See BUILD-TESTS.md for verification.
+
 
 ## 24 December 2026 - Eight Finance verification fixes
 

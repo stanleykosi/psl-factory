@@ -72,6 +72,7 @@ LEDGER_SOURCE = choice('banks','control','costs','position')
 SELECTION = obj(dict(ref={**TEXT,'pattern':'^[a-f0-9]{24}$'},code={**STR,'maxLength':40},unit={**STR,'maxLength':report_inputs.POOL_TOKEN_MAX}))
 JOURNAL = obj(dict(entries=COUNT,debits=TEXT,credits=TEXT))
 LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT,closing=AMOUNT,
+                      opening_basis=choice('','opening_not_listed'),opening_words=STR,
                       months=array(AMOUNT,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
                       reused=BOOLEAN,template=nullable(ID),comparison=choice('','matches','different'),
                       journal=nullable(JOURNAL)))
