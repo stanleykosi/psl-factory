@@ -84,6 +84,9 @@ def missing(run):
     if loose:
         out.append(_item('unmatched', 'The row for ' + _count(len(loose), 'one recorded actual', 'recorded actuals'),
                          'Counted on its own, beside the rows.'))
+    owed = [b for b in month_forecast.in_the_books(run.scenario) if b['group'] == 'owed' and not b['added']]
+    if owed:
+        out.append(_item('books', 'Money the books show as owed in ' + _count(len(owed), 'one account', 'accounts'), 'Not counted in the forecast.'))
     return out
 
 

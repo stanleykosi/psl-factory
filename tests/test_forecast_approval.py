@@ -17,7 +17,6 @@ from django.utils import timezone
 
 from apps.documents.models import PublicationReceipt
 from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
-from apps.identity.models import Grant
 from apps.policy import forecast_method
 from apps.policy.services import register_reference, resolve, reference_values
 from apps.workflows import factory
@@ -27,7 +26,7 @@ from tests import test_bid_assignment_work as bid
 from .billing_helpers import evidence, policy
 from .forecast_helpers import publication
 from .helpers import activate, rev
-from .test_finance_month_forecast import PERIOD, START, MonthForecastBase, books
+from .test_finance_month_forecast import PERIOD, START, MonthForecastBase, account, books
 
 
 class ForecastApprovalTests(MonthForecastBase):
@@ -67,14 +66,24 @@ class ForecastApprovalTests(MonthForecastBase):
         fields = {key: state[key] for key in ('expected_revision', 'case_revision', 'scenario_id')}
         return self.client.post(f'/api/v1/work/{work.pk}/forecast', {**fields, 'action': action, **values}, content_type='application/json')
 
-    def station(self, work, station, payload):
+    def name_releaser(self):
+        """Stands in for PSL's undecided releaser: the workspace owner is given the Finance role and already holds the publish right."""
+        a, c = self.admin, self.case
+        c.refresh_from_db()
+        proof = evidence(a, c, 'policy_decision', 'Synthetic release approver decision')
+        refs = [register_reference(a, c.pk, f'forecast:releaser-{u.pk}', 'schema:psl/role-assignment/v1', {'role': 'Finance', 'user_id': u.pk},
+                                   proof.pk).ref for u in (self.lead, a)]
+        activate(a, c, 'D05.role_principal_assignments', refs, proof)
+        c.refresh_from_db()
+
+    def station(self, work, station, payload, user=None):
         read = self.stations(work)
-        self.client.force_login(self.lead)
+        self.client.force_login(user or self.lead)
         return self.client.post(f'/api/v1/work/{work.pk}/station-record', {'station': station, 'expected_revision': read['expected_revision'],
                                 'case_revision': read['case_revision'], 'payload': payload}, content_type='application/json')
 
-    def drafted(self, savings='500.00'):
-        self.read(books(savings=savings))
+    def drafted(self, savings='500.00', data=None):
+        self.read(data or books(savings=savings))
         work = self.started()
         self.run_of(work)
         rows = [self.row(), *[self.row(what=f'Sample nothing {n}-{d}', direction=d, amount='0', why='None expected',
@@ -85,6 +94,7 @@ class ForecastApprovalTests(MonthForecastBase):
         return work, self.run_of(work)
 
     def approve(self, work, run):
+        self.assertEqual(run.actor, self.lead)   # she approves the calculation that is her own
         response = self.post(work, 'review', run_id=run.pk, role='Finance', verdict='approve', reason='Checked the sample forecast.')
         self.assertEqual(response.status_code, 201, response.content[:500])
         return response
@@ -107,15 +117,15 @@ class ForecastApprovalTests(MonthForecastBase):
         publication(self.admin, self.case)
         projection = json.loads((settings.BASE_DIR / 'fixtures/finance-forecast.json').read_text(encoding='utf-8'))['projection']
         policy(self.admin, self.case, 'D10.audience_projection_rules', projection)
+        self.name_releaser()
         self.name_reviewer()
         work, run = self.drafted()
         read = self.stations(work)
         self.assertEqual((read['hold'], read['provisional']), (None, False), read)
         self.approve(work, run)
-        # Sending the version out is a separate right the Finance Lead does not hold by default (PSL to confirm who releases).
+        # Sending the version out is a separate right the Finance Lead does not hold (PSL to confirm who releases it).
         self.assertEqual(self.station(work, 'release', {}).status_code, 403)
-        Grant.objects.update_or_create(case=self.case, user=self.lead, action='finance.publish', defaults={'active': True})
-        released = self.station(work, 'release', {})
+        released = self.station(work, 'release', {}, user=self.admin)
         self.assertEqual(released.status_code, 200, released.content[:500])
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
@@ -179,6 +189,34 @@ class ForecastApprovalTests(MonthForecastBase):
         card = self.card()
         self.assertEqual(card['state_label'], 'Provisional')
         self.assertIn('Opening balance', card['text'])
+
+    def test_after_its_first_month_the_forecast_can_still_be_returned_or_rejected(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        with patch('django.utils.timezone.localdate', return_value=START + timedelta(days=40)):
+            for verdict in ('return', 'reject'):
+                self.case.refresh_from_db()
+                recorded = forecast.review(self.lead, self.case.pk, run.pk, 'Finance', verdict, None, 'Out of date', rev(self.case))
+                self.assertEqual(recorded.verdict, verdict)
+            with self.assertRaises(ValidationError):
+                forecast.review(self.lead, self.case.pk, run.pk, 'Finance', 'approve', None, 'Out of date', rev(self.case))
+
+    def test_money_the_books_show_as_owed_is_a_gap_until_it_is_added(self):
+        self.name_reviewer()
+        data = books(savings='500.00')
+        data['accounts'] += [account('4', '1200', 'Sample customers', 'Accounts Receivable', '7000.00'),
+                             account('5', '2300', 'Sample tax payable', 'Other Current Liability', '-900.00')]
+        work, run = self.drafted(data=data)
+        read = self.stations(work)
+        self.assertEqual((read['provisional'], [i['key'] for i in read['not_in']]), (True, ['books']), read)
+        self.assertEqual(read['not_in'][0]['what'], 'Money the books show as owed in one account')
+        added = self.row(what='Sample customers', direction='in', amount='7000', why='Expected from the books')
+        kept = [{'key': i['key'], **self.row(what=i['label'], direction='out' if i['kind'] == 'outflow' else 'in', amount=i['amount'],
+                                            expected_on=i['expected_on'], why=i['why'])} for i in read['inputs']['items'] if i['added']]
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [*kept, added]}).status_code, 200)
+        self.run_of(work)
+        read = self.stations(work)
+        self.assertEqual((read['provisional'], read['not_in']), (False, []), read)
 
 
 class ForecastMethodCommandTests(TestCase):

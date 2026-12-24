@@ -412,7 +412,8 @@ def review(actor,case_id,run_id,role,verdict,evidence_id,reason,expected):
     case=lock_case(actor,case_id,'finance.forecast.review',expected);list(Grant.objects.select_for_update().filter(case=case));run=exact(case,ForecastRun,run_id);note(reason)
     require(actor,case,'finance.read')
     if verdict not in ['approve','return','reject']:raise ValidationError('Choose exact review verdict')
-    snapshot=review_snapshot(run)
+    # Only an approval needs a current calculation; a held or out-of-date one can still be returned or rejected.
+    snapshot=review_snapshot(run) if verdict=='approve' else {'run_hash':run.sha256}
     if verdict=='approve':
         from . import forecast_gaps
         held=forecast_gaps.hold(run)
