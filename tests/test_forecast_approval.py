@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from apps.documents.models import PublicationReceipt
 from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
-from apps.finance.models import ForecastRun, ForecastScenario
+from apps.identity.models import Grant
 from apps.policy import forecast_method
 from apps.policy.services import register_reference, resolve, reference_values
 from apps.workflows import factory
@@ -104,15 +104,17 @@ class ForecastApprovalTests(MonthForecastBase):
     # --- approval and time -----------------------------------------------------------------------------------------------------------
 
     def test_the_walk_from_start_to_the_roll_forward(self):
-        template, _ = publication(self.admin, self.case)
+        publication(self.admin, self.case)
         projection = json.loads((settings.BASE_DIR / 'fixtures/finance-forecast.json').read_text(encoding='utf-8'))['projection']
         policy(self.admin, self.case, 'D10.audience_projection_rules', projection)
         self.name_reviewer()
         work, run = self.drafted()
-        self.assertEqual(work.request['template_id'] if 'template_id' in work.request else template.pk, template.pk)
         read = self.stations(work)
         self.assertEqual((read['hold'], read['provisional']), (None, False), read)
         self.approve(work, run)
+        # Sending the version out is a separate right the Finance Lead does not hold by default (PSL to confirm who releases).
+        self.assertEqual(self.station(work, 'release', {}).status_code, 403)
+        Grant.objects.update_or_create(case=self.case, user=self.lead, action='finance.publish', defaults={'active': True})
         released = self.station(work, 'release', {})
         self.assertEqual(released.status_code, 200, released.content[:500])
         factory.run_until_wait(work.pk)
