@@ -696,7 +696,7 @@ class TheMonthIsNotTheYearSoFar(GapCase):
     def test_invalid_pool_policy_fails_closed_for_all_pools(self):
         from apps.policy.services import Resolution
         invalid = Resolution('INVALID', 'D06.shared_cost_pools', reason='Legacy unassigned pool name')
-        with patch('apps.policy.services.resolve', return_value=invalid):
+        with patch('apps.finance.month_books._rule', return_value=None), patch('apps.policy.services.resolve', return_value=invalid):
             _, pools = report_gaps.monthly_rules(self.case, ['2026-01'])
         self.assertFalse(report_gaps.pool_allows(pools['2026-01'], '@shared', '502', 'opex'))
         self.assertEqual(report_gaps.checked_unit('@shared', '502', 'rent', pools['2026-01']), report_gaps.UNASSIGNED)
