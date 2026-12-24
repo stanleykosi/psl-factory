@@ -356,14 +356,10 @@ def review_snapshot(run):
     ensure_current(run);c,m=method(run.case)
     if run.result['status']=='held' or run.result['status']=='partial' and m['partial_publication']=='hold':raise ValidationError('Configured policy holds this incomplete forecast')
     if any(not i['provenance']['support_authority_current'] for i in run.result['items']):raise ValidationError('Supplied support declaration authority changed; record a current authorized correction')
-    from . import forecast_gaps
-    held=forecast_gaps.hold(run)
-    if held:raise ValidationError(held)
-    missing=forecast_gaps.missing(run)
+    # The database holds this shape exactly. What an approval was signed with is recorded beside it (`signed_for`).
     return {'run_hash':run.sha256,'method':c.pk,'implementation':IMPLEMENTATION,
         'review_kind':'continuation_of_uncertain_expectation' if run.result['continuation'] else 'forecast_expectation',
-        'item_provenance':run.manifest['item_provenance'],'review_is_fresh_support':False,'inputs':approval_inputs(run.scenario),
-        **({'provisional':True,'not_in':missing} if missing else {})}
+        'item_provenance':run.manifest['item_provenance'],'review_is_fresh_support':False}
 
 def approval_inputs(s):
     """What an approval rests on: the opening balances, the rows, the actuals, the matches and the method. Not today's date, and not
@@ -379,13 +375,22 @@ def approval_inputs(s):
 def latest_review(run):
     return ForecastReview.objects.filter(run=run).defer('reason').order_by('-pk').first()
 
+SIGNED='forecast.approval_signed'
+
+def signed_for(review):
+    """What this approval was signed with: the records it rests on, and what was not in. None for one recorded before 24 Dec 2026."""
+    row=review.run.case.audit.filter(action=SIGNED,data__review=review.pk).order_by('-pk').first()
+    return row.data if row else None
+
 def approval_stands(run):
     """Approved, and nothing it rests on has changed since."""
     r=latest_review(run)
-    if not r or r.verdict!='approve' or 'inputs' not in r.snapshot or r.snapshot.get('run_hash')!=run.sha256:return False
+    if not r or r.verdict!='approve' or r.snapshot.get('run_hash')!=run.sha256:return False
+    signed=signed_for(r)
+    if signed is None:return False
     require(run.actor,run.case,'finance.forecast.calculate');require(run.scenario.actor,run.case,'finance.forecast.capture')
     if ForecastScenario.objects.filter(case=run.case,reference=run.scenario.reference,number__gt=run.scenario.number).exists():return False
-    return r.snapshot['inputs']==approval_inputs(run.scenario)
+    return signed['inputs']==approval_inputs(run.scenario)
 
 def current(run):
     """An approved calculation stays current while its inputs do; before approval the freshness checks apply."""
@@ -407,13 +412,21 @@ def review(actor,case_id,run_id,role,verdict,evidence_id,reason,expected):
     case=lock_case(actor,case_id,'finance.forecast.review',expected);list(Grant.objects.select_for_update().filter(case=case));run=exact(case,ForecastRun,run_id);note(reason)
     require(actor,case,'finance.read')
     if verdict not in ['approve','return','reject']:raise ValidationError('Choose exact review verdict')
-    snapshot=review_snapshot(run) if verdict=='approve' else {'run_hash':run.sha256}
+    snapshot=review_snapshot(run)
+    if verdict=='approve':
+        from . import forecast_gaps
+        held=forecast_gaps.hold(run)
+        if held:raise ValidationError(held)
     authority=review_authority(actor,case,'forecast_rollover' if run.scenario.parent_id else 'forecast',role,verdict,run.actor_id)
     if verdict=='approve':
         from .coordinator_operations_cash import receive_forecast_sources
         receive_forecast_sources(run,actor)
     r=ForecastReview.objects.create(run=run,snapshot=snapshot,role=role,verdict=verdict,authority=authority,evidence=subject(case,evidence_id,'forecast_review') if evidence_id is not None else own_record(actor,case,run),reason=reason,actor=actor)
-    event(actor,case,'forecast.reviewed',review=r.pk,run=run.pk,verdict=verdict);bump(case);return r
+    event(actor,case,'forecast.reviewed',review=r.pk,run=run.pk,verdict=verdict)
+    if verdict=='approve':
+        missing=forecast_gaps.missing(run)
+        event(actor,case,SIGNED,review=r.pk,inputs=approval_inputs(run.scenario),provisional=bool(missing),not_in=missing)
+    bump(case);return r
 
 def review_authority_matches(current, recorded):
     key = 'D05.decision_action_matrix'
@@ -430,7 +443,7 @@ def approved(run,current=True):
     require(r.actor,run.case,'finance.forecast.review')
     auth=review_authority(r.actor,run.case,'forecast_rollover' if run.scenario.parent_id else 'forecast',r.role,r.verdict,run.actor_id)
     if not review_authority_matches(auth,r.authority):raise ValidationError('Forecast review authority changed')
-    if 'inputs' in r.snapshot:
+    if signed_for(r):
         if not approval_stands(run):raise ValidationError('The forecast’s records changed after this was approved. Approve the updated forecast.')
     elif r.snapshot!=review_snapshot(run):raise ValidationError('Exact current forecast review is stale')
     return r

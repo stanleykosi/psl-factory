@@ -129,6 +129,5 @@ def in_words(items):
 def signed(run):
     """(provisional, the list) of the approval on this calculation, as it was signed."""
     review = forecast.latest_review(run)
-    if not review or review.verdict != 'approve':
-        return False, []
-    return bool(review.snapshot.get('provisional')), review.snapshot.get('not_in', [])
+    record = forecast.signed_for(review) if review and review.verdict == 'approve' else None
+    return (record['provisional'], record['not_in']) if record else (False, [])

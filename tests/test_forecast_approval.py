@@ -12,18 +12,19 @@ from unittest.mock import patch
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
+from django.test import TestCase
 from django.utils import timezone
 
 from apps.documents.models import PublicationReceipt
 from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
 from apps.finance.models import ForecastRun, ForecastScenario
-from apps.policy import forecast_method
+from apps.policy import forecast_method, organisation_rules
 from apps.policy.services import register_reference, resolve, reference_values
 from apps.workflows import factory
 
 from .billing_helpers import evidence, policy
 from .forecast_helpers import publication
-from .helpers import activate, rev
+from .helpers import activate, rev, setup_case
 from .test_finance_month_forecast import PERIOD, START, MonthForecastBase, books
 
 
@@ -34,10 +35,9 @@ class ForecastApprovalTests(MonthForecastBase):
         owner = evidence(a, c, 'policy_decision', 'Synthetic explicit forecast policy decision')
         role = register_reference(a, c.pk, 'forecast:finance-role', 'schema:psl/role-assignment/v1', {'role': 'Finance', 'user_id': self.lead.pk}, owner.pk)
         activate(a, c, 'D05.role_principal_assignments', [role.ref], owner)
-        self.output = io.StringIO()
-        call_command('apply_forecast_method', tenant=c.tenant, stdout=self.output)
-        self.listed_only = resolve('D10.forecast_inclusion_rule_id', c).status
-        call_command('apply_forecast_method', tenant=c.tenant, apply=True, stdout=self.output)
+        # The made-up organisation is a synthetic one; the command itself is tested below on an operational one.
+        forecast_method.put_in_force(c.tenant, synthetic=True)
+        forecast_method.apply_to_existing_projects(c.tenant, synthetic=True)
         c.refresh_from_db()
         self.configure_profile(owner)
 
@@ -89,23 +89,11 @@ class ForecastApprovalTests(MonthForecastBase):
 
     # --- the method and the reviewer --------------------------------------------------------------------------------------------------
 
-    def test_the_command_lists_first_and_the_method_needs_no_hand_written_evidence(self):
-        self.assertNotEqual(self.listed_only, 'ACTIVE')
-        self.assertIn('Nothing was changed', self.output.getvalue())
-        rule = resolve('D10.forecast_inclusion_rule_id', self.case)
-        self.assertEqual(rule.status, 'ACTIVE')
-        value = reference_values(rule.configuration)[0]
-        self.assertEqual((value['partial_publication'], value['oracles'][1]['expected']), ('label_partial', None))
-        again = io.StringIO()
-        call_command('apply_forecast_method', tenant=self.case.tenant, apply=True, stdout=again)
-        self.assertIn('was already in force', again.getvalue())
-
     def test_a_project_gets_the_method_with_its_own_check_cases(self):
         self.project.refresh_from_db()
-        if self.project.synthetic or self.project.tenant != self.case.tenant:
+        if self.project.tenant != self.case.tenant:
             self.skipTest('the invoice project belongs to another organisation')
-        rule = resolve('D10.forecast_inclusion_rule_id', self.project)
-        self.assertEqual(rule.status, 'ACTIVE', self.output.getvalue())
+        self.assertEqual(resolve('D10.forecast_inclusion_rule_id', self.project).status, 'ACTIVE')
         forecast.method(self.project)
 
     def test_cash_forecasts_are_named_with_the_other_finance_reviews(self):
@@ -194,3 +182,24 @@ class ForecastApprovalTests(MonthForecastBase):
         card = self.card()
         self.assertEqual(card['state_label'], 'Provisional')
         self.assertIn('Opening balance', card['text'])
+
+
+class ForecastMethodCommandTests(TestCase):
+    def test_the_command_lists_first_and_the_method_needs_no_hand_written_evidence(self):
+        admin, home = setup_case(username='method-owner', synthetic=False)
+        organisation_rules.register(admin, home, admin)
+
+        def command(**options):
+            output = io.StringIO()
+            call_command('apply_forecast_method', tenant=home.tenant, stdout=output, **options)
+            return output.getvalue()
+
+        self.assertIn('Nothing was changed', command())
+        self.assertNotEqual(resolve('D10.forecast_inclusion_rule_id', home).status, 'ACTIVE')
+        self.assertIn('put in force', command(apply=True))
+        rule = resolve('D10.forecast_inclusion_rule_id', home)
+        self.assertEqual(rule.status, 'ACTIVE')
+        value = reference_values(rule.configuration)[0]
+        self.assertEqual((value['partial_publication'], value['oracles'][1]['expected']), ('label_partial', None))
+        forecast.method(home)
+        self.assertIn('was already in force', command(apply=True))

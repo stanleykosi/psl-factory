@@ -43,23 +43,23 @@ def with_evidence(actor, case, content):
     return dict(content, oracle_evidence_id=proof.pk)
 
 
-def _source(tenant):
-    found = organisation_rules.active_sources(tenant, False, components=[COMPONENT])
+def _source(tenant, synthetic):
+    found = organisation_rules.active_sources(tenant, synthetic, components=[COMPONENT])
     return next((s for s in found if s.configuration.component == COMPONENT), None)
 
 
-def _home(tenant):
-    rule_set = organisation_rules.current_set(tenant, False)
+def _home(tenant, synthetic):
+    rule_set = organisation_rules.current_set(tenant, synthetic)
     if rule_set is None:
         raise ValidationError(f'"{tenant}" is not an operational organisation with a home workspace.')
     return rule_set
 
 
-def plan(tenant):
+def plan(tenant, synthetic=False):
     """(the organisation already has a method, [(project, 'would get it' | 'has its own' | 'has it')]); changes nothing."""
-    rule_set, source = _home(tenant), _source(tenant)
+    rule_set, source = _home(tenant, synthetic), _source(tenant, synthetic)
     rows = []
-    for case in Case.objects.filter(tenant=tenant, synthetic=False, kind='project').exclude(pk=rule_set.home_id).order_by('created_at', 'pk'):
+    for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').exclude(pk=rule_set.home_id).order_by('created_at', 'pk'):
         if source is not None and organisation_rules._holds(case, source):
             rows.append((case, 'has it'))
         else:
@@ -68,14 +68,14 @@ def plan(tenant):
 
 
 @transaction.atomic
-def put_in_force(tenant):
+def put_in_force(tenant, synthetic=False):
     """True when the organisation's method was set; False when it already had one. A method the home workspace has is kept and shared."""
     from .finance_drafts import draft_finance_policy
     from .services import reference_values, resolve, transition
 
-    if _source(tenant) is not None:
+    if _source(tenant, synthetic) is not None:
         return False
-    rule_set = _home(tenant)
+    rule_set = _home(tenant, synthetic)
     home, applier = rule_set.home, rule_set.applier
     organisation_rules._grant(applier, home)
     home.refresh_from_db(fields=['revision'])
@@ -104,6 +104,6 @@ def put_in_force(tenant):
     return True
 
 
-def apply_to_existing_projects(tenant):
+def apply_to_existing_projects(tenant, synthetic=False):
     """The organisation's method on every project that never had one of its own."""
-    return organisation_rules.apply_to_existing_projects(tenant, False, components={COMPONENT})
+    return organisation_rules.apply_to_existing_projects(tenant, synthetic, components={COMPONENT})
