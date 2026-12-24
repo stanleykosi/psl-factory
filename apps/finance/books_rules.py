@@ -6,7 +6,7 @@ module sets those rules through the existing typed, versioned policy components 
 - Ledger sources: F01.verification_rules. The provider and company come from the live QuickBooks connection and are never shown. Only
   Finance posts in PSL's QuickBooks (design engineer, 18 Dec 2026), so the checks cover all postings in the company: the rules store the
   fixed month_books.ALL_POSTINGS reference, not a QuickBooks user. The Finance treatment record (PSL's booking guide) is Finance's choice,
-  never prefilled; once chosen, it is kept for every later month and save. How long a confirmed check stays current is prefilled with our
+  never prefilled; once chosen, it is kept for every later month and save. How old a reading may be at the approval is prefilled with our
   suggestion of 31 days (one check covers a month; engineering suggestion, design engineer 18 Dec 2026) and saved only when Finance saves.
 - Management accounts: D06.account_bu_maps (each account to a report line; an income-statement account to a business unit, a shared
   pool or the company level; balance-sheet accounts are company-wide, the maps' `company` treatment with no unit: design engineer,
@@ -75,8 +75,9 @@ LINE_NAMES = dict(LINES)
 # The measures of the balance-sheet lines: their accounts belong to no business unit (design engineer, 18 Dec 2026). Every other measure is
 # an income-statement one, whose accounts need a business unit (or a shared pool the maps already use).
 COMPANY_WIDE = BALANCE_SHEET   # the maps validator refuses a unit or pool on them (apps/policy/finance_validators)
-# How long a confirmed ledger check stays current (F01 `max_age_seconds`). Finance chooses; the form starts on SUGGESTED_AGE, an engineering
-# suggestion (one check covers a month; design engineer, 18 Dec 2026), saved only when Finance saves.
+# How old Chidi's reading may be when the month is checked and approved (F01 `max_age_seconds`); an approved month stays finished
+# (apps/finance/month_finished). Finance chooses; the form starts on SUGGESTED_AGE, an engineering suggestion (one check covers a month;
+# design engineer, 18 Dec 2026), saved only when Finance saves.
 AGES = ((3600, '1 hour'), (86400, '1 day'), (604800, '7 days'), (2592000, '30 days'), (2678400, '31 days'))
 SUGGESTED_AGE = 2678400
 # QuickBooks account types (adapters/quickbooks_close) and the line each one clearly is.
@@ -502,7 +503,7 @@ def set_ledger(actor, case, body):
     if live is None:
         raise ValidationError('Connect QuickBooks in Setup › Accounting connection first: the rules name the connected company.')
     if body['max_age_seconds'] not in dict(AGES):
-        raise ValidationError('Choose how long a confirmed check stays current.')
+        raise ValidationError('Choose how old a reading may be when Finance approves it.')
     text = (body.get('treatment_text') or '').strip()
     if body.get('treatment') is not None and text:
         raise ValidationError('Choose a Finance treatment record or describe a new one, not both.')
