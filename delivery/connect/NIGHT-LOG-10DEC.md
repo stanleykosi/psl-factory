@@ -271,3 +271,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 24 Dec 21:16 Merged #482 (openings not listed at the start of the year count as ₦0, labelled) as 06e600043, after 20 report tests GitHub does not run passed locally. Live on production 21:28, with #481.
 - 24 Dec 21:29 Production: November's Ledger is Ready again with no new approval (P73 fixed). Started November's cash forecast as the Finance Lead: work 52, a test draft from 1 December using the 30 November balances. Nothing saved, approved or sent on it. Found P75, P76, P77.
 - 24 Dec 21:34 #483 (31-day limit) sent back for tests on real Schedules and minutes work and on each case it must leave alone, before it changes live data.
+- 24 Dec 21:38 Design engineer decided: the Finance Lead may approve a cash forecast with gaps, marked Provisional with the gaps listed, as for the two reports. Holds stay for figures that disagree or a changed source. PSL to confirm at the next meeting.
