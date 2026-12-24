@@ -95,7 +95,8 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
                 {schedule.source==='costs' && needsUnit(choice.code) && <Select label={'Business unit for '+keyFor(row)}
                   hideLabel placeholder="Choose a business unit" disabled={busy} value={choice.unit}
                   onChange={unit=>update(row.ref,{...choice,unit})}
-                  options={['BaaS','IT Services','SaaS','Bank','@shared'].map(u=>({value:u,label:u==='@shared'?'Shared expense':u==='Bank'?'Core Banking':u}))} />}
+                  options={[...new Set(['BaaS','IT Services','SaaS','Bank','Company','@shared',row.unit].filter(Boolean))]
+                    .map(u=>({value:u,label:u==='@shared'?'Shared expense':u==='Bank'?'Core Banking':u}))} />}
               </> : <Checkbox label="Use this balance" checked={!!choice} disabled={busy}
                 onChange={e=>update(row.ref,e.target.checked?{ref:row.ref,code:'',unit:''}:undefined)} />}
             </div>

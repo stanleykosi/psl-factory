@@ -13,19 +13,17 @@ project access as the receivables schedule (`report_register.project_scope`). Ea
 import json
 import uuid
 from datetime import date, datetime, time, timedelta
-from decimal import localcontext
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
 from apps.identity.services import require
 
-from . import cash, corrections, month_books, report_register, revenue, signed_billing
-from .models import CashAllocation, ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
+from . import cash, month_books, report_register, revenue, signed_billing
+from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
 from .report_calculations import period_after, period_start
 from .report_models import ReportLedgerReading
 
@@ -86,12 +84,7 @@ def offer(actor, case, period):
 
 def _outstanding_at(issue, cutoff):
     """Replay the same exclusive cutoff as the receivables report, including reversals only when already recorded."""
-    adjustments = corrections.accepted(issue).filter(created_at__lt=cutoff)
-    applied = CashAllocation.objects.filter(issue=issue, created_at__lt=cutoff).exclude(
-        Q(cashreversal__created_at__lt=cutoff) | Q(lot__cashreversal__created_at__lt=cutoff))
-    with localcontext() as context:
-        context.prec = 512
-        return corrections.adjusted_face(issue, adjustments) - cash.sum_amount(applied)
+    return cash.open_amount(issue, cutoff=cutoff)
 
 
 def _invoices(actor, case, starts, ending):
@@ -194,7 +187,7 @@ def prepare(actor, case, period):
     proof = add_evidence(actor, case.pk, INPUT_KIND, json.dumps(value, sort_keys=True), month_books.origin(read))
     case.refresh_from_db(fields=['revision'])
     return forecast.capture(actor, case.pk, reference(period), proof.pk, f'Drafted by Chidi from the books for '
-                            f'{month_books.month_label(period)} and the unpaid invoices.', case.revision)
+                            f'{month_books.month_label(period)} and the unpaid invoices.', case.revision, month_opening=True)
 
 
 def selection_of(scenario):
@@ -348,7 +341,8 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
     value = dict(payload, items=items)
     proof = add_evidence(actor, case.pk, INPUT_KIND, json.dumps(value, sort_keys=True), scenario.evidence.source)
     case.refresh_from_db(fields=['revision'])
-    made = forecast.capture(actor, case.pk, scenario.reference, proof.pk, 'Rows changed by Finance on the forecast page.', case.revision)
+    made = forecast.capture(actor, case.pk, scenario.reference, proof.pk, 'Rows changed by Finance on the forecast page.', case.revision,
+                            month_opening=drafted(scenario))
     case.refresh_from_db(fields=['revision'])
     _, selected = flow.source(work, actor, False)
     ids = selection_of(made)['value']['source_ids']

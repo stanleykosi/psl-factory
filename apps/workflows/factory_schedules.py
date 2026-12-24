@@ -233,11 +233,12 @@ def newer_source(work,actor):
     from apps.finance import month_books
     data,e,parent,_=source(work,actor,False)
     s=schedule(work)
-    if s is not None and s.result['status']=='ready':return None
     parent_id=data['parent_id']
     if parent is not None:
         latest=month_books.latest_mapping(work.case,parent.result['period'])
         if latest and month_books.is_current(latest) and not month_books.unconfirmed(work.case,latest):parent_id=latest.pk
+    if s is not None and s.result['status']=='ready' and parent_id==data['parent_id']:
+        return None
     period=e_period(e) or (parent.result['period'] if parent else None)
     evidence_id=e.pk
     # Inventory has no period. It requires an explicit replacement, never a None == None match.

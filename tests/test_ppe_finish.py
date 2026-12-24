@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 
 from apps.finance import ppe, register_file
 from apps.finance.models import ScheduleWork
@@ -48,6 +48,17 @@ class AssetFinishTests(TestCase):
         with self.assertRaisesMessage(ValidationError, 'Choose a Finance review record'):
             self.decide(work, 'approve')
 
+    def test_replay_and_old_attachments_follow_the_exact_file_evidence(self):
+        from apps.core.services import add_evidence
+        original = self.upload()
+        other = capture(self.f, body=original.payload, reference=original.reference, undated=True)
+        self.assertNotEqual(original.pk, other.pk)
+        self.assertEqual(self.upload().pk, original.pk)
+        for i in range(21):
+            add_evidence(self.f['actor'], self.f['case'].pk, register_file.READING, '{}', f'hub-register:2026-09:{i}')
+        self.assertEqual(register_file.reading_for(original)['file'], 'sample-register.csv')
+        self.assertIsNone(register_file.reading_for(other))
+
     def test_the_same_file_twice_makes_no_second_version(self):
         first = self.upload()
         versions = ScheduleWork.objects.filter(case=self.f['case'], reference=first.reference)
@@ -57,3 +68,29 @@ class AssetFinishTests(TestCase):
         self.assertEqual((changed.version, versions.count()), (2, 2))
         # going back to the first file is a change too
         self.assertEqual(self.upload().version, 3)
+
+
+class ConcurrentRegisterTests(TransactionTestCase):
+    def test_two_readers_capture_only_one_version(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        f = fixture()
+        both_read = Barrier(2, timeout=30)
+
+        def read(name, data):
+            both_read.wait()
+            return [dict(row=1, item='Laptop', category='Equipment', cost='900', bought='2026-09-02',
+                         disposed=None, quote='Laptop,Equipment,900,2026-09-02')], [], 'Laptop'
+
+        def upload(_):
+            try:
+                file = SimpleUploadedFile('assets.csv', b'same register')
+                return register_file.capture(f['actor'], f['case'], '2026-10', file, 100000).pk
+            finally:
+                connections.close_all()
+
+        with patch('apps.agents.register_reader.read', side_effect=read), ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(upload, range(2))
+        self.assertEqual(first, second)
+        self.assertEqual(ScheduleWork.objects.get(case=f['case'], reference='asset-register-2026-10').pk, first)

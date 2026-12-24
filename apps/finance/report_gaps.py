@@ -9,13 +9,14 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 
+from apps.core.read_budget import ReadLimit
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_inputs as inputs
 from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
-RULES = 'listed-gaps/v1'
+RULES = 'listed-gaps/v2'
 KINDS = ('accounts', 'units')
 POSTED = 'posted'
 UNASSIGNED = '@unassigned'   # an amount the account maps do not give to one unit: listed apart, never split
@@ -30,6 +31,7 @@ WORDS = {
     'sales': ('Sales by customer and product', 'Finance'),
     'pay': ('HR’s payroll', 'HR'),
     'costs': ('Expenses from QuickBooks', 'Finance Lead'),
+    'assignment': ('Business unit assignments', 'Finance Lead'),
     'split': ('How shared costs are divided', 'Finance'),
     'position': ('Opening and closing balances', 'Finance Lead'),
     'cash': ('Cash adjustments', 'Finance'),
@@ -62,6 +64,7 @@ def missing_items(keys, *, used=()):
         'pay': ('Staff costs are the total QuickBooks has recorded. Nothing is split by unit.' if 'pay' in used
                 else 'Staff costs are not filled, so no profit is worked out from them.'),
         'costs': 'Expense lines are not filled.',
+        'assignment': 'Unassigned amounts are listed separately. Confirm their treatment before approval.',
         'split': 'Shared costs are shown as one amount. Lines that would hold a share of them are not filled.',
         'position': 'Balance sheet lines that need them are not filled.',
         'cash': 'Cash flow lines that need them are not filled. Closing bank cash comes from the books.',
@@ -86,37 +89,95 @@ def _rule(case, component):
     return active_rule(case, component) or []
 
 
-def account_maps(case, period):
-    """{account key: (treatment, report unit or None, report line)} from the confirmed account maps in force for the month."""
+def _scoped(case, component):
+    from .books_rules import connection, entity
+    live = connection(case)
+    if not live:
+        return []
+    company = entity(live['realm'])
+    return [r for r in _rule(case, component) if r['entity'] == company]
+
+
+def _monthly(rows, months, key):
+    """An ambiguous effective rule is never resolved by query order."""
+    found = {m: {} for m in months}
+    for row in rows:
+        for month in months:
+            if row['from_period'] <= month <= row['to_period']:
+                group = found[month]
+                name = row[key]
+                group[name] = None if name in group else row
+    return found
+
+
+def monthly_maps(case, months):
     from .month_books import MAPS
+    from .books_rules import POOLS_RULE
     units = _units()
-    return {m['account']: (m['treatment'], units.get(m['bu']), m['report_line'])
-            for m in _rule(case, MAPS) if m['from_period'] <= period <= m['to_period']}
+    maps = _monthly(_scoped(case, MAPS), months, 'account')
+    pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
+    for month, accounts in maps.items():
+        for account, rule in accounts.items():
+            if not rule:
+                continue
+            treatment = rule['treatment']
+            unit = None
+            if treatment == 'direct':
+                unit = units.get(rule['bu'])
+            elif treatment == 'company':
+                unit = 'Company'
+            elif treatment == 'pool':
+                pool = rule['pool']
+                policy = pools[month].get(pool)
+                if pool not in pools[month] or (policy and policy['metric'] == rule['metric']
+                                               and account not in policy['excluded_accounts']):
+                    unit = '@' + pool
+            accounts[account] = (treatment, unit, rule['report_line'])
+    return maps
+
+
+def account_maps(case, period):
+    """Account treatments in force for this company and month."""
+    return monthly_maps(case, [period])[period]
+
+
+def year_maps(case, period):
+    months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
+    return monthly_maps(case, months)
 
 
 def setup_split(case, months):
-    """{month: {report unit: weight}} for shared costs, from Setup › Finance rules, only where every unit in it is one the report has."""
+    """Only unambiguous, effective fixed weights for this company and pool."""
     from .books_rules import POOLS_RULE
     units, found = _units(), {}
-    for rule in _rule(case, POOLS_RULE):
-        if rule['pool'] != 'shared-costs' or rule['method'] != 'fixed_weights':
-            continue
-        weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
-        if None in weights or not sum(weights.values()):
-            continue
-        for month in months:
-            if rule['from_period'] <= month <= rule['to_period']:
-                found[month] = weights
+    pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
+    for month, rules in pools.items():
+        for pool, rule in rules.items():
+            if not rule or rule['method'] != 'fixed_weights':
+                continue
+            if any(w['bu'] in rule['excluded_bu_keys'] for w in rule['weights']):
+                continue
+            weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
+            if None not in weights and len(weights) == len(rule['weights']) and sum(weights.values()) > 0:
+                found[month, '@' + pool] = weights
     return found
 
 
 def lines_in(case, period):
     """Which of the lines a report goes ahead without have finished for the month."""
+    from apps.workflows import factory_ppe, factory_schedules
     from .month_hub import work_for
     result = []
     for key, line in LINE_INPUTS.items():
         work = work_for(case, period, line)
-        if work is not None and work.status == 'verified':
+        if work is None or work.status != 'verified':
+            continue
+        station = factory_ppe if line == 'ppe' else factory_schedules
+        try:
+            current = station.projection(work.actor, work)
+        except (ValidationError, PermissionDenied, ReadLimit):
+            continue
+        if not current['readiness_changed']:
             result.append(key)
     return result
 
@@ -149,7 +210,7 @@ def split_mark(case, period):
 
 def plan(actor, case, period, kind):
     """What one press would take from the books, or None when there is no usable, complete read. Changes nothing."""
-    from . import generation, ledger_layout, ledger_schedules as schedules, report_ledger as ledger
+    from . import generation, ledger_schedules as schedules, report_ledger as ledger
     current = ledger.inspect_current(actor, case, period, kind)
     if not current:
         return None
@@ -160,17 +221,20 @@ def plan(actor, case, period, kind):
     batches = inputs.current(case, period)
     linked = ledger.existing_sources({k: batches.get(k) for k in (*schedules.SOURCES[kind], POSTED)})
     past = ledger.previous_choices(case, period, tag, schedules.SOURCES[kind])
-    maps = account_maps(case, period)
+    by_month = year_maps(case, period)
+    maps = by_month[period]
     rows = schedules.projection(read, layout, kind, past, maps=maps)
     controls = read.payload.get('controls', {}).get('checks', {})
     accept, left, used, classified = {}, {}, [], {}
+    accounts = rows if kind == 'accounts' else schedules.projection(read, layout, 'accounts', past, maps=maps)
     for source in schedules.SOURCES['accounts']:
-        chosen = [r for r in schedules.projection(read, layout, 'accounts', past, maps=maps) if r['source'] == source]
+        chosen = [r for r in accounts if r['source'] == source]
         classified[source] = [dict(ref=r['ref'], code=r['code'], unit=(r['unit'] or UNASSIGNED) if source == 'costs'
                                    and r['code'] not in schedules.COMPANY_ONLY | {schedules.PAY_GROUP} else '') for r in chosen]
     for source in schedules.SOURCES[kind]:
         link = linked.get(source)
-        if batches.get(source) and (not link or link.reading.fingerprint == read.fingerprint):
+        if batches.get(source) and (not link or (link.reading_id == read.pk and
+                (source != 'costs' or schedules.assignments_current(link, by_month)))):
             if link:
                 used.append(source)
             continue   # a supplied file wins; a schedule already used from this reading stays
@@ -186,20 +250,24 @@ def plan(actor, case, period, kind):
                             'Choose it in Connected books.')
             continue
         try:
-            schedules.materialise(read, source, decisions, layout=layout)
+            _, selection = schedules.materialise(read, source, decisions, layout=layout, by_month=by_month)
+            if link and link.reading_id == read.pk and link.selection == selection:
+                used.append(source)
+                continue
         except ValidationError as exc:
             left[source] = exc.messages[0]
             continue
         accept[source] = decisions
         used.append(source)
-    records, totals = _posted(case, period, kind, read, layout, batches, maps, classified['costs'], linked.get('costs'))
+    records, totals = _posted(case, period, kind, read, layout, batches, by_month, classified['costs'], linked.get('costs'))
     old = linked.get(POSTED)
-    post = bool(records) and not (old and old.reading.fingerprint == read.fingerprint and batches[POSTED].records == records)
+    post = bool(records) and not (old and old.reading_id == read.pk and batches[POSTED].records == records)
     active = generation.active_inputs(case, period, kind, gap_rules=RULES)
-    pin = digest(['finance-gap-draft/v1', read.fingerprint, layout.pk if layout else None, accept, records,
+    edition = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').values_list('pk', flat=True).first()
+    pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
                   {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period)])
     return dict(pin=pin, read=read, layout=layout, accept=accept, left=left, used=used, totals=totals,
-                posted=records if post else None, rows=rows)
+                posted=records if post else None, rows=rows, by_month=by_month)
 
 
 def _posted(case, period, kind, read, layout, batches, maps, costs, costs_link):
@@ -232,7 +300,7 @@ def _posted(case, period, kind, read, layout, batches, maps, costs, costs_link):
         for account in income:
             template = ledger_layout.locate(layout, account, read.period)[0] if layout else None
             code = ledger_layout.INCOME_ROWS.get(template)
-            treatment, unit, line = maps.get(account_key(account), (None, None, None))
+            treatment, unit, line = maps[month].get(account_key(account)) or (None, None, None)
             if code not in (*inputs.SALES, 'other_income', 'exchange_gain'):
                 code = 'other_income' if line == 'other' else 'sales_total'
             if code in ('other_income', 'exchange_gain') or treatment == 'company':
@@ -278,8 +346,6 @@ def draft(actor, case_id, period, kind, pin):
     case = preparation.scope(actor, case_id, period, kind, lock=True)
     ledger.grant(actor, case, lock=True)
     from .month_hub import ledger_checked
-    if not ledger_checked(actor, case, period):
-        raise ValidationError('Finish the ledger checks for this month first.')
     old = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').first()
     if old and reports.status(old) == 'submitted':
         raise ValidationError('Return the version under review before making another.')
@@ -289,6 +355,8 @@ def draft(actor, case_id, period, kind, pin):
     if found['pin'] != pin:
         raise ValidationError('STALE_VERSION: The books or the records changed. Look at the latest before preparing.')
     read, layout = found['read'], found['layout']
+    if not ledger_checked(actor, case, period, read):
+        raise ValidationError('Finish the ledger checks for this reading of the books first.')
     batches = inputs.current(case, period)
 
     def use(source, raw, selection):
@@ -300,7 +368,7 @@ def draft(actor, case_id, period, kind, pin):
               version=batch.version, layout=layout.pk if layout else None, records=len(batch.records))
 
     for source, decisions in found['accept'].items():
-        raw, selection = schedules.materialise(read, source, decisions, layout=layout)
+        raw, selection = schedules.materialise(read, source, decisions, layout=layout, by_month=found['by_month'])
         use(source, raw, selection)
     if found['posted']:
         use(POSTED, schedules.encode(POSTED, found['posted']), [])

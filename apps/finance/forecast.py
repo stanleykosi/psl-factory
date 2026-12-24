@@ -92,7 +92,7 @@ def opening_provenance(s):
     return result
 
 
-def validate_inputs(case,v):
+def validate_inputs(case,v,*,opening_cutoff=None):
     if day(v['as_of'])>timezone.localdate():raise ValidationError('Forecast as-of is actual, not future')
     if v['months'][0]<v['as_of'][:7]:raise ValidationError('Forecast horizon cannot begin before its as-of month')
     if not set(o['account'] for o in v['openings']).issubset(v['coverage']['accounts']):raise ValidationError('Opening account is outside declared coverage')
@@ -110,10 +110,13 @@ def validate_inputs(case,v):
             if not issue or i['issue_id'] in seen_issues:raise ValidationError('Select each exact captured receivable once')
             seen_issues.add(issue.pk)
             if issue.invoice.currency!=v['currency'] or issue.invoice.amount_basis!='gross_including_tax':raise ValidationError('Receivable currency/basis differs from scenario; no implicit FX')
-            if i['amount'] is not None and decimal(i['amount'])>cash.open_amount(issue):raise ValidationError('Selected inflow exceeds current corrected receivable')
+            if opening_cutoff is not None and issue.created_at >= opening_cutoff:
+                raise ValidationError('The invoice was not issued at the opening date.')
+            if i['amount'] is not None and decimal(i['amount']) > cash.open_amount(issue, cutoff=opening_cutoff):
+                raise ValidationError('Selected inflow exceeds the corrected receivable at the selected date')
 
 @transaction.atomic
-def capture(actor,case_id,reference,evidence_id,reason,expected,parent_id=None):
+def capture(actor,case_id,reference,evidence_id,reason,expected,parent_id=None,*,month_opening=False):
     case=lock_case(actor,case_id,'finance.forecast.capture',expected);require(actor,case,'finance.read');note(reason)
     if not isinstance(reference,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}',reference):raise ValidationError('Supply an explicit scenario reference')
     e=subject(case,evidence_id,'forecast_input');v=parse_scenario(e.body)
@@ -137,7 +140,12 @@ def capture(actor,case_id,reference,evidence_id,reason,expected,parent_id=None):
     # Residuals on rollover retain original selected amounts; the live balance may now be lower after actual allocation.
     if parent:
         check=dict(v,items=[i for i in v['items'] if i['kind']!='receivable']);validate_inputs(case,check)
-    else:validate_inputs(case,v)
+    else:
+        # Only the monthly draft service selects a historical opening. Supplied inputs retain the live limit.
+        from datetime import datetime, time
+        from .revenue import ZONE
+        cutoff = datetime.combine(day(v['as_of']), time.min, ZONE) if month_opening else None
+        validate_inputs(case, v, opening_cutoff=cutoff)
     s=ForecastScenario.objects.create(case=case,reference=reference,number=(ForecastScenario.objects.filter(case=case,reference=reference).count()+1),root=root,parent=parent,evidence=e,payload=v,reason=reason,actor=actor)
     event(actor,case,'forecast.captured',scenario=s.pk,parent=parent.pk if parent else None);bump(case);return s
 

@@ -69,8 +69,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
   }
   async function read(kind: Kind) {
-    await coordinate(scope, period, kind, true);
-    setNotice({ text: 'Chidi is reading the books.', problem: false });
+    const run = await coordinate(scope, period, kind, true);
+    setNotice({ text: run.refresh_books ? 'Chidi is reading the books.' : run.message, problem: false });
     reload();
   }
   async function readBooks() {

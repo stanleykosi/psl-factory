@@ -41,7 +41,7 @@ def made_up_books():
 def maps_rule(period=PERIOD):
     rows = []
     for number, line, treatment, unit in MAPS:
-        rows.append(dict(account=number, report_line=line, metric=line, treatment=treatment, entity='e', from_period=period, to_period=period,
+        rows.append(dict(account=number, report_line=line, metric=line, treatment=treatment, entity=books_rules.entity(oauth.options()['realm']), from_period=period, to_period=period,
                          bu=books_rules.unit_key(unit) if unit else None, pool='shared-costs' if treatment == 'pool' else None))
     return rows
 
@@ -49,7 +49,8 @@ def maps_rule(period=PERIOD):
 def shared_split(period=PERIOD):
     weights = [dict(bu=books_rules.unit_key(u), weight=w) for u, w in
                [('BaaS', '40'), ('IT Services', '20'), ('SaaS', '20'), ('Core Banking', '20')]]
-    return [dict(pool='shared-costs', method='fixed_weights', weights=weights, from_period=period, to_period=period)]
+    return [dict(entity=books_rules.entity(oauth.options()['realm']), pool='shared-costs', metric='opex',
+                 excluded_accounts=[], excluded_bu_keys=[], method='fixed_weights', weights=weights, from_period=period, to_period=period)]
 
 
 @override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
@@ -130,6 +131,30 @@ class AccountsFromBooks(GapCase):
         self.assertIn('Staff costs, as a total', card['from_books'])
         self.assertFalse(ReportInput.objects.exists())   # nothing is confirmed before the press
 
+    def test_preview_cannot_replace_an_intervening_edition(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        row = self.draft('accounts')
+        current = report_gaps.plan(self.lead, self.case, PERIOD, 'accounts')
+        # Only the current edition changes. No input or ledger reading changes.
+        old = ReportEdition.objects.get(pk=row['id'])
+        ReportEdition.objects.create(case=old.case, actor=old.actor, period=old.period, kind=old.kind, version=2,
+                                     name=old.name, key=old.key, sha256=old.sha256, size=old.size, result=old.result)
+        self.assertEqual(self.press('accounts', current['pin']).status_code, 409)
+        self.assertNotEqual(pin, current['pin'])
+        self.assertEqual(ReportEdition.objects.count(), 2)
+
+    def test_missing_register_cannot_waive_incomplete_cash_or_unexplained_checks(self):
+        self.read_books()
+        self.supply('cash', '2026-01-02,Tax,tax_paid,0')
+        row = self.draft('accounts')
+        self.assertNotIn('cash', [item['key'] for item in row['not_in']])
+        self.assertTrue(row['hold'])
+        saved = ReportEdition.objects.get(pk=row['id'])
+        unknown = dict(label='Unrelated comparison', difference=None, passed=False)
+        self.assertIsNotNone(reports.approval_hold(saved, [], [unknown]))
+        self.assertNotIn('approved', self.act(row, 'submitted').json()['allowed'])
+
     def test_with_only_the_books(self):
         self.read_books()
         row = self.draft('accounts')
@@ -157,6 +182,10 @@ class AccountsFromBooks(GapCase):
         self.assertEqual(list(book.paths)[0], 'What’s not in yet')
         self.assertEqual(book.value('What’s not in yet', 'A3'), 'HR’s payroll')
         self.assertEqual(book.value('Income statement', 'H20'), Decimal('-0.2'))
+        header = 4 + len(row['checks'])
+        for key in ('revenue', 'depreciation'):
+            n = header + 1 + row['figures'].index(figures[key])
+            self.assertEqual(book.value('Finance review', f'F{n}'), figures[key]['note'])
         self.assertIsNone(book.value('Income statement', 'C9'))   # no budget: an empty cell, not 0
 
     def test_a_detailed_input_replaces_the_total_and_is_never_added_to_it(self):
@@ -181,6 +210,13 @@ class AccountsFromBooks(GapCase):
         row = self.draft('accounts')
         self.assertEqual((self.amount(row, 'revenue'), self.amount(row, 'profit'), self.amount(row, 'note9')), (1500, 1120, 1000))
         self.assertNotIn('note', self.figures(row)['revenue'])
+        data = made_up_books()
+        data['counts']['JournalEntry'] += 1
+        self.read_books(data)
+        latest = self.draft('accounts')
+        self.assertNotIn('posted', ReportEdition.objects.get(pk=latest['id']).result['input_ids'])
+        self.assertTrue(ReportInput.objects.filter(source='posted').exists())
+        self.assertFalse(latest['hold'], latest['checks'])
 
     def test_each_input_missing_in_turn_with_the_others_in(self):
         sales = fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1000,\n'
@@ -385,6 +421,57 @@ class UnitsFromBooks(GapCase):
         self.assertIn(report_gaps.MAPPED_NOTE, figures['E6']['note'])
         self.assertEqual(self.amount(row, 'X5'), 100)   # the company's own total still holds all of it
 
+        from apps.agents import chat_reports, report_answers
+        self.assertIn('assignment', [i['key'] for i in row['not_in']])
+        self.assertTrue(row['hold'])
+        explanation = report_answers.reply(row, 'Explain the cost', 'E5')
+        self.assertIn(report_gaps.MAPPED_NOTE, explanation)
+        self.assertIn('Business unit assignments', explanation)
+        self.assertIn('Business unit assignments', chat_reports._findings(dict(row, figures=[], checks=[])))
+        book = self.workbook(row)
+        n = 5 + len(row['checks']) + row['figures'].index(figures['E5'])
+        self.assertEqual(book.value('Finance review', f'F{n}'), report_gaps.MAPPED_NOTE)
+
+    def test_unassigned_cost_alone_holds_approval_even_when_the_totals_agree(self):
+        self.rules['D06.account_bu_maps'] = [r for r in maps_rule() if r['account'] != '501']
+        self.rules['D07.allocation_pool_rules'] = shared_split()
+        self.read_books()
+        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,'))
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+        row = self.draft('units')
+        self.assertEqual([i['key'] for i in row['not_in']], ['assignment'])
+        self.assertEqual(self.amount(row, 'X14'), 1120)
+        self.assertTrue(row['hold'])
+        self.assertNotIn('approved', self.act(row, 'submitted').json()['allowed'])
+
+    def test_company_cost_is_only_in_company_results_even_with_full_detail(self):
+        self.rules['D07.allocation_pool_rules'] = shared_split()
+        rent = next(m for m in self.rules['D06.account_bu_maps'] if m['account']=='502')
+        rent.update(treatment='company', pool=None)
+        self.read_books()
+        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,'))
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+        row = self.draft('units')
+        self.assertEqual([self.amount(row, k) for k in ('E11','J11','O11','T11','X11','X14')], [0,0,30,0,80,1120])
+        self.assertNotIn('unsplit_cost', self.figures(row))
+
+    def test_distinct_pools_entity_and_excluded_accounts(self):
+        rent = next(m for m in self.rules['D06.account_bu_maps'] if m['account']=='502')
+        rent['pool'] = 'rent'
+        self.rules['D06.account_bu_maps'].append(dict(rent, entity='foreign', treatment='company'))
+        split, = shared_split()
+        other = dict(split, pool='rent', weights=[dict(bu=books_rules.unit_key('SaaS'), weight='1')])
+        self.rules['D07.allocation_pool_rules'] = [split, other, dict(other, entity='foreign', weights=split['weights'])]
+        self.read_books()
+        row = self.draft('units')
+        self.assertEqual([self.amount(row, k) for k in ('E11','J11','O11','T11')], [0,0,80,0])
+        other['excluded_accounts'] = ['502']
+        from apps.finance.generation import Run
+        self.assertIn('costs', Run(self.case, PERIOD, 'units', self.lead).withheld_ledger)
+        revised = self.draft('units')
+        self.assertEqual(self.amount(revised, 'unsplit_cost'), 50)
+        self.assertIn('assignment', [i['key'] for i in revised['not_in']])
+
     def test_the_split_set_in_setup_is_used_and_a_supplied_file_wins(self):
         self.rules['D07.allocation_pool_rules'] = shared_split()
         self.read_books()
@@ -414,6 +501,20 @@ class TheMonthIsNotTheYearSoFar(GapCase):
 
     def assert_passing(self, row):
         self.assertTrue(all(c['passed'] for c in row['checks'] if c['difference'] is not None), row['checks'])
+
+    def test_costs_and_income_keep_each_months_own_mapping(self):
+        january = maps_rule()
+        for rule in january:
+            if rule['account'] in ('501', '401'):
+                rule['bu'] = books_rules.unit_key('SaaS')
+        self.rules['D06.account_bu_maps'].extend(january)
+        self.read_books(self.year_books())
+        self.draft('units')
+        for source, amount in [('costs','4000.00'), ('posted','4000.00')]:
+            rows = ReportInput.objects.get(source=source).records
+            units = [r['unit'] for r in rows if r['amount'] == amount]
+            self.assertEqual(units, ['SaaS'])
+            self.assertIn('BaaS', [r['unit'] for r in rows if r['amount'] == '1000.00'])
 
     def test_management_accounts_show_the_month_and_the_year_to_date_apart(self):
         self.read_books(self.year_books())

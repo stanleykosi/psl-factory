@@ -375,15 +375,16 @@ describe('FL5 Schedules, holds you can act on', () => {
     expect(await body()).toEqual(reviewed);
     await screen.findByText('Account maps confirmed.');
   });
-  it('names the accounts one press counts as ₦0 once, and says what the greyed button waits for', async () => {
+  it('keeps a separate hold with the same account name and explains the disabled button', async () => {
     const names = ['Insurance', 'Staff training'];
     const why = 'The amount is not known. It is not counted as zero.';
-    const heldAccounts = [...names, 'Suspense'].map((account) => ({ account, why, where: 'Monthly Finance reports', url: '/finance/reports' }));
+    const heldAccounts = ['Insurance', 'Suspense'].map((account) => ({ account, why, where: 'Monthly Finance reports', url: '/finance/reports' }));
     const counted = { ...confirm, label: 'Count these 2 accounts as ₦0 and confirm the mapping', accounts: names, fingerprint: 'f'.repeat(64) };
-    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts: heldAccounts, accounts_total: 3, confirm: counted, schedules: [] });
+    await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], accounts: heldAccounts, accounts_total: 2, confirm: counted, schedules: [] });
     expect(screen.getByText('2 accounts had nothing posted this month, so their amounts can be ₦0.')).toBeTruthy();
-    for (const name of names) expect(screen.getAllByText(name)).toHaveLength(1);
-    expect(screen.getByText('1 · not counted as zero')).toBeTruthy();
+    expect(screen.getAllByText('Insurance')).toHaveLength(2);
+    expect(screen.getAllByText('Staff training')).toHaveLength(1);
+    expect(screen.getByText('2 · not counted as zero')).toBeTruthy();
     expect(screen.getByText('Suspense')).toBeTruthy();
     const press = screen.getByRole('button', { name: counted.label }) as HTMLButtonElement;
     expect(press.disabled).toBe(true);
@@ -599,6 +600,20 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     expect(screen.getByText('USD')).toBeTruthy();
     expect(screen.getAllByText('USD 125').length).toBeGreaterThan(0);
     expect(screen.queryByText(/₦/)).toBeNull();
+  });
+
+  it('retains an amount and its reason when an unrelated case revision refreshes the page', async () => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'New rent' } });
+    current.read = { ...current.read, case_revision: 41 };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(fetchStub.mock.calls.filter(([r]) => r.url.endsWith('/forecast-stations')).length).toBeGreaterThan(1));
+    await screen.findByDisplayValue('New rent');
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(await body(1)).toMatchObject({ case_revision: 41, payload: { changes: [{ amount: '150', why: 'New rent' }] } });
   });
 
   it('drops a stale replacement list after another person saves an addition', async () => {

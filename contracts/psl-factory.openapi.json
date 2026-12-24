@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.160.0",
+    "version": "1.161.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -3071,8 +3071,7 @@
                       "settlements",
                       "control",
                       "banks",
-                      "plan",
-                      "posted"
+                      "plan"
                     ]
                   },
                   "prior": {
@@ -5979,6 +5978,9 @@
                         "type": "string",
                         "minLength": 1
                       }
+                    },
+                    "refresh_books": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -6121,6 +6123,9 @@
                         "type": "string",
                         "minLength": 1
                       }
+                    },
+                    "refresh_books": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -62083,33 +62088,68 @@
                           "changes": {
                             "type": "array",
                             "items": {
-                              "type": "object",
-                              "properties": {
-                                "key": {
-                                  "type": "string",
-                                  "minLength": 1
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "why": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "amount": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                    },
+                                    "expected_on": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "format": "date"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "why",
+                                    "expected_on"
+                                  ],
+                                  "additionalProperties": false
                                 },
-                                "why": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 500
-                                },
-                                "amount": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
-                                },
-                                "expected_on": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "format": "date"
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "why": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "amount": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                    },
+                                    "expected_on": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "format": "date"
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "why",
+                                    "amount"
+                                  ],
+                                  "additionalProperties": false
                                 }
-                              },
-                              "required": [
-                                "key",
-                                "why"
-                              ],
-                              "additionalProperties": false
+                              ]
                             },
                             "maxItems": 100
                           },
@@ -62178,7 +62218,8 @@
                     "required": [
                       "expected_revision",
                       "case_revision",
-                      "station"
+                      "station",
+                      "payload"
                     ],
                     "additionalProperties": false
                   },

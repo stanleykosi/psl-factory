@@ -1,5 +1,101 @@
 # Actual test execution ledger
 
+## 24 December 2026 - Finance verification round 3
+
+### Coverage on fix/codex-zero-issues-round3
+
+181 distinct Django tests passed across runs using local PostgreSQL with all 537 migrations, synthetic records and no live provider. The list below counts repeated checks once. The original broad process was stopped after the forecast suite to avoid duplicating subsequent runs. The analysis fixture now verifies rejection of an expired policy replacement before exercising an expired initial policy. The forecast refusal test checks a missing payload and then revokes access for a valid request.
+
+- 94 tests in `test_finance_analysis`, `test_finance_generation`, `test_finance_report_ledger`, `test_report_editions` and `test_finance_preparation`.
+- 17 tests in `test_finance_month_forecast`, 24 in `test_finance_report_gaps`, 6 in `test_ppe_finish` and 23 in `test_finance_schedules_holds`. Coverage includes two independent database connections uploading the same register.
+- 6 in `test_factory_api.ContractTests`, plus the following 11 targeted tests or cases.
+
+```text
+test_factory_ppe.FactoryPPETests.test_note_source_review_withdrawal_invalidates_exact_mapping_and_verified_schedule
+test_factory_schedules.FactorySchedulesTests.test_mapping_source_successor_holds_native_and_sql
+test_finance_month_books.MonthBooksTests.test_a_cost_account_with_no_postings_in_the_month_is_nothing_and_says_so
+test_finance_month_books.MonthBooksTests.test_the_finance_lead_with_only_the_role_confirms_the_month_and_reviews_it
+test_finance_stations.ForecastStationsTests
+test_finance_stations.ForecastEditsReleaseAndRollTests.test_a_changed_input_is_kept_with_what_it_was_and_why_and_the_summary_recalculates
+test_finance_stations.ForecastEditsReleaseAndRollTests.test_the_family_of_changes_the_inputs_refuse
+test_finance_stations.ForecastEditsReleaseAndRollTests.test_the_chart_is_weekly_from_the_records_and_unknown_weeks_stay_blank
+test_finance_stations.ForecastEditsReleaseAndRollTests.test_a_week_that_cannot_be_known_is_blank_and_so_is_every_week_after_it
+```
+
+200 Vitest tests passed together in 13 suites in a temporary offline copy. This used cached packages, local jsdom and substitutes for the missing Next.js imports. It covers component and boundary behavior. The locked frontend environment remains unverified.
+
+```text
+frontend/tests/frontend-boundaries.test.ts
+frontend/tests/finance-line-stations.test.tsx
+frontend/tests/finance-month-hub.test.tsx
+frontend/tests/assets-model.test.ts
+frontend/tests/fixed-assets-writes.test.tsx
+frontend/tests/setup-finance-rules.test.tsx
+frontend/tests/finance-connected-books.test.tsx
+frontend/tests/finance-generate.test.tsx
+frontend/tests/finance-stations-model.test.ts
+frontend/tests/finance-book-comparison.test.tsx
+frontend/tests/finance-service-links.test.tsx
+frontend/tests/finance-naira.test.ts
+frontend/tests/finance-month-end.test.tsx
+```
+
+The Django OpenAPI export matched `contracts/psl-factory.openapi.json` byte for byte. The locked openapi-typescript 7.13.0 transform with a local reference resolver reproduced the original declarations and the 1.161.0 declarations. The clean npm install timed out. Escalation requests for npm and the missing Redocly package failed. The official CLI drift test and a clean frontend typecheck remain pending. The offline TypeScript run reported missing dependencies and type errors. Django system checks and `git diff --check` passed.
+
+### Round 3 changed files
+
+```text
+BUILD-BACKLOG.json
+BUILD-DECISIONS.md
+BUILD-LOG.md
+BUILD-STATE.md
+BUILD-TESTS.md
+HANDOFF.md
+apps/agents/chat_reports.py
+apps/agents/report_answers.py
+apps/core/factory_api/finance_reports.py
+apps/core/factory_api/finance_stations.py
+apps/core/factory_api/urls.py
+apps/finance/cash.py
+apps/finance/finding_words.py
+apps/finance/forecast.py
+apps/finance/generation.py
+apps/finance/ledger_schedules.py
+apps/finance/month_books.py
+apps/finance/month_forecast.py
+apps/finance/month_hub.py
+apps/finance/preparation.py
+apps/finance/register_file.py
+apps/finance/report_export.py
+apps/finance/report_gaps.py
+apps/finance/report_inputs.py
+apps/finance/report_ledger.py
+apps/finance/report_statements.py
+apps/finance/reports.py
+apps/workflows/factory_schedules.py
+apps/workflows/finance_forecast_records.py
+contracts/psl-factory.openapi.json
+frontend/src/api/live-schema.d.ts
+frontend/src/features/finance/forecast-stations/ForecastStations.tsx
+frontend/src/features/finance/reports/LedgerPanel.tsx
+frontend/src/features/finance/reports/MonthHub.tsx
+frontend/src/features/finance/reports/service.ts
+frontend/src/features/finance/schedules-stations/SchedulesStations.tsx
+frontend/tests/finance-line-stations.test.tsx
+frontend/tests/finance-month-hub.test.tsx
+tests/test_factory_ppe.py
+tests/test_factory_schedules.py
+tests/test_finance_analysis.py
+tests/test_finance_generation.py
+tests/test_finance_month_books.py
+tests/test_finance_month_forecast.py
+tests/test_finance_report_gaps.py
+tests/test_finance_schedules_holds.py
+tests/test_finance_stations.py
+tests/test_ppe_finish.py
+tests/test_report_editions.py
+```
+
 ## 24 December 2026 - Finance audit verification
 
 ### Test evidence

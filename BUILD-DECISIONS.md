@@ -1,5 +1,9 @@
 # Build decisions
 
+## 24 December 2026 - Finance verification round 3
+
+A monthly draft and its edits use the same exclusive local opening cutoff. Supplied scenarios keep the live receivable limit. For new management and unit reports, provisional review requires explicit dependencies on the listed inputs. An unresolved unit assignment holds approval even if company totals reconcile. Ledger assignments follow the connected entity and each posting month. Fully replaced fallback totals stay in history and leave the active input set. Preview pins include the exact reading and current edition. The existing correction authority controls replacements of signed editions.
+
 ## 24 December 2026 - Finance audit and opening receivables
 
 The monthly forecast uses the same exclusive local cutoff for opening cash and outstanding invoices. It replays issued invoices, accepted corrections, cash allocations and reversals recorded before the start of the first forecast day, following the receivables report. This is an engineering choice for consistency. It does not assert that a later project receipt is a workspace actual. The forecast keeps separate evidence and the existing native constraints on workspace receivables.

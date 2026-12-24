@@ -133,6 +133,7 @@ export const generate = (case_id: string, period: string, kind: Kind, prior: num
     params: { path: { case_id, period, kind }, ...csrfHeader }, body: { prior: String(prior), pin },
   }));
 export function receive(case_id: string, period: string, input: Source, file: File) {
+  if (input.source === 'posted') throw new Error('These totals come from the books.');
   const body = { source: input.source, prior: input.prior, coverage: 'complete-for-listed-periods' as const };
   const form = new FormData();
   Object.entries(body).forEach(([k,v]) => form.append(k,v));

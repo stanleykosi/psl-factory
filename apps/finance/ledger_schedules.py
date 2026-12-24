@@ -13,7 +13,6 @@ from .report_calculations import money
 COMPANY_ONLY = {'tax', 'revaluation', 'other_income', 'exchange_gain'}
 CREDIT = {'other_income', 'exchange_gain', 'revaluation'}
 PAY_GROUP = 'payroll'
-SHARED = '@shared'
 UNASSIGNED = '@unassigned'
 SOURCES = {'accounts':('costs','position'), 'units':('costs',), 'receivables':('control',), 'forecast':('banks',)}
 CODES = set(inputs.COSTS) | {PAY_GROUP}
@@ -107,8 +106,30 @@ def mapped_unit(account, maps, source):
     from .month_books import account_key
     if source != 'costs' or not maps:
         return ''
-    treatment, unit, _ = maps.get(account_key(account), (None, None, None))
-    return (unit or '') if treatment == 'direct' else SHARED if treatment in ('pool', 'company') else ''
+    rule = maps.get(account_key(account))
+    if not rule:
+        return ''
+    return 'Company' if rule[0] == 'company' else rule[1] or ''
+
+
+def assignments_current(link, by_month):
+    """Check stored allocations against today's effective rules for each posting month."""
+    from .month_books import account_key
+    accounts = {'GL-' + identity(a): account_key(a) for a in link.reading.payload['accounts']}
+    mapped = {'GL-' + d['ref'] for d in link.selection if 'monthly_units' in d}
+    for row in link.batch.records:
+        if row['code'] in COMPANY_ONLY | {'staff_total'}:
+            continue
+        month = row['date'][:7]
+        ref = row['reference'].removesuffix('-' + month)
+        account = accounts.get(ref)
+        # A manually confirmed assignment without a map stays valid until a policy covers this account.
+        if link.batch.source == 'costs' and ref not in mapped and not any(account in m for m in by_month.values()):
+            continue
+        rule = by_month[month].get(account)
+        if row['unit'] != ((rule and rule[1]) or UNASSIGNED):
+            return False
+    return True
 
 
 def projection(reading, layout, kind, past, *, maps=None):
@@ -127,9 +148,11 @@ def projection(reading, layout, kind, past, *, maps=None):
                       (old['code'] in choices or not choices))
         if not code and source == 'costs' and maps:
             from .month_books import account_key
-            if maps.get(account_key(item), (None, None, None))[2] == 'staff_cost':
+            if (maps.get(account_key(item)) or (None, None, None))[2] == 'staff_cost':
                 code = PAY_GROUP
-        unit = old['unit'] if reused and old['unit'] != UNASSIGNED else mapped_unit(item, maps, source)
+        unit = mapped_unit(item, maps, source)
+        if reused and not maps and old['unit'] != UNASSIGNED:
+            unit = old['unit']
         if code in COMPANY_ONLY | {PAY_GROUP}:
             unit = ''
         entry = dict(ref=ref, name=item['name'], number=item['number'], category=item['type'],
@@ -171,7 +194,7 @@ def selected(read, source, decisions, *, layout=None):
         else:
             require(code == '', 'Select accounts without changing their values.')
         if source=='costs' and code not in COMPANY_ONLY | {PAY_GROUP}:
-            require(unit in (*inputs.UNITS, SHARED, UNASSIGNED), 'Select a business unit or shared cost for each expense.')
+            require(unit in (*inputs.UNITS, 'Company') or (unit.startswith('@') and 1 < len(unit) <= 81), 'Select a business unit or shared cost for each expense.')
         else:
             require(not unit, 'Only assign business units to operating costs.')
         selected_rows[ref] = prior
@@ -180,7 +203,7 @@ def selected(read, source, decisions, *, layout=None):
     return [(candidates[k],selected_rows[k]) for k in sorted(selected_rows)]
 
 
-def materialise(read, source, decisions, *, layout=None):
+def materialise(read, source, decisions, *, layout=None, by_month=None, manual=False):
     """Input rows use the normal import validators, versioning, storage and wake-up path."""
     rows = selected(read,source,decisions,layout=layout)
     records = []
@@ -201,12 +224,21 @@ def materialise(read, source, decisions, *, layout=None):
             if code == PAY_GROUP:
                 continue
             unit = choice['unit'] or 'Company'
+            if by_month and code not in COMPANY_ONLY:
+                from .month_books import account_key
+                key = account_key(account)
+                if not manual or any(key in maps for maps in by_month.values()):
+                    assignments = {m: mapped_unit(account, maps, source) or UNASSIGNED for m, maps in by_month.items()}
+                    if manual:
+                        require(unit == assignments[read.period], 'Review the unit or pool in the current account maps.')
+                    choice['monthly_units'] = assignments
             for index, value in enumerate(account['monthly'],1):
                 if value is None:
                     continue
                 period = f'{first[:4]}-{index:02}'
                 n = Decimal(value)*(-1 if code in CREDIT else 1)
-                records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=label,unit=unit,
+                records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=label,
+                                    unit=choice.get('monthly_units', {}).get(period, unit),
                                     code=code,amount=money(n)))
         else:
             sign = -1 if account['type'] in DEBTS | {'Equity'} else 1

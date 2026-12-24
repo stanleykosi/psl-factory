@@ -96,6 +96,12 @@ class FinanceAnalysisTests(TestCase):
         m=analysis.map_source(self.a,self.c.pk,source.pk,[],rev(self.c));self.assertTrue(any('Duplicate source' in f for f in m.result['findings']))
         maps=copy.deepcopy(self.f['mapping']);maps[0]['source_rows']='preserve_explicit_rows';policy(self.a,self.c,'D06.account_bu_maps',maps,self.e['policy_decision'])
         m=analysis.map_source(self.a,self.c.pk,source.pk,[],rev(self.c));self.assertEqual(m.result['status'],'complete')
+        from apps.finance.month_books import only_counted
+        duplicate = copy.deepcopy(m)
+        duplicate.result['rows'].reverse()
+        self.assertTrue(only_counted(m, duplicate, set()))
+        next(row for row in duplicate.result['rows'] if row['account']=='sales')['amount'] = '1'
+        self.assertFalse(only_counted(m, duplicate, set()))
         r=analysis.calculate(self.a,self.c.pk,m.pk,rev(self.c));self.assertEqual(r.result['company']['revenue']['value'],'1000.00')
 
     def test_currency_period_and_effective_mapping_conflicts_do_not_silently_convert(self):
@@ -211,7 +217,11 @@ class FinanceAnalysisTests(TestCase):
         with self.assertRaises(PolicyHold):analysis.map_source(a,c.pk,self.source.pk,[],rev(c))
         from apps.policy.services import save_draft
         expired=dict(cfg.envelope,effective_from=(timezone.now()-timedelta(days=2)).isoformat(),effective_until=(timezone.now()-timedelta(days=1)).isoformat())
-        old=save_draft(a,c.pk,expired);transition(a,old.pk,'validated');transition(a,old.pk,'active')
+        old=save_draft(a,c.pk,expired);transition(a,old.pk,'validated')
+        with self.assertRaisesMessage(ValidationError, 'An expired policy cannot replace'):
+            transition(a,old.pk,'active')
+        transition(a,cfg.pk,'revoked')
+        transition(a,old.pk,'active')
         with self.assertRaises(PolicyHold):analysis.map_source(a,c.pk,self.source.pk,[],rev(c))
         with self.assertRaises(ValidationError):policy(a,c,'D07.rounding_residual_rule_id',dict(self.f['rounding'],decimal_places=-1),e['policy_decision'])
 

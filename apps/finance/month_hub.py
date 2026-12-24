@@ -371,7 +371,7 @@ def _row(actor, work):
     try:
         return visible, factory_views.listed_presentation(actor, visible)
     except (ValidationError, PermissionDenied, ReadLimit):
-        return visible, {'state': '', 'needs_me': False, 'owner': '', 'tasks': []}
+        return visible, {'state': '', 'needs_me': False, 'owner': '', 'tasks': [], 'readiness_changed': True}
 
 
 def _in_review(station):
@@ -648,9 +648,22 @@ def _confirming(actor, case, period, item, run, stations):
     return item
 
 
-def ledger_checked(actor, case, period):
-    """The one line both reports must have finished."""
-    return input_item(actor, case, period, 'ledger')['state'] == 'ready'
+def ledger_checked(actor, case, period, read):
+    """Only the reviewed copy of this exact company reading can support the draft."""
+    from apps.workflows import factory_ledger
+    work = work_for(case, period, 'ledger')
+    if not work or work.status != 'verified':
+        return False
+    try:
+        panel = factory_ledger.projection(actor, work)
+    except (PermissionDenied, ValidationError, ReadLimit):
+        return False
+    if panel['readiness_changed']:
+        return False
+    lineage = panel['lineage']
+    reviewed = month_books.month_reading(lineage) if lineage else None
+    return bool(reviewed and reviewed['period'] == period and reviewed['evidence'].source == month_books.origin(read)
+                and _body(reviewed['evidence']).get('reading_id') == read.pk)
 
 
 def _missing_now(case, period, key, found):
@@ -686,6 +699,8 @@ def _go_ahead(actor, case, period, key, item, ready):
     lead = finance_lead_membership(actor, case) is not None
     found = report_gaps.plan(actor, case, period, key)
     held = [TITLES[k] for k in SETTING['needs'][key] if not ready[k]]
+    if lead and found and not held and not ledger_checked(actor, case, period, found['read']):
+        held.append('Ledger checks for the latest reading')
     text = [f'the {t.lower()}' for t in held]
     if lead and not found:
         text.append(f'a complete read of {month_label(period)} from {PROVIDER}')
@@ -740,7 +755,7 @@ def _saved_report(actor, case, period, key, item, edition):
         return item
     found = report_gaps.plan(actor, case, period, key) if finance_lead_membership(actor, case) else None
     item['text'] = f'{words} {news}'
-    if found and ledger_checked(actor, case, period):
+    if found and ledger_checked(actor, case, period, found['read']):
         item['from_books'] = report_gaps.from_books(found)[0]
         item['pin'] = found['pin']
         item['action'] = _action('draft', 'Make an updated version')

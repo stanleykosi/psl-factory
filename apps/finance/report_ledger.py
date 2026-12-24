@@ -255,9 +255,9 @@ def advice(read, kind):
     }
 
 
-def pin(read, layout, active, past):
-    return digest(['finance-ledger-review/1',read.pk,read.fingerprint,layout.pk if layout else None,
-                   {s:b.pk if b else None for s,b in active.items()},past])
+def pin(read, layout, active, past, maps):
+    return digest(['finance-ledger-review/2',read.pk,read.fingerprint,layout.pk if layout else None,
+                   {s:b.pk if b else None for s,b in active.items()},past,maps])
 
 
 def control_summary(data):
@@ -328,8 +328,9 @@ def present(actor, case, period, kind, active, *, earned=None):
         return dict(state='failed',message=ERRORS.get(read.payload.get('error'),ERRORS['unavailable']))
     layout = layout_for(case,cfg)
     prior = previous_choices(case,period,tag,schedules.SOURCES[kind])
-    from .report_gaps import account_maps
-    items = schedules.projection(read,layout,kind,prior,maps=account_maps(case,period))
+    from .report_gaps import year_maps
+    maps = year_maps(case, period) if 'costs' in schedules.SOURCES[kind] else {}
+    items = schedules.projection(read,layout,kind,prior,maps=maps.get(period))
     data = read.payload
     totals = data['counts']
     status = (f"Checked {totals['trial']} trial balance accounts through {data['through']}. "
@@ -383,7 +384,7 @@ def present(actor, case, period, kind, active, *, earned=None):
         sheet = ledger_sales.Review(read,layout,ledger_sales.carry(read),active.get('sales'))
         extra['sales_review'] = sheet.preview(accepted)
     return dict(**extra,state='ready',message=status,through=data['through'],observed=read.created_at.isoformat(),
-        reading=read.pk,pin=pin(read,layout,active,prior),complete=data['complete'],has_layout=bool(layout),
+        reading=read.pk,pin=pin(read,layout,active,prior,maps),complete=data['complete'],has_layout=bool(layout),
         summaries=summaries,rows=items,amounts=monthly_summary(data),income_lines=detail,
         schedules=[dict(source=s, title=inputs.SPECS[s][0], guidance=advice(read,kind)[s],
                         accepted=bool(s in reviews and reviews[s].reading.fingerprint==read.fingerprint))
@@ -427,13 +428,15 @@ def accept(actor, case_id, period, kind, body):
     from .generation import active_inputs
     active = active_inputs(case,period,kind)
     past = previous_choices(case,period,tag,schedules.SOURCES[kind])
-    if body['pin'] != pin(read,layout,active,past):
+    from .report_gaps import year_maps
+    maps = year_maps(case, period) if 'costs' in schedules.SOURCES[kind] else {}
+    if body['pin'] != pin(read,layout,active,past,maps):
         raise ValidationError('STALE_VERSION: Reload the latest accounts and review the changes.')
     reports.correction_target(actor,case,period,kind,body.get('corrects'),editing=True)
     note = body['note'].strip()
     if not note or not body['confirmed']:
         raise ValidationError('Confirm the accounts and give your review reference.')
-    raw, selected = schedules.materialise(read,source,body['selection'],layout=layout)
+    raw, selected = schedules.materialise(read,source,body['selection'],layout=layout,by_month=maps, manual=True)
     batch = inputs.replace(actor,case_id,period,source,ContentFile(raw,name=source+'.csv'),body['prior'],
                            new_provenance=True)
     ReportLedgerSource.objects.create(batch=batch,reading=read,selection=selected,reason=note)

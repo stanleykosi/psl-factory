@@ -259,8 +259,8 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
   const held = st.holds.length > 0 || st.fixes.length > 0;
   // the accounts one press counts as ₦0 are named with that press, so they are not listed a second time as held
   const counting = st.confirm?.accounts ?? [];
-  const others = st.accounts.filter((a) => !counting.includes(a.account));
-  const othersTotal = st.accounts_total - (st.accounts.length - others.length);
+  const others = st.accounts;
+  const othersTotal = st.accounts_total;
   return (
     <StationLayout
       id="station-income"
@@ -300,8 +300,8 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
           {others.length > 0 && (
             <>
               <ColHead title="Accounts held" note={`${others.length}${othersTotal > others.length ? ` of ${othersTotal}` : ''} · not counted as zero`} />
-              {others.map((a) => (
-                <Fact key={a.account} tone="held" lead={<strong>{a.account}</strong>} mark="!">
+              {others.map((a, index) => (
+                <Fact key={`${a.account}-${index}`} tone="held" lead={<strong>{a.account}</strong>} mark="!">
                   <span className="fls-aside">{a.why} </span>
                   <Link href={a.url} className="psl-link">{a.where}</Link>
                 </Fact>

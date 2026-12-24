@@ -345,6 +345,8 @@ class ForecastStationsTests(TestCase):
     def test_the_family_of_refusals(self):
         read = self.client.get(self.url('forecast-stations')).json()
         body = {'station': 'inputs', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision']}
+        self.assertEqual(self.client.post(self.url('station-record'), body, content_type='application/json').status_code, 422)
+        body['payload'] = {'changes': []}
         post = lambda **extra: self.client.post(self.url('station-record'), {**body, **extra}, content_type='application/json')
         self.assertIn(post(expected_revision=read['expected_revision'] + 1).status_code, (409, 422))        # a stale page
         self.assertIn(post(case_revision=read['case_revision'] + 1).status_code, (409, 422))

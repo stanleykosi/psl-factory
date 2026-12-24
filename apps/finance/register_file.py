@@ -98,19 +98,20 @@ def capture(actor, case, period, file, limit):
     data = file.read(limit + 1)
     if not data or len(data) > limit:
         raise ValidationError('Choose a file under 1 MB.')
-    resolved = resolve(SOURCE_RULES, case)
-    if resolved.status != 'ACTIVE':
-        raise ValidationError('Set the fixed asset register rules first, in Setup › Finance rules › Asset schedule.')
-    rules = reference_values(resolved.configuration)[0]
     rows, unread, text = register_reader.read(name, data)
     sha = hashlib.sha256(data).hexdigest()
     source = f'hub-register:{period}:{sha[:24]}'
-    already = _same_file(case, period, sha, rules)
-    if already is not None:
-        return already
     if not rows:
         raise ValidationError('Chidi could not read any asset in this file. ' + ' '.join(f'Row {u["row"]}: {u["reason"]}' for u in unread[:5]))
     with transaction.atomic():
+        case = ppe.locked(actor, case.pk, 'ppe.capture')
+        resolved = resolve(SOURCE_RULES, case)
+        if resolved.status != 'ACTIVE':
+            raise ValidationError('Set the fixed asset register rules first, in Setup › Finance rules › Asset schedule.')
+        rules = reference_values(resolved.configuration)[0]
+        already = _same_file(case, period, sha, rules)
+        if already is not None:
+            return already
         note = f'Fixed asset register file {name[:120]} (sha256 {sha}), as Chidi read it:\n'
         file_ids = {kind: add_evidence(actor, case.pk, kind, note + text[:90000], source).pk for kind in ('ppe_opening', 'ppe_classification', 'ppe_event')}
         body, left = draft(rows, unread, period, rules['entity'], rules['provider'], file_ids)
@@ -124,14 +125,21 @@ def capture(actor, case, period, file, limit):
 
 
 def _same_file(case, period, sha, rules):
-    """The month's current register when this exact file is the one last read for it, so adding it again makes no second version.
+    """The register captured from the exact file when it is the one last read for it, so adding it again makes no second version.
 
     A register older than the allowed age is read afresh: adding the file again is how Finance renews it."""
     from .models import ScheduleWork
     for row in Evidence.objects.filter(case=case, kind=READING, source__startswith=f'hub-register:{period}:').order_by('-pk')[:1]:
         if row.source != f'hub-register:{period}:{sha[:24]}':
             return None
-        current = ScheduleWork.objects.filter(case=case, kind='ppe_register', reference=f'asset-register-{period}').order_by('-version').first()
+        try:
+            reading = json.loads(row.body)
+        except ValueError:
+            return None
+        if not isinstance(reading, dict) or reading.get('sha256') != sha:
+            return None
+        current = ScheduleWork.objects.filter(case=case, kind='ppe_register', reference=f'asset-register-{period}',
+                                              evidence_id=reading.get('register_evidence_id'), evidence__source=row.source).first()
         if current and (timezone.now() - timestamp(current.payload['extracted_at'])).total_seconds() <= rules['max_age_seconds']:
             return current
     return None
@@ -175,11 +183,11 @@ def decision_evidence(actor, case, work, register, purpose, kind):
 
 def reading_for(register):
     """What Chidi could not read in the file behind a register, or None for a register that was not read from a file here."""
-    for row in Evidence.objects.filter(case=register.case, kind=READING, source__startswith='hub-register:').order_by('-pk')[:20]:
+    for row in Evidence.objects.filter(case=register.case, kind=READING, source=register.evidence.source).order_by('-pk').iterator():
         try:
             body = json.loads(row.body)
         except ValueError:
             continue
-        if body.get('register_evidence_id') == register.evidence_id:
+        if isinstance(body, dict) and body.get('register_evidence_id') == register.evidence_id:
             return {'file': body['file'], 'read': body['read'], 'unread': body['unread']}
     return None

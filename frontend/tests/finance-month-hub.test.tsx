@@ -470,11 +470,20 @@ it('keeps the saved version open beside “Make an updated version”', () => {
   expect(screen.getByRole('button', { name: 'Make an updated version' })).toBeTruthy();
 });
 
+it.each(['submitted', 'approved'])('does not announce a refresh when opening a %s edition', async (state) => {
+  vi.stubGlobal('fetch', vi.fn(async () => reply({ state, message: 'Existing edition.' }, 202)));
+  render(<MonthHub {...props(hub({ books: { state: 'none', provider: 'QuickBooks', company: 'Example Co', message: 'No reading yet.', can_read: true } }))} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Read the books' }));
+  await screen.findAllByText('Existing edition.');
+  expect(screen.queryByText('Chidi is reading the books.')).toBeNull();
+});
+
 it('offers to read a month that has not been read', async () => {
-  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ state: 'queued' }, 202); });
+  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ state: 'queued', refresh_books: true }, 202); });
   vi.stubGlobal('fetch', fetcher);
   render(<MonthHub {...props(hub({ books: { state: 'none', provider: 'QuickBooks', company: 'Example Co', message: 'Chidi has not read the books for November 2026 yet.', can_read: true } }))} />);
   fireEvent.click(screen.getByRole('button', { name: 'Read the books' }));
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
   expect(new URL(fetcher.mock.calls[0][0].url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/coordinate/accounts');
+  await screen.findAllByText('Chidi is reading the books.');
 });

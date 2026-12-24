@@ -327,6 +327,10 @@ class MonthBooksTests(TestCase):
         self.assertIsNotNone(kept['accepted'])
         tracking = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
         self.assertEqual(tracking['current_station'], 'units', tracking['next_step'])
+        from apps.finance.month_hub import ledger_checked
+        original = ReportLedgerReading.objects.get()
+        self.assertTrue(ledger_checked(self.lead, self.case, PERIOD, original))
+        self.assertFalse(ledger_checked(self.lead, self.case, PERIOD, self.read()))
 
     def test_a_finance_member_who_confirmed_the_month_still_cannot_review_it(self):
         """Only the Finance Lead may review her own work: anyone else who confirmed, even when named as a reviewer, is held by

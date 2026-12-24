@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 24 December 2026 - Finance verification round 3
+
+The 23 findings against `9c6f81cf5` are addressed on `fix/codex-zero-issues-round3`. Forecasts use the opening cutoff for monthly drafts. Schedule recovery, register replay, report approvals and unit allocations now check their source records more precisely. API 1.161.0 includes both regenerated contracts. The locked frontend checks remain open. See BUILD-TESTS.md for the offline coverage.
+
 ## 24 December 2026 - Finance audit remediation
 
 The Finance fixes are on `fix/codex-finance-audit-zero-issues` from `a306c5e54`. The API is 1.160.0. No migration, change to H-01, role expansion or process inventory change was made. See BUILD-TESTS.md for the PostgreSQL and offline frontend checks. Locked frontend verification remains a CI task.

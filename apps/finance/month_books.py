@@ -385,23 +385,19 @@ def only_counted(old, new, keys):
     """Whether the new draft differs from the old one only in the accounts `keys` going from no figure to 0."""
     unknown = 'Unknown or invalid exact source amount; not zero'
     # Line numbers and evidence ids are the new input version's own.
-    def row(r, *also):
-        return {k: v for k, v in r.items() if k not in ('source_line', 'source_evidence', *also)}
-    before = {(r['origin'], r['account'], r['source_line'] is None): r for r in old.result['rows']}
-    after = {(r['origin'], r['account'], r['source_line'] is None): r for r in new.result['rows']}
-    if (len(before) != len(old.result['rows']) or len(after) != len(new.result['rows']) or before.keys() != after.keys()
-            or any(old.result[k] != new.result[k] for k in ('entity', 'period', 'currency', 'sign_convention', 'reporting_adjustment_ids'))):
+    if any(old.result[k] != new.result[k] for k in ('entity', 'period', 'currency', 'sign_convention', 'reporting_adjustment_ids')):
         return False
-    for key, was in before.items():
-        now = after[key]
-        if key[0] == 'import' and key[1] in keys:
-            if (was['amount'] is not None or now['amount'] is None or Decimal(now['amount']) != 0
-                    or now['findings'] != [f for f in was['findings'] if f != unknown]
-                    or row(was, 'amount', 'raw_amount', 'findings') != row(now, 'amount', 'raw_amount', 'findings')):
-                return False
-        elif row(was) != row(now):
-            return False
-    return True
+    def signatures(run, before):
+        for item in run.result['rows']:
+            fields = {k: v for k, v in item.items() if k not in ('source_line', 'source_evidence')}
+            if item['origin'] == 'import' and item['account'] in keys:
+                if before and item['amount'] is None:
+                    fields['findings'] = [f for f in item['findings'] if f != unknown]
+                    fields.update(amount='0', raw_amount='0')
+                elif not before and item['amount'] is not None and Decimal(item['amount']) == 0:
+                    fields.update(amount='0', raw_amount='0')
+            yield (item['source_line'] is None, json.dumps(fields, sort_keys=True))
+    return sorted(signatures(old, True)) == sorted(signatures(new, False))
 
 
 def can_count(actor, case, run):
