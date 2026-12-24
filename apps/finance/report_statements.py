@@ -238,10 +238,9 @@ def statements(run):
                 note = gaps.TOTAL_NOTE
             if key=='depreciation' and totals[n] is not None and c not in 'CDG' and 'costs' in run.ledger and 'register' not in run.lines_in:
                 note = gaps.REGISTER_NOTE
-            gap = '' if totals[n] is not None else gaps.waiting_for(waits(values,RULES[n],c in 'CDG'),total=n in STEPS)
             run.figure(prefix+key,title,PL,c+str(n),totals[n],name,why,
                        (refs.get(group,[]) if group in values else []) + [ref for k in codes for ref in refs[k]],
-                       THOUSAND,gap=gap,note=note)
+                       THOUSAND,needs=waits(values,RULES[n],c in 'CDG'),subtotal=n in STEPS,note=note)
         if c in 'HE':
             tab = 'Notes 1-4'
             nc = 'G' if c=='H' else 'E'
@@ -251,7 +250,7 @@ def statements(run):
                 group = '@sales' if code in SALES else '@pay' if code in PAY else None
                 run.figure(prefix+'note'+str(n),label(code),tab,nc+str(n),values[code],name+' notes',
                            'Sum by account classification.',refs[code],THOUSAND,
-                           gap='' if values[code] is not None else gaps.waiting_for({source(code)}),
+                           needs={source(code)},
                            note=gaps.TOTAL_NOTE if values[code] is not None and group in values else '')
             for n,target,sign in [(16,9,1),(22,10,-1),(25,12,1),(42,20,-1),(60,22,-1)]:
                 layout.set(tab,'B'+str(n),LINES[target][1])
@@ -284,13 +283,13 @@ def statements(run):
             if m==run.period:
                 run.figure('driver'+str(r),label(product),'INCOME LINE',c+str(r),value,'Products',
                            'Sum of earned fees for this service.',[ref for _,ref in rows],
-                           gap='' if value is not None else gaps.waiting_for({'sales'}))
+                           needs={'sales'})
             else:
                 layout.set('INCOME LINE',c+str(r),value)
         layout.set('INCOME LINE','B15','All products')
         layout.set('INCOME LINE',c+'15',sum_known(total))
         if m==run.period:
-            run.check('Products less company revenue',sum_known(total),data['H'][0][9],'Check the product assigned to each sale.')
+            run.check('Products less company revenue',sum_known(total),data['H'][0][9],'Check the product assigned to each sale.',needs={'sales'})
     position(run,data['E'][0],data['E'][1],waits(data['E'][1],RULES[29]))
 
 
@@ -325,14 +324,15 @@ def position(run,ytd,values,profit_waits):
             if basis=='closing':
                 total = n in POSITION_SUMS or n==8
                 waiting = set() if value is not None else profit_waits if n==29 else (
-                    {'position'} | (profit_waits if total and p[29] is None else set()))
+                    ({'position'} if missing else set()) | (profit_waits if total and p[29] is None else set()))
                 run.figure('balance'+str(n),label(names[n]),sheet,column+str(n),value,'Financial position',
                            'Year to date profit after tax.' if n==29 else 'Closing accounts and applicable subtotals.',
                            [(r['account'],r['reference']) for r in rows if POSITION.get(n)==r['code']],THOUSAND,
-                           gap='' if value is not None else gaps.waiting_for(waiting,total=total or n==29))
+                           needs=waiting,subtotal=total or n==29)
             else:
                 layout.set(sheet,column+str(n),signed(value,1/THOUSAND))
-        run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.')
+        run.check(basis.title()+' assets less liabilities and equity',p[16],p[35],'Check the trial balance, equity and profit for this year.',
+                  needs=({'position'} if missing else set()) | (profit_waits if basis=='closing' and p[29] is None else set()))
         positions[basis] = p
     from .report_ledger import check_position
     check_position(run,positions)
@@ -369,9 +369,10 @@ def position(run,ytd,values,profit_waits):
         run.figure('cash'+str(n),label(names[n]),sheet,'C'+str(n),v,'Historical cash',
                    ' + '.join(label(names[i]) for i in rules[n]) if n in rules else 'From year earnings, balance changes or dated cash details.',
                    [(r['reference'],r['amount']) for r in run.rows['cash'] if r['code']==CASH.get(n)],THOUSAND,
-                   gap='' if v is not None else gaps.waiting_for(cash_waits(n),total=n in rules))
+                   needs=cash_waits(n),subtotal=n in rules)
     run.check('Historical closing cash less bank and placements',cf[45],cf[51],
-              'Reconcile opening balances, tax, asset purchases and financing to closing bank records.')
+              'Reconcile opening balances, tax, asset purchases and financing to closing bank records.',
+              needs=cash_waits(45) | cash_waits(51))
 
 
 def units(run,tx):
@@ -392,17 +393,22 @@ def units(run,tx):
         if r.get('books') and month in run.detail_months.get('pay' if r['code']=='staff_total' else 'sales',()):
             continue
         if unit=='Company':
-            if r['code'] in (*SALES,*PAY,'sales_total','staff_total'):
-                company_level.add(month)
+            company_level.add(month)
             continue
         if unit==gaps.UNASSIGNED:
+            run.need('assignment', f"Assign {r['reference']} to a unit, a pool or the company for {month}.")
             unsplit[month].append((r['code'],amount,False))
             layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,gaps.UNSPLIT])
             continue
         shares = {unit:Decimal(1)}
         if unit.startswith('@'):
             # A supplied file wins. Otherwise the split Setup holds for the month, for shared costs only.
-            shares = weights.get((month,unit)) or (run.setup_split.get(month) if unit=='@shared' else None) or {}
+            # The original upload template names the shared-costs pool @shared.
+            pool = '@shared-costs' if unit == '@shared' and (month, unit) not in run.setup_split else unit
+            supplied = weights.get((month, unit))
+            if pool == '@shared-costs' and (month, '@shared') not in run.setup_split:
+                supplied = supplied or weights.get((month, '@shared'))
+            shares = supplied or run.setup_split.get((month, pool), {})
         total = sum_known(shares.values())
         split = ({u:(amount*w/total).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                   for u,w in shares.items()} if unit.startswith('@') and total else {unit:amount} if total else {})
@@ -426,6 +432,7 @@ def units(run,tx):
     short = run.period not in run.detail_months.get('pay',()) or bool(unsplit[run.period])
     names = UNIT_ROWS | ({6:'Income less direct costs'} if short else {})
     totals = defaultdict(list)
+    year_needs = defaultdict(set)
     for idx,m in enumerate(run.months):
         # Preserve the four-column April presentation, extending each block for longer years.
         width = max(4,len(run.months))
@@ -457,12 +464,13 @@ def units(run,tx):
                             note += '. '+gaps.MAPPED_NOTE
                     elif value is not None and any(code in rule for code,_,shared in unsplit[m] if not shared):
                         note = gaps.MAPPED_NOTE   # part of this cost belongs to no unit yet, so this is not all of it
-                    gap = '' if value is not None else gaps.waiting_for(
-                        {'split'} if held else waits(vals,rule),total=k in (6,8,12))
+                    waiting = waits(vals,rule)
+                    if held:
+                        waiting = {'split'} | waits(vals, {c: sign for c,sign in rule.items() if c not in blank})
                     run.figure('EJOT'[i]+str(k),u+' · '+names[k],BU,c+str(k),value,u,
                                'See Sheet2 for direct and shared costs. '+', '.join(rule),
                                (refs.get('@sales',[]) if SALES[0] in rule else []) +
-                               [ref for code in rule for ref in refs[code]],gap=gap,note=note)
+                               [ref for code in rule for ref in refs[code]],needs=waiting,subtotal=k in (6,8,12),note=note)
                 else:
                     layout.set(BU,c+str(k),value)
         company = {k:sum_known(v) for k,v in by_unit.items()}
@@ -486,13 +494,14 @@ def units(run,tx):
             if k==7 and '@pay' in values:
                 name = 'Staff costs, in total'
             layout.set(BU,'A'+str(k),name)
+            waiting = waits(values,rules.get(k, RULES[27])) if v is None else set()
+            if k==9 and '@pay' in values:
+                waiting = {'pay'}
+            year_needs[k].update(waiting)
             if m==run.period:
-                waiting = waits(values,rules.get(k,{}) if k<13 else RULES[27]) if v is None else set()
-                if k==9 and '@pay' in values:
-                    waiting = {'pay'}
                 run.figure('X'+str(k),name,BU,c+str(k),v,'Company',
                            'Company total.' if k<13 else 'Other income and revaluation counted once at company level.',
-                           gap='' if v is not None else gaps.waiting_for(waiting,total=k in (6,8,12,14)),
+                           needs=waiting,subtotal=k in (6,8,12,14),
                            note=gaps.TOTAL_NOTE if v is not None and (
                                (k==4 and '@sales' in values) or (k==7 and '@pay' in values)) else '')
             else:
@@ -506,11 +515,11 @@ def units(run,tx):
                     layout.set(BU,'A'+str(row),name)
                     run.figure(key,name,BU,c+str(row),sum_known(amounts),'Company',
                                'Posted amounts that no business unit holds yet.')
-        run.check(m+' unit profit less ledger profit',company[14],op_total(values,RULES[27]),'Trace unit assignments and expense splits.')
+        run.check(m+' unit profit less ledger profit',company[14],op_total(values,RULES[27]),'Trace unit assignments and expense splits.',needs=waits(values,RULES[27]))
     c = col(5*width+5)
     layout.set(BU,c+'3','Year to date')
     for k,items in totals.items():
         total = sum_known(items)
         run.figure('units_ytd_'+str(k),names.get(k,'Other income' if k==13 else 'Profit before tax'),BU,c+str(k),
                    total,'Year to date','Sum of company amounts from January through '+run.period+'.',
-                   gap='' if total is not None else 'Can’t be worked out yet · a month is missing a part')
+                   needs=year_needs[k],subtotal=True)

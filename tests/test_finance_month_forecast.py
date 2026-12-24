@@ -9,7 +9,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.conf import settings
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -245,6 +245,20 @@ class MonthForecastTests(TestCase):
 
     # --- the rows Finance adds -----------------------------------------------------------------------------------------------------------
 
+    def test_home_workspace_uses_the_opening_balance_without_relaxing_supplied_forecasts(self):
+        actor, home = self.issuer, self.project
+        receipt, lot = settlement.receipt(actor, home, '1.00')
+        settlement.assign(actor, home, receipt, self.coverage, self.proof)
+        settlement.allocate(actor, home, lot, self.issue, '1.00', self.proof)
+        # Use this invoice's own workspace for the monthly opening.
+        read = self.read()
+        with patch('apps.finance.month_books.current', return_value=({}, read)):
+            scenario = month_forecast.prepare(self.lead, home, PERIOD)
+        row, = scenario.payload['items']
+        self.assertEqual((row['kind'], Decimal(row['amount'])), ('receivable', self.issue.invoice.amount))
+        with self.assertRaisesMessage(ValidationError, 'exceeds'):
+            forecast.capture(self.lead, home.pk, 'manual', scenario.evidence_id, 'Manual current forecast', rev(home))
+
     def test_project_collection_after_close_does_not_reduce_opening_receivables(self):
         actor, project = self.issuer, self.project
         receipt, lot = settlement.receipt(actor, project, '1.00')
@@ -295,6 +309,8 @@ class MonthForecastTests(TestCase):
                   'items': [{'kind': 'other_inflow', 'expected_on': '2026-09-30', 'residual': '19'}]}
         result['periods'][0]['opening'] = amount
         last = weeks(result)[-1]
+        later = weeks(dict(result, as_of='2026-06-24'))
+        self.assertEqual((later[0]['from'], later[-1]), ('2026-07-01', last))
         self.assertEqual((last['week'], last['to'], last['closing']), (14, '2026-09-30', '123456789012345678901253.12345678'))
 
     def test_added_rows_reach_the_calculation_and_the_earlier_version_stays(self):

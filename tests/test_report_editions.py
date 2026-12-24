@@ -270,6 +270,12 @@ class ReportFlowTests(TestCase):
         self.client.force_login(self.lead)
         self.assertEqual(self.post(url,pin=view['pin'],action='approved',note='Reviewed').json()['state'],'approved')
         self.assertEqual(self.post(url,pin=view['pin'],action='returned',note='Late').status_code,403)
+        self.client.force_login(self.member)
+        replacement = workbook('forecast', {('Sheet1','L24'): 51})
+        reply = self.client.post(self.base+'/month/2026-09', dict(kind='forecast', prior=str(view['id']),
+                                 file=SimpleUploadedFile('replacement.xlsx', replacement)))
+        self.assertEqual(reply.status_code, 403, reply.content[:300])
+        self.assertEqual(ReportEdition.objects.get().pk, view['id'])
         for actor in [self.ceo,self.cto,self.admin]:
             self.client.force_login(actor)
             self.assertEqual(self.client.get(url+'/file').status_code,404)

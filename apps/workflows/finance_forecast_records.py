@@ -279,13 +279,13 @@ def rolled_times(work, key):
 def weeks(result):
     """Weekly money in, out and closing cash from the calculation's items; a week that cannot be known stays None, never 0.
 
-    Weeks start on the as-of day. An item counts in the week of its expected date (an earlier one in the first week). An item with an
+    Weeks start on the later of the as-of day and the first forecast month. An item counts in the week of its expected date (an earlier one in the first week). An item with an
     unknown amount makes its direction unknown from its week on, and an item with no date in the horizon makes every week unknown. Recorded
     actuals are in the monthly figures, not here.
     """
     if not result or not result['periods']:
         return []
-    start = _day(result['as_of'])
+    start = max(_day(result['as_of']), _day(result['periods'][0]['month'] + '-01'))
     last_month = result['periods'][-1]['month']
     end = date(int(last_month[:4]) + (int(last_month[5:]) == 12), int(last_month[5:]) % 12 + 1, 1) - timedelta(days=1)
     # Preserve the 13-week preview for longer supplied plans. A three-month quarter can span 92 days.

@@ -42,7 +42,8 @@ TRACKER = obj(dict(day=DATE,approved_sales=nullable(SALES),generated=AMOUNT,acce
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 COUNT = {'type':'integer','minimum':0}
 PREPARATION = obj(dict(state=choice('idle','queued','running','waiting','failed','draft','submitted','approved','returned'),
-                       revision=COUNT,edition=nullable(ID),message=TEXT,priority=array(TEXT)))
+                       revision=COUNT,edition=nullable(ID),message=TEXT,priority=array(TEXT),refresh_books=BOOLEAN),
+                  optional=('refresh_books',))
 
 
 @endpoint(response=PREPARATION,summary='Track Finance preparation without creating work')
@@ -158,7 +159,7 @@ def readiness(request,case_id,period,kind):
 
 
 @endpoint(method='POST',multipart=True,request=obj(dict(file={'type':'string','format':'binary'},
-          source=choice(*report_inputs.SPECS),prior=PRIOR,coverage=choice('complete-for-listed-periods'))),
+          source=choice(*(s for s in report_inputs.SPECS if s != 'posted')),prior=PRIOR,coverage=choice('complete-for-listed-periods'))),
           response=obj(dict(id=ID,version=ID,sha256=TEXT)),status=201,
           summary='Supply or replace one complete source extract for the reporting run')
 def receive(request,case_id,period):

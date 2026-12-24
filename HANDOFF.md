@@ -1,3 +1,7 @@
+## 24 December 2026 - Finance verification round 3
+
+Round 3 is on `fix/codex-zero-issues-round3` at base `9c6f81cf5`. The remaining verification is the normal locked frontend install, typecheck and official live-schema drift test in a network-enabled environment. The npm install timed out and approval requests failed. BUILD-TESTS.md distinguishes the local PostgreSQL tests and cached frontend coverage. No live QuickBooks calls or deployments were made.
+
 ## 24 December 2026 - Finance audit verification
 
 Run the locked frontend install, typecheck, lint, live schema drift test and full CI matrix before release. The local npm registry request timed out and the elevated retry failed at approval. Review the monthly forecast as an opening snapshot. Later project receipts are outside that snapshot. The decision and local evidence are in BUILD-DECISIONS.md and BUILD-TESTS.md.

@@ -759,7 +759,8 @@ def _findings(view, *, already_shown=''):
     comparison = report_answers.movement_note(view)
     failed = [c for c in view['checks'] if not c['passed']]
     missing = [f for f in view['figures'] if f['gap'] and (not f['support'] or f['amount'] is None)]
-    if not failed and not missing:
+    absent = _not_in(view) if view.get('not_in') else ''
+    if not failed and not missing and not absent:
         if comparison:
             if comparison in already_shown:
                 return ''
@@ -767,6 +768,8 @@ def _findings(view, *, already_shown=''):
         count = len(view['checks'])
         return f'All {count} checks passed on this version.' if count else 'There are no outstanding checks on this version.'
     issues = [comparison] if comparison and comparison not in already_shown else []
+    if absent and 'Missing inputs:' not in already_shown:
+        issues.append('Missing inputs: ' + absent + '.')
     if failed:
         issues.append(f"{len(failed)} of {len(view['checks'])} checks still need attention.")
         for check in failed[:2]:
@@ -819,7 +822,7 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
                 suggest.append(DECISIONS['support'])
         elif displayed:
             lines.append('\n'.join(f"{label} · {report_answers.display(f['amount'])} · {f['source']}"
-                                   for label, f in displayed))
+                                   + (f" · {f['note']}" if f.get('note') else '') for label, f in displayed))
             state['figure'] = displayed[0][1]['key']
         else:
             lines.append('I couldn’t establish the headline figures from this version.')

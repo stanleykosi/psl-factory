@@ -35,6 +35,22 @@ def with_zero_inventory(source, lines):
 
 
 class ReportComparisonTests(SimpleTestCase):
+    def test_live_contract_rejects_incomplete_forecast_edits_and_internal_totals(self):
+        from jsonschema import Draft202012Validator
+        from apps.core.factory_api.urls import contract
+        paths = contract()['paths']
+        station = paths['/api/v1/work/{work_id}/station-record']['post']['requestBody']['content']['application/json']['schema']
+        valid = Draft202012Validator(station).is_valid
+        base = dict(station='inputs', expected_revision=1, case_revision=1)
+        change = dict(key='sale', why='Correction')
+        self.assertFalse(valid(base))
+        self.assertFalse(valid(dict(base, payload=dict(changes=[change]))))
+        for fields in [dict(amount='1'), dict(expected_on='2026-01-01'), dict(amount='1', expected_on='2026-01-01')]:
+            self.assertTrue(valid(dict(base, payload=dict(changes=[change | fields]))))
+        upload = paths['/api/v1/finance/reports/{case_id}/month/{period}/inputs']['post']['requestBody']['content']
+        sources = upload['multipart/form-data']['schema']['properties']['source']['enum']
+        self.assertEqual(set(sources), set(report_inputs.SPECS) - {'posted'})
+
     def test_workbook_and_generated_checks_use_exact_amounts_before_display(self):
         from apps.finance.generation import Run
         from apps.finance.report_calculations import Calculation
@@ -255,6 +271,18 @@ class GenerationTests(TestCase):
         self.assertIsNone(values['ytd_note9'])
         self.assertIsNone(values['ytd_revenue'])
         self.assertEqual(values['note13'],'50.00')
+
+    def test_member_cannot_generate_over_own_signed_draft(self):
+        self.finances()
+        row = self.generate('accounts')
+        self.review(row)
+        self.supply('cash', '2026-01-11,none,,', prior=ReportInput.objects.get(source='cash').pk)
+        url = self.url('accounts')
+        pin = self.client.get(url).json()['pin']
+        self.assertEqual(self.post(url, pin=pin, prior=str(row['id'])).status_code, 403)
+        self.assertEqual(ReportEdition.objects.get().pk, row['id'])
+        self.client.force_login(self.lead)
+        self.assertEqual(self.post(url, pin=pin, prior=str(row['id'])).status_code, 201)
 
     def test_stale_source_rework(self):
         self.bills('650.01')

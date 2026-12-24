@@ -78,13 +78,16 @@ ACCOUNT_FIXED = (
 ACCOUNT_LIMIT = 30
 
 
-def accounts(rows, names=None):
+def accounts(rows, names=None, *, counting=()):
     """The accounts of a drafted mapping that are not placed or whose amount is not known: ({'account', 'why', 'url', 'where'} up to the limit, how many)."""
     names, held = names or {}, []
     for row in rows:
-        if not row.get('findings'):
+        findings = row.get('findings') or []
+        if row.get('origin') == 'import' and row['account'] in counting and row.get('amount') is None:
+            findings = [f for f in findings if f != 'Unknown or invalid exact source amount; not zero']
+        if not findings:
             continue
-        said = [(why, url, where) for code in row['findings'] for start, why, url, where in ACCOUNT_FIXED if code.startswith(start)]
+        said = [(why, url, where) for code in findings for start, why, url, where in ACCOUNT_FIXED if code.startswith(start)]
         if not said:
             said = [('Held by a Finance check.', HUB, HUB_WORDS)]
         held.append({'account': names.get(row['account']) or row['account'], 'why': ' '.join(dict.fromkeys(w for w, _, _ in said)),

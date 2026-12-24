@@ -615,6 +615,25 @@ class FactorySchedulesTests(TestCase):
             cursor.execute('SELECT psl_schedules_policy_current(%s,%s)',[str(target.pk),cfg.pk]);self.assertFalse(cursor.fetchone()[0])
     def test_mapping_source_successor_holds_native_and_sql(self):
         f=self.f;self.start();self.advance();s=flow.schedule(self.work);review(f,s);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
-        old=f['source'];analysis.capture_source(f['actor'],f['case'].pk,old.batch_id,old.entity,old.accounting_basis,old.extracted_at,'complete',old.control_total,old.evidence_id,rev(f['case']))
+        from apps.finance.models import FinanceMonthWork
+        from apps.finance.report_gaps import lines_in
+        period = f['parent'].result['period']
+        FinanceMonthWork.objects.create(case=f['case'], work=self.work, period=period, input='schedules', actor=f['actor'])
+        self.assertIn('schedules', lines_in(f['case'], period))
+        old = f['source']
+        actor, case = f['actor'], f['case']
+        self.assertEqual(s.result['status'], 'ready')
+        from .finance_analysis_helpers import declared_units
+        units = declared_units(actor, case, old.batch)
+        successor = analysis.capture_source(actor, case.pk, old.batch_id, old.entity, old.accounting_basis,
+                                            old.extracted_at, 'complete', old.control_total, old.evidence_id, rev(case),
+                                            unit_declaration=units)
+        self.assertNotIn('schedules', lines_in(case, period))
+        analysis.map_source(actor, case.pk, successor.pk, [], rev(case))
+        self.assertIsNone(flow.newer_source(self.work, actor))
+        analysis.review(actor, case.pk, 'source', successor.pk, 'Finance', 'approve', f['e']['finance_review'].pk,
+                        'Confirm the successor for the same month', rev(case))
+        mapping = analysis.map_source(actor, case.pk, successor.pk, [], rev(case))
+        self.assertEqual(flow.newer_source(self.work, actor)['source']['parent_id'], mapping.pk)
         with self.assertRaises((ValidationError,PermissionDenied)):flow.verify(self.work,f['actor'])
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')

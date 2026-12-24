@@ -47,9 +47,7 @@ const addDays = (iso: string, n: number) => {
 const displayMoney = (currency?: string) => (amount: string | null | undefined) => money(amount, currency ?? UNKNOWN, UNKNOWN);
 
 export function ForecastStations(props: LineActionsProps<Readback>) {
-  // A replacement list belongs only to the revision on which Finance edited it.
-  const { expected_revision, case_revision } = props.readback.st;
-  return <ForecastEditor key={JSON.stringify([props.ctx.workId, expected_revision, case_revision])} {...props} />;
+  return <ForecastEditor key={props.ctx.workId} {...props} />;
 }
 
 function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
@@ -66,7 +64,11 @@ function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: Li
   const [edit, setEdit] = useState<Record<string, Edit>>({});
   const [openEdit, setOpenEdit] = useState<Record<string, Edit>>({});
   const [carry, setCarry] = useState<Record<string, Carry>>({});
-  const [addedDraft, setAddedDraft] = useState<AddedRow[] | null>(null);
+  // Only the replacement list depends on the scenario and the saved additions.
+  const revision = JSON.stringify([f?.scenario_id, st.inputs?.items.filter((item) => item.added)]);
+  const [replacement, setReplacement] = useState<{ revision: string; rows: AddedRow[] } | null>(null);
+  const addedDraft = replacement?.revision === revision ? replacement.rows : null;
+  const setAddedDraft = (rows: AddedRow[] | null) => setReplacement(rows ? { revision, rows } : null);
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);
@@ -124,9 +126,12 @@ function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: Li
   const badRow = rows.find((x) => (x.amountChanged || x.dateChanged) && (x.why.trim() === '' || (x.amountChanged && units(x.amount) === null) || (x.dateChanged && x.date === '')));
   const addedLimit = additionLimit(rows.length);
   const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
-  const inputChanges = rows
+  const inputChanges: ForecastInputs['changes'] = rows
     .filter((x) => x.amountChanged || x.dateChanged)
-    .map((x) => ({ key: x.i.key, ...(x.amountChanged ? { amount: x.amount } : {}), ...(x.dateChanged ? { expected_on: x.date } : {}), why: x.why.trim() }));
+    .map((x) => ({
+      key: x.i.key, why: x.why.trim(),
+      ...(x.amountChanged ? { amount: x.amount, ...(x.dateChanged ? { expected_on: x.date } : {}) } : { expected_on: x.date }),
+    }));
   const inputPayload: ForecastInputs = { changes: inputChanges, ...(addedDraft ? { added: addedPayload(addedDraft) } : {}) };
   const orows = (inp?.openings ?? []).map((o) => {
     const e = openEdit[o.account] ?? {};

@@ -302,7 +302,7 @@ def count_offer(actor, case, parent, names):
     what = 'this account' if len(keys) == 1 else f'these {len(keys)} accounts'
     return {'label': f'Count {what} as ₦0 and confirm the mapping' + (' and account maps' if maps else ''), 'can': can_do,
             'why': None if can_do else 'Ask the Finance Lead: they can count these as ₦0 and confirm the mapping.',
-            'accounts': [names.get(k) or k for k in keys], 'covers_maps': maps,
+            'accounts': [names.get(k) or k for k in keys], 'counting': keys, 'covers_maps': maps,
             'fingerprint': month_books.counted_fingerprint(parent, read, keys), 'said': None}
 
 
@@ -412,7 +412,6 @@ def schedules_read(request, work_id):
             policy = reference_values(active_component(INVENTORY, work.case))[0]['monthly_performance']
         except (ValidationError, PermissionDenied):
             policy = 'undecided'
-    held_accounts, held_total = finding_words.accounts(parent.result['rows'], names) if parent is not None and kind == 'income' else ([], 0)
     empty = month_books.mapped_without_postings(parent) if parent is not None and kind == 'income' else set()
     nothing = [{'account': names.get(r['account']) or r['account'], 'basis': month_books.NO_POSTINGS}
                for r in (parent.result['rows'] if empty else []) if r['account'] in empty]
@@ -420,6 +419,8 @@ def schedules_read(request, work_id):
     if parent is not None and kind == 'income':
         latest = month_books.latest_mapping(work.case, parent.result['period']) or parent
         confirm = maps_to_confirm(actor, work.case, parent, body, names, latest)
+    counting = set(confirm.pop('counting', ())) if confirm else set()
+    held_accounts, held_total = finding_words.accounts(parent.result['rows'], names, counting=counting) if parent is not None and kind == 'income' else ([], 0)
     # The maps hold stays said when the button on offer does not cover it.
     answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
     if confirm:
@@ -598,15 +599,17 @@ def forecast_read(request, work_id):
 INPUT_AMOUNT = {**TEXT, 'pattern': r'^[0-9]{1,23}(\.[0-9]{1,8})?$'}
 INPUT_DATE = {**TEXT, 'format': 'date'}
 INPUT_WHY = {**TEXT, 'maxLength': forecast_records.WHY_LIMIT}
-INPUT_CHANGE = obj({'key': TEXT, 'why': INPUT_WHY, 'amount': INPUT_AMOUNT, 'expected_on': INPUT_DATE},
-                   optional=('amount', 'expected_on'))
+INPUT_CHANGE = {'anyOf': [
+    obj({'key': TEXT, 'why': INPUT_WHY, 'amount': INPUT_AMOUNT, 'expected_on': INPUT_DATE}, optional=(optional,))
+    for optional in ('amount', 'expected_on')
+]}
 INPUT_ADDITION = obj({'key': TEXT, 'direction': choice('in', 'out'), 'what': {**TEXT, 'maxLength': forecast_records.WHAT_LIMIT},
                       'amount': nullable(INPUT_AMOUNT), 'expected_on': INPUT_DATE, 'why': INPUT_WHY}, optional=('key',))
 INPUT_PAYLOAD = obj({'changes': array(INPUT_CHANGE, limit=month_forecast.LIMIT),
                      'added': array(INPUT_ADDITION, limit=forecast_records.ADDED_LIMIT)}, optional=('added',))
 STATION_FIELDS = {**VERSIONS, 'note': {'type': 'string', 'maxLength': 2000}}
 STATION_RECORD = {'oneOf': [
-    obj({**STATION_FIELDS, 'station': choice('inputs'), 'payload': INPUT_PAYLOAD}, optional=('note', 'payload')),
+    obj({**STATION_FIELDS, 'station': choice('inputs'), 'payload': INPUT_PAYLOAD}, optional=('note',)),
     obj({**STATION_FIELDS, 'station': choice('register', 'opening', 'release', 'roll', 'inventory', 'requests', 'reminder'),
          'payload': {'type': 'object'}}, optional=('note', 'payload')),
 ]}

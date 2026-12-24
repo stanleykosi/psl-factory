@@ -41,8 +41,16 @@ def lot_payload(lot):
     if lot.reported_amount_id:return lot.reported_amount.payload
     return lot.receipt.payload
 
-def open_amount(issue):
-    from .corrections import adjusted_face
+def open_amount(issue, *, cutoff=None):
+    from .corrections import accepted, adjusted_face
+    if cutoff is not None:
+        from django.db.models import Q
+        adjustments = accepted(issue).filter(created_at__lt=cutoff)
+        applied = CashAllocation.objects.filter(issue=issue, created_at__lt=cutoff).exclude(
+            Q(cashreversal__created_at__lt=cutoff) | Q(lot__cashreversal__created_at__lt=cutoff))
+        with localcontext() as ctx:
+            ctx.prec = 512
+            return adjusted_face(issue, adjustments) - sum_amount(applied)
     with localcontext() as ctx:
         ctx.prec=512;return adjusted_face(issue)-sum_amount(allocations(issue=issue))
 

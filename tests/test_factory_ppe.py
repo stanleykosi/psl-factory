@@ -158,9 +158,13 @@ class FactoryPPETests(TestCase):
         factory_api.read(self, url, status=404)
     def test_note_source_review_withdrawal_invalidates_exact_mapping_and_verified_schedule(self):
         f=self.f;self.start();self.advance();s=flow.schedule(self.work);review(f,s);self.advance();self.assertEqual(self.work.status,'verified')
+        from apps.finance.report_gaps import lines_in
+        period = f['register'].payload['period_end'][:7]
+        self.assertIn('register', lines_in(f['case'], period))
         before=s.pk;analysis.review(f['actor'],f['case'].pk,'source',f['source'].pk,'Finance','return',f['e']['finance_review'].pk,'Source completeness needs corrected evidence',rev(f['case']))
         with self.assertRaises((ValidationError,PermissionDenied)):flow.verify(self.work,f['actor'])
         self.assertTrue(flow.projection(f['actor'],self.work)['readiness_changed']);self.assertEqual(flow.schedule(self.work).pk,before)
+        self.assertNotIn('register', lines_in(f['case'], period))
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')
     def test_policy_change_and_reviewer_grant_withdrawal_hold_without_new_approval(self):
         from apps.policy.ppe_validators import CALC

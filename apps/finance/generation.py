@@ -3,7 +3,7 @@ import hashlib
 from collections import defaultdict
 from decimal import Decimal, localcontext
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -51,7 +51,11 @@ def active_inputs(case,period,kind,*,gap_rules=gaps_rules.RULES):
     if kind=='units' and any(d['unit'].startswith('@') for s in ('costs','pay') for d in records(batches.get(s))):
         required.append('split')
     if gap_rules and kind in gaps_rules.KINDS and gaps_rules.POSTED in batches:
-        required.append(gaps_rules.POSTED)
+        # Retain the original batch in history, but stop using it once detail covers the year to date.
+        months = {period[:4]+f'-{m:02d}' for m in range(1,int(period[5:])+1)}
+        if any(not batches.get(s) or not months <= {r['date'][:7] for r in batches[s].records}
+               for s in ('sales', 'pay')):
+            required.append(gaps_rules.POSTED)
     return {k:batches.get(k) for k in required}
 
 
@@ -77,6 +81,12 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
             active[name].current_reading = marker[0]
     if gap_rules and kind in gaps_rules.KINDS:
         links['gap_rules'] = gap_rules
+        if gap_rules == gaps_rules.RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
+            from .ledger_schedules import assignments_current
+            maps = links['account_maps'] = gaps_rules.year_maps(case, period)
+            for source in ('costs', gaps_rules.POSTED):
+                if source in ledger and not assignments_current(ledger[source], maps):
+                    active[source].current_reading = None
         if kind == 'units':
             links['setup_split'] = gaps_rules.split_mark(case, period)
         else:
@@ -241,7 +251,7 @@ class Run:
         if message not in gaps and len(gaps)<12:
             gaps.append(message)
 
-    def figure(self,key,title,sheet,addr,value,section,explanation,refs=(),scale=1,gap='',note=''):
+    def figure(self,key,title,sheet,addr,value,section,explanation,refs=(),scale=1,gap='',note='',needs=(),subtotal=False):
         trace = [explanation]
         if refs:
             trace.extend(f"{s} · {r}" for s,r in refs[:30])
@@ -249,6 +259,9 @@ class Run:
                 trace.append(f'{len(refs)} records. See the source schedules for the full list.')
         if scale!=1:
             trace.append('Excel displays thousands of naira. The amount here is in naira.')
+        if value is None and needs:
+            self.result.setdefault('figure_inputs', {})[key] = sorted(needs)
+            gap = gaps_rules.waiting_for(needs, total=subtotal)
         if value is None:
             gap = gap or 'Complete the source records for '+title+'.'
         self.result['figures'].append(dict(key=key,label=title,section=section,source=sheet+'!'+addr,
@@ -256,7 +269,9 @@ class Run:
             **({'note':note} if note else {})))
         self.layout.set(sheet,addr,value/scale if value is not None else None)
 
-    def check(self,title,left,right,action):
+    def check(self,title,left,right,action,*,needs=()):
+        if needs and (left is None or right is None):
+            self.result.setdefault('check_inputs', {})[title] = sorted(needs)
         delta = left - right if left is not None and right is not None else None
         self.result['checks'].append(dict(label=title,difference=money(delta),
             passed=delta == 0,action=action))
@@ -267,13 +282,17 @@ class Run:
         with localcontext() as context:
             context.prec = 48
             {'accounts':statements,'units':statements,'receivables':receivables,'forecast':forecast}[self.kind](self)
+        def input_label(key):
+            return (inputs.SPECS.get(key) or gaps_rules.WORDS[key])[0]
+
         for k,items in self.missing.items():
             for message in items:
-                self.check(inputs.SPECS[k][0],None,None,message)
+                self.check(input_label(k),None,None,message,needs={k})
         self.result['requirements'] = self.checklist()
         if self.kind in gaps_rules.KINDS:
             # an input that is in but has something wrong with it is not a gap: it holds approval
-            self.result['problems'] = [inputs.SPECS[k][0] for k,items in self.missing.items() if items and self.batches.get(k)]
+            self.result['problems'] = [input_label(k) for k,items in self.missing.items()
+                                       if items and (self.batches.get(k) or k == 'assignment')]
             keys = {s for s,messages in self.missing.items() if messages}
             if self.kind == 'accounts':
                 keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)
@@ -362,8 +381,8 @@ def generate(actor,case_id,period,kind,body):
         return old
     if str(old.pk if old else 0)!=body['prior'] or (old and status(old)=='submitted'):
         raise ValidationError('STALE_VERSION: Reload the month or return the current review first.')
-    if old and old.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
-        raise PermissionDenied()
+    from .reports import authorize_successor
+    authorize_successor(actor, case, old)
     raw = run.calculate().render()
     sha = hashlib.sha256(raw).hexdigest()
     key = workbook_key(case.pk,run.pin,sha)

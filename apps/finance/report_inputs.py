@@ -189,7 +189,7 @@ def off_date_balances(batches,start):
                 if source=='control' or row['basis']=='closing')]
 
 
-def parse(source,period,file,raw):
+def parse(source,period,file,raw,*,from_books=False):
     start = period_start(period)
     end = closing_date(start)
     header = columns(source)
@@ -269,7 +269,7 @@ def parse(source,period,file,raw):
             if 'unit' in d:
                 company = d.get('code') in ('other_income','exchange_gain','revaluation','tax')
                 require(d['unit']=='Company' if company else d['unit'] in UNITS or
-                        (source=='posted' and d['unit']=='Company') or
+                        ((source=='posted' or (source=='costs' and from_books)) and d['unit']=='Company') or
                         (source in ('pay','costs','posted') and re.fullmatch(r'@.{1,80}',d['unit'])),
                         'Use Company for this line.' if company else 'Choose a reporting unit from '+', '.join(UNITS)+'.')
             if source=='sales':
@@ -333,7 +333,7 @@ def replace(actor,case_id,period,source,file,prior,*,new_provenance=False):
         return before
     if str(before.pk if before else 0)!=prior:
         raise ValidationError('STALE_VERSION: Reload before replacing another input.')
-    records = parse(source,period,file,raw)
+    records = parse(source,period,file,raw,from_books=new_provenance)
     return save_batch(actor,case,period,source,before,raw,records)
 
 

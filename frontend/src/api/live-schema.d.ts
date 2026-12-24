@@ -7733,7 +7733,7 @@ export interface operations {
                     /** Format: binary */
                     file: string;
                     /** @enum {string} */
-                    source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan" | "posted";
+                    source: "sales" | "costs" | "pay" | "split" | "position" | "cash" | "budget" | "bills" | "settlements" | "control" | "banks" | "plan";
                     prior: string;
                     /** @enum {string} */
                     coverage: "complete-for-listed-periods";
@@ -8703,6 +8703,7 @@ export interface operations {
                         edition: number | null;
                         message: string;
                         priority: string[];
+                        refresh_books?: boolean;
                     };
                 };
             };
@@ -8762,6 +8763,7 @@ export interface operations {
                         edition: number | null;
                         message: string;
                         priority: string[];
+                        refresh_books?: boolean;
                     };
                 };
             };
@@ -23726,14 +23728,20 @@ export interface operations {
                     note?: string;
                     /** @enum {string} */
                     station: "inputs";
-                    payload?: {
-                        changes: {
+                    payload: {
+                        changes: ({
                             key: string;
                             why: string;
                             amount?: string;
                             /** Format: date */
+                            expected_on: string;
+                        } | {
+                            key: string;
+                            why: string;
+                            amount: string;
+                            /** Format: date */
                             expected_on?: string;
-                        }[];
+                        })[];
                         added?: {
                             key?: string;
                             /** @enum {string} */

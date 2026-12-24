@@ -105,7 +105,9 @@ class SignedCopyTests(TestCase):
     def test_explicit_old_edition_is_read_only_without_substituting_the_new_draft(self):
         report, _, signed = self.approved()
         self.reading(rows=[account('001', 'Accounts Receivable', '710.00')])
+        self.client.force_login(self.lead)
         newest = self.generate('receivables', prior=report.pk)
+        self.client.force_login(self.member)
         self.assertEqual(newest['version'], 2)
         listing = self.ask('Show me the latest approved receivables and the version before it.')
         self.assertEqual([item['edition'] for item in listing.state['options']], [report.pk])

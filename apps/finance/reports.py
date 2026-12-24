@@ -36,19 +36,23 @@ def provisional(row):
     return any(a.action == 'approved' and a.payload.get('provisional') for a in row.actions.all())
 
 
-def approval_hold(row, missing, checks, *, other_gaps=False):
+def _listed_input(row, section, key):
+    needs = row.result.get(section, {}).get(key)
+    return bool(needs) and gap_listed(row) and set(needs) <= {item['key'] for item in row.result['not_in']}
+
+
+def approval_hold(row, missing, checks):
     """None when this version may be approved, else the plain reason it may not."""
     listed = row.result.get('not_in') or []
     failed = [c for c in checks if not c['passed']]
     if gap_listed(row):
-        # A figure or a check that waits for a listed input is a gap. A figure that needs evidence, figures that disagree and
-        # records that are in but wrong still hold.
-        missing = [f for f in missing if not (f['amount'] is None and f['gap'].startswith(WAITING))]
+        missing = [f for f in missing if not (f['amount'] is None and f['gap'].startswith(WAITING)
+                                              and _listed_input(row, 'figure_inputs', f.get('key')))]
         problems = set(row.result.get('problems') or ())
-        failed = [c for c in failed if c['difference'] is not None or c['label'] in problems]
-    elif other_gaps and row.kind in GAP_KINDS:
-        # The other report's listed gap stops a comparison being run; that says nothing against this complete report.
-        failed = [c for c in failed if not (c['difference'] is None and c.get('across'))]
+        failed = [c for c in failed if c['difference'] is not None or c['label'] in problems
+                  or not _listed_input(row, 'check_inputs', c['label'])]
+    if row.kind in GAP_KINDS:
+        failed = [c for c in failed if not (c['difference'] is None and c.get('across') and c.get('listed_inputs'))]
     if missing:
         absent = [f for f in missing if f['amount'] is None]
         what = '; '.join(f"{item['what']} ({item['who']} supplies it)" for item in listed) if absent and not gap_listed(row) else ''
@@ -75,6 +79,15 @@ def correction_target(actor, case, period, kind, expected, *, editing=False):
     elif editing and state in ('submitted','approved'):
         raise ValidationError('Return the submitted report or choose Update records on the approved version.')
     return current
+
+
+def authorize_successor(actor, case, old):
+    if not old:
+        return
+    if status(old) == 'approved':
+        correction_target(actor, case, old.period, old.kind, str(old.pk))
+    elif old.actor_id != actor.pk and not revenue.finance_cases(actor, True).filter(pk=case.pk).exists():
+        raise PermissionDenied()
 
 
 def active(case,period):
@@ -138,7 +151,13 @@ def _cross_checks(rows):
             components = [other,number(rows['accounts'],'finance_cost'),number(rows['accounts'],'impairment')]
             other = sum(components) if None not in components else None
         delta = sum(values)-sign*other if None not in values and other is not None else None
+        # Each missing operand must be explained by its own edition's listed inputs.
+        operands = [(rows['units'], key) for key in keys] + [(rows['accounts'], company)]
+        if company == 'overhead' and 'source_pin' in rows['units'].result:
+            operands.extend((rows['accounts'], key) for key in ('finance_cost', 'impairment'))
+        absent = [(edition,key) for edition,key in operands if number(edition,key) is None]
         result.append(dict(label=label,difference=money(delta),passed=delta == 0,across=True,
+                           listed_inputs=bool(absent) and all(_listed_input(edition, 'figure_inputs', key) for edition,key in absent),
                            action='Review both workbooks. Matching profit does not resolve differences in sales or costs.'))
     return result
 
@@ -156,7 +175,6 @@ def read(actor,row,*,rows=None):
     checks = list(row.result['checks'])
     if current and relevant:
         checks.extend(cross_checks(rows))
-    other_gaps = relevant and any(gap_listed(other) for kind,other in rows.items() if kind in GAP_KINDS and other.pk!=row.pk)
     entries = []
     if relevant and current:
         entries = list(revenue.period_entries(row.case,row.period).order_by('pk')[:1001])
@@ -198,8 +216,8 @@ def read(actor,row,*,rows=None):
     # approval remain distinct decisions on the exact same checked version.
     reviewer = revenue.finance_cases(actor,True).filter(pk=row.case_id).exists()
     # A later read of the books with other figures already makes a version stale (generation.outdated), which refuses approval.
-    hold = approval_hold(row,missing,checks,other_gaps=other_gaps)
-    checks = [{k:v for k,v in c.items() if k!='across'} for c in checks]
+    hold = approval_hold(row,missing,checks)
+    checks = [{k:v for k,v in c.items() if k not in ('across','listed_inputs')} for c in checks]
     actions = []
     if current and state=='draft' and (editor or reviewer) and not stale:
         actions = ['support','submitted']
@@ -244,8 +262,7 @@ def upload(actor,case_id,file,period,kind,prior):
             return old
         if str(old.pk if old else 0) != prior or (old and status(old)=='submitted'):
             raise ValidationError('STALE_VERSION: Reload the report. Return an open review before changing its source.')
-        if old and old.actor_id != actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
-            raise PermissionDenied()
+        authorize_successor(actor, case, old)
         report = ReportEdition.objects.create(case=case,actor=actor,period=period,kind=kind,
             name=PurePath(file.name).name[:160],version=old.version+1 if old else 1,
             key=key,sha256=sha,size=len(raw),result=result)
@@ -315,4 +332,4 @@ def board(actor,case_id,period):
     from . import month_hub
     return dict(reports=[heading(row) for row in rows.values()], recent=[heading(row) for row in prior],
                 preparations=jobs, hub=month_hub.board(actor,case,period,rows,jobs),
-                checks=cross_checks(rows), activity=[revenue.fields(r,actor,lead) for r in revenue.period_entries(case,period)[:101]])
+                checks=[{k:v for k,v in c.items() if k not in ('across','listed_inputs')} for c in cross_checks(rows)], activity=[revenue.fields(r,actor,lead) for r in revenue.period_entries(case,period)[:101]])

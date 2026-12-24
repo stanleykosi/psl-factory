@@ -1,5 +1,9 @@
 # Build progress log
 
+## 24 December 2026 - Finance verification round 3
+
+Updated monthly forecast validation, schedule correction and hold visibility, register upload locking, and Finance report generation through review, export and agent answers. Added PostgreSQL and frontend regression coverage. Existing approved editions and input versions remain in history. No change to the Finance Lead self-review rule, roles, process catalogue or deferred BaaS scope.
+
 ## 24 December 2026 - Finance audit fixes on a306c5e54
 
 Implemented the Excel settlement boundary, reviewer setup, schedule confirmation and recovery, and forecast fixes from reports A, B and C. The station can still offer a replacement when the old asset or schedule detail is unavailable. The replacement uses the existing correction service. The fixed asset file and review behavior from #471 stays in place.

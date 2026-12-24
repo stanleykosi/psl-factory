@@ -60,6 +60,16 @@ class FindingWordsTests(SimpleTestCase):
         self.assertIn('PSL hasn’t set the source-total check yet', total[0])
         self.assertEqual(total[1], '/setup/rules/finance#management-accounts')
 
+    def test_only_the_exact_counted_finding_is_removed_before_paging(self):
+        unknown = 'Unknown or invalid exact source amount; not zero'
+        rows = [dict(account=str(i), origin='import', amount=None, findings=[unknown]) for i in range(65)]
+        rows[0]['findings'].append('Unmapped account')
+        names = {r['account']: 'Same name' for r in rows}
+        held, total = finding_words.accounts(rows, names, counting={str(i) for i in range(31)})
+        self.assertEqual((len(held), total), (30, 35))
+        self.assertEqual(held[0]['why'], 'Not placed on a report line yet.')
+        self.assertIn('amount is not known', held[1]['why'])
+
     def test_the_same_sentence_is_said_once(self):
         both = finding_words.plain(['mapping #2 contains unknowns, unallocated values or source exceptions',
                                     'allocation #3 contains unknowns, unallocated values or source exceptions', 'formula #4 contains unknowns, unallocated values or source exceptions'])
@@ -213,6 +223,21 @@ class SchedulesLineTests(TestCase):
                 stale = dict(review, **{key: '0' * 64 if isinstance(value, str) else value + 1})
                 self.assertEqual(self.client.post(url, stale, content_type='application/json').status_code, 409)
         self.assertTrue(month_books.maps_unreviewed(self.case))
+
+    def test_station_offers_the_changed_confirmed_successor(self):
+        work, api = self.started_unreviewed()
+        self.review_rules(self.lead)
+        data = month_tests.books(changed=True)
+        data['accounts'][2]['closing'] = '510.00'
+        data['accounts'][3]['closing'] = '290.00'
+        self.read(data)
+        made = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        latest = month_books.confirm(self.lead, self.case, PERIOD, month_books.mapping_review(made))
+        prior = json.loads(work.source_head.body)['parent_id']
+        self.assertNotEqual(prior, latest.pk)
+        correction = factory_schedules.newer_source(work, self.lead)
+        self.assertEqual(correction['source']['parent_id'], latest.pk)
+        self.assertEqual(self.client.get(api + '/schedules-stations').json()['correction']['source'], correction['source'])
 
     def test_replaced_schedule_source_rejects_an_old_confirmation_before_review(self):
         work, api = self.started_unreviewed()

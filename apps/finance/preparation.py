@@ -55,6 +55,7 @@ def describe(job):
                               'Your records and checks are saved. Review them before retrying preparation.')
     return dict(state=state,edition=job.edition_id if visible else None,
                 message=messages[state],revision=job.revision,
+                **({'refresh_books': True} if state in ('queued','running') and job.findings.get('refresh_books') else {}),
                 priority=[x['source'] for x in job.findings.get('gaps',[])])
 
 

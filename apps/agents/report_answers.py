@@ -69,6 +69,9 @@ def reply(view,question,key=''):
         'units':('E4','J4','O4','T4','X14'),'receivables':('ledger','outstanding','due167'),
         'forecast':('B35','C35','D35','E35','F35')}[view['kind']]]
     text = [f"{TITLES[view['kind']]} · {view['period']} · version {view['version']} · {view['state']}{', provisional' if view.get('provisional') else ''}"]
+    if view.get('not_in'):
+        text.append('Missing inputs: ' + '; '.join(f"{item['what']} ({item['who']})" for item in view['not_in']) + '.')
+    text.extend(dict.fromkeys(f['note'] for f in selected if f.get('note')))
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
     failed = [c for c in view['checks'] if not c['passed']]
@@ -86,7 +89,7 @@ def reply(view,question,key=''):
             text.append(f"Open the report for {len(failed)-12} more checks.")
         if unresolved:
             text.extend(dict.fromkeys(f"{f['section']} — {f['gap']}" for f in unresolved[:8]))
-        if not unresolved and not failed:
+        if not unresolved and not failed and not view.get('not_in'):
             text.append('The balance checks agree. Verify the bill references separately.' if comparison else
                         'All listed checks pass for the records in this version.')
         if failed or unresolved:

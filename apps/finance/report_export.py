@@ -98,10 +98,10 @@ def build(data, view, *, review_sheets=None):
         layout.row(review, n, ['Comparison', check['label'], check['difference'],
                                'Matches' if check['passed'] else 'Review', '' if check['passed'] else check['action']])
     header = 4 + len(view['checks'])
-    layout.row(review, header, ['Section','Figure','Naira','Source','Evidence needed or supplied'], True)
+    layout.row(review, header, ['Section','Figure','Naira','Source','Evidence needed or supplied','Qualification'], True)
     for n, f in enumerate(view['figures'], header+1):
         layout.row(review, n, [f['section'], f['label']+' · '+f['basis'], f['amount'],
-                               f['source'], f['support'] or f['gap']])
+                               f['source'], f['support'] or f['gap'], f.get('note', '')])
     result = layout.render()
     copy = Book(result)
     if list(copy.paths) != list(layout.sheets) or any(
