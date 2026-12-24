@@ -21,7 +21,7 @@ export type SchedulesRead = Station & Partial<MappingTokens> & {
 
 export function scheduleReview(st: SchedulesRead): ScheduleReview | null {
   if (!st.confirm?.can) return null;
-  if (st.confirm.accounts.length && !st.confirm.fingerprint) return null;
+  if (st.confirm.accounts?.length && !st.confirm.fingerprint) return null;
   const offer = { ...st.confirm, ...(st.confirm.review ?? {}) };
   for (const key of ['work_revision', 'case_revision', 'source_head_id', 'mapping_id', 'source_version', 'review_fingerprint'] as const) {
     if (key in st && key in offer && st[key] !== offer[key]) return null;
