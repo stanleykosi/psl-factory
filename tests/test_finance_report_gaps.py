@@ -712,7 +712,7 @@ class TheMonthIsNotTheYearSoFar(GapCase):
             payload=dict(
                 complete=True,
                 through='2026-02-28',
-                accounts=[account('502', 'Office Rent', '100.00', months=['50.00', '50.00'])],
+                accounts=[account('502', 'Expense', '100.00', months=['50.00', '50.00'])],
             ),
         )
         ref = ledger_schedules.identity(read.payload['accounts'][0])
