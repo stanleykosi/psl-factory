@@ -87,29 +87,25 @@ def _units():
 POLICY_INVALID = '*'
 
 
-def _rule_status(case, component):
+def _rule(case, component):
     from .month_books import _rule as active_rule
     rows = active_rule(case, component)
     if rows is not None:
-        return 'ACTIVE', rows
+        return rows
     from apps.policy.services import resolve
-    return resolve(component, case).status, []
-
-
-def _rule(case, component):
-    return _rule_status(case, component)[1]
+    return None if resolve(component, case).status == 'INVALID' else []
 
 
 def _scoped_status(case, component):
     from .books_rules import connection, entity
-    status, rows = _rule_status(case, component)
-    if status != 'ACTIVE':
-        return status, []
+    rows = _rule(case, component)
+    if rows is None:
+        return 'INVALID', []
     live = connection(case)
     if not live:
-        return status, []
+        return 'ACTIVE', []
     company = entity(live['realm'])
-    return status, [r for r in rows if r['entity'] == company]
+    return 'ACTIVE', [r for r in rows if r['entity'] == company]
 
 
 def _scoped(case, component):
