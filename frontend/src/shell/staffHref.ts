@@ -3,7 +3,7 @@
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROOTS = new Set([
   '/overview', '/my-work', '/exceptions', '/notifications', '/verified', '/clients', '/projects', '/assistant',
-  '/finance/month-end', '/finance/payments', '/finance/reports', '/finance/revenue',
+  '/finance/month-end', '/finance/payments', '/finance/reports', '/finance/reports/assets', '/finance/revenue',
   '/setup', '/setup/templates', '/setup/roles', '/setup/staff', '/setup/delegation', '/setup/rules/finance',
   '/setup/accounting-connection', '/setup/who-does-what', '/setup/your-team',
 ]);
@@ -71,6 +71,10 @@ function validParameter(path: string, name: string, value: string): boolean {
   if (path === '/assistant') {
     if (name === 'project') return UUID.test(value);
     return name === 'process' || name === 'track' || (name === 'agent' && /^(?:tola|chidi|zainab)$/.test(value));
+  }
+  if (path === '/finance/reports/assets') {
+    if (name === 'period') return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(value);
+    return name === 'case' && UUID.test(value);
   }
   if (path === '/finance/month-end' || path === '/finance/reports') {
     if (name === 'period') return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(value);

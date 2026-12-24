@@ -1,5 +1,18 @@
 # Build progress log
 
+## 24 December 2026 · Fixed assets start from QuickBooks; the asset register is optional (API 1.164.0, no migration)
+
+Branch `feature/assets-from-quickbooks`.
+
+- The Fixed asset schedule card starts from the month's stored company read. It no longer asks for a register; a register is offered under it.
+- Chidi lists the asset and depreciation accounts and suggests each one's type from its name. What the name does not make clear is "Not placed yet". The Finance Lead confirms the list once; only new or renamed accounts are asked again.
+- The schedule follows PSL's movement pages: cost, accumulated depreciation or amortisation, impairment and net by type, with the month beside the year so far. Balances give the net change only; additions and disposals are not split. An unknown balance stays unknown.
+- Checks: the accounts agree with the balance sheet (blocks when they do not); depreciation agrees with the change in accumulated balances (a difference is shown with its amount and does not block).
+- The Finance Lead reviews exactly the figures shown, their own preparation included, with no reason. The review closes the management accounts' fixed asset gap until the books change. Excel download with the checks.
+- The account list and the reviewed schedule are append-only evidence trusted only with their audit event; no new table.
+- The schedule takes the full page width with the review under it; line names and the total stay in view if the types ever scroll. A section with no account is one line. A ₦0 for nothing posted says so, on screen and in Excel.
+- The read now keeps the balance sheet's fixed asset total (`adapters/quickbooks_close.py`); reads stored before this have none and say so.
+
 ## 24 December 2026 - Accounts not listed at the start of the year
 
 The balance sheet schedule, Connected books, the report figure notes, the Excel review and the chat review sheets now read openings through one rule. Connected books lists accounts with no report line first, with a count. API 1.163.0 adds `opening_basis` and `opening_words` to a ledger row. No migration or authority change.

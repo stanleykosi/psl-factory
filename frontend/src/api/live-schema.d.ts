@@ -176,6 +176,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the fixed asset schedule worked out from the month’s books */
+        get: operations["asset_books_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/assets/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The Finance Lead confirms which type of asset each account belongs to and what it holds */
+        post: operations["asset_books_confirm_accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/assets/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The Finance Lead reviews the fixed asset schedule exactly as shown */
+        post: operations["asset_books_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/finance/reports/{case_id}/month/{period}/assets/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the fixed asset schedule as Excel, with its checks */
+        get: operations["asset_books_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/ledger-template": {
         parameters: {
             query?: never;
@@ -7435,6 +7503,15 @@ export interface operations {
                                         reason: string;
                                     }[];
                                 } | null;
+                                register?: {
+                                    accept: string[];
+                                    added: string | null;
+                                    source: string | null;
+                                } | null;
+                                also?: {
+                                    label: string;
+                                    url: string;
+                                } | null;
                                 missing?: {
                                     key: string;
                                     what: string;
@@ -7559,6 +7636,15 @@ export interface operations {
                                         text: string;
                                         reason: string;
                                     }[];
+                                } | null;
+                                register?: {
+                                    accept: string[];
+                                    added: string | null;
+                                    source: string | null;
+                                } | null;
+                                also?: {
+                                    label: string;
+                                    url: string;
                                 } | null;
                                 missing?: {
                                     key: string;
@@ -8169,6 +8255,428 @@ export interface operations {
             415: components["responses"]["Http415"];
             422: components["responses"]["Http422"];
             429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    asset_books_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        period: string;
+                        month: string;
+                        company: string;
+                        accounts: {
+                            id: string;
+                            name: string;
+                            number: string;
+                            type: string;
+                            asset: string | null;
+                            part: string | null;
+                            confirmed: boolean;
+                            placed: boolean;
+                            balance: string | null;
+                            note: string | null;
+                        }[];
+                        accounts_pin: string | null;
+                        schedule: {
+                            tables: {
+                                /** @enum {string} */
+                                key: "tangible" | "intangible";
+                                title: string;
+                                columns: {
+                                    key: string;
+                                    label: string;
+                                    cells: {
+                                        [key: string]: {
+                                            /** @enum {string} */
+                                            state: "amount" | "unknown" | "none" | "unsplit";
+                                            amount: string | null;
+                                            note: string | null;
+                                        };
+                                    };
+                                }[];
+                                lines: {
+                                    heading: string | null;
+                                    key: string | null;
+                                    label: string | null;
+                                }[];
+                                empty: string;
+                            }[];
+                            checks: {
+                                key: string;
+                                title: string;
+                                /** @enum {string} */
+                                state: "agrees" | "differs" | "not_checked";
+                                blocks: boolean;
+                                text: string;
+                            }[];
+                            missing: string[];
+                            notes: string[];
+                        } | null;
+                        pin: string | null;
+                        hold: string | null;
+                        through: string | null;
+                        checked_at: string | null;
+                        reviewed: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            through: string;
+                            changed: boolean;
+                        } | null;
+                        choices: {
+                            types: {
+                                value: string;
+                                label: string;
+                            }[];
+                            whole: {
+                                value: string;
+                                label: string;
+                            }[];
+                            parts: {
+                                value: string;
+                                label: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    asset_books_confirm_accounts: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    shown: string;
+                    choices: {
+                        id: string;
+                        asset: string | null;
+                        part: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        period: string;
+                        month: string;
+                        company: string;
+                        accounts: {
+                            id: string;
+                            name: string;
+                            number: string;
+                            type: string;
+                            asset: string | null;
+                            part: string | null;
+                            confirmed: boolean;
+                            placed: boolean;
+                            balance: string | null;
+                            note: string | null;
+                        }[];
+                        accounts_pin: string | null;
+                        schedule: {
+                            tables: {
+                                /** @enum {string} */
+                                key: "tangible" | "intangible";
+                                title: string;
+                                columns: {
+                                    key: string;
+                                    label: string;
+                                    cells: {
+                                        [key: string]: {
+                                            /** @enum {string} */
+                                            state: "amount" | "unknown" | "none" | "unsplit";
+                                            amount: string | null;
+                                            note: string | null;
+                                        };
+                                    };
+                                }[];
+                                lines: {
+                                    heading: string | null;
+                                    key: string | null;
+                                    label: string | null;
+                                }[];
+                                empty: string;
+                            }[];
+                            checks: {
+                                key: string;
+                                title: string;
+                                /** @enum {string} */
+                                state: "agrees" | "differs" | "not_checked";
+                                blocks: boolean;
+                                text: string;
+                            }[];
+                            missing: string[];
+                            notes: string[];
+                        } | null;
+                        pin: string | null;
+                        hold: string | null;
+                        through: string | null;
+                        checked_at: string | null;
+                        reviewed: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            through: string;
+                            changed: boolean;
+                        } | null;
+                        choices: {
+                            types: {
+                                value: string;
+                                label: string;
+                            }[];
+                            whole: {
+                                value: string;
+                                label: string;
+                            }[];
+                            parts: {
+                                value: string;
+                                label: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    asset_books_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    pin: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        period: string;
+                        month: string;
+                        company: string;
+                        accounts: {
+                            id: string;
+                            name: string;
+                            number: string;
+                            type: string;
+                            asset: string | null;
+                            part: string | null;
+                            confirmed: boolean;
+                            placed: boolean;
+                            balance: string | null;
+                            note: string | null;
+                        }[];
+                        accounts_pin: string | null;
+                        schedule: {
+                            tables: {
+                                /** @enum {string} */
+                                key: "tangible" | "intangible";
+                                title: string;
+                                columns: {
+                                    key: string;
+                                    label: string;
+                                    cells: {
+                                        [key: string]: {
+                                            /** @enum {string} */
+                                            state: "amount" | "unknown" | "none" | "unsplit";
+                                            amount: string | null;
+                                            note: string | null;
+                                        };
+                                    };
+                                }[];
+                                lines: {
+                                    heading: string | null;
+                                    key: string | null;
+                                    label: string | null;
+                                }[];
+                                empty: string;
+                            }[];
+                            checks: {
+                                key: string;
+                                title: string;
+                                /** @enum {string} */
+                                state: "agrees" | "differs" | "not_checked";
+                                blocks: boolean;
+                                text: string;
+                            }[];
+                            missing: string[];
+                            notes: string[];
+                        } | null;
+                        pin: string | null;
+                        hold: string | null;
+                        through: string | null;
+                        checked_at: string | null;
+                        reviewed: {
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            through: string;
+                            changed: boolean;
+                        } | null;
+                        choices: {
+                            types: {
+                                value: string;
+                                label: string;
+                            }[];
+                            whole: {
+                                value: string;
+                                label: string;
+                            }[];
+                            parts: {
+                                value: string;
+                                label: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    asset_books_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                period: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            422: components["responses"]["Http422"];
             500: components["responses"]["Http500"];
             503: components["responses"]["Http503"];
             /** @description Request or domain error */

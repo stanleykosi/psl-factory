@@ -26,7 +26,7 @@ from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
 
 from . import reviewers as reviewers_rules
-from . import month_books, month_finished, month_forecast, register_file, report_gaps, report_inputs, report_ledger, revenue
+from . import asset_books, month_books, month_finished, month_forecast, register_file, report_gaps, report_inputs, report_ledger, revenue
 from .reports import provisional, read as read_edition, status as reports_status
 from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSource, ForecastScenario, LedgerDecision, PayrollRequest,
                      PayrollRun, ScheduleReview, ScheduleWork)
@@ -76,7 +76,7 @@ SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
 PREPARE_WORDS = {'schedules': 'Draft the mapping'}   # 18 Dec 2026: Chidi drafts the schedules' records from the books; the ledger's start makes its own
 CONFIRM_WORDS = 'Confirm the account mapping'
 WHY = {'ledger': 'The ledger checks are the books the reports are built from.',
-       'ppe': 'Until the register is in, the accounts use the depreciation QuickBooks has recorded and say so. Chidi does not guess.',
+       'ppe': 'Until the schedule is reviewed, the accounts list the fixed assets as not in. Depreciation is what QuickBooks has recorded.',
        'schedules': 'The schedules (loans, tax, bank) back the balances. Until they are in, balances come straight from the books.',
        'payroll': 'Payroll holds pay by person, so only HR starts it and only admitted readers see rows.'}
 STATES = {'ready': 'positive', 'needs_you': 'danger', 'attention': 'warning', 'waiting_hr': 'info', 'with_other': 'info', 'in_progress': 'info',
@@ -385,7 +385,7 @@ def _in_review(station):
 def _item(key, kind):
     return {'key': key, 'kind': kind, 'title': TITLES[key], 'state': 'not_started', 'state_label': LABELS['not_started'], 'tone': STATES['not_started'],
             'text': '', 'work_id': None, 'station': None, 'finished': None, 'ask': None, 'needs': None, 'review': None, 'progress': None,
-            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None, 'reading': None,
+            'why': None, 'action': None, 'holds': [], 'start': None, 'edition': None, 'reading': None, 'register': None, 'also': None,
             'missing': [], 'from_books': [], 'pin': None}
 
 
@@ -520,10 +520,65 @@ def input_item(actor, case, period, key):
     item = _item(key, 'input')
     work = work_for(case, period, key)
     if work is not None:
-        return _work_item(actor, case, period, key, item, work)
+        item = _work_item(actor, case, period, key, item, work)
+        if key == 'ppe' and finance_lead_membership(actor, case) is not None:
+            # work started from a register finishes as before; the schedule from the books is still there beside it
+            item['also'] = {'label': 'Schedule from QuickBooks', 'url': _assets_url(case, period)}
+        return item
     if key == 'payroll':
         return _payroll_item(actor, case, period, item, None)
+    if key == 'ppe':
+        return _assets(actor, case, period, item)
     return _unstarted(actor, case, period, key, item)
+
+
+def _assets_url(case, period):
+    return f'/finance/reports/assets?case={case.pk}&period={period}'
+
+
+def _assets(actor, case, period, item):
+    """The fixed asset schedule comes from the books (24 Dec 2026). The asset register is offered under it and never asked for."""
+    lead = finance_lead_membership(actor, case) is not None
+    url = _assets_url(case, period)
+    item['why'] = WHY['ppe']
+    done = asset_books.reviewed(case, period)
+    if done:
+        record, changed, at = done
+        if changed:
+            _set(item, 'attention', text=f'The books changed after {record["reviewed_by"]} reviewed it. Check it again.')
+        else:
+            _set(item, 'ready', text=f'Reviewed by {record["reviewed_by"]}, {_stamp(at)}. From the books, through {record["through"]}.')
+            item['finished'] = {'by': record['reviewed_by'], 'prepared_by': 'Chidi', 'at': at}
+        item['action'] = _action('open', 'Open the schedule', url=url) if lead else None
+    elif not lead:
+        _set(item, 'not_started', text='The Finance Lead prepares this from the books.')
+    else:
+        cfg, read = asset_books.usable_read(actor, case, period)
+        if read is None:
+            _set(item, 'not_started', text=f'Chidi works this out from the books, once {month_label(period)} has a complete read from {PROVIDER}.')
+        else:
+            waiting = sum(not row['confirmed'] for row in asset_books.accounts(read, asset_books.confirmed(case, cfg)))
+            if waiting:
+                _set(item, 'ready_to_start', text=f'Chidi can prepare it from the books read {_stamp(read.created_at)}. '
+                     f'Check {waiting} account{"s" if waiting != 1 else ""} first.')
+                item['action'] = _action('open', 'Prepare the schedule', url=url)
+            else:
+                _set(item, 'ready_to_review', text=f'Chidi prepared it from the books read {_stamp(read.created_at)}.')
+                item['action'] = _action('open', 'Review the schedule', url=url)
+    item['register'] = _register_offer(actor, case, period)
+    if item['register'] and item['register']['source']:
+        # what Chidi read from an added register file, unread rows included, before anyone checks it asset by asset
+        register = ScheduleWork.objects.filter(pk=int(item['register']['source'][1:]), kind='ppe_register').first()
+        item['reading'] = register_file.reading_for(register) if register else None
+    return item
+
+
+def _register_offer(actor, case, period):
+    """The optional asset register: add one, or start the asset-by-asset check from the one already added."""
+    if not may_start(actor, LINE['ppe']):
+        return None
+    found = candidates(case, period, 'ppe')
+    return {'accept': ACCEPT['ppe'], 'added': found[0]['title'] if found else None, 'source': found[0]['ref'] if found else None}
 
 
 def _needing(case, item, need):

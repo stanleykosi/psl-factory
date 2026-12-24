@@ -1,0 +1,53 @@
+.ab { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ab > header p { margin: 4px 0 0; color: var(--ink-muted); }
+.ab .sl-work, .ab .sl-work__body { min-width: 0; }
+.ab-hand { margin: 0; padding: 12px 14px; }
+.ab-small { margin: 0; padding: 4px 14px; font-size: 13px; color: var(--ink-muted); }
+.ab-why { color: var(--ink-muted); }
+
+.ab-accounts { margin: 0; padding: 0; list-style: none; }
+.ab-account { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); }
+.ab-account__name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ab-account__name small { color: var(--ink-muted); font-size: 12px; }
+
+.ab-table h4 { margin: 0; padding: 12px 14px 8px; font-size: 15px; }
+.ab-table > :not(h4):not(.ab-scroll) { padding: 0 14px 8px; }
+.ab-scroll { overflow-x: auto; }
+.ab-figures { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
+.ab-figures th, .ab-figures td { padding: 7px 12px; border-bottom: 1px solid var(--rule-soft); text-align: left; font-weight: 400; vertical-align: top; }
+.ab-figures thead th { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-subtle); }
+.ab-figures .ab-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ab-money { white-space: nowrap; }
+.ab-note { display: block; margin-left: auto; max-width: 110px; font-size: 11px; color: var(--ink-muted); }
+.ab-figures thead th:last-child, .ab-figures tbody td:last-child { font-weight: 700; }
+.ab-figures tbody th { min-width: 140px; }
+/* seven types and a total can be wider than the page: the line names and the total stay in view while the types scroll */
+.ab-figures tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.ab-figures tr:not(.ab-group, .ab-empty) > :last-child:not(:first-child) { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -1px 0 0 var(--rule-soft); }
+.ab-figures thead tr > * { background: var(--surface-subtle) !important; }
+.ab-figures .ab-group th { font-weight: 700; background: var(--surface-subtle); position: static; }
+.ab-figures .ab-group th span { position: sticky; left: 12px; }
+
+/* 24 Dec 2026: the total is what the Finance Lead signs, so the schedule takes the page's full width and the review sits under it */
+.ab-full .sl { flex-direction: column; align-items: stretch; }
+.ab-full .sl-receipt { flex: none; width: auto; position: static; align-self: stretch; max-height: none; }
+.ab-full .sl-receipt__foot .psl-btn { align-self: flex-start; }
+
+.ab-checks { margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--ink); }
+.ab-checks li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); }
+.ab-checks li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ab-checks small { font-size: 13px; }
+
+@media (max-width: 1199.98px) {
+  .ab-figures { font-size: 12px; }
+  .ab-figures th, .ab-figures td { padding: 6px; }
+  .ab-figures .ab-group th span { left: 6px; }
+  .ab-figures tbody th { min-width: 118px; }
+}
+@media (max-width: 719.98px) {
+  .ab .sl-receipt { align-self: stretch; }
+  .ab-full .sl-receipt__foot .psl-btn { align-self: stretch; }
+  .ab-account { grid-template-columns: minmax(0, 1fr); }
+  .ab-figures tbody th { min-width: 0; }
+  .ab-checks li { flex-direction: column; gap: 6px; }
+}
