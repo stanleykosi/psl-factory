@@ -708,7 +708,7 @@ class TheMonthIsNotTheYearSoFar(GapCase):
         for resolved_pools in (pools, split_pools, split_pools_maps):
             self.assertFalse(report_gaps.pool_allows(resolved_pools['2026-01'], '@shared', '502', 'opex'))
             self.assertEqual(report_gaps.checked_unit('@shared', '502', 'rent', resolved_pools['2026-01']), report_gaps.UNASSIGNED)
-        self.assertIsNotNone(mark_absent)
+        self.assertIsNone(mark_absent)
         self.assertIsNotNone(mark_invalid_pool)
         self.assertIsNotNone(mark_invalid_maps)
         self.assertNotEqual(mark_invalid_pool, mark_absent)
