@@ -257,12 +257,14 @@ def has_own(case, component, refresh=()):
 
 
 def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=None, refresh=(), *,
-                               expected_source=None, include_skipped=False):
+                               expected_source=None, include_skipped=False, keep=None, follow=None):
     """Give projects created before an organisation rule existed the current organisation version (4 Dec 2026).
 
     Only where a project has never had a version of that rule in force: a project's own rule, or the version it started
     with, is never replaced. Runs through the same copy as a new project, by the organisation's set-up account. Each
     project is applied on its own; a project the copy refuses is reported and left as it was.
+    Two hooks run inside each project's own transaction, after it is locked: `keep(case)` names components this run
+    leaves as they are there; `follow(case)` runs after the copy, and a refusal from either undoes the project's copy.
     Returns a list of (case, applied components, components needing project values, refusal or None).
     """
     rule_set = current_set(tenant, synthetic)
@@ -294,9 +296,12 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
                 current = current_set(tenant, synthetic)
                 if current is None or current.pk != rule_set.pk:
                     raise ValidationError('Organisation home changed during rollout.')
-                missing = [s for s in sources if not has_own(case, s.configuration.component, refresh)
-                           and not _holds(case, s)]
+                kept = keep(case) if keep is not None else ()
+                missing = [s for s in sources if s.configuration.component not in kept
+                           and not has_own(case, s.configuration.component, refresh) and not _holds(case, s)]
                 if not missing:
+                    if follow is not None:
+                        follow(case)
                     if include_skipped:
                         results.append((case, [], [], None))
                     continue
@@ -304,6 +309,8 @@ def apply_to_existing_projects(tenant, synthetic, components=None, requested_by=
                        for s in missing):
                     raise ValidationError('Organisation rule changed during rollout. Review before retrying.')
                 applied, needing = _apply(current, case, missing, _reason(case, missing))
+                if follow is not None:
+                    follow(case)
                 if requested_by is not None:
                     event(requested_by, case, 'policy.organisation_rules_requested', applied=[c.pk for c in applied])
         except (ValidationError, PermissionDenied) as exc:

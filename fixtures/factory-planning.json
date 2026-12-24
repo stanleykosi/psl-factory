@@ -7,7 +7,7 @@
   "max_children": 100,
   "max_depth": 1,
   "lease_seconds": 120,
-  "max_age_seconds": 86400,
+  "max_age_seconds": 2678400,
   "required_evidence_kinds": ["engagement_source"],
   "information_resolver_id": null,
   "executor_id": null,

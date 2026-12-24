@@ -16,10 +16,16 @@ import { readExecutionSettings, type ExecutionSetting } from './api';
 
 const ROLES: Record<string, string> = { PM: 'Project manager', Finance: 'Finance lead', 'PMO Lead': 'PMO lead' };
 
+/** The record age limit in days where it is whole days (31 days), otherwise in hours. */
+export function ageText(seconds: number): string {
+  const [amount, unit] = seconds % 86400 === 0 ? [seconds / 86400, 'day'] : [Math.round(seconds / 3600), 'hour'];
+  return `${amount} ${unit}${amount === 1 ? '' : 's'}`;
+}
+
 export function limitsText(row: ExecutionSetting): string {
   const l = row.limits;
   if (!l) return 'Not applicable';
-  return `${l.max_steps} steps, up to ${l.max_children} supporting tasks, evidence up to ${Math.round(l.max_age_seconds / 3600)} h old`;
+  return `${l.max_steps} steps, up to ${l.max_children} supporting tasks, evidence up to ${ageText(l.max_age_seconds)} old`;
 }
 
 export function peopleText(row: ExecutionSetting): string {

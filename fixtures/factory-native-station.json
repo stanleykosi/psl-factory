@@ -7,7 +7,7 @@
   "max_children": 35,
   "max_depth": 1,
   "lease_seconds": 120,
-  "max_age_seconds": 86400,
+  "max_age_seconds": 2678400,
   "required_evidence_kinds": ["native_station_projection"],
   "information_resolver_id": null,
   "executor_id": null,
