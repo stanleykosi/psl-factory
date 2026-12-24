@@ -132,6 +132,8 @@ class CompanyCloseTests(SimpleTestCase):
                          [('J1', '2', '120.00'), ('J2', '2', '-20.00')])
         self.assertNotIn('private posting memo', str(result))
         self.assertEqual(result['controls']['values']['result'], '70.00')
+        # books with no fixed asset section: the total is unknown, and the read is still complete (asserted above)
+        self.assertIsNone(result['controls']['values']['fixed_assets'])
         self.assertEqual(result['controls']['values']['closing'], '120.00')
         self.assertEqual(list(result['controls']['checks'].values()), [True] * 9)
 

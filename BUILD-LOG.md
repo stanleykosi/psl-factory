@@ -10,6 +10,7 @@ Branch `feature/assets-from-quickbooks`.
 - Checks: the accounts agree with the balance sheet (blocks when they do not); depreciation agrees with the change in accumulated balances (a difference is shown with its amount and does not block).
 - The Finance Lead reviews exactly the figures shown, their own preparation included, with no reason. The review closes the management accounts' fixed asset gap until the books change. Excel download with the checks.
 - The account list and the reviewed schedule are append-only evidence trusted only with their audit event; no new table.
+- The schedule takes the full page width with the review under it; line names and the total stay in view if the types ever scroll. A section with no account is one line. A ₦0 for nothing posted says so, on screen and in Excel.
 - The read now keeps the balance sheet's fixed asset total (`adapters/quickbooks_close.py`); reads stored before this have none and say so.
 
 ## 24 December 2026 - Finance verification round 4

@@ -8300,6 +8300,7 @@ export interface operations {
                             confirmed: boolean;
                             placed: boolean;
                             balance: string | null;
+                            note: string | null;
                         }[];
                         accounts_pin: string | null;
                         schedule: {
@@ -8315,6 +8316,7 @@ export interface operations {
                                             /** @enum {string} */
                                             state: "amount" | "unknown" | "none" | "unsplit";
                                             amount: string | null;
+                                            note: string | null;
                                         };
                                     };
                                 }[];
@@ -8323,6 +8325,7 @@ export interface operations {
                                     key: string | null;
                                     label: string | null;
                                 }[];
+                                empty: string;
                             }[];
                             checks: {
                                 key: string;
@@ -8428,6 +8431,7 @@ export interface operations {
                             confirmed: boolean;
                             placed: boolean;
                             balance: string | null;
+                            note: string | null;
                         }[];
                         accounts_pin: string | null;
                         schedule: {
@@ -8443,6 +8447,7 @@ export interface operations {
                                             /** @enum {string} */
                                             state: "amount" | "unknown" | "none" | "unsplit";
                                             amount: string | null;
+                                            note: string | null;
                                         };
                                     };
                                 }[];
@@ -8451,6 +8456,7 @@ export interface operations {
                                     key: string | null;
                                     label: string | null;
                                 }[];
+                                empty: string;
                             }[];
                             checks: {
                                 key: string;
@@ -8554,6 +8560,7 @@ export interface operations {
                             confirmed: boolean;
                             placed: boolean;
                             balance: string | null;
+                            note: string | null;
                         }[];
                         accounts_pin: string | null;
                         schedule: {
@@ -8569,6 +8576,7 @@ export interface operations {
                                             /** @enum {string} */
                                             state: "amount" | "unknown" | "none" | "unsplit";
                                             amount: string | null;
+                                            note: string | null;
                                         };
                                     };
                                 }[];
@@ -8577,6 +8585,7 @@ export interface operations {
                                     key: string | null;
                                     label: string | null;
                                 }[];
+                                empty: string;
                             }[];
                             checks: {
                                 key: string;

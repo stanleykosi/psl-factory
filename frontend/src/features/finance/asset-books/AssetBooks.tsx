@@ -23,7 +23,8 @@ type Account = Page['accounts'][number];
 type TableData = NonNullable<Page['schedule']>['tables'][number];
 type Cell = TableData['columns'][number]['cells'][string];
 const WHY: Record<Cell['state'], string> = { amount: '', unknown: 'Not in yet', none: 'No account', unsplit: 'Not split' };
-const amount = (cell: Cell) => cell.state === 'amount' ? naira(cell.amount) : <span className="ab-why">{WHY[cell.state]}</span>;
+const amount = (cell: Cell) => cell.state !== 'amount' ? <span className="ab-why">{WHY[cell.state]}</span>
+  : <><span className="ab-money">{naira(cell.amount)}</span>{cell.note && <small className="ab-note">{cell.note}</small>}</>;
 const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
 
 export function AssetBooks() {
@@ -116,7 +117,7 @@ function Accounts({ data, busy, onConfirm, onCancel }: { data: Page; busy: boole
       <li key={a.id} className="ab-account" aria-label={a.name}>
         <div className="ab-account__name">
           <strong>{a.name}</strong>
-          <small>{[a.number, a.type].filter(Boolean).join(' · ')} · {a.balance === null ? 'Balance not in yet' : naira(a.balance)}</small>
+          <small>{[a.number, a.type].filter(Boolean).join(' · ')} · {a.balance === null ? 'Balance not in yet' : naira(a.balance)}{a.note ? ` · ${a.note}` : ''}</small>
           {!placed(a) && <Tag tone="person">{NOT_PLACED}</Tag>}
         </div>
         <Select label={`Type of asset for ${a.name}`} hideLabel placeholder="Choose the type of asset" options={assets} disabled={busy || pick.part === 'outside'}
@@ -157,7 +158,7 @@ function Movement({ data, station, busy, onApprove, onDownload, onEdit }: { data
   lines.push({ key: 'checks', label: 'Checks that agree', value: `${checks.filter(c => c.state === 'agrees').length} of ${checks.length}` });
   const reviewed = station === 3;
   return (
-    <StationLayout label="Schedule" title={reviewed ? 'The reviewed schedule' : 'Chidi prepared the schedule from the books'}
+    <div className="ab-full"><StationLayout label="Schedule" title={reviewed ? 'The reviewed schedule' : 'Chidi prepared the schedule from the books'}
       badge={<Tag tone={reviewed ? 'done' : station === 2 ? 'person' : 'waiting'}>{reviewed ? 'DONE' : station === 2 ? 'YOUR TURN' : 'HELD'}</Tag>}
       work={<>
         {!schedule?.tables.length && <p className="ab-hand">{data.hold ?? 'There is no fixed asset account to show.'}</p>}
@@ -174,7 +175,7 @@ function Movement({ data, station, busy, onApprove, onDownload, onEdit }: { data
         action={reviewed ? undefined : { label: 'Approve the schedule', reason: data.hold, busy: busy === 'approve', busyLabel: 'Working…', onClick: onApprove }}
         more={schedule?.tables.length ? [{ label: 'Download as Excel', kind: 'secondary', reason: null, busy: busy === 'download', busyLabel: 'Working…', onClick: onDownload }] : undefined}
         note={reviewed ? <>Reviewed by {data.reviewed!.by}, {day(data.reviewed!.at)}, from the books through {day(data.reviewed!.through)}.</> : 'As Finance Lead you can approve what Chidi prepared. No reason is needed.'}
-        back={onEdit && <Button kind="link" onClick={onEdit}>Change the account list</Button>} />} />
+        back={onEdit && <Button kind="link" onClick={onEdit}>Change the account list</Button>} />} /></div>
   );
 }
 
@@ -183,6 +184,13 @@ function Table({ table }: { table: TableData }): ReactNode {
   const phone = useIsPhone();
   const [chosen, setChosen] = useState('total');
   const columns = phone ? table.columns.filter(c => c.key === chosen) : table.columns;
+  // a section with no account at all is one line, not the same words in every row and column
+  const sections: { heading: TableData['lines'][number]; lines: TableData['lines'] }[] = [];
+  for (const line of table.lines) {
+    if (line.key === null) sections.push({ heading: line, lines: [] });
+    else sections[sections.length - 1]?.lines.push(line);
+  }
+  const span = columns.length + 1;
   return (
     <section className="ab-table" aria-label={table.title}>
       <h4>{table.title}</h4>
@@ -195,11 +203,14 @@ function Table({ table }: { table: TableData }): ReactNode {
         {/* eslint-disable-next-line no-restricted-syntax */}
         <table className="ab-figures" aria-label={table.title}>
           <thead><tr><th scope="col">Line</th>{columns.map(c => <th key={c.key} scope="col" className="ab-num">{c.label}</th>)}</tr></thead>
-          <tbody>
-            {table.lines.map((line, i) => line.key === null
-              ? <tr key={i} className="ab-group"><th scope="colgroup" colSpan={columns.length + 1}>{line.heading}</th></tr>
-              : <tr key={i}><th scope="row">{line.label}</th>{columns.map(c => <td key={c.key} className="ab-num">{amount(c.cells[line.key!])}</td>)}</tr>)}
-          </tbody>
+          {sections.map(({ heading, lines }) => (
+            <tbody key={heading.heading}>
+              <tr className="ab-group"><th scope="colgroup" colSpan={span}><span>{heading.heading}</span></th></tr>
+              {lines.every(line => columns.every(c => c.cells[line.key!].state === 'none'))
+                ? <tr className="ab-empty"><td colSpan={span}><span className="ab-why">{table.empty}</span></td></tr>
+                : lines.map(line => <tr key={line.key}><th scope="row">{line.label}</th>{columns.map(c => <td key={c.key} className="ab-num">{amount(c.cells[line.key!])}</td>)}</tr>)}
+            </tbody>
+          ))}
         </table>
       </div>
     </section>

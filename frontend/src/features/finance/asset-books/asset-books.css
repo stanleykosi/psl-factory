@@ -16,19 +16,38 @@
 .ab-figures { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
 .ab-figures th, .ab-figures td { padding: 7px 12px; border-bottom: 1px solid var(--rule-soft); text-align: left; font-weight: 400; vertical-align: top; }
 .ab-figures thead th { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-subtle); }
-.ab-figures .ab-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ab-figures .ab-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ab-money { white-space: nowrap; }
+.ab-note { display: block; margin-left: auto; max-width: 110px; font-size: 11px; color: var(--ink-muted); }
 .ab-figures thead th:last-child, .ab-figures tbody td:last-child { font-weight: 700; }
-.ab-figures tbody th { min-width: 150px; }
-.ab-figures .ab-group th { font-weight: 700; background: var(--surface-subtle); }
+.ab-figures tbody th { min-width: 140px; }
+/* seven types and a total can be wider than the page: the line names and the total stay in view while the types scroll */
+.ab-figures tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.ab-figures tr:not(.ab-group, .ab-empty) > :last-child:not(:first-child) { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -1px 0 0 var(--rule-soft); }
+.ab-figures thead tr > * { background: var(--surface-subtle) !important; }
+.ab-figures .ab-group th { font-weight: 700; background: var(--surface-subtle); position: static; }
+.ab-figures .ab-group th span { position: sticky; left: 12px; }
+
+/* 24 Dec 2026: the total is what the Finance Lead signs, so the schedule takes the page's full width and the review sits under it */
+.ab-full .sl { flex-direction: column; align-items: stretch; }
+.ab-full .sl-receipt { flex: none; width: auto; position: static; align-self: stretch; max-height: none; }
+.ab-full .sl-receipt__foot .psl-btn { align-self: flex-start; }
 
 .ab-checks { margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--ink); }
 .ab-checks li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--rule-soft); }
 .ab-checks li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ab-checks small { font-size: 13px; }
 
+@media (max-width: 1199.98px) {
+  .ab-figures { font-size: 12px; }
+  .ab-figures th, .ab-figures td { padding: 6px; }
+  .ab-figures .ab-group th span { left: 6px; }
+  .ab-figures tbody th { min-width: 118px; }
+}
 @media (max-width: 719.98px) {
+  .ab .sl-receipt { align-self: stretch; }
+  .ab-full .sl-receipt__foot .psl-btn { align-self: stretch; }
   .ab-account { grid-template-columns: minmax(0, 1fr); }
   .ab-figures tbody th { min-width: 0; }
-  .ab-figures .ab-num { white-space: normal; overflow-wrap: anywhere; }
   .ab-checks li { flex-direction: column; gap: 6px; }
 }

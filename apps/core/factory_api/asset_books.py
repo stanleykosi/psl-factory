@@ -8,12 +8,12 @@ from apps.finance.report_calculations import period_start
 from .finance_reports import MONTH, XLSX
 from .http import BOOLEAN, DATETIME, TEXT, array, choice, endpoint, nullable, obj
 
-CELL = obj(dict(state=choice('amount', 'unknown', 'none', 'unsplit'), amount=nullable(TEXT)))
+CELL = obj(dict(state=choice('amount', 'unknown', 'none', 'unsplit'), amount=nullable(TEXT), note=nullable(TEXT)))
 TABLE = obj(dict(key=choice('tangible', 'intangible'), title=TEXT,
                  columns=array(obj(dict(key=TEXT, label=TEXT, cells={'type': 'object', 'additionalProperties': CELL}))),
-                 lines=array(obj(dict(heading=nullable(TEXT), key=nullable(TEXT), label=nullable(TEXT))))))
+                 lines=array(obj(dict(heading=nullable(TEXT), key=nullable(TEXT), label=nullable(TEXT)))), empty=TEXT))
 ACCOUNT = obj(dict(id=TEXT, name=TEXT, number={'type': 'string'}, type=TEXT, asset=nullable(TEXT), part=nullable(TEXT),
-                   confirmed=BOOLEAN, placed=BOOLEAN, balance=nullable(TEXT)))
+                   confirmed=BOOLEAN, placed=BOOLEAN, balance=nullable(TEXT), note=nullable(TEXT)))
 OPTION = array(obj(dict(value=TEXT, label=TEXT)))
 PAGE = obj(dict(
     period=TEXT, month=TEXT, company=TEXT, accounts=array(ACCOUNT), accounts_pin=nullable(TEXT),

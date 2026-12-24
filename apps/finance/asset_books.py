@@ -132,7 +132,8 @@ def accounts(read, saved):
         asset, part = suggest(account) if fresh else (kept['asset'], kept['part'])
         rows.append({'id': account['id'], 'name': account['name'], 'number': account['number'], 'type': account['type'],
                      'asset': asset, 'part': part, 'confirmed': not fresh, 'placed': part == 'outside' or bool(asset and part),
-                     'balance': _closing(read.payload, account, part)})
+                     'balance': _closing(read.payload, account, part),
+                     'note': month_books.NO_POSTINGS_WORDS if _quiet_year(read.payload, account) else None})
     return rows
 
 
@@ -201,9 +202,29 @@ def _closing(data, account, part):
     return None if amount is None else number(amount)
 
 
-def _opening(account, part):
-    amount = _amount(account['opening'], -1 if part in ('accumulated', 'impairment') else 1)
+def _openings(data):
+    """Each account's opening balance in this read: the one place the schedule takes it from.
+    The shared rule for accounts not listed at the start of the year (branch fix/opening-not-listed) plugs in here when it is on main."""
+    return {a['id']: a['opening'] for a in data['accounts']}
+
+
+def _opening(openings, account, part):
+    amount = _amount(openings[account['id']], -1 if part in ('accumulated', 'impairment') else 1)
     return None if amount is None else number(amount)
+
+
+def _quiet_year(data, account):
+    """Whether `_closing` shows 0 for an expense account only because nothing was posted to it."""
+    return account['closing'] is None and account['type'] in EXPENSE_TYPES and account['id'] in month_books.no_postings(data)
+
+
+def _quiet_month(data, account):
+    """Whether `_month` shows 0 only because nothing was posted to the account this month."""
+    index = int(data['period'][5:7]) - 1
+    monthly = account.get('monthly') or []
+    if len(monthly) > index:
+        return monthly[index] is None
+    return account['id'] in month_books.no_postings(data)
 
 
 def _month(data, account):
@@ -232,7 +253,14 @@ def _cell(value, state=None):
     """An amount, or why there is none: 'unknown' (not in yet), 'none' (no account), 'unsplit' (not split by type)."""
     if state is None:
         state = 'amount' if value is not None else 'unknown'
-    return {'state': state, 'amount': value if state == 'amount' else None}
+    return {'state': state, 'amount': value if state == 'amount' else None, 'note': None}
+
+
+def _labelled(cell, quiet):
+    """A ₦0 that stands for nothing posted says so (design engineer, 22 Dec 2026), as the schedules do."""
+    if quiet and cell['state'] == 'amount':
+        cell['note'] = month_books.NO_POSTINGS_WORDS
+    return cell
 
 
 def _part(placed, data, keys, part, of):
@@ -243,7 +271,7 @@ def _part(placed, data, keys, part, of):
     return _cell(_sum([of(a) for a in rows]))
 
 
-def _group(placed, data, group, title, types, word, lower):
+def _group(placed, data, openings, group, title, types, word, lower):
     """One of PSL's two movement tables: its columns by type that has an account, then the total."""
     keys = [key for key, _ in types]
     balances = [p for _, p in placed if p['part'] in BALANCE_PARTS and (p['asset'] == group or p['asset'] in keys)]
@@ -258,7 +286,7 @@ def _group(placed, data, group, title, types, word, lower):
 
     def column(key, label, members):
         is_total = key == 'total'
-        opening = {part: _part(placed, data, members, part, lambda a, part=part: _opening(a, part)) for part in BALANCE_PARTS}
+        opening = {part: _part(placed, data, members, part, lambda a, part=part: _opening(openings, a, part)) for part in BALANCE_PARTS}
         closing = {part: _part(placed, data, members, part, lambda a, part=part: _closing(data, a, part)) for part in BALANCE_PARTS}
         if not is_total:
             for part in unsplit_parts:  # an account for the whole group is in the total only
@@ -268,8 +296,10 @@ def _group(placed, data, group, title, types, word, lower):
         if both or (unsplit_charge and not is_total):
             charge = month = _cell(None, 'unsplit')
         else:
-            charge = _cell(_sum([_closing(data, a, 'charge') for a in charged])) if charged else _cell(None, 'none')
-            month = _cell(_sum([_month(data, a) for a in charged])) if charged else _cell(None, 'none')
+            charge = month = _cell(None, 'none')
+            if charged:
+                charge = _labelled(_cell(_sum([_closing(data, a, 'charge') for a in charged])), all(_quiet_year(data, a) for a in charged))
+                month = _labelled(_cell(_sum([_month(data, a) for a in charged])), all(_quiet_month(data, a) for a in charged))
         net = {}
         for name, at in (('opening', opening), ('closing', closing)):
             if 'unsplit' in {at[p]['state'] for p in BALANCE_PARTS}:
@@ -315,7 +345,7 @@ def _group(placed, data, group, title, types, word, lower):
              ('charge', 'Year so far')]
     lines = [{'heading': key, 'key': None, 'label': None} if label is None else {'heading': None, 'key': key, 'label': label}
              for key, label in rows]
-    return {'key': group, 'title': title, 'columns': columns, 'lines': lines}
+    return {'key': group, 'title': title, 'columns': columns, 'lines': lines, 'empty': NO_ACCOUNT}
 
 
 def _difference(closing, opening):
@@ -331,7 +361,7 @@ def money(amount):
     return ('−₦' if value < 0 else '₦') + f'{abs(value):,.2f}'
 
 
-def checks(data, placed, unplaced):
+def checks(data, openings, placed, unplaced):
     """The checks shown to the person. `blocks` is only for what does not add up to the books; a difference to explain never blocks."""
     month = month_books.month_label(data['period'])
     result = []
@@ -370,7 +400,7 @@ def checks(data, placed, unplaced):
     charged = [a for a, p in placed if p['part'] == 'charge']
     written = [(a, p) for a, p in placed if p['part'] == 'accumulated']
     charge = _sum([_closing(data, a, 'charge') for a in charged]) if charged else None
-    before = _sum([_opening(a, 'accumulated') for a, _ in written]) if written else None
+    before = _sum([_opening(openings, a, 'accumulated') for a, _ in written]) if written else None
     after = _sum([_closing(data, a, 'accumulated') for a, _ in written]) if written else None
     change = _minus(after, before)
     title = 'Depreciation and amortisation agree with the change in the accumulated balances'
@@ -396,12 +426,13 @@ def schedule(read, rows):
     by_id = {a['id']: a for a in data['accounts']}
     placed = [(by_id[r['id']], {'asset': r['asset'], 'part': r['part']}) for r in rows if r['placed']]
     unplaced = [by_id[r['id']] for r in rows if not r['placed']]
-    tables = [t for t in (_group(placed, data, *group) for group in GROUPS) if t]
+    openings = _openings(data)
+    tables = [t for t in (_group(placed, data, openings, *group) for group in GROUPS) if t]
     missing = []
-    opening = sorted(a['name'] for a, p in placed if p['part'] in BALANCE_PARTS and a['opening'] is None)
+    opening = sorted(a['name'] for a, p in placed if p['part'] in BALANCE_PARTS and openings[a['id']] is None)
     if opening:
         missing.append(f'Opening balance for {", ".join(opening)}: {NOT_IN.lower()}. QuickBooks listed none at the start of the year.')
-    return {'tables': tables, 'checks': checks(data, placed, unplaced), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
+    return {'tables': tables, 'checks': checks(data, openings, placed, unplaced), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
 
 
 def figures_digest(result):
@@ -504,8 +535,20 @@ def read(actor, case, period):
 # --- Excel ----------------------------------------------------------------------------------------------------------------------------------
 
 SHEETS = {'tangible': 'PPE movement', 'intangible': 'Intangible asset movement'}
+NO_ACCOUNT = 'QuickBooks has no account for this'
 CELL_WORDS = {'unknown': NOT_IN, 'none': 'No account', 'unsplit': 'Not split by type'}
 CHECK_WORDS = {'agrees': 'Agrees', 'differs': 'Differs', 'not_checked': 'Not checked'}
+
+
+def _sections(table):
+    """The table's lines under their headings."""
+    sections = []
+    for line in table['lines']:
+        if line['key'] is None:
+            sections.append((line, []))
+        else:
+            sections[-1][1].append(line)
+    return sections
 
 
 def workbook(actor, case, period):
@@ -521,13 +564,21 @@ def workbook(actor, case, period):
         sheet = SHEETS[table['key']]
         book.row(sheet, 1, [f'{page["company"]}: {table["title"]}, {page["month"]}'], True)
         book.row(sheet, 2, [f'From QuickBooks, through {page["through"]}. {status}.'])
-        book.row(sheet, 4, ['', *(c['label'] for c in table['columns'])], True)
-        for n, line in enumerate(table['lines'], 5):
-            if line['key'] is None:
-                book.row(sheet, n, [line['heading']], True)
+        book.row(sheet, 4, ['', *(c['label'] for c in table['columns']), 'Note'], True)
+        n = 5
+        for heading, lines in _sections(table):
+            book.row(sheet, n, [heading['heading']], True)
+            n += 1
+            if all(c['cells'][line['key']]['state'] == 'none' for line in lines for c in table['columns']):
+                book.row(sheet, n, [NO_ACCOUNT])
+                n += 1
                 continue
-            cells = [c['cells'][line['key']] for c in table['columns']]
-            book.row(sheet, n, [line['label'], *(Decimal(v['amount']) if v['state'] == 'amount' else CELL_WORDS[v['state']] for v in cells)])
+            for line in lines:
+                cells = [c['cells'][line['key']] for c in table['columns']]
+                quiet = [c['label'] for c, v in zip(table['columns'], cells) if v['note']]
+                book.row(sheet, n, [line['label'], *(Decimal(v['amount']) if v['state'] == 'amount' else CELL_WORDS[v['state']] for v in cells),
+                                    f'{", ".join(quiet)}: {month_books.NO_POSTINGS_WORDS}' if quiet else ''])
+                n += 1
     book.row('Checks', 1, ['Check', 'Result', 'Detail'], True)
     notes = [(c['title'], CHECK_WORDS[c['state']], c['text']) for c in page['schedule']['checks']]
     notes += [('Not in yet', '', text) for text in page['schedule']['missing']] + [('Note', '', text) for text in page['schedule']['notes']]

@@ -173,3 +173,28 @@ class AssetBooksTests(GapCase):
         self.assertEqual(book.value('PPE movement', 'B4'), 'Motor vehicle')
         cells = [str(book.value('PPE movement', f'C{n}')) for n in range(5, 25)]
         self.assertIn('Not in yet', cells)
+
+    def test_a_month_with_nothing_posted_is_nought_and_says_so(self):
+        data = books()
+        next(a for a in data['accounts'] if a['id'] == '701')['monthly'] = [None]
+        self.read_books(data)
+        page = self.confirm()
+        total = next(c for t in page['schedule']['tables'] if t['key'] == 'tangible' for c in t['columns'] if c['key'] == 'total')
+        self.assertEqual(total['cells']['month_charge'], {'state': 'amount', 'amount': '0', 'note': 'No postings in QuickBooks this month'})
+        self.assertIsNone(total['cells']['charge']['note'])
+        self.client.force_login(self.lead)
+        from apps.finance.report_books import Book
+        book = Book(self.client.get(self.url('/export')).content)
+        notes = ' '.join(str(book.value(sheet, f'{column}{n}')) for sheet in ('PPE movement', 'Intangible asset movement')
+                         for column in 'ABCDEFG' for n in range(1, 32))
+        self.assertIn('Total: No postings in QuickBooks this month', notes)
+        self.assertIn('QuickBooks has no account for this', notes)
+
+    def test_a_read_stored_without_the_fixed_asset_total_still_opens(self):
+        data = books()
+        del data['controls']['values']['fixed_assets']
+        self.read_books(data)
+        page = self.confirm()
+        check = next(c for c in page['schedule']['checks'] if c['key'] == 'books')
+        self.assertEqual(check['state'], 'agrees')
+        self.assertIn('no separate fixed asset total', check['text'])
