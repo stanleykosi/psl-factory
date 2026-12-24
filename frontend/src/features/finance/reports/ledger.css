@@ -4,3 +4,4 @@
 .fr-account-review>.psl-callout,.fr-account-review>.psl-tablewrap {justify-self:stretch}
 .fr-account-meta {display:grid;gap:2px;overflow-wrap:anywhere}
 .fr-account-choice {display:grid;gap:6px;min-width:0}
+.fr-account-list {display:grid;gap:16px;justify-self:stretch}

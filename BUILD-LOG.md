@@ -1,5 +1,9 @@
 # Build progress log
 
+## 24 December 2026 - Accounts not listed at the start of the year
+
+The balance sheet schedule, Connected books, the report figure notes, the Excel review and the chat review sheets now read openings through one rule. Connected books lists accounts with no report line first, with a count. API 1.163.0 adds `opening_basis` and `opening_words` to a ledger row. No migration or authority change.
+
 ## 24 December 2026 - Eight Finance verification fixes
 
 Connected verified schedule recovery to the existing correction endpoint and checked fresh station readiness in MonthHub. Corrected allocation scope, pool lengths, manual assignments, fallback coverage, qualified comparisons and forecast draft resets. API 1.162.0 increases the unit selection length to 101. The TypeScript field remains a string. No migration or authority change.

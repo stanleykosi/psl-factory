@@ -28,6 +28,38 @@ def identity(account):
     return digest(['books/account/1', account['id']])[:24]
 
 
+OPENING_NOT_LISTED = 'opening_not_listed'
+OPENING_NOT_LISTED_WORDS = 'Not in QuickBooks at the start of the year'
+NOT_COUNTED = 'QuickBooks lists no opening balance, so this is not counted as ₦0 because '
+
+
+def openings(data):
+    """Each account's opening balance as every reader of a stored read must see it: {id: (amount, basis, words)}.
+
+    QuickBooks leaves an account with nothing in it out of the opening trial balance. So a balance sheet account with a closing balance
+    and no opening counts as 0 (design engineer, 24 Dec 2026) only when the read is complete, it is the company read, and the opening
+    balances it does list, balance sheet and income and cost accounts together, add up to exactly zero. Otherwise the opening stays
+    unknown and the words say why. A missing closing balance is never covered. The stored read is not changed."""
+    listed = [Decimal(a['opening']) for a in data['accounts'] if a['opening'] is not None]
+    if data.get('lane') != 'company':
+        why = None
+    elif data.get('complete') is not True:
+        why = 'this month is not complete.'
+    elif not listed:
+        why = 'QuickBooks returned no opening balances.'
+    elif sum(listed) != 0:
+        why = 'the opening balances it does list do not add up to zero.'
+    else:
+        why = ''
+    result = {}
+    for a in data['accounts']:
+        found = (a['opening'], '', '')
+        if a['opening'] is None and a['closing'] is not None and a['type'] not in PROFIT and why is not None:
+            found = (None, '', NOT_COUNTED + why) if why else ('0.00', OPENING_NOT_LISTED, OPENING_NOT_LISTED_WORDS)
+        result[a['id']] = found
+    return result
+
+
 def schedule(row, source):
     category = row['type']
     if source == 'control':
@@ -65,7 +97,8 @@ def complete_inventory(link, source):
     if not selected or {identity(a) for a in selected} != {item['ref'] for item in link.selection}:
         return False
     if source == 'position':
-        return all(a['opening'] is not None and a['closing'] is not None for a in selected)
+        opening = openings(data)
+        return all(opening[a['id']][0] is not None and a['closing'] is not None for a in selected)
     months = int(link.reading.period[-2:])
     return all(len(a['monthly']) == months and None not in a['monthly'] for a in profit)
 
@@ -139,6 +172,7 @@ def projection(reading, layout, kind, past, *, maps=None):
     from .month_books import account_key
     payload = reading.payload
     result = []
+    opening = openings(payload)
     for item in payload['accounts']:
         ref = identity(item)
         template_row, comparison = ledger_layout.locate(layout,item,reading.period)
@@ -161,7 +195,8 @@ def projection(reading, layout, kind, past, *, maps=None):
         if code in COMPANY_ONLY | {PAY_GROUP}:
             unit = ''
         entry = dict(ref=ref, name=item['name'], number=item['number'], category=item['type'],
-            opening=item['opening'], closing=item['closing'], months=item['monthly'], source=source,
+            opening=opening[item['id']][0], opening_basis=opening[item['id']][1], opening_words=opening[item['id']][2],
+            closing=item['closing'], months=item['monthly'], source=source,
             options=choices, code=code, unit=unit,
             reused=reused, template=template_row, comparison=comparison, journal=item['journal'])
         result.append(entry)
@@ -216,6 +251,7 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, manual=F
     opening = read.period[:4]+'-01-01'
     day = read.payload['through']
     require(read.payload['complete'],'Wait for the full period before accepting the accounting values.')
+    start_of_year = openings(read.payload)
     for account, choice in rows:
         code = choice['code']
         ref = 'GL-'+choice['ref']
@@ -247,10 +283,17 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, manual=F
                                     code=code,amount=money(n)))
         else:
             sign = -1 if account['type'] in DEBTS | {'Equity'} else 1
-            for basis, stamp in [('opening',opening),('closing',day)]:
-                require(account[basis] is not None, 'Supply both balances for each mapped account, including explicit zeros.')
-                records.append(dict(date=stamp,basis=basis,reference=f'{ref}-{basis}',account=label,code=code,
-                                    amount=money(Decimal(account[basis])*sign)))
+            found, basis_of_opening, why = start_of_year[account['id']]
+            for basis, stamp, value in [('opening',opening,found),('closing',day,account['closing'])]:
+                require(value is not None, ' '.join(filter(None, (
+                    'Supply both balances for each mapped account, including explicit zeros.', why if basis == 'opening' else
+                    'QuickBooks lists no closing balance for one, and a missing closing balance is never counted as ₦0.'))))
+                named = label
+                if basis == 'opening' and basis_of_opening == OPENING_NOT_LISTED:
+                    named = f'{label} · {OPENING_NOT_LISTED_WORDS}'
+                # Adding 0 keeps a zero debt from being written as -0.00.
+                records.append(dict(date=stamp,basis=basis,reference=f'{ref}-{basis}',account=named,code=code,
+                                    amount=money(Decimal(value)*sign + 0)))
     if source=='position':
         # Last year's result is a separate opening-equity component, never
         # part of current-year income. The closing result comes from the build.
