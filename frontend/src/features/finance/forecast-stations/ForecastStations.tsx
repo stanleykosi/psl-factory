@@ -27,6 +27,7 @@ import { buildAction, Chain, chidi, dayOf, Fact, Figures, Foot, Handover, NOTE_L
 import { money } from '../naira';
 import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
+import { BooksOwed, type Owed } from './BooksOwed';
 import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type AddedRow, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
@@ -128,6 +129,11 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     return { count: part.length, unknown: amounts.filter((a) => a === null).length, total: known(amounts) };
   };
   const live = { receivable: group(['receivable']), other: group(['other_inflow']), outflow: group(['outflow']) };
+  const books = st.in_books ?? [];
+  // A group with nothing placed must not read as "nothing owed" while the books show a balance.
+  const owedInBooks = books.some((b) => b.group === 'owed' && b.direction === 'in');
+  const addFromBooks = (item: Owed) =>
+    setAddedDraft([...added, { id: `books-${item.key}`, key: null, direction: item.direction ?? 'in', what: item.account, amount: item.balance, unknown: false, expected_on: '', why: '' }]);
   const groups = [['Customer money owed', live.receivable], ['Other money in', live.other], ['Money out', live.outflow]] as const;
   const liveIn = known([live.receivable.total, live.other.total]);
   const liveOut = live.outflow.total;
@@ -199,7 +205,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   <Figures
                     label="Money in and out"
                     head={['Group', 'Items', 'Unknown', 'Known total']}
-                    rows={groups.map(([name, g]) => [name, g.count, g.unknown, amountText(g.total)])}
+                    rows={groups.map(([name, g]) => (name === 'Customer money owed' && g.count === 0 && owedInBooks ? [name, 'None placed', '—', 'See the books below'] : [name, g.count, g.unknown, amountText(g.total)]))}
                   />
                   {live.outflow.count === 0 && inp.outflows === 'unknown' && <Fact tone="held" lead={<strong>{NO_PAYMENTS}</strong>} />}
                   {st.asks.map((ask) => (
@@ -227,6 +233,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     );
                   })}
                   <AddedRows currency={inp.currency} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
+                  <BooksOwed items={books} amountText={amountText} addedNames={added.map((a) => a.what.trim().toLowerCase())} full={added.length >= addedLimit} readOnly={!st.can_record} onAdd={addFromBooks} />
                   {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
                       <span className="fls-aside">{inp.omissions.filter((o) => !o.startsWith(NO_PAYMENTS)).join(' ')}</span>

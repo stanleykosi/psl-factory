@@ -532,7 +532,9 @@ ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'i
                             'carry': nullable(CARRY)}), limit=200),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
     'recipients': array(TEXT, limit=100), 'provisional': BOOLEAN, 'not_in': array(FORECAST_GAP, limit=20), 'hold': nullable(TEXT),
-    'internal_waits': nullable(TEXT)}),
+    'internal_waits': nullable(TEXT),
+    'in_books': array(obj({'key': TEXT, 'account': TEXT, 'balance': TEXT, 'direction': nullable(choice('in', 'out')),
+                           'group': choice('owed', 'check'), 'note': nullable(TEXT), 'added': BOOLEAN}), limit=200)}),
     summary='Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after')
 def forecast_read(request, work_id):
     from apps.finance.forecast import METHOD
@@ -584,7 +586,8 @@ def forecast_read(request, work_id):
     waits = forecast_documents.waits(work.case, panel['selection']) if month_forecast.drafted(scenario) and audience != 'group' else None
     stands = state.pop('stands')
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
-            'investigated': investigated, 'texts': texts, **state, 'internal_waits': waits if stands else None,
+            'investigated': investigated, 'texts': texts, **state,
+            'in_books': month_forecast.in_the_books(scenario)[:200] if inputs is not None else [], 'internal_waits': waits if stands else None,
             'basis': month_forecast.basis_line(date.fromisoformat(scenario.payload['as_of'])) if drafted else None,
             'asks': month_forecast.asks(scenario.payload, labels) if drafted and inputs is not None else [],
             'header': header(work, work.case.title if drafted else scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),

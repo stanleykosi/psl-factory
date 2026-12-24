@@ -63978,6 +63978,72 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "in_books": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "balance": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "owed",
+                              "check"
+                            ]
+                          },
+                          "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "added": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "account",
+                          "balance",
+                          "direction",
+                          "group",
+                          "note",
+                          "added"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 200
                     }
                   },
                   "required": [
@@ -64013,7 +64079,8 @@
                     "provisional",
                     "not_in",
                     "hold",
-                    "internal_waits"
+                    "internal_waits",
+                    "in_books"
                   ],
                   "additionalProperties": false
                 }

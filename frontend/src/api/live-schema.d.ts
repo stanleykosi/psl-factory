@@ -24206,6 +24206,16 @@ export interface operations {
                         }[];
                         hold: string | null;
                         internal_waits: string | null;
+                        in_books: {
+                            key: string;
+                            account: string;
+                            balance: string;
+                            direction: ("in" | "out") | null;
+                            /** @enum {string} */
+                            group: "owed" | "check";
+                            note: string | null;
+                            added: boolean;
+                        }[];
                     };
                 };
             };

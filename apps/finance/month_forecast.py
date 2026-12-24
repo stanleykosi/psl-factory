@@ -13,6 +13,7 @@ project access as the receivables schedule (`report_register.project_scope`). Ea
 import json
 import uuid
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -259,13 +260,57 @@ def added_rows(scenario):
     return out
 
 
-def account_labels(scenario):
-    """{account key: its name in the books} from the read Chidi drafted from; empty for a supplied forecast."""
+def _accounts(scenario):
+    """The accounts in the read Chidi drafted from; none for a supplied forecast."""
     if not drafted(scenario):
-        return {}
+        return []
     pk = scenario.evidence.source[len(month_books.ORIGIN):].split(':', 1)[0]
     read = ReportLedgerReading.objects.filter(case=scenario.case, pk=int(pk)).first() if pk.isdigit() else None
-    return {month_books.account_key(a): a['name'] for a in read.payload.get('accounts', []) if a.get('name')} if read else {}
+    return read.payload.get('accounts', []) if read else []
+
+
+def account_labels(scenario):
+    """{account key: its name in the books}; empty for a supplied forecast."""
+    return {month_books.account_key(a): a['name'] for a in _accounts(scenario) if a.get('name')}
+
+
+# QuickBooks' own two types, and the side each sits on (debits are positive in the read).
+OWED_TYPES = {'Accounts Receivable': 'in', 'Accounts Payable': 'out'}
+OWED_NAMES = (('receivable', 'in'), ('payable', 'out'))
+
+
+def in_the_books(scenario):
+    """What the books showed as owed to and owed by the company when the forecast starts, not placed in any month (24 Dec 2026, P75).
+
+    Balances only: none is placed, totalled or netted, and no date is guessed. QuickBooks' receivable and payable accounts are listed as
+    such; other accounts whose name says receivable or payable are listed to be checked. A nil balance is not listed.
+    """
+    invoices = sum(i['source_ref'].startswith('invoice:') for i in scenario.payload['items'])
+    placed = {body['what'].strip().casefold() for body in added_rows(scenario).values()}
+    out = []
+    for account in _accounts(scenario):
+        name = account.get('name') or account.get('number') or month_books.account_key(account)
+        side = OWED_TYPES.get(account.get('type'))
+        by_name = next((direction for word, direction in OWED_NAMES if word in name.casefold()), None)
+        if (side is None and by_name is None) or account.get('type') == 'Bank' or account.get('closing') in (None, ''):
+            continue
+        balance = Decimal(account['closing'])
+        if not balance:
+            continue
+        direction = side or by_name
+        notes = []
+        # A customer balance in credit, or a supplier balance in debit, is not money the usual way round.
+        if (balance < 0) == (direction == 'in'):
+            notes.append('The books show this the other way round, for example paid ahead.')
+            direction = None
+        if account.get('currency') not in (None, 'NGN'):
+            notes.append(f'It is in {account["currency"]}. No currency is converted.')
+            direction = None
+        if side == 'in' and invoices:
+            notes.append(f'It may include the {invoices} invoice{"" if invoices == 1 else "s"} already in this forecast. Check before you add it.')
+        out.append({'key': month_books.account_key(account), 'account': name, 'balance': number(abs(balance)), 'direction': direction,
+                    'group': 'owed' if side else 'check', 'note': ' '.join(notes) or None, 'added': name.strip().casefold() in placed})
+    return out
 
 
 def item_labels(actor, scenario):

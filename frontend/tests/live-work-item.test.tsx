@@ -277,6 +277,10 @@ describe('the mappers', () => {
     expect(needsPolling(item({ state: 'ready', line: 'pmo-finance/v1', progress }))).toBe(true);
     expect(needsPolling(item({ state: 'waiting', line: 'pmo-finance/v1', progress, invoice_check: 'paused' }))).toBe(false);
     expect(needsPolling(item({ state: 'waiting', line: 'pmo-finance/v1', progress, invoice_check: 'review' }))).toBe(false);
+    // 24 Dec 2026 (P76): a queued or running job is watched on a Finance line too, until it stops.
+    expect(needsPolling(item({ state: 'ready', line: 'finance-forecast/v1', progress }))).toBe(true);
+    expect(needsPolling(item({ state: 'waiting', line: 'finance-forecast/v1', progress: { ...progress, status: 'running' } }))).toBe(true);
+    expect(needsPolling(item({ state: 'waiting', line: 'finance-forecast/v1', progress: { ...progress, status: 'waiting' } }))).toBe(false);
     const task = (mock('/api/v1/work/4103').body as LiveWorkItem).tasks;
     expect(decisionHref(4103, task[0])).toBe('/work/4103/decide?task=9101');
     expect(decisionHref(4103, task[1])).toBeNull();
