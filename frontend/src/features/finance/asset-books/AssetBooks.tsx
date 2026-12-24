@@ -131,7 +131,7 @@ function Accounts({ data, busy, onConfirm, onCancel }: { data: Page; busy: boole
     <StationLayout label="Accounts and types" title="Chidi listed the asset and depreciation accounts"
       badge={<Tag tone="person">YOUR TURN</Tag>}
       work={<>
-        <p className="ab-hand">Check the type of each account. Where the name did not make it clear, choose it. The list is kept for next month.</p>
+        <p className="ab-hand">Check the type of each account. The ones Chidi could not place come first. The list is kept for next month. Accounts that were ₦0 at the start of the year and at the month end are left out.</p>
         {open.length > 0 && <ul className="ab-accounts" aria-label="Accounts to confirm">{open.map(row)}</ul>}
         {kept.length > 0 && (open.length > 0
           ? <Disclosure summary={`Already confirmed (${kept.length})`}><ul className="ab-accounts" aria-label="Confirmed accounts">{kept.map(row)}</ul></Disclosure>
