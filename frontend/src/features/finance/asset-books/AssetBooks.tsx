@@ -1,6 +1,6 @@
 'use client';
 
-// 24 Dec 2026 (design engineer): the fixed asset schedule comes from QuickBooks and the asset register is optional. Chidi lists the asset and
+// 24 Dec 2026 (design engineer): the fixed asset schedule comes from the books and the asset register is optional. Chidi lists the asset and
 // depreciation accounts and suggests each one's type; the Finance Lead confirms the list once, checks the movement schedule (PSL's two pages,
 // one column per type of asset) and reviews it. The server works out every figure and every check; this only draws them. A figure with no
 // amount says why, never 0.
@@ -73,7 +73,7 @@ function Schedule({ scope, period }: { scope: string; period: string }) {
     { name: 'Finance Lead review', status: station === 2 ? 'person' : station > 2 ? 'done' : 'todo', text: station === 2 ? 'Needs you' : station > 2 ? 'Reviewed' : 'Not started' },
     { name: 'Reviewed', status: station === 3 ? 'verified' : 'todo', text: station === 3 ? `By ${data.reviewed!.by}` : 'Not yet' },
   ];
-  const source = data.through ? `From QuickBooks, through ${day(data.through)}.` : '';
+  const source = data.through ? `From the books, through ${day(data.through)}.` : '';
 
   return (
     <div className="ab">
@@ -142,7 +142,7 @@ function Accounts({ data, busy, onConfirm, onCancel }: { data: Page; busy: boole
           reason: missing ? `Choose a place for ${missing} account${missing === 1 ? '' : 's'} first.` : !open.length && !Object.keys(picks).length ? 'Nothing has changed.' : null,
           onClick: () => onConfirm(data.accounts.map(a => ({ id: a.id, ...current(a) }))) }}
         back={onCancel && <Button kind="link" onClick={onCancel}>Back to the schedule</Button>}
-        note="Nothing is changed in QuickBooks." />} />
+        note="Nothing is changed in the books." />} />
   );
 }
 

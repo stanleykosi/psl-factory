@@ -157,7 +157,7 @@ class AssetBooksTests(GapCase):
         forged = add_evidence(self.lead, self.case.pk, asset_books.REVIEW, '{"figures":"x"}', f'{asset_books.REVIEW_SOURCE}:{PERIOD}')
         self.assertIsNone(asset_books.reviewed(self.case, PERIOD))
         self.assertFalse(public_evidence(Evidence.objects.filter(pk=forged.pk)).exists())
-        self.page(actor=self.admin, status=403)
+        self.page(actor=self.admin, status=404)   # no access to the case at all
         with self.assertRaises((ValidationError, Exception)):
             asset_books.approve(self.admin, self.case, PERIOD, 'x')
 
