@@ -45,6 +45,8 @@ PHRASES = {
     'budget': 'the approved budget',
 }
 LINE_INPUTS = {'register': 'ppe', 'schedules': 'schedules'}
+BOOKS_ASSETS = 'asset_books'
+BOOKS_ASSET_NOTE = 'What QuickBooks has recorded, checked on the reviewed fixed asset schedule.'
 
 
 def waiting_for(sources, *, total=False):
@@ -176,6 +178,7 @@ def setup_split(case, months):
 def lines_in(case, period):
     """Which of the lines a report goes ahead without have finished for the month."""
     from apps.workflows import factory_ppe, factory_schedules
+    from . import asset_books
     from .month_hub import work_for
     result = []
     for key, line in LINE_INPUTS.items():
@@ -189,6 +192,12 @@ def lines_in(case, period):
             continue
         if not current['readiness_changed']:
             result.append(key)
+    # 24 Dec 2026: the schedule reviewed from the books closes the fixed asset gap too; a register's per-asset check comes on top.
+    books = asset_books.reviewed(case, period)
+    if books and not books[1]:
+        result.append(BOOKS_ASSETS)
+        if 'register' not in result:
+            result.append('register')
     return result
 
 

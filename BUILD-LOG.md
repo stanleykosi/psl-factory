@@ -1,5 +1,17 @@
 # Build progress log
 
+## 24 December 2026 · Fixed assets start from QuickBooks; the asset register is optional (API 1.163.0, no migration)
+
+Branch `feature/assets-from-quickbooks`.
+
+- The Fixed asset schedule card starts from the month's stored company read. It no longer asks for a register; a register is offered under it.
+- Chidi lists the asset and depreciation accounts and suggests each one's type from its name. What the name does not make clear is "Not placed yet". The Finance Lead confirms the list once; only new or renamed accounts are asked again.
+- The schedule follows PSL's movement pages: cost, accumulated depreciation or amortisation, impairment and net by type, with the month beside the year so far. Balances give the net change only; additions and disposals are not split. An unknown balance stays unknown.
+- Checks: the accounts agree with the balance sheet (blocks when they do not); depreciation agrees with the change in accumulated balances (a difference is shown with its amount and does not block).
+- The Finance Lead reviews exactly the figures shown, their own preparation included, with no reason. The review closes the management accounts' fixed asset gap until the books change. Excel download with the checks.
+- The account list and the reviewed schedule are append-only evidence trusted only with their audit event; no new table.
+- The read now keeps the balance sheet's fixed asset total (`adapters/quickbooks_close.py`); reads stored before this have none and say so.
+
 ## 24 December 2026 - Eight Finance verification fixes
 
 Connected verified schedule recovery to the existing correction endpoint and checked fresh station readiness in MonthHub. Corrected allocation scope, pool lengths, manual assignments, fallback coverage, qualified comparisons and forecast draft resets. API 1.162.0 increases the unit selection length to 101. The TypeScript field remains a string. No migration or authority change.

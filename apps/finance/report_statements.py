@@ -238,6 +238,8 @@ def statements(run):
                 note = gaps.TOTAL_NOTE
             if key=='depreciation' and totals[n] is not None and c not in 'CDG' and 'costs' in run.ledger and 'register' not in run.lines_in:
                 note = gaps.REGISTER_NOTE
+            elif key=='depreciation' and totals[n] is not None and c not in 'CDG' and 'costs' in run.ledger and gaps.BOOKS_ASSETS in run.lines_in:
+                note = gaps.BOOKS_ASSET_NOTE
             run.figure(prefix+key,title,PL,c+str(n),totals[n],name,why,
                        (refs.get(group,[]) if group in values else []) + [ref for k in codes for ref in refs[k]],
                        THOUSAND,needs=waits(values,RULES[n],c in 'CDG'),subtotal=n in STEPS,note=note)

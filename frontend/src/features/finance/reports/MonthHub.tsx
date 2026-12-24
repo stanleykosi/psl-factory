@@ -68,6 +68,15 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       await begin(item, added.source);
     } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
   }
+  // The optional asset register is only added here; checking it asset by asset is its own press.
+  async function addRegister(item: HubItem, file: File) {
+    setBusy(item.key); setNotice(undefined);
+    try {
+      const added = await hubSource(scope, period, item.key, file);
+      setNotice({ text: added.unread ? `Chidi read the file. ${added.unread} row${added.unread === 1 ? '' : 's'} could not be read.` : 'The asset register is added.', problem: false });
+      reload();
+    } catch (e) { setNotice({ text: errorText(e), problem: true }); } finally { setBusy(''); }
+  }
   async function read(kind: Kind) {
     const run = await coordinate(scope, period, kind, true);
     setNotice({ text: run.refresh_books ? 'Chidi is reading the books.' : run.message, problem: false });
@@ -143,7 +152,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     </Panel>}
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <div className="mh-grid">{hub.inputs.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)} />)}</div>
+      <div className="mh-grid">{hub.inputs.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)}
+        onRegister={file => void addRegister(item, file)} onCheckRegister={source => void act({ ...item, action: { kind: 'start', label: '', url: null, enabled: true, why: null, report: null } }, source)} />)}</div>
       <p className="mh-note">Each input opens its own work area. When it finishes, it comes back here and this page updates.</p>
     </Panel>
     <Panel head={<span className="mh-head">Reports this month<Tag tone="agent">{hub.ready.reports} of {hub.reports.length} ready</Tag></span>}
@@ -235,7 +245,7 @@ function OpenSaved({ item, onOpen }: { item: HubItem; onOpen: () => void }) {
   return <Button kind="link" onClick={onOpen}>Open the saved version</Button>;
 }
 
-function Card({ item, fresh, busy, onAct, onOpen }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void; onOpen?: () => void }) {
+function Card({ item, fresh, busy, onAct, onOpen, onRegister, onCheckRegister }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void; onOpen?: () => void; onRegister?: (file: File) => void; onCheckRegister?: (source: string) => void }) {
   return <article className="mh-cell" aria-label={item.title} id={item.kind === 'input' && item.key === 'ledger' ? 'mh-inputs' : undefined}>
     <span className="mh-tags"><Tag tone={TONES[item.tone]}>{item.state_label}</Tag>{fresh && <Tag tone="agent">Just now</Tag>}</span>
     <h3>{item.title}</h3>
@@ -247,7 +257,22 @@ function Card({ item, fresh, busy, onAct, onOpen }: { item: HubItem; fresh: bool
       {item.ask.asked && <small> Asked by {item.ask.asked.by}, {when(item.ask.asked.at)}. No reply yet.</small>}</p>}
     <ActionButton item={item} busy={busy} onAct={onAct} />
     {onOpen && <OpenSaved item={item} onOpen={onOpen} />}
+    {item.also && destination(item.also.url) && <p className="mh-small"><Link href={destination(item.also.url)!} className="psl-link">{item.also.label}</Link></p>}
+    {item.register && onRegister && onCheckRegister && <Register offer={item.register} busy={busy} onFile={onRegister} onCheck={onCheckRegister} />}
   </article>;
+}
+
+/** The asset register is optional (24 Dec 2026): the schedule comes from the books, and a register adds a check of each asset. */
+function Register({ offer, busy, onFile, onCheck }: { offer: NonNullable<HubItem['register']>; busy: boolean; onFile: (file: File) => void; onCheck: (source: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState<FileState>({ status: 'empty' });
+  if (offer.source) return <div className="mh-register"><p className="mh-small">Asset register (optional): {offer.added}</p>
+    <Button kind="link" disabled={busy} onClick={() => onCheck(offer.source!)}>Check it asset by asset</Button></div>;
+  return <div className="mh-register">
+    {open ? <FileUpload label="Asset register (optional)" accept={offer.accept} maxBytes={1_000_000} state={file} pending={busy}
+      onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} />
+      : <Button kind="link" onClick={() => setOpen(true)}>Add an asset register (optional)</Button>}
+  </div>;
 }
 
 /** What Chidi read from a register file, and each row it could not read with the reason (never a guessed row). */

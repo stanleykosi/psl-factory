@@ -253,8 +253,10 @@ HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=H
                     needs=HUB_NEED,review=HUB_REVIEW,progress=nullable(obj(dict(ready=COUNT,total=COUNT))),why=nullable(TEXT),
                     action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID),
                     reading=nullable(obj(dict(file=TEXT,read=COUNT,unread=array(obj(dict(row=ID,text=TEXT,reason=TEXT)),limit=100)))),
+                    register=nullable(obj(dict(accept=array(TEXT),added=nullable(TEXT),source=nullable(TEXT)))),
+                    also=nullable(obj(dict(label=TEXT,url=TEXT))),
                     missing=array(MISSING_INPUT),from_books=array(TEXT),pin=nullable(TEXT)),
-              optional=('missing','from_books','pin'))
+              optional=('missing','from_books','pin','register','also'))
 HUB_BOOKS = nullable(obj(dict(state=choice('none','failed','ready'),provider=TEXT,company=TEXT,message=STR,checked_at=DATETIME,through=DATE,
                               accounts=nullable(COUNT),entries=nullable(COUNT),complete=BOOLEAN,can_read=BOOLEAN),
                          optional=('checked_at','through','accounts','entries','complete','can_read')))

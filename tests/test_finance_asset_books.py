@@ -1,0 +1,175 @@
+"""The fixed asset schedule from the month's books, with the asset register optional (24 Dec 2026).
+
+Real services and PostgreSQL over a stored company read, as the report preparation stores it. Every account and figure is made up.
+"""
+from django.core.exceptions import ValidationError
+
+from apps.core.evidence_access import public_evidence
+from apps.core.models import Evidence
+from apps.core.services import add_evidence
+from apps.finance import asset_books, report_gaps
+
+from .test_finance_report_gaps import PERIOD, GapCase, made_up_books
+
+
+def account(key, name, kind, closing, opening=None, months=()):
+    return dict(id=key, name=name, number=key, unique=True, type=kind, closing=closing, opening=opening, monthly=list(months), journal=None)
+
+
+def asset_accounts():
+    return [
+        account('601', 'Motor Vehicles', 'Fixed Asset', '900.00', '600.00'),
+        account('602', 'Accumulated Depreciation - Motor Vehicles', 'Fixed Asset', '-300.00', '-100.00'),
+        account('603', 'Office Equipment', 'Fixed Asset', '400.00'),
+        account('604', 'Computer Kit', 'Fixed Asset', '200.00', '200.00'),
+        account('605', 'Software', 'Other Asset', '500.00', '500.00'),
+        account('606', 'Security deposits', 'Other Asset', '50.00', '50.00'),
+        account('701', 'Depreciation expense', 'Expense', '150.00', months=['150.00']),
+    ]
+
+
+def books(fixed='1200.00', extra=()):
+    data = made_up_books()
+    data['accounts'] += [*asset_accounts(), *extra]
+    data['controls'] = {'values': {'fixed_assets': fixed}, 'checks': {'assets': True}}
+    return data
+
+
+CHOICES = [{'id': '604', 'asset': 'furniture', 'part': 'cost'}, {'id': '606', 'asset': None, 'part': 'outside'}]
+
+
+class AssetBooksTests(GapCase):
+    def url(self, tail=''):
+        return f'{self.base}/month/{PERIOD}/assets{tail}'
+
+    def page(self, actor=None, status=200):
+        self.client.force_login(actor or self.lead)
+        response = self.client.get(self.url())
+        self.assertEqual(response.status_code, status, response.content[:300])
+        return response.json()
+
+    def confirm(self, choices=CHOICES, status=200):
+        page = self.page()
+        response = self.post(self.url('/accounts'), shown=page['accounts_pin'], choices=choices)
+        self.assertEqual(response.status_code, status, response.content[:300])
+        return response.json()
+
+    def approve(self, pin, status=200):
+        self.client.force_login(self.lead)
+        response = self.post(self.url('/approve'), pin=pin)
+        self.assertEqual(response.status_code, status, response.content[:300])
+        return response.json()
+
+    def card(self, key='ppe', actor=None):
+        self.client.force_login(actor or self.lead)
+        hub = self.client.get(f'{self.base}/month/{PERIOD}').json()['hub']
+        return next(row for row in hub['inputs'] + hub['reports'] if row['key'] == key)
+
+    @staticmethod
+    def column(page, table, key):
+        found = next(t for t in page['schedule']['tables'] if t['key'] == table)
+        cells = next(c for c in found['columns'] if c['key'] == key)['cells']
+        return {line: (cell['amount'] if cell['state'] == 'amount' else cell['state']) for line, cell in cells.items()}
+
+    def test_chidi_places_what_the_names_make_clear_and_leaves_the_rest(self):
+        self.read_books(books())
+        page = self.page()
+        placed = {row['id']: (row['asset'], row['part']) for row in page['accounts']}
+        self.assertEqual(placed, {'601': ('motor', 'cost'), '602': ('motor', 'accumulated'), '603': ('office', 'cost'),
+                                  '604': (None, None), '605': ('software', 'cost'), '606': (None, None), '701': ('tangible', 'charge')})
+        self.assertEqual(page['hold'], 'Confirm the account list first.')
+        self.approve(page['pin'], status=400)
+        self.confirm(choices=[], status=400)
+
+    def test_the_schedule_keeps_unknown_unknown_and_shows_a_difference(self):
+        self.read_books(books())
+        page = self.confirm()
+        motor = self.column(page, 'tangible', 'motor')
+        self.assertEqual((motor['cost_opening'], motor['cost_change'], motor['cost_closing']), ('600.00', '300.00', '900.00'))
+        self.assertEqual((motor['accumulated_opening'], motor['accumulated_closing'], motor['net_closing']), ('100.00', '300.00', '600.00'))
+        # one depreciation account for everything: the types do not say which was theirs
+        self.assertEqual((motor['charge'], motor['accumulated_other']), ('unsplit', 'unsplit'))
+        office = self.column(page, 'tangible', 'office')
+        self.assertEqual((office['cost_opening'], office['cost_change'], office['net_opening'], office['net_closing']),
+                         ('unknown', 'unknown', 'unknown', '400.00'))
+        total = self.column(page, 'tangible', 'total')
+        self.assertEqual((total['cost_closing'], total['cost_opening'], total['charge'], total['month_charge'], total['net_closing']),
+                         ('1500.00', 'unknown', '150.00', '150.00', '1200.00'))
+        self.assertEqual(self.column(page, 'intangible', 'software')['net_closing'], '500.00')
+        checks = {c['key']: c for c in page['schedule']['checks']}
+        self.assertEqual((checks['books']['state'], checks['charge']['state'], checks['charge']['blocks']), ('agrees', 'differs', False))
+        self.assertIn('Difference: ₦50.00', checks['charge']['text'])
+        self.assertIn('Office Equipment', page['schedule']['missing'][0])
+        self.assertIsNone(page['hold'])
+
+    def test_what_does_not_add_up_to_the_books_blocks_the_review(self):
+        self.read_books(books(fixed='1300.00'))
+        page = self.confirm()
+        self.assertIn('a difference of ₦100.00', page['hold'])
+        self.approve(page['pin'], status=400)
+        self.assertIsNone(report_gaps.asset_books.reviewed(self.case, PERIOD))
+
+    def test_the_finance_lead_reviews_and_the_report_gap_closes_until_the_books_change(self):
+        self.read_books(books())
+        page = self.confirm()
+        self.assertEqual(self.card()['action']['label'], 'Review the schedule')
+        self.assertIn('register', [m['key'] for m in self.card('accounts')['missing']])
+        self.approve('0' * 64, status=400)
+        reviewed = self.approve(page['pin'])
+        self.assertFalse(reviewed['reviewed']['changed'])
+        self.approve(page['pin'])
+        self.assertEqual(Evidence.objects.filter(case=self.case, kind=asset_books.REVIEW).count(), 1)
+        self.assertEqual(self.card()['state'], 'ready')
+        self.assertNotIn('register', [m['key'] for m in self.card('accounts')['missing']])
+        self.assertIn(report_gaps.BOOKS_ASSETS, report_gaps.lines_in(self.case, PERIOD))
+        # a newer read with another figure: the review stays on record, but the gap is open again
+        changed = books(fixed='1250.00')
+        changed['accounts'][next(i for i, a in enumerate(changed['accounts']) if a['id'] == '601')]['closing'] = '950.00'
+        self.read_books(changed)
+        self.assertTrue(self.page()['reviewed']['changed'])
+        self.assertEqual(self.card()['state'], 'attention')
+        self.assertNotIn('register', report_gaps.lines_in(self.case, PERIOD))
+
+    def test_the_confirmed_list_is_kept_and_only_new_or_renamed_accounts_are_asked_again(self):
+        self.read_books(books())
+        self.confirm()
+        later = books(extra=[account('607', 'Buildings', 'Fixed Asset', '10.00', '10.00')], fixed='1210.00')
+        next(a for a in later['accounts'] if a['id'] == '601')['name'] = 'Motor Vehicles pool'
+        self.read_books(later)
+        rows = {row['id']: row for row in self.page()['accounts']}
+        self.assertEqual(sorted(k for k, row in rows.items() if not row['confirmed']), ['601', '607'])
+        self.assertEqual((rows['604']['asset'], rows['606']['part']), ('furniture', 'outside'))
+        self.assertEqual((rows['607']['asset'], rows['607']['part']), ('building', 'cost'))
+
+    def test_the_card_starts_from_the_books_and_never_asks_for_a_register(self):
+        card = self.card()
+        self.assertEqual((card['state'], card['needs'], card['action']), ('not_started', None, None))
+        self.assertIn('complete read', card['text'])
+        self.assertEqual(card['register']['source'], None)
+        self.read_books(books())
+        card = self.card()
+        self.assertEqual((card['action']['label'], card['needs']), ('Prepare the schedule', None))
+        self.assertEqual(card['action']['url'], f'/finance/reports/assets?case={self.case.pk}&period={PERIOD}')
+
+    def test_only_the_finance_lead_reads_it_and_a_record_added_by_hand_is_not_a_review(self):
+        self.read_books(books())
+        self.confirm()
+        forged = add_evidence(self.lead, self.case.pk, asset_books.REVIEW, '{"figures":"x"}', f'{asset_books.REVIEW_SOURCE}:{PERIOD}')
+        self.assertIsNone(asset_books.reviewed(self.case, PERIOD))
+        self.assertFalse(public_evidence(Evidence.objects.filter(pk=forged.pk)).exists())
+        self.page(actor=self.admin, status=403)
+        with self.assertRaises((ValidationError, Exception)):
+            asset_books.approve(self.admin, self.case, PERIOD, 'x')
+
+    def test_the_excel_file_has_the_layout_the_checks_and_no_zero_for_what_is_unknown(self):
+        self.read_books(books())
+        self.confirm()
+        self.client.force_login(self.lead)
+        response = self.client.get(self.url('/export'))
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        from apps.finance.report_books import Book
+        book = Book(response.content)
+        self.assertEqual(set(book.paths), {'PPE movement', 'Intangible asset movement', 'Checks'})
+        self.assertEqual(book.value('PPE movement', 'B4'), 'Motor vehicle')
+        cells = [str(book.value('PPE movement', f'C{n}')) for n in range(5, 25)]
+        self.assertIn('Not in yet', cells)

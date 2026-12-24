@@ -78,3 +78,5 @@
 .mh-from li {display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.4}
 .mh-notin .mh-label {margin:0;padding:0}
 .fr-section>.mh-notin {border:1.5px solid var(--rule);padding:16px;box-sizing:border-box}
+
+.mh-register { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }

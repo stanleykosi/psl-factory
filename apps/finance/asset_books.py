@@ -1,0 +1,538 @@
+"""The fixed asset schedule worked out from the month's books (design engineer, 24 Dec 2026). The asset register is optional.
+
+From the stored company read (never a new call to QuickBooks), Chidi takes the balances of the fixed asset accounts and the depreciation and
+amortisation accounts and lays them out as PSL's own movement pages do: one column per type of asset and a total, cost, accumulated
+depreciation, impairment and net. Chidi suggests each account's type from its own name; what the name does not make clear is left "Not placed
+yet" for the Finance Lead, who confirms the list once. The confirmed list is kept and reused: only new or renamed accounts are asked again.
+
+Balances give the net change only, so nothing here is called additions or disposals. Depreciation is what QuickBooks recorded; nothing is
+worked out from asset lives. An unknown balance stays unknown and so does every total it is part of.
+
+Both records are ordinary append-only evidence on the organisation workspace, trusted only with the audit event this service writes:
+the confirmed account list, and the schedule exactly as the Finance Lead reviewed it.
+"""
+import json
+import re
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+
+from apps.core.models import Audit, Evidence
+from apps.core.services import add_evidence, event, lock_case
+from apps.documents.contracts import digest
+from apps.identity.factory_access import finance_lead_membership
+
+from . import month_books, report_ledger
+from .report_models import ReportLedgerReading
+from .rules import number, total
+
+PLACEMENTS = 'asset_account_types'
+PLACEMENTS_SOURCE = 'psl:finance-asset-accounts/v1'
+REVIEW = 'asset_movement_review'
+REVIEW_SOURCE = 'psl:finance-asset-movement/v1'
+CONFIRMED = 'finance.asset_accounts_confirmed'
+REVIEWED = 'finance.asset_schedule_reviewed'
+PROTOCOL = 'finance-asset-movement/v1'
+
+TANGIBLE = (('leasehold', 'Leasehold improvement'), ('motor', 'Motor vehicle'), ('office', 'Office equipment'),
+            ('furniture', 'Furniture and fittings'), ('right_of_use', 'Right of use asset'), ('building', 'Building'), ('land', 'Land'))
+INTANGIBLE = (('software', 'Software'), ('brand', 'Brand'), ('goodwill', 'Goodwill'))
+GROUPS = (('tangible', 'Property, plant and equipment', TANGIBLE, 'Depreciation', 'depreciation'),
+          ('intangible', 'Intangible assets', INTANGIBLE, 'Amortisation', 'amortisation'))
+TYPES = dict(TANGIBLE + INTANGIBLE)
+GROUP_OF = {key: group for group, _, types, _, _ in GROUPS for key, _ in types}
+# A depreciation expense account may cover a whole group, or both, without saying which type.
+WHOLE = {'tangible': 'All tangible assets, not split by type', 'intangible': 'All intangible assets, not split by type',
+         'both': 'Tangible and intangible together, not split'}
+PARTS = {'cost': 'Cost', 'accumulated': 'Accumulated depreciation or amortisation', 'impairment': 'Impairment',
+         'charge': 'Depreciation or amortisation for the year', 'outside': 'Not part of this schedule'}
+BALANCE_PARTS = ('cost', 'accumulated', 'impairment')
+EXPENSE_TYPES = {'Expense', 'Other Expense', 'Cost of Goods Sold'}
+ASSET_TYPES = {'Fixed Asset', 'Other Asset'}
+
+WORDS = {
+    'leasehold': r'leasehold', 'motor': r'motor|vehicle', 'office': r'office equipment', 'furniture': r'furniture|fitting',
+    'right_of_use': r'right[ -]of[ -]use|\brou\b', 'building': r'building', 'land': r'\bland\b', 'software': r'software', 'brand': r'\bbrand',
+    'goodwill': r'goodwill',
+}
+ACCUMULATED = re.compile(r'accumulated|accum\b|acc\.? ?dep|depreciation|amorti[sz]')
+CHARGE = re.compile(r'depreciat|amorti[sz]')
+
+NOT_IN = 'Not in yet'
+SPLIT_NOTE = 'QuickBooks gives the balances, so this is the net change. The split into additions, disposals and reclassifications is not in yet.'
+BASIS = 'Depreciation is what QuickBooks has recorded. Nothing is recalculated from asset lives.'
+
+
+# --- who, and which read --------------------------------------------------------------------------------------------------------------------
+
+def lead(actor, case):
+    if not finance_lead_membership(actor, case):
+        raise PermissionDenied('The Finance Lead prepares and reviews the fixed asset schedule.')
+
+
+def usable_read(actor, case, period):
+    """(connection settings, the month's stored company read) when it is complete; else (settings or None, None)."""
+    found = report_ledger.inspect_current(actor, case, period, 'accounts')
+    if not found:
+        return None, None
+    cfg, tag, read = found
+    if not read or not report_ledger.usable(read, tag) or not read.payload.get('complete') or read.payload.get('lane') != 'company':
+        return cfg, None
+    return cfg, read
+
+
+# --- the account list -----------------------------------------------------------------------------------------------------------------------
+
+def listed(account):
+    """The accounts this schedule asks about: every asset account that could hold one, and depreciation and amortisation expense."""
+    if account['type'] in ASSET_TYPES:
+        return True
+    return account['type'] in EXPENSE_TYPES and bool(CHARGE.search(account['name'].lower()))
+
+
+def suggest(account):
+    """(type of asset, what the account holds) from the account's own name and QuickBooks type; None for whatever they do not make clear."""
+    name = account['name'].lower()
+    matched = [key for key, pattern in WORDS.items() if re.search(pattern, name)]
+    asset = matched[0] if len(matched) == 1 else None
+    if account['type'] in EXPENSE_TYPES:
+        if 'impair' in name:
+            return None, None
+        if asset is None and not matched:
+            both = 'depreciat' in name and re.search(r'amorti[sz]', name)
+            asset = 'both' if both else 'tangible' if 'depreciat' in name else 'intangible'
+        return asset, 'charge'
+    part = 'impairment' if 'impair' in name else 'accumulated' if ACCUMULATED.search(name) else 'cost' if asset else None
+    return asset, part
+
+
+def _trusted(case, kind, source, action):
+    """This service's latest record of one kind: the evidence and the audit event written beside it, never evidence alone."""
+    for row in Evidence.objects.filter(case=case, kind=kind, source=source).order_by('-version'):
+        if Audit.objects.filter(case=case, action=action, data__evidence_id=row.pk, data__sha256=row.sha256).exists():
+            return row, json.loads(row.body)
+    return None, None
+
+
+def confirmed(case, cfg):
+    """The account list the Finance Lead confirmed for this company, by account id."""
+    _, body = _trusted(case, PLACEMENTS, f'{PLACEMENTS_SOURCE}:{report_ledger.company_key(cfg)}', CONFIRMED)
+    return body['accounts'] if body else {}
+
+
+def accounts(read, saved):
+    """Every account the schedule asks about, with its confirmed placement, or Chidi's suggestion while it has none.
+
+    A saved placement holds only while the account keeps its name and type."""
+    rows = []
+    for account in read.payload['accounts']:
+        if not listed(account):
+            continue
+        kept = saved.get(account['id'])
+        fresh = not kept or (kept['name'], kept['type']) != (account['name'], account['type'])
+        asset, part = suggest(account) if fresh else (kept['asset'], kept['part'])
+        rows.append({'id': account['id'], 'name': account['name'], 'number': account['number'], 'type': account['type'],
+                     'asset': asset, 'part': part, 'confirmed': not fresh, 'placed': part == 'outside' or bool(asset and part),
+                     'balance': _closing(read.payload, account, part)})
+    return rows
+
+
+def _choice(account_type, asset, part):
+    if part == 'outside':
+        return None, 'outside'
+    if account_type in EXPENSE_TYPES:
+        if part != 'charge' or asset not in {*TYPES, *WHOLE}:
+            raise ValidationError('Choose the type of asset this depreciation or amortisation is for.')
+    elif part not in BALANCE_PARTS or asset not in {*TYPES, 'tangible', 'intangible'}:
+        raise ValidationError('Choose the type of asset and what the account holds.')
+    elif part == 'cost' and asset not in TYPES:
+        raise ValidationError('A cost account needs its own type of asset.')
+    return asset, part
+
+
+@transaction.atomic
+def confirm(actor, case, period, choices, shown):
+    """The Finance Lead's one press on the account list. `shown` is the list they saw, so a newer read is not confirmed unseen."""
+    case = lock_case(actor, case.pk, 'evidence.add')
+    lead(actor, case)
+    cfg, read = usable_read(actor, case, period)
+    if read is None:
+        raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
+    saved = confirmed(case, cfg)
+    rows = accounts(read, saved)
+    if shown != pin_of_accounts(rows):
+        raise ValidationError('The account list changed. Check it again before confirming.')
+    chosen = {c['id']: c for c in choices}
+    if set(chosen) - {r['id'] for r in rows}:
+        raise ValidationError('Refresh the account list.')
+    kept, waiting = dict(saved), []
+    for row in rows:
+        pick = chosen.get(row['id'])
+        asset, part = (pick.get('asset'), pick.get('part')) if pick else (row['asset'], row['part'])
+        if not part or (part != 'outside' and not asset):
+            waiting.append(row['name'])
+            continue
+        asset, part = _choice(row['type'], asset, part)
+        kept[row['id']] = {'name': row['name'], 'type': row['type'], 'asset': asset, 'part': part}
+    if waiting:
+        raise ValidationError(f'Choose a place for {", ".join(waiting[:5])}{" and others" if len(waiting) > 5 else ""} first.')
+    if kept == saved:
+        return
+    body = json.dumps({'protocol': PROTOCOL, 'accounts': kept}, sort_keys=True)
+    row = add_evidence(actor, case.pk, PLACEMENTS, body, f'{PLACEMENTS_SOURCE}:{report_ledger.company_key(cfg)}')
+    event(actor, case, CONFIRMED, evidence_id=row.pk, sha256=row.sha256, period=period)
+
+
+def pin_of_accounts(rows):
+    return digest([[r['id'], r['name'], r['type'], r['asset'], r['part'], r['confirmed']] for r in rows])
+
+
+# --- the schedule ---------------------------------------------------------------------------------------------------------------------------
+
+def _amount(raw, sign=1):
+    return None if raw is None else Decimal(raw) * sign
+
+
+def _closing(data, account, part):
+    """The account's balance at the month end as the schedule shows it: cost positive, what is written off positive."""
+    value = account['closing']
+    if value is None and account['type'] in EXPENSE_TYPES and account['id'] in month_books.no_postings(data):
+        value = '0'
+    amount = _amount(value, -1 if part in ('accumulated', 'impairment') else 1)
+    return None if amount is None else number(amount)
+
+
+def _opening(account, part):
+    amount = _amount(account['opening'], -1 if part in ('accumulated', 'impairment') else 1)
+    return None if amount is None else number(amount)
+
+
+def _month(data, account):
+    """The month's own figure of an expense account, from the month-by-month profit and loss."""
+    index = int(data['period'][5:7]) - 1
+    monthly = account.get('monthly') or []
+    if len(monthly) > index:
+        return monthly[index] if monthly[index] is not None else '0'  # a blank month in a reconciled account row is no activity
+    return '0' if account['id'] in month_books.no_postings(data) else None
+
+
+def _sum(values):
+    """The total of known amounts; None when any part is unknown. Nothing to add is None too: there is no account for it."""
+    if not values or any(v is None for v in values):
+        return None
+    return number(total(values))
+
+
+def _minus(a, *rest):
+    if a is None or any(v is None for v in rest):
+        return None
+    return number(total([a, *(str(-Decimal(v)) for v in rest)]))
+
+
+def _cell(value, state=None):
+    """An amount, or why there is none: 'unknown' (not in yet), 'none' (no account), 'unsplit' (not split by type)."""
+    if state is None:
+        state = 'amount' if value is not None else 'unknown'
+    return {'state': state, 'amount': value if state == 'amount' else None}
+
+
+def _part(placed, data, keys, part, of):
+    """One balance figure over the accounts of one kind: a cell that says why when there is no amount."""
+    rows = [a for a, p in placed if p['part'] == part and p['asset'] in keys]
+    if not rows:
+        return _cell(None, 'none')
+    return _cell(_sum([of(a) for a in rows]))
+
+
+def _group(placed, data, group, title, types, word, lower):
+    """One of PSL's two movement tables: its columns by type that has an account, then the total."""
+    keys = [key for key, _ in types]
+    balances = [p for _, p in placed if p['part'] in BALANCE_PARTS and (p['asset'] == group or p['asset'] in keys)]
+    charges = [p for _, p in placed if p['part'] == 'charge' and (p['asset'] in (group, 'both') or p['asset'] in keys)]
+    if not balances and not charges:
+        return None
+    present = [key for key in keys if any(p['asset'] == key for p in balances + charges)]
+    unsplit_charge = any(p['asset'] in (group, 'both') for p in charges)
+    both = any(p['asset'] == 'both' for p in charges)
+    unsplit_parts = {p['part'] for p in balances if p['asset'] == group}
+    has_impairment = any(p['part'] == 'impairment' for p in balances)
+
+    def column(key, label, members):
+        is_total = key == 'total'
+        opening = {part: _part(placed, data, members, part, lambda a, part=part: _opening(a, part)) for part in BALANCE_PARTS}
+        closing = {part: _part(placed, data, members, part, lambda a, part=part: _closing(data, a, part)) for part in BALANCE_PARTS}
+        if not is_total:
+            for part in unsplit_parts:  # an account for the whole group is in the total only
+                opening[part] = closing[part] = _cell(None, 'unsplit')
+        change = {part: _difference(closing[part], opening[part]) for part in BALANCE_PARTS}
+        charged = [a for a, p in placed if p['part'] == 'charge' and p['asset'] in members]
+        if both or (unsplit_charge and not is_total):
+            charge = month = _cell(None, 'unsplit')
+        else:
+            charge = _cell(_sum([_closing(data, a, 'charge') for a in charged])) if charged else _cell(None, 'none')
+            month = _cell(_sum([_month(data, a) for a in charged])) if charged else _cell(None, 'none')
+        net = {}
+        for name, at in (('opening', opening), ('closing', closing)):
+            if 'unsplit' in {at[p]['state'] for p in BALANCE_PARTS}:
+                net[name] = _cell(None, 'unsplit')
+            elif all(at[p]['state'] == 'none' for p in BALANCE_PARTS):
+                net[name] = _cell(None, 'none')
+            elif any(at[p]['state'] == 'unknown' for p in BALANCE_PARTS):
+                net[name] = _cell(None)
+            else:  # an account that does not exist takes nothing away
+                net[name] = _cell(_minus(at['cost']['amount'] or '0', at['accumulated']['amount'] or '0', at['impairment']['amount'] or '0'))
+        other = change['accumulated']
+        if charge['state'] == 'unsplit':
+            other = _cell(None, 'unsplit')
+        elif charge['state'] != 'none' or other['state'] != 'none':
+            if other['state'] == 'unsplit':
+                pass
+            elif 'unknown' in (other['state'], charge['state']):
+                other = _cell(None)
+            else:
+                other = _cell(_minus(other['amount'] or '0', charge['amount'] or '0'))
+        cells = {
+            'cost_opening': opening['cost'], 'cost_change': change['cost'], 'cost_closing': closing['cost'],
+            'accumulated_opening': opening['accumulated'], 'charge': charge, 'accumulated_other': other,
+            'accumulated_closing': closing['accumulated'],
+            'net_opening': net['opening'], 'net_closing': net['closing'], 'month_charge': month,
+        }
+        if has_impairment:
+            cells.update(impairment_opening=opening['impairment'], impairment_change=change['impairment'],
+                         impairment_closing=closing['impairment'])
+        return {'key': key, 'label': label, 'cells': cells}
+
+    columns = [column(key, TYPES[key], {key}) for key in present]
+    columns.append(column('total', 'Total', {group, *present}))
+
+    rows = [('Cost', None), ('cost_opening', 'Opening balance'), ('cost_change', 'Change in the year (added less taken out)'),
+            ('cost_closing', 'Closing balance'), (f'Accumulated {lower}', None), ('accumulated_opening', 'Opening balance'),
+            ('charge', f'{word} for the year'), ('accumulated_other', 'Other change'), ('accumulated_closing', 'Closing balance')]
+    if has_impairment:
+        rows += [('Impairment', None), ('impairment_opening', 'Opening balance'), ('impairment_change', 'Change in the year'),
+                 ('impairment_closing', 'Closing balance')]
+    rows += [('Net', None), ('net_opening', 'Opening'), ('net_closing', 'Closing'),
+             (f'{word} in {month_books.month_label(data["period"]).split(" ")[0]}', None), ('month_charge', 'This month'),
+             ('charge', 'Year so far')]
+    lines = [{'heading': key, 'key': None, 'label': None} if label is None else {'heading': None, 'key': key, 'label': label}
+             for key, label in rows]
+    return {'key': group, 'title': title, 'columns': columns, 'lines': lines}
+
+
+def _difference(closing, opening):
+    if 'unsplit' in (closing['state'], opening['state']):
+        return _cell(None, 'unsplit')
+    if closing['state'] == opening['state'] == 'none':
+        return _cell(None, 'none')
+    return _cell(_minus(closing['amount'], opening['amount']))
+
+
+def money(amount):
+    value = Decimal(amount)
+    return ('−₦' if value < 0 else '₦') + f'{abs(value):,.2f}'
+
+
+def checks(data, placed, unplaced):
+    """The checks shown to the person. `blocks` is only for what does not add up to the books; a difference to explain never blocks."""
+    month = month_books.month_label(data['period'])
+    result = []
+    fixed = [a for a in data['accounts'] if a['type'] == 'Fixed Asset']
+    books = data.get('controls') or {}
+    statement = (books.get('values') or {}).get('fixed_assets')
+    assets_agree = (books.get('checks') or {}).get('assets')
+    held = _sum([a['closing'] for a in fixed]) if fixed else None
+    outside = [a for a, p in placed if a['type'] == 'Fixed Asset' and p['part'] == 'outside']
+    left_out = _sum([a['closing'] for a in outside]) if outside else '0'
+    title = 'Fixed assets agree with the balance sheet'
+    if any(a['type'] == 'Fixed Asset' for a in unplaced):
+        state, text = 'differs', 'Some fixed asset accounts are not placed yet.'
+    elif not fixed and not placed:
+        state, text = 'differs', 'QuickBooks has no fixed asset accounts in this read.'
+    elif assets_agree is not True:
+        state, text = 'differs', 'The balance sheet of this read does not agree with its own accounts. Read the books again.'
+    elif fixed and held is None:
+        state, text = 'differs', f'QuickBooks gave no balance at the end of {month} for a fixed asset account.'
+    elif statement is not None and held is not None and Decimal(statement) != Decimal(held):
+        state = 'differs'
+        text = (f'The accounts add up to {money(held)}. The balance sheet shows {money(statement)}, a difference of '
+                f'{money(_minus(statement, held))}.')
+    else:
+        state = 'agrees'
+        if statement is None:
+            text = ('The balance sheet of this read agrees with its accounts. It has no separate fixed asset total; '
+                    f'the fixed asset accounts add up to {money(held or "0")}.')
+        else:
+            text = f'Both show {money(statement)}.'
+        if outside:
+            text += f' Left out of the schedule: {", ".join(a["name"] for a in outside)}' + (
+                f' ({money(left_out)}).' if left_out is not None else '.')
+    result.append({'key': 'books', 'title': title, 'state': state, 'blocks': state != 'agrees', 'text': text})
+
+    charged = [a for a, p in placed if p['part'] == 'charge']
+    written = [(a, p) for a, p in placed if p['part'] == 'accumulated']
+    charge = _sum([_closing(data, a, 'charge') for a in charged]) if charged else None
+    before = _sum([_opening(a, 'accumulated') for a, _ in written]) if written else None
+    after = _sum([_closing(data, a, 'accumulated') for a, _ in written]) if written else None
+    change = _minus(after, before)
+    title = 'Depreciation and amortisation agree with the change in the accumulated balances'
+    if not charged and not written:
+        state, text = 'not_checked', 'There is no depreciation or amortisation account and no accumulated balance to compare.'
+    elif (charged and charge is None) or (written and change is None):
+        state, text = 'not_checked', 'Not checked: a balance is not in yet.'
+    else:
+        charge, change = charge or '0', change or '0'
+        if Decimal(charge) == Decimal(change):
+            state, text = 'agrees', f'Both show {money(charge)} for the year.'
+        else:
+            state = 'differs'
+            text = (f'The income statement shows {money(charge)}. The accumulated balances changed by {money(change)}. Difference: '
+                    f'{money(_minus(change, charge))}. Nothing is adjusted; a disposal or a journal can explain it.')
+    result.append({'key': 'charge', 'title': title, 'state': state, 'blocks': False, 'text': text})
+    return result
+
+
+def schedule(read, rows):
+    """The movement schedule from one read and the account list: PSL's two tables, the checks and what is not in yet."""
+    data = read.payload
+    by_id = {a['id']: a for a in data['accounts']}
+    placed = [(by_id[r['id']], {'asset': r['asset'], 'part': r['part']}) for r in rows if r['placed']]
+    unplaced = [by_id[r['id']] for r in rows if not r['placed']]
+    tables = [t for t in (_group(placed, data, *group) for group in GROUPS) if t]
+    missing = []
+    opening = sorted(a['name'] for a, p in placed if p['part'] in BALANCE_PARTS and a['opening'] is None)
+    if opening:
+        missing.append(f'Opening balance for {", ".join(opening)}: {NOT_IN.lower()}. QuickBooks listed none at the start of the year.')
+    return {'tables': tables, 'checks': checks(data, placed, unplaced), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
+
+
+def figures_digest(result):
+    return digest([result['tables'], [[c['key'], c['state'], c['text']] for c in result['checks']]])
+
+
+# --- review ---------------------------------------------------------------------------------------------------------------------------------
+
+def review_record(case, period):
+    return _trusted(case, REVIEW, f'{REVIEW_SOURCE}:{period}', REVIEWED)
+
+
+def _changed(case, period, record):
+    """Whether the newest complete company read now gives other figures than the ones reviewed. No reader is needed: for reports and the hub."""
+    read = ReportLedgerReading.objects.filter(case=case, period=period, lane='company').order_by('-pk').first()
+    if not read or 'error' in read.payload or not read.payload.get('complete'):
+        return False
+    rows = accounts(read, _latest_placements(case))
+    return any(not r['confirmed'] for r in rows) or figures_digest(schedule(read, rows)) != record['figures']
+
+
+def _latest_placements(case):
+    for row in Evidence.objects.filter(case=case, kind=PLACEMENTS).order_by('-pk'):
+        if Audit.objects.filter(case=case, action=CONFIRMED, data__evidence_id=row.pk, data__sha256=row.sha256).exists():
+            return json.loads(row.body)['accounts']
+    return {}
+
+
+def reviewed(case, period):
+    """(the reviewed record, whether the books have changed since, when it was reviewed) for the month, or None."""
+    row, record = review_record(case, period)
+    return (record, _changed(case, period, record), row.created_at) if record else None
+
+
+def hold(rows, result):
+    """Why the schedule cannot be approved yet, or None."""
+    waiting = sum(not r['confirmed'] for r in rows)
+    if waiting:
+        return 'Confirm the account list first.'
+    if not result['tables']:
+        return 'There is no fixed asset account to review.'
+    blocked = next((c for c in result['checks'] if c['blocks']), None)
+    return blocked['text'] if blocked else None
+
+
+@transaction.atomic
+def approve(actor, case, period, pin):
+    """The Finance Lead's review, of exactly the figures they saw; they may review what they prepared, and no reason is needed."""
+    case = lock_case(actor, case.pk, 'evidence.add')
+    lead(actor, case)
+    cfg, read = usable_read(actor, case, period)
+    if read is None:
+        raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
+    rows = accounts(read, confirmed(case, cfg))
+    result = schedule(read, rows)
+    waiting = hold(rows, result)
+    if waiting:
+        raise ValidationError(waiting)
+    figures = figures_digest(result)
+    if pin != figures:
+        raise ValidationError('The figures changed. Check them again before approving.')
+    _, last = review_record(case, period)
+    if last and last['figures'] == figures:
+        return
+    body = json.dumps({'protocol': PROTOCOL, 'period': period, 'read_id': read.pk, 'checked_at': read.created_at.isoformat(),
+                       'through': read.payload['through'], 'figures': figures, 'reviewed_by': actor.get_full_name() or actor.username,
+                       'accounts': rows, 'schedule': result}, sort_keys=True)
+    if len(body) > 100000:
+        raise ValidationError('This schedule is too large to keep as one record.')
+    row = add_evidence(actor, case.pk, REVIEW, body, f'{REVIEW_SOURCE}:{period}')
+    event(actor, case, REVIEWED, evidence_id=row.pk, sha256=row.sha256, period=period)
+
+
+def read(actor, case, period):
+    """The page: the account list, the schedule with its checks, and what was reviewed. A reviewed schedule stays readable as it was."""
+    lead(actor, case)
+    cfg, current = usable_read(actor, case, period)
+    row, record = review_record(case, period)
+    result = {'period': period, 'month': month_books.month_label(period), 'company': case.title, 'accounts': [], 'accounts_pin': None,
+              'schedule': None, 'pin': None, 'hold': None, 'through': None, 'checked_at': None, 'reviewed': None,
+              'choices': {'types': [{'value': k, 'label': v} for k, v in TYPES.items()],
+                          'whole': [{'value': k, 'label': v} for k, v in WHOLE.items()],
+                          'parts': [{'value': k, 'label': v} for k, v in PARTS.items()]}}
+    if current is not None:
+        rows = accounts(current, confirmed(case, cfg))
+        figures = schedule(current, rows)
+        result.update(accounts=rows, accounts_pin=pin_of_accounts(rows), schedule=figures, pin=figures_digest(figures),
+                      hold=hold(rows, figures), through=current.payload['through'], checked_at=current.created_at)
+    if record:
+        changed = bool(result['pin'] and result['pin'] != record['figures'])
+        result['reviewed'] = {'by': record['reviewed_by'], 'at': row.created_at, 'through': record['through'], 'changed': changed}
+        if current is None:
+            result.update(accounts=record['accounts'], schedule=record['schedule'], pin=record['figures'],
+                          through=record['through'], checked_at=record['checked_at'])
+    if current is None and not record:
+        result['hold'] = f'Chidi needs a complete read of {result["month"]} from QuickBooks first.'
+    return result
+
+
+# --- Excel ----------------------------------------------------------------------------------------------------------------------------------
+
+SHEETS = {'tangible': 'PPE movement', 'intangible': 'Intangible asset movement'}
+CELL_WORDS = {'unknown': NOT_IN, 'none': 'No account', 'unsplit': 'Not split by type'}
+CHECK_WORDS = {'agrees': 'Agrees', 'differs': 'Differs', 'not_checked': 'Not checked'}
+
+
+def workbook(actor, case, period):
+    """The schedule as Excel in PSL's layout, values only, with its checks."""
+    from .report_layout import Layout
+    page = read(actor, case, period)
+    if not page['schedule']:
+        raise ValidationError(page['hold'] or 'There is no schedule to download.')
+    record = page['reviewed']
+    status = (f'Reviewed by {record["by"]}' + (', before the books last changed' if record['changed'] else '')) if record else 'Not reviewed yet'
+    book = Layout()
+    for table in page['schedule']['tables']:
+        sheet = SHEETS[table['key']]
+        book.row(sheet, 1, [f'{page["company"]}: {table["title"]}, {page["month"]}'], True)
+        book.row(sheet, 2, [f'From QuickBooks, through {page["through"]}. {status}.'])
+        book.row(sheet, 4, ['', *(c['label'] for c in table['columns'])], True)
+        for n, line in enumerate(table['lines'], 5):
+            if line['key'] is None:
+                book.row(sheet, n, [line['heading']], True)
+                continue
+            cells = [c['cells'][line['key']] for c in table['columns']]
+            book.row(sheet, n, [line['label'], *(Decimal(v['amount']) if v['state'] == 'amount' else CELL_WORDS[v['state']] for v in cells)])
+    book.row('Checks', 1, ['Check', 'Result', 'Detail'], True)
+    notes = [(c['title'], CHECK_WORDS[c['state']], c['text']) for c in page['schedule']['checks']]
+    notes += [('Not in yet', '', text) for text in page['schedule']['missing']] + [('Note', '', text) for text in page['schedule']['notes']]
+    for n, row in enumerate(notes, 2):
+        book.row('Checks', n, list(row))
+    return book.render()

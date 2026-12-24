@@ -311,7 +311,7 @@ def controls(reports, chart, closing, previous):
     if 'balance' in reports:
         bs = control_totals(reports['balance'], {
             'TotalAssets':'assets','TotalLiabilitiesAndEquity':'other_side',
-            'BankAccounts':'banks','NetIncome':'result'})
+            'BankAccounts':'banks','NetIncome':'result','FixedAssets':'fixed_assets'})
         check('balanced', bs['assets'], bs['other_side'])
         check('assets', bs['assets'], balance(ASSETS))
         check('banks', bs['banks'], balance({'Bank'}))
