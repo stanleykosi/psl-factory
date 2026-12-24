@@ -4,6 +4,11 @@
 
 The balance sheet schedule, Connected books, the report figure notes, the Excel review and the chat review sheets now read openings through one rule. Connected books lists accounts with no report line first, with a count. API 1.163.0 adds `opening_basis` and `opening_words` to a ledger row. No migration or authority change.
 
+## 24 December 2026 - Finance verification round 4
+
+Addressed the three follow-ups to `b39433790` on `fix/codex-final-3-clean`. Added effective pool checks and review invalidation, reserved the unassigned token in pool definitions and account maps, and moved forecast command feedback above the draft reset. No migration or API contract change.
+
+
 ## 24 December 2026 - Eight Finance verification fixes
 
 Connected verified schedule recovery to the existing correction endpoint and checked fresh station readiness in MonthHub. Corrected allocation scope, pool lengths, manual assignments, fallback coverage, qualified comparisons and forecast draft resets. API 1.162.0 increases the unit selection length to 101. The TypeScript field remains a string. No migration or authority change.

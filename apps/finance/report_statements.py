@@ -3,7 +3,7 @@ from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 
 from .generation import sum_known, label
-from .report_inputs import NOTES, PRODUCTS, SALES, PAY, POSITION, CASH, UNITS
+from .report_inputs import NOTES, PRODUCTS, SALES, DIRECT, PAY, POSITION, CASH, UNITS
 from .report_layout import col
 from .report_calculations import CASH_SUMS, POSITION_SUMS, money
 from . import report_gaps as gaps, revenue
@@ -19,7 +19,6 @@ LINES = {
     22:('expenses','Other operating expenses'),23:('overhead','Overheads'),25:('finance_cost','Finance charge'),
     27:('profit','Profit before tax'),28:('tax','Tax'),29:('after_tax','Profit after tax'),
 }
-DIRECT = [NOTES[k] for k in range(18,22)]
 UNIT_ROWS = {4:'Revenue',5:'Cost of sales',6:'Net revenue',7:'Staff cost',8:'After staff costs',
              9:'Other staff cost',10:'Shared services',11:'Operating expenses',12:'Unit profit before tax'}
 
@@ -414,6 +413,7 @@ def units(run,tx):
         if unit=='Company':
             company_level.add(month)
             continue
+        unit = gaps.checked_unit(unit, r.get('account'), r['code'], run.pools[month])
         if unit==gaps.UNASSIGNED:
             run.need('assignment', f"Assign {r['reference']} to a unit, a pool or the company for {month}.")
             unsplit[month].append((r['code'],amount,False))

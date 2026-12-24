@@ -1,5 +1,13 @@
 # Actual test execution ledger
 
+## 24 December 2026 - Finance verification round 4
+
+128 distinct Django tests passed on `fix/codex-final-3-clean`. PostgreSQL 16.15 applied 537 migrations. The process started before the edits mixed old and new imports and failed once. Fresh runs passed 15 focused tests and all 122 tests across `test_finance_report_gaps`, `test_finance_report_ledger`, `test_finance_generation`, `test_finance_month_hub` and `test_finance_analysis` (303.286 seconds, including the focused tests). These used synthetic fixtures and the CI password hasher. Six more API contract tests passed. The OpenAPI export matched 1.162.0 byte for byte.
+
+The offline frontend run passed 186 of 189 tests across finance-line-stations, forecast-commands, forecast-live, work-commands, frontend-boundaries, cash-forecast and line-stations at the repository timeouts. Three cash-forecast fake-timer cases exceeded 90 seconds on both this branch and untouched `b39433790`. All three passed on the branch in a temporary copy changing only their limit to 300 seconds. Both new alert assertions failed against the original component and passed after the fix. All 48 finance-line-stations tests passed at their normal limits.
+
+Registry access was denied and the elevated install request failed. The offline copy used cached Vitest 5.1.2, React 19.3.1, jsdom 27.3.0, Ajv 8.6.3 and Next.js import substitutes. TypeScript reported no diagnostics for the two changed frontend files. The locked install, full typecheck, lint and full CI were not verified. Django checks, Python parsing, backlog JSON parsing and `git diff --check` passed. The temporary cluster and test copies were removed.
+
 ## 24 December 2026 - Eight Finance verification fixes
 
 184 distinct Django tests passed on `fix/codex-final-8-zero-issues`. The isolated PostgreSQL 16.15 cluster applied 537 migrations. The first process loaded the importer before the code change and stopped during startup. A fresh process passed all 12 focused regressions. The three broader runs used separate test databases, synthetic fixtures and the CI test password hasher. No live provider was called.
