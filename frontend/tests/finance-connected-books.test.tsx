@@ -32,7 +32,7 @@ it('re-reads the sources when the background check completes and saves only the 
   });
   render(<Generate {...props} kind="forecast" monitor />);
   fireEvent.click(await screen.findByText(/Available opening cash · Review accounts/i));
-  expect(screen.getByText('₦150.00')).toBeTruthy();
+  expect(screen.getByText('Closing ₦150.00')).toBeTruthy();
   const confirm=screen.getByRole('button',{name:'Confirm available opening cash'}) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   fireEvent.click(screen.getByLabelText('Use this balance'));
@@ -170,6 +170,8 @@ it('lists accounts with no report line first with a count, and labels an opening
   render(<Generate {...props} kind="accounts"/>);
   fireEvent.click(await screen.findByText(/Review accounts · 1 with no report line/));
   expect(screen.getByText(/1 account has no report line. It is listed first/)).toBeTruthy();
+  expect(screen.getByText('1 account still needs a report line.')).toBeTruthy();
+  expect(screen.getByLabelText('I have checked these accounts and any differences for February 2026.')).toBeTruthy();
   const names=screen.getAllByText(/^(Unplaced|Placed) account$/).map(e=>e.textContent);
   expect(names).toEqual(['Unplaced account','Placed account']);
   expect(screen.getByText('Opening ₦0.00 · Not in QuickBooks at the start of the year')).toBeTruthy();
