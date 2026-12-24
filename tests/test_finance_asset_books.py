@@ -107,7 +107,7 @@ class AssetBooksTests(GapCase):
         page = self.confirm()
         self.assertIn('a difference of ₦100.00', page['hold'])
         self.approve(page['pin'], status=422)
-        self.assertIsNone(report_gaps.asset_books.reviewed(self.case, PERIOD))
+        self.assertIsNone(asset_books.reviewed(self.case, PERIOD))
 
     def test_the_finance_lead_reviews_and_the_report_gap_closes_until_the_books_change(self):
         self.read_books(books())
