@@ -4,6 +4,7 @@ Real services and PostgreSQL; the month's books are stored as the report prepara
 line has its own tests, so here its one predicate (`month_hub.ledger_checked` / the card's `ledger` input) is stood in for.
 """
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.test import override_settings
@@ -119,6 +120,41 @@ class GapCase(LedgerReportCase):
 
 
 class AccountsFromBooks(GapCase):
+    def check_replaced_total(self, source, absent, detail):
+        from apps.finance.generation import Run
+        data = made_up_books()
+        data['accounts'] = [a for a in data['accounts'] if a['number'] not in absent]
+        data['counts'].update(trial=len(data['accounts']), profit=len(data['accounts']) - 1)
+        data['accounts'][0]['closing'] = str(-sum(Decimal(a['closing']) for a in data['accounts'][1:]))
+        self.read_books(data)
+        self.draft('accounts')
+        posted = ReportInput.objects.get(source='posted')
+        self.assertEqual({r['code'] == 'staff_total' for r in posted.records}, {source == 'pay'})
+        self.supply(source, fixtures.with_zero_inventory(source, detail))
+        data['counts']['JournalEntry'] += 1
+        self.read_books(data)
+        run = Run(self.case, PERIOD, 'accounts', self.lead)
+        self.assertNotIn('posted', run.batches)
+        self.assertNotIn('posted', run.withheld_ledger)
+        latest = self.draft('accounts')
+        self.assertNotIn('posted', ReportEdition.objects.get(pk=latest['id']).result['input_ids'])
+        self.assertTrue(ReportInput.objects.filter(pk=posted.pk).exists())
+
+    def test_sales_only_fallback_retires_without_payroll(self):
+        self.check_replaced_total('sales', {'503'}, '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,')
+
+    def test_payroll_only_fallback_retires_without_sales(self):
+        self.check_replaced_total('pay', {'401', '402'}, '2026-01-04,P,salary,SaaS,200')
+
+    def test_mixed_batch_retains_only_the_uncovered_payroll(self):
+        from apps.finance.generation import Run
+        self.read_books()
+        self.draft('accounts')
+        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,'))
+        run = Run(self.case, PERIOD, 'accounts', self.lead)
+        self.assertEqual([r['code'] for r in run.rows['posted']], ['staff_total'])
+        self.assertGreater(len(ReportInput.objects.get(source='posted').records), 1)
+
     def test_the_card_says_it_can_go_ahead_and_lists_what_is_missing_even_while_a_preparation_waits(self):
         self.read_books()
         ReportPreparation.objects.create(actor=self.lead, case=self.case, period=PERIOD, kind='accounts', state='waiting', revision=1,
@@ -389,6 +425,11 @@ class AccountsFromBooks(GapCase):
 
 
 class UnitsFromBooks(GapCase):
+    def detailed_books(self):
+        self.read_books()
+        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,'))
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+
     def test_income_and_direct_costs_by_unit_with_shared_costs_apart(self):
         self.read_books()
         card = self.card('units')
@@ -435,9 +476,7 @@ class UnitsFromBooks(GapCase):
     def test_unassigned_cost_alone_holds_approval_even_when_the_totals_agree(self):
         self.rules['D06.account_bu_maps'] = [r for r in maps_rule() if r['account'] != '501']
         self.rules['D07.allocation_pool_rules'] = shared_split()
-        self.read_books()
-        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,'))
-        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+        self.detailed_books()
         row = self.draft('units')
         self.assertEqual([i['key'] for i in row['not_in']], ['assignment'])
         self.assertEqual(self.amount(row, 'X14'), 1120)
@@ -448,9 +487,7 @@ class UnitsFromBooks(GapCase):
         self.rules['D07.allocation_pool_rules'] = shared_split()
         rent = next(m for m in self.rules['D06.account_bu_maps'] if m['account']=='502')
         rent.update(treatment='company', pool=None)
-        self.read_books()
-        self.supply('sales', fixtures.with_zero_inventory('sales', '2026-01-03,S1,Example,baas,verification,BaaS,1,1500,'))
-        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-01-04,P,salary,SaaS,200'))
+        self.detailed_books()
         row = self.draft('units')
         self.assertEqual([self.amount(row, k) for k in ('E11','J11','O11','T11','X11','X14')], [0,0,30,0,80,1120])
         self.assertNotIn('unsplit_cost', self.figures(row))
@@ -472,6 +509,40 @@ class UnitsFromBooks(GapCase):
         self.assertEqual(self.amount(revised, 'unsplit_cost'), 50)
         self.assertIn('assignment', [i['key'] for i in revised['not_in']])
 
+    def test_shared_does_not_borrow_shared_costs_weights(self):
+        self.rules['D07.allocation_pool_rules'] = shared_split()
+        next(r for r in self.rules['D06.account_bu_maps'] if r['account'] == '502')['pool'] = 'shared'
+        self.detailed_books()
+        row = self.draft('units')
+        self.assertEqual(self.amount(row, 'unsplit_cost'), 50)
+        self.assertTrue(row['hold'])
+        self.assertNotIn('approved', self.act(row, 'submitted').json()['allowed'])
+
+    def test_uploaded_weights_cannot_allocate_to_an_excluded_unit(self):
+        rule, = shared_split()
+        excluded = books_rules.unit_key('BaaS')
+        rule.update(excluded_bu_keys=[excluded], weights=[w for w in rule['weights'] if w['bu'] != excluded])
+        self.rules['D07.allocation_pool_rules'] = [rule]
+        self.detailed_books()
+        self.supply('split', '2026-01-01,W,@shared-costs,BaaS,1')
+        row = self.draft('units')
+        self.assertEqual(self.amount(row, 'unsplit_cost'), 50)
+        self.assertTrue(row['hold'])
+        self.assertNotIn('approved', self.act(row, 'submitted').json()['allowed'])
+
+    def test_new_exclusion_invalidates_a_submitted_split_even_without_fixed_weights(self):
+        rule, = shared_split()
+        rule.update(method='salary_weighted', weights=[])
+        self.rules['D07.allocation_pool_rules'] = [rule]
+        self.detailed_books()
+        self.supply('split', '2026-01-01,W,@shared-costs,BaaS,1')
+        row = self.draft('units')
+        self.assertIn('approved', self.act(row, 'submitted').json()['allowed'])
+        rule['excluded_bu_keys'] = [books_rules.unit_key('BaaS')]
+        view = reports.read(self.lead, reports.source(self.lead, self.case.pk, row['id']))
+        self.assertTrue(view['stale'])
+        self.assertNotIn('approved', view['allowed'])
+
     def test_the_split_set_in_setup_is_used_and_a_supplied_file_wins(self):
         self.rules['D07.allocation_pool_rules'] = shared_split()
         self.read_books()
@@ -479,7 +550,7 @@ class UnitsFromBooks(GapCase):
         self.assertEqual([self.amount(row, k) for k in ('E11', 'J11', 'O11', 'T11')], [20, 10, 40, 10])   # SaaS holds its depreciation too
         self.assertNotIn('split', [m['key'] for m in row['not_in']])
         self.client.force_login(self.lead)
-        self.supply('split', '2026-01-01,W,@shared,BaaS,1')
+        self.supply('split', '2026-01-01,W,@shared-costs,BaaS,1')
         row = self.draft('units')
         self.assertEqual([self.amount(row, k) for k in ('E11', 'J11')], [50, 0])
 
@@ -527,6 +598,26 @@ class TheMonthIsNotTheYearSoFar(GapCase):
         # the balance sheet holds the year's profit, not February's, and balances
         self.assertEqual(self.amount(row, 'cash48'), 500)
         self.assert_passing(row)
+
+    def test_comparison_qualifies_unchanged_revenue_for_both_months(self):
+        from apps.agents import chat_reports
+        self.rules['D06.account_bu_maps'].extend(maps_rule())
+        self.period = PERIOD
+        self.read_books()
+        self.draft('accounts')
+        self.period = '2026-02'
+        data = self.year_books()
+        for a in data['accounts']:
+            if a['number'] == '402':
+                a['monthly'] = ['0.00', '-500.00']
+        self.read_books(data)
+        later = self.draft('accounts')
+        view = reports.read(self.lead, reports.source(self.lead, self.case.pk, later['id']))
+        request = dict(kind='accounts', period=self.period, case_id=str(self.case.pk), action='compare')
+        reply = chat_reports._compare(SimpleNamespace(actor=self.lead), self.case, request, 'test', view)
+        self.assertIn('unchanged', reply.answer)
+        self.assertEqual(reply.answer.count('Sales by customer and product'), 2)
+        self.assertGreaterEqual(reply.answer.count(report_gaps.TOTAL_NOTE), 2)
 
     def test_the_business_unit_report_shows_the_month_and_the_year_to_date_apart(self):
         self.read_books(self.year_books())

@@ -402,13 +402,11 @@ def units(run,tx):
             continue
         shares = {unit:Decimal(1)}
         if unit.startswith('@'):
-            # A supplied file wins. Otherwise the split Setup holds for the month, for shared costs only.
-            # The original upload template names the shared-costs pool @shared.
-            pool = '@shared-costs' if unit == '@shared' and (month, unit) not in run.setup_split else unit
-            supplied = weights.get((month, unit))
-            if pool == '@shared-costs' and (month, '@shared') not in run.setup_split:
-                supplied = supplied or weights.get((month, '@shared'))
-            shares = supplied or run.setup_split.get((month, pool), {})
+            key = month, unit
+            shares = weights.get(key) or run.setup_split.get(key, {})
+            if run.excluded_units.get(key, set()).intersection(shares):
+                run.need('split', f'Remove excluded business units from {unit} for {month}.')
+                shares = {}
         total = sum_known(shares.values())
         split = ({u:(amount*w/total).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                   for u,w in shares.items()} if unit.startswith('@') and total else {unit:amount} if total else {})

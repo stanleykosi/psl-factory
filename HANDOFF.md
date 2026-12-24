@@ -1,3 +1,7 @@
+## 24 December 2026 - Eight Finance verification fixes
+
+The follow-up against `0f906eb2a` is on `fix/codex-final-8-zero-issues`. See BUILD-TESTS.md for the PostgreSQL and offline frontend results. Run the locked install, frontend checks including official live-schema drift, and full CI before release. No live provider or deployment was used.
+
 ## 24 December 2026 - Finance verification round 3
 
 Round 3 is on `fix/codex-zero-issues-round3` at base `9c6f81cf5`. The remaining verification is the normal locked frontend install, typecheck and official live-schema drift test in a network-enabled environment. The npm install timed out and approval requests failed. BUILD-TESTS.md distinguishes the local PostgreSQL tests and cached frontend coverage. No live QuickBooks calls or deployments were made.

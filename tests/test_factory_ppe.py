@@ -161,10 +161,13 @@ class FactoryPPETests(TestCase):
         from apps.finance.report_gaps import lines_in
         period = f['register'].payload['period_end'][:7]
         self.assertIn('register', lines_in(f['case'], period))
+        from apps.finance.month_hub import input_item
+        self.assertEqual(input_item(f['actor'], f['case'], period, 'ppe')['state'], 'ready')
         before=s.pk;analysis.review(f['actor'],f['case'].pk,'source',f['source'].pk,'Finance','return',f['e']['finance_review'].pk,'Source completeness needs corrected evidence',rev(f['case']))
         with self.assertRaises((ValidationError,PermissionDenied)):flow.verify(self.work,f['actor'])
         self.assertTrue(flow.projection(f['actor'],self.work)['readiness_changed']);self.assertEqual(flow.schedule(self.work).pk,before)
         self.assertNotIn('register', lines_in(f['case'], period))
+        self.assertEqual(input_item(f['actor'], f['case'], period, 'ppe')['state'], 'attention')
         with self.assertRaises(DatabaseError),transaction.atomic():FactoryWork.objects.filter(pk=self.work.pk).update(status='verified')
     def test_policy_change_and_reviewer_grant_withdrawal_hold_without_new_approval(self):
         from apps.policy.ppe_validators import CALC

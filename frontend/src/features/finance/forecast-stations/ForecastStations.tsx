@@ -47,7 +47,11 @@ const addDays = (iso: string, n: number) => {
 const displayMoney = (currency?: string) => (amount: string | null | undefined) => money(amount, currency ?? UNKNOWN, UNKNOWN);
 
 export function ForecastStations(props: LineActionsProps<Readback>) {
-  return <ForecastEditor key={props.ctx.workId} {...props} />;
+  const { forecast, st } = props.readback;
+  // Bind every draft to the forecast it was edited against, independently of case activity.
+  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.run_id, forecast?.version_id,
+    st.inputs, st.inputs_saved, st.opening_saved]);
+  return <ForecastEditor key={source} {...props} />;
 }
 
 function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: LineActionsProps<Readback>) {
@@ -64,11 +68,7 @@ function ForecastEditor({ readback: r, ctx, commands, reload, onAccessLost }: Li
   const [edit, setEdit] = useState<Record<string, Edit>>({});
   const [openEdit, setOpenEdit] = useState<Record<string, Edit>>({});
   const [carry, setCarry] = useState<Record<string, Carry>>({});
-  // Only the replacement list depends on the scenario and the saved additions.
-  const revision = JSON.stringify([f?.scenario_id, st.inputs?.items.filter((item) => item.added)]);
-  const [replacement, setReplacement] = useState<{ revision: string; rows: AddedRow[] } | null>(null);
-  const addedDraft = replacement?.revision === revision ? replacement.rows : null;
-  const setAddedDraft = (rows: AddedRow[] | null) => setReplacement(rows ? { revision, rows } : null);
+  const [addedDraft, setAddedDraft] = useState<AddedRow[] | null>(null);
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);

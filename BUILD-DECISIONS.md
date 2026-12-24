@@ -1,5 +1,9 @@
 # Build decisions
 
+## 24 December 2026 - Finance follow-up
+
+MonthHub uses current verification evidence while work lists retain their historical completion display. A verified schedule adopts a confirmed mapping through the existing authorised correction path. A pool token has room for the prefix and the full 100-character policy key. Pooled drafts record the exact-matching rule and effective exclusions so outdated allocations require a fresh review. Forecast drafts reset on source, scenario or calculation changes and survive unrelated case revisions.
+
 ## 24 December 2026 - Finance verification round 3
 
 A monthly draft and its edits use the same exclusive local opening cutoff. Supplied scenarios keep the live receivable limit. For new management and unit reports, provisional review requires explicit dependencies on the listed inputs. An unresolved unit assignment holds approval even if company totals reconcile. Ledger assignments follow the connected entity and each posting month. Fully replaced fallback totals stay in history and leave the active input set. Preview pins include the exact reading and current edition. The existing correction authority controls replacements of signed editions.
