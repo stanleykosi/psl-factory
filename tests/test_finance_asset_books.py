@@ -78,8 +78,8 @@ class AssetBooksTests(GapCase):
         self.assertEqual(placed, {'601': ('motor', 'cost'), '602': ('motor', 'accumulated'), '603': ('office', 'cost'),
                                   '604': (None, None), '605': ('software', 'cost'), '606': (None, None), '701': ('tangible', 'charge')})
         self.assertEqual(page['hold'], 'Confirm the account list first.')
-        self.approve(page['pin'], status=400)
-        self.confirm(choices=[], status=400)
+        self.approve(page['pin'], status=422)
+        self.confirm(choices=[], status=422)
 
     def test_the_schedule_keeps_unknown_unknown_and_shows_a_difference(self):
         self.read_books(books())
@@ -106,7 +106,7 @@ class AssetBooksTests(GapCase):
         self.read_books(books(fixed='1300.00'))
         page = self.confirm()
         self.assertIn('a difference of ₦100.00', page['hold'])
-        self.approve(page['pin'], status=400)
+        self.approve(page['pin'], status=422)
         self.assertIsNone(report_gaps.asset_books.reviewed(self.case, PERIOD))
 
     def test_the_finance_lead_reviews_and_the_report_gap_closes_until_the_books_change(self):
@@ -114,7 +114,7 @@ class AssetBooksTests(GapCase):
         page = self.confirm()
         self.assertEqual(self.card()['action']['label'], 'Review the schedule')
         self.assertIn('register', [m['key'] for m in self.card('accounts')['missing']])
-        self.approve('0' * 64, status=400)
+        self.approve('0' * 64, status=422)
         reviewed = self.approve(page['pin'])
         self.assertFalse(reviewed['reviewed']['changed'])
         self.approve(page['pin'])

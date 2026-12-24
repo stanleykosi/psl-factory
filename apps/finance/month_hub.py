@@ -562,6 +562,10 @@ def _assets(actor, case, period, item):
                 _set(item, 'ready_to_review', text=f'Chidi prepared it from the books read {_stamp(read.created_at)}.')
                 item['action'] = _action('open', 'Review the schedule', url=url)
     item['register'] = _register_offer(actor, case, period)
+    if item['register'] and item['register']['source']:
+        # what Chidi read from an added register file, unread rows included, before anyone checks it asset by asset
+        register = ScheduleWork.objects.filter(pk=int(item['register']['source'][1:]), kind='ppe_register').first()
+        item['reading'] = register_file.reading_for(register) if register else None
     return item
 
 
