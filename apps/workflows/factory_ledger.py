@@ -74,7 +74,8 @@ def lineage(work):
     return LedgerLineage.objects.select_related('case','actor','evidence').filter(case=work.case,pk=pk).first()
 
 def match(work,w,actor):
-    data,e,body=source(work,actor)
+    # A finished work's source stays valid when the person who added it later moves on (24 Dec 2026).
+    data,e,body=source(work,actor,work.status!='verified')
     if w is None or w.evidence_id!=e.pk or w.payload!=body or w.predecessor_id!=data['predecessor_id'] or w.identity!=work.request['identity']:raise ValidationError('Exact captured supplied lineage required')
     return w
 
@@ -93,18 +94,18 @@ def conflicting_source(work, data, selected=None):
     return claims.order_by('pk').first()
 
 def verify(work,actor):
-    w=match(work,lineage(work),actor);result=native.report(actor,work.case_id,w.pk);x=w.checks.latest('pk');r=x.decisions.latest('pk')
+    w=match(work,lineage(work),actor);result=native.report(actor,work.case_id,w.pk,work.status=='verified');x=w.checks.latest('pk');r=x.decisions.latest('pk')
     # 19 Dec 2026: the current Finance Lead's own review counts; native.report re-derives the recorded self_review as current.
     if r.actor_id in [w.actor_id,x.actor_id] and r.authority.get('self_review') is not True:raise ValidationError('Independent Finance review required for factory verification')
     return {'verified':True,'verification_scope':'selected_supplied_incumbent_reference','head':work.source_head_id,'lineage':w.pk,'source_evidence':w.evidence_id,'check':x.pk,'review':r.pk,'report_sha256':digest(result),'verification_mode':'supplied_read_only','posting_performed':False,'native_authenticity_verified':False,'financial_completeness_verified':False}
 
 def report(work,actor):
-    source(work,actor);w=lineage(work);n={'lineage':w.pk if w else None,'stage':'capture','finding':'','check':None,'review':None}
+    source(work,actor,work.status!='verified');w=lineage(work);n={'lineage':w.pk if w else None,'stage':'capture','finding':'','check':None,'review':None}
     if not w:return n
     try:
         match(work,w,actor);n['stage']='observation';x=w.checks.order_by('-pk').first()
         if not x:return n
-        n['check']=x.pk;native.current(x);n['stage']='review';r=x.decisions.order_by('-pk').first();n['review']=r.pk if r else None
+        n['check']=x.pk;native.current(x,work.status=='verified');n['stage']='review';r=x.decisions.order_by('-pk').first();n['review']=r.pk if r else None
         verify(work,actor);n['stage']='complete'
     except (ValidationError,PermissionDenied) as exc:n['finding']=finding(exc)
     return n
@@ -112,7 +113,7 @@ def report(work,actor):
 def snapshot(work,value,reader=None):
     from .factory import access
     actor=reader or work.execution_actor;access(actor,work.case,'factory.read' if reader is not None else 'factory.execute',DEFINITION)
-    data,e,body=source(work,actor);w=lineage(work);n=report(work,actor);latest={KIND:work.source_head,'ledger_source':e}
+    data,e,body=source(work,actor,work.status!='verified');w=lineage(work);n=report(work,actor);latest={KIND:work.source_head,'ledger_source':e}
     missing=[k for k in value['required_evidence_kinds'] if k not in latest];stale=[k for k in value['required_evidence_kinds'] if k in latest and latest[k].created_at<timezone.now()-timedelta(seconds=value['max_age_seconds'])]
     state={'case_revision':work.case.revision,'profile':work.policy_id,'sources':[(work.source_head_id,work.source_head.sha256)],'native':n,'checks':list(w.checks.values_list('pk',flat=True)) if w else []}
     from .quickbooks_mcp import factory_state
@@ -243,17 +244,20 @@ def command(actor,work_id,expected,case_expected,action,target=None,evidence=Non
     raise ValidationError('Typed native observation or review command required')
 
 @transaction.atomic
-def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reason):
+def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reason,*,reopened=False):
+    # reopened (24 Dec 2026): an approved month whose figures QuickBooks changed starts over, by anyone who may start the month's check.
     from .factory import access
-    w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION);access(actor,w.case,'factory.manage',DEFINITION);c=native.locked(actor,w.case_id,'evidence.add',case_expected);w.case=c
+    from apps.finance import month_finished
+    w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION);access(actor,w.case,'factory.start' if reopened else 'factory.manage',DEFINITION);c=native.locked(actor,w.case_id,'evidence.add',case_expected);w.case=c
     if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w)
+    if reopened and not (w.status=='verified' and month_finished.reopened(w)):raise ValidationError('QuickBooks’ figures have not changed since this month was approved.')
     if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Bounded correction rationale required')
     old=source(w,actor,False)[0];new,e,body=inputs(actor,c,evidence_id,predecessor_id);s=lineage(w)
     if native.identity(c,body)!=w.request['identity']:raise ValidationError('Correction retains original source identity')
     if new==old:raise ValidationError('Supply corrected evidence; refresh observation or review through native commands')
     if s and predecessor_id!=s.pk:raise ValidationError('Correction must explicitly extend this captured lineage')
-    before=w.source_head_id;w.source_head=capture_intake(actor,c,new,'factory.ledger_source');w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,c,'factory.ledger_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
+    before=w.source_head_id;w.source_head=capture_intake(actor,c,new,'factory.ledger_intake' if reopened else 'factory.ledger_source');w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,c,'factory.ledger_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
 
 def projection(actor,work,*,include_progress=False):
     from .factory import profile

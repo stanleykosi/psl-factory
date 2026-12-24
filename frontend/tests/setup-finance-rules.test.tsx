@@ -153,12 +153,12 @@ describe('Setup › Finance rules', () => {
     expect(screen.queryByText('psl')).toBeNull();
   });
 
-  it('starts how long a check stays current on our 31-day suggestion, labelled, and saves it only on save', async () => {
+  it('starts how old a reading may be on our 31-day suggestion, labelled, and saves it only on save', async () => {
     open();
     const ledger = await screen.findByRole('region', { name: /^Ledger sources/ });
-    const fact = within(ledger).getAllByText('How long a confirmed check stays current').find((el) => el.tagName === 'DT');
+    const fact = within(ledger).getAllByText('How old a reading may be when you approve it').find((el) => el.tagName === 'DT');
     expect(fact?.nextElementSibling?.textContent).toBe('Not set · PSL to confirm');
-    expect(within(ledger).getByRole('combobox', { name: 'How long a confirmed check stays current' }).textContent).toContain('31 days');
+    expect(within(ledger).getByRole('combobox', { name: 'How old a reading may be when you approve it' }).textContent).toContain('31 days');
     expect(within(ledger).getByText('Our suggestion: one check covers a month. PSL can change it.')).toBeTruthy();
     expect(sent).toHaveLength(0);
     choose('The Finance treatment', /^Postings are checked against the signed invoice/, ledger);
@@ -174,7 +174,7 @@ describe('Setup › Finance rules', () => {
     expect(within(ledger).getByText('Choose or describe the Finance treatment first.')).toBeTruthy();
     choose('The Finance treatment', 'Describe a new treatment', ledger);
     fireEvent.change(within(ledger).getByRole('textbox', { name: 'Describe the Finance treatment' }), { target: { value: 'Each posting is checked against the invoice.' } });
-    choose('How long a confirmed check stays current', '1 day', ledger);
+    choose('How old a reading may be when you approve it', '1 day', ledger);
     fireEvent.click(within(ledger).getByRole('button', { name: 'Save the ledger check rules' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ rule: 'ledger', version: null, treatment: null, treatment_text: 'Each posting is checked against the invoice.', max_age_seconds: 86400 });
