@@ -83,6 +83,36 @@ class AssetBooksTests(GapCase):
         self.approve(page['pin'], status=422)
         self.confirm(choices=[], status=422)
 
+    def test_a_plain_name_gets_a_suggestion_the_unclear_ones_come_first_and_empty_accounts_are_not_asked_about(self):
+        extra = [
+            account('611', 'Acme Mobile App', 'Fixed Asset', '70.00', '70.00'),
+            account('612', 'Accumulated Amortisation of Intangibles', 'Fixed Asset', '-20.00', '-20.00'),
+            account('613', 'Impairment on Placements', 'Fixed Asset', '-5.00', '-5.00'),
+            account('614', 'Deferred Tax Assets', 'Fixed Asset', '15.00', '15.00'),
+            account('615', 'Disposal of Apps', 'Fixed Asset', '3.00', '3.00'),
+            account('616', 'Old Van Project', 'Fixed Asset', '0.00', '0.00'),
+            account('617', 'Building Investment', 'Fixed Asset', '0.00', '8.00'),
+            account('618', 'New Kit', 'Fixed Asset', None, None),
+            account('619', 'Office Equipement', 'Fixed Asset', '1.00', '1.00'),
+        ]
+        self.read_books(books(extra=extra))
+        rows = self.page()['accounts']
+        placed = {row['id']: (row['asset'], row['part']) for row in rows}
+        self.assertEqual({k: v for k, v in placed.items() if k > '610' and k < '700'}, {
+            '611': ('software', 'cost'), '612': ('intangible', 'accumulated'), '613': (None, 'outside'), '614': (None, 'outside'),
+            '615': (None, None), '617': ('building', 'cost'), '618': (None, None), '619': ('office', 'cost')})
+        self.assertNotIn('616', placed)   # 0 at both ends; an unknown balance (618) is still asked about
+        self.assertEqual([row['placed'] for row in rows], sorted(row['placed'] for row in rows))
+
+    def test_an_account_already_confirmed_stays_listed_when_it_empties(self):
+        self.read_books(books())
+        self.confirm()
+        later = books(fixed='1000.00')
+        next(a for a in later['accounts'] if a['id'] == '604').update(opening='0.00', closing='0.00')
+        self.read_books(later)
+        row = next(row for row in self.page()['accounts'] if row['id'] == '604')
+        self.assertEqual((row['asset'], row['confirmed']), ('furniture', True))
+
     def test_the_schedule_keeps_unknown_unknown_and_shows_a_difference(self):
         self.read_books(books())
         page = self.confirm()
