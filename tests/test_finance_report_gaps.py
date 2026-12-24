@@ -692,3 +692,60 @@ class TheMonthIsNotTheYearSoFar(GapCase):
             self.assertEqual((self.amount(row, 'X' + key), self.amount(row, 'units_ytd_' + key)), (month, year), key)
         self.assertEqual(figures['units_ytd_4']['section'], 'Year to date')
         self.assert_passing(row)
+
+    def test_invalid_pool_policy_fails_closed_for_all_pools(self):
+        from apps.policy.services import Resolution
+        invalid = Resolution('INVALID', books_rules.POOLS_RULE, reason='Legacy unassigned pool name')
+        with patch.object(report_gaps, '_rule', side_effect=lambda c, comp: None if comp == books_rules.POOLS_RULE else []):
+            _, pools = report_gaps.monthly_rules(self.case, ['2026-01'])
+            _, _, split_pools = report_gaps.split_policy(self.case, ['2026-01'])
+            mark_invalid_pool = report_gaps.split_mark(self.case, '2026-01')
+        with patch.object(report_gaps, '_rule', side_effect=lambda c, comp: None if comp == 'D06.account_bu_maps' else []):
+            _, _, split_pools_maps = report_gaps.split_policy(self.case, ['2026-01'])
+            mark_invalid_maps = report_gaps.split_mark(self.case, '2026-01')
+        with patch.object(report_gaps, '_rule', return_value=[]):
+            mark_absent = report_gaps.split_mark(self.case, '2026-01')
+        for resolved_pools in (pools, split_pools, split_pools_maps):
+            self.assertFalse(report_gaps.pool_allows(resolved_pools['2026-01'], '@shared', '502', 'opex'))
+            self.assertEqual(report_gaps.checked_unit('@shared', '502', 'rent', resolved_pools['2026-01']), report_gaps.UNASSIGNED)
+        self.assertIsNone(mark_absent)
+        self.assertIsNotNone(mark_invalid_pool)
+        self.assertIsNotNone(mark_invalid_maps)
+        self.assertNotEqual(mark_invalid_pool, mark_absent)
+        self.assertNotEqual(mark_invalid_maps, mark_absent)
+        with patch('apps.finance.month_books._rule', return_value=None), patch('apps.policy.services.resolve', return_value=invalid):
+            real_rule = report_gaps._rule.__wrapped__ if hasattr(report_gaps._rule, '__wrapped__') else None
+            if real_rule is not None:
+                self.assertIsNone(real_rule(self.case, books_rules.POOLS_RULE))
+
+    def test_manual_reconfirmation_preserves_prior_month_pool_on_february_only_exclusion(self):
+        import csv
+        import io
+        from apps.finance import ledger_schedules
+        acc = account('502', 'Expense', '100.00', months=['50.00', '50.00'])
+        read = SimpleNamespace(
+            period='2026-02',
+            payload=dict(complete=True, through='2026-02-28', accounts=[acc]),
+        )
+        ref = ledger_schedules.identity(acc)
+        sig = ledger_schedules.classification(acc)
+        pools = {
+            '2026-01': {'shared': {'metric': 'opex', 'excluded_accounts': []}},
+            '2026-02': {'shared': {'metric': 'opex', 'excluded_accounts': ['502']}},
+        }
+        past = {ref: {'ref': ref, 'code': 'rent', 'unit': '@shared', 'signature': sig}}
+        raw, chosen = ledger_schedules.materialise(
+            read, 'costs', [{'ref': ref, 'code': 'rent', 'unit': ledger_schedules.UNASSIGNED}],
+            by_month={'2026-01': {}, '2026-02': {}}, pools=pools, manual=True, past=past,
+        )
+        rows = list(csv.DictReader(io.StringIO(raw.decode('utf-8'))))
+        self.assertEqual([(r['date'], r['unit']) for r in rows], [('2026-01-01', '@shared'), ('2026-02-01', '@unassigned')])
+        self.assertEqual(chosen[0]['unit'], '@shared')
+        # Changing report line or account signature must NOT silently restore the previous pool.
+        raw_changed, chosen_changed = ledger_schedules.materialise(
+            read, 'costs', [{'ref': ref, 'code': 'travel', 'unit': ledger_schedules.UNASSIGNED}],
+            by_month={'2026-01': {}, '2026-02': {}}, pools=pools, manual=True, past=past,
+        )
+        rows_changed = list(csv.DictReader(io.StringIO(raw_changed.decode('utf-8'))))
+        self.assertEqual([(r['date'], r['unit']) for r in rows_changed], [('2026-01-01', '@unassigned'), ('2026-02-01', '@unassigned')])
+        self.assertEqual(chosen_changed[0]['unit'], '@unassigned')

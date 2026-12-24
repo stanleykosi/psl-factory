@@ -436,7 +436,7 @@ def accept(actor, case_id, period, kind, body):
     note = body['note'].strip()
     if not note or not body['confirmed']:
         raise ValidationError('Confirm the accounts and give your review reference.')
-    raw, selected = schedules.materialise(read,source,body['selection'],layout=layout,by_month=maps, pools=pools, manual=True)
+    raw, selected = schedules.materialise(read,source,body['selection'],layout=layout,by_month=maps, pools=pools, manual=True, past=past.get(source))
     batch = inputs.replace(actor,case_id,period,source,ContentFile(raw,name=source+'.csv'),body['prior'],
                            new_provenance=True)
     ReportLedgerSource.objects.create(batch=batch,reading=read,selection=selected,reason=note)

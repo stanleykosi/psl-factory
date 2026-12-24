@@ -86,18 +86,32 @@ def _units():
     return found
 
 
+POLICY_INVALID = '*'
+
+
 def _rule(case, component):
     from .month_books import _rule as active_rule
-    return active_rule(case, component) or []
+    rows = active_rule(case, component)
+    if rows is not None:
+        return rows
+    from apps.policy.services import resolve
+    return None if resolve(component, case).status == 'INVALID' else []
+
+
+def _scoped_status(case, component):
+    from .books_rules import connection, entity
+    rows = _rule(case, component)
+    if rows is None:
+        return 'INVALID', []
+    live = connection(case)
+    if not live:
+        return 'ACTIVE', []
+    company = entity(live['realm'])
+    return 'ACTIVE', [r for r in rows if r['entity'] == company]
 
 
 def _scoped(case, component):
-    from .books_rules import connection, entity
-    live = connection(case)
-    if not live:
-        return []
-    company = entity(live['realm'])
-    return [r for r in _rule(case, component) if r['entity'] == company]
+    return _scoped_status(case, component)[1]
 
 
 def _monthly(rows, months, key):
@@ -114,6 +128,8 @@ def _monthly(rows, months, key):
 
 def pool_allows(rules, unit, account, metric):
     """A supplied split can fill a missing pool, but cannot override an effective rule."""
+    if POLICY_INVALID in rules:
+        return False
     pool = unit[1:]
     if pool not in rules:
         return True
@@ -139,8 +155,13 @@ def monthly_rules(case, months):
     from .month_books import MAPS
     from .books_rules import POOLS_RULE
     units = _units()
-    maps = _monthly(_scoped(case, MAPS), months, 'account')
-    pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
+    maps_status, map_rows = _scoped_status(case, MAPS)
+    pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
+    maps = _monthly(map_rows, months, 'account')
+    pools = _monthly(pool_rows, months, 'pool')
+    if maps_status == 'INVALID' or pools_status == 'INVALID':
+        for month in months:
+            pools[month][POLICY_INVALID] = None
     for month, accounts in maps.items():
         for account, rule in accounts.items():
             if not rule:
@@ -172,8 +193,11 @@ def year_rules(case, period):
 def split_policy(case, months):
     """Effective weights and exclusions, keyed by month and exact pool token."""
     from .books_rules import POOLS_RULE
+    from .month_books import MAPS
     units, found, excluded = _units(), {}, {}
-    pools = _monthly(_scoped(case, POOLS_RULE), months, 'pool')
+    maps_status, _ = _scoped_status(case, MAPS)
+    pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
+    pools = _monthly(pool_rows, months, 'pool')
     for month, rules in pools.items():
         for pool, rule in rules.items():
             key = month, '@' + pool
@@ -189,6 +213,9 @@ def split_policy(case, months):
             weights = {units.get(w['bu']): Decimal(w['weight']) for w in rule['weights']}
             if None not in weights and len(weights) == len(rule['weights']) and sum(weights.values()) > 0:
                 found[key] = weights
+    if maps_status == 'INVALID' or pools_status == 'INVALID':
+        for month in months:
+            pools[month][POLICY_INVALID] = None
     return found, excluded, pools
 
 
@@ -246,8 +273,12 @@ def split_mark(case, period):
     weights = [[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]
     limits = [[month, pool, rule['metric'], rule['method'], sorted(rule['excluded_accounts'])]
               for month, rules in sorted(pools.items()) for pool, rule in sorted(rules.items()) if rule]
-    if limits or excluded:
-        return digest([weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits])
+    invalid = [month for month, rules in sorted(pools.items()) if POLICY_INVALID in rules]
+    if limits or excluded or invalid:
+        parts = [weights, [[k, sorted(v)] for k, v in sorted(excluded.items())], limits]
+        if invalid:
+            parts.append(['invalid', invalid])
+        return digest(parts)
     return None
 
 
