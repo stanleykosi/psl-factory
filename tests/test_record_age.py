@@ -332,7 +332,7 @@ class SchedulesFollowTests(Organisation, TestCase):
         from apps.workflows import factory_schedules
         from apps.workflows.models import FactoryActivity, FactoryAttempt
 
-        work, api = self.started(self.quiet_books())
+        work, api = self.started(self.year_to_date_books())     # balances to zero, so nothing holds the schedule
         self.tenant = self.case.tenant
         self.as_the_organisations(self.f['actor'], self.case, SCHEDULES)
         self.assertEqual(self.age(SCHEDULES, self.case), DAY)
@@ -540,7 +540,9 @@ class ClientMinutesTests(TestCase):
             response = self.client.post(f'/api/v1/projects/{self.project.pk}/minutes/intake', {
                 'idempotency_key': 'age-1', 'case_revision': rev(self.project), 'audience': 'client', 'template_id': template.pk,
                 'background': 'false',
-                'notes_file': SimpleUploadedFile('kickoff.pdf', transcript.TRANSCRIPT.read_bytes(), 'application/pdf')})
+                # a text file: the sample PDF can exceed the reader's memory limit on a developer's Mac
+                'notes_file': SimpleUploadedFile('kickoff.txt', '\n'.join(
+                    (transcript.DECISION, transcript.CLIENT_SENDS, transcript.PSL_PLAN, transcript.PSL_REPORT)).encode(), 'text/plain')})
             self.assertEqual(response.status_code, 200, response.content)
             self.work = FactoryWork.objects.get(key='age-1')
             self.advance()
@@ -621,7 +623,7 @@ class RefusedByTheDatabaseTests(TestCase):
         with connection.cursor() as cursor:       # a real database refusal for this project's work; the test rolls it back
             cursor.execute(
                 'CREATE FUNCTION test_refuse_move() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN '
-                f"IF NEW.case_id = {work.case_id} AND NEW.policy_id <> OLD.policy_id THEN RAISE EXCEPTION 'refused for the test'; "
+                f"IF NEW.case_id = '{work.case_id}' AND NEW.policy_id <> OLD.policy_id THEN RAISE EXCEPTION 'refused for the test'; "
                 'END IF; RETURN NEW; END $$')
             cursor.execute(f'CREATE TRIGGER test_refuse_move BEFORE UPDATE ON {FactoryWork._meta.db_table} '
                            'FOR EACH ROW EXECUTE FUNCTION test_refuse_move()')
