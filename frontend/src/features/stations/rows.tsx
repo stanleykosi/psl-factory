@@ -7,8 +7,8 @@ import { useState, type ReactNode } from 'react';
 import { Button, DateField, Icon, MoneyField, RadioGroup, Segmented, TextField, useIsPhone } from '@/components';
 
 /** A ₦ amount box: the design system's money field with its label read but not drawn (the row names it); groups thousands as you type (the value stays plain). */
-export function MoneyBox({ label, value, onChange, readOnly = false, placeholder }: { label: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; placeholder?: string }) {
-  return <MoneyField hideLabel label={label} value={value} onChange={(v) => onChange(v ?? '')} readOnly={readOnly} placeholder={placeholder} fieldClassName="st-money" />;
+export function MoneyBox({ label, currency, value, onChange, readOnly = false, placeholder }: { label: string; currency?: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; placeholder?: string }) {
+  return <MoneyField hideLabel currency={currency} label={label} value={value} onChange={(v) => onChange(v ?? '')} readOnly={readOnly} placeholder={placeholder} fieldClassName="st-money" />;
 }
 
 /* eslint-disable no-restricted-syntax -- the stepper is a compact one-line control (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */

@@ -1,3 +1,7 @@
+## 24 December 2026 - Finance audit verification
+
+Run the locked frontend install, typecheck, lint, live schema drift test and full CI matrix before release. The local npm registry request timed out and the elevated retry failed at approval. Review the monthly forecast as an opening snapshot. Later project receipts are outside that snapshot. The decision and local evidence are in BUILD-DECISIONS.md and BUILD-TESTS.md.
+
 ## 23 December 2026 - Regression hotfix
 
 Run the locked frontend checks in CI for `fix/codex-final-regressions`. Local npm access was blocked. See BUILD-TESTS.md for the offline test setup and PostgreSQL results.

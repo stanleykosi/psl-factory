@@ -135,6 +135,21 @@ class GenerationTests(TestCase):
         self.assertEqual(complete.result['debts'][0]['amount'], '650.00')
         self.assertEqual(len(complete.rows['settlements']), 1)
 
+    def test_excel_settlements_fit_the_full_population_plus_declaration(self):
+        from apps.finance.report_layout import Layout
+        book = Layout()
+        book.row('Payments', 1, report_inputs.columns('settlements'), True)
+        for i in range(10_000):
+            book.row('Payments', i + 2, ['2026-01-08', f'P{i}', 'Example', 'I1', 'receipt', '0.01'])
+        book.row('Payments', 10_002, ['2026-01-31', 'complete'])
+        response = self.client.post(self.base + '/month/2026-01/inputs', dict(
+            source='settlements', prior='0', coverage='complete-for-listed-periods',
+            file=SimpleUploadedFile('payments.xlsx', book.render())))
+        self.assertEqual(response.status_code, 201, response.content[:300])
+        saved = report_inputs.current(self.case, '2026-01')['settlements']
+        self.assertEqual(len(saved.records), 10_001)
+        self.assertTrue(saved.records[-1]['population_complete'])
+
     def test_settlement_declaration_does_not_use_a_transaction_slot(self):
         from apps.finance.generation import Run
         self.supply('bills', '2026-01-03,B,Example,I1,2026-01-13,invoice,1000,50')

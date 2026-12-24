@@ -57,9 +57,12 @@ class PlannerTests(unittest.TestCase):
     def test_mandatory_modules_cannot_be_replaced_by_partial_selectors(self):
         labels = os.environ["SUITES"].split()
         check_required_suites(labels)
+        self.assertIn("tests.test_factory_forecast", labels)
+        self.assertFalse(any(label.startswith("tests.test_factory_forecast.") for label in labels))
         for name in ("client_workspace_link", "audit_p1b", "identity_policy_audit",
                      "private_file_concurrency", "migration_concurrency", "factory_execution_concurrency",
-                     "finance_acceptance_concurrency", "forecast_receipt_recovery"):
+                     "finance_acceptance_concurrency", "forecast_receipt_recovery",
+                     "finance_month_forecast", "finance_schedules_finish"):
             module = "tests.test_" + name
             with self.subTest(module=module), self.assertRaisesRegex(ValueError, module):
                 check_required_suites([label for label in labels if label != module] + [module + ".SomeClass"])

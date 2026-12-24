@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 24 December 2026 - Finance audit remediation
+
+The Finance fixes are on `fix/codex-finance-audit-zero-issues` from `a306c5e54`. The API is 1.160.0. No migration, change to H-01, role expansion or process inventory change was made. See BUILD-TESTS.md for the PostgreSQL and offline frontend checks. Locked frontend verification remains a CI task.
+
 ## 23 December 2026 - Regression hotfix
 
 The QuickBooks, settlement, forecast recovery, payroll, assistant, pre-sale and payment display fixes are on `fix/codex-final-regressions`. The API contract is unchanged. Locked frontend verification is outstanding.

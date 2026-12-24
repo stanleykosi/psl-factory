@@ -1,5 +1,11 @@
 # Build progress log
 
+## 24 December 2026 - Finance audit fixes on a306c5e54
+
+Implemented the Excel settlement boundary, reviewer setup, schedule confirmation and recovery, and forecast fixes from reports A, B and C. The station can still offer a replacement when the old asset or schedule detail is unavailable. The replacement uses the existing correction service. The fixed asset file and review behavior from #471 stays in place.
+
+The runner now requires both monthly Finance suites. The full forecast module covers the individual inbox absence test once. See BUILD-TESTS.md for the local evidence and dependencies.
+
 ## 23 December 2026 · Fixed assets review works from the screen (API 1.159.0, no migration)
 
 Branch `fix/assets-finish`.

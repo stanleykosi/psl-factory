@@ -23723,9 +23723,34 @@ export interface operations {
                 "application/json": {
                     expected_revision: number;
                     case_revision: number;
-                    /** @enum {string} */
-                    station: "register" | "inputs" | "opening" | "release" | "roll" | "inventory" | "requests" | "reminder";
                     note?: string;
+                    /** @enum {string} */
+                    station: "inputs";
+                    payload?: {
+                        changes: {
+                            key: string;
+                            why: string;
+                            amount?: string;
+                            /** Format: date */
+                            expected_on?: string;
+                        }[];
+                        added?: {
+                            key?: string;
+                            /** @enum {string} */
+                            direction: "in" | "out";
+                            what: string;
+                            amount: string | null;
+                            /** Format: date */
+                            expected_on: string;
+                            why: string;
+                        }[];
+                    };
+                } | {
+                    expected_revision: number;
+                    case_revision: number;
+                    note?: string;
+                    /** @enum {string} */
+                    station: "register" | "opening" | "release" | "roll" | "inventory" | "requests" | "reminder";
                     payload?: Record<string, never>;
                 };
             };
@@ -45703,6 +45728,7 @@ export interface operations {
                             title: string;
                             anchor: string;
                             lead: string[];
+                            lead_user_ids: number[];
                             can_set: boolean;
                             note: string | null;
                             rows: {
@@ -45864,6 +45890,7 @@ export interface operations {
                 "application/json": {
                     /** @constant */
                     rule: "reviewers";
+                    expected_lead_ids: number[];
                     missing: string[];
                 } | {
                     /** @constant */
@@ -45927,6 +45954,7 @@ export interface operations {
                             title: string;
                             anchor: string;
                             lead: string[];
+                            lead_user_ids: number[];
                             can_set: boolean;
                             note: string | null;
                             rows: {

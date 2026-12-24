@@ -79,13 +79,21 @@ def month_label(period):
 
 # --- the stored read ----------------------------------------------------------------------------------------------------------------------
 
+def _fresh(read, tag):
+    if not read or not report_ledger.current_today(read, tag):
+        return False
+    rules = _rule(read.case, LEDGER_RULES)
+    age = (timezone.now() - read.created_at).total_seconds()
+    return age >= 0 and (not rules or age <= rules[0]['max_age_seconds'])
+
+
 def current(actor, case, period):
     """(connection settings, the usable stored company read) for the month, or None. Only a Finance Lead at the organisation home reads it."""
     found = report_ledger.inspect_current(actor, case, period, 'accounts')
     if not found:
         return None
     cfg, tag, read = found
-    if not read or not report_ledger.usable(read, tag) or read.payload.get('lane') != 'company':
+    if not _fresh(read, tag) or read.payload.get('lane') != 'company':
         return None
     return cfg, read
 
@@ -284,10 +292,12 @@ def no_postings(data):
             or not (data.get('counts') or {}).get('profit')):
         return set()
     index = int(data['period'][5:7]) - 1
+    # The adapter uses [] for an account absent from the report. A non-empty
+    # series that ends early is incomplete, even when another account reaches this month.
     if not any(a['type'] in PROFIT_TYPES and len(a.get('monthly') or []) > index for a in data['accounts']):
         return set()
     return {a['id'] for a in data['accounts'] if a['type'] in PROFIT_TYPES
-            and (len(a.get('monthly') or []) <= index or a['monthly'][index] is None)}
+            and (a.get('monthly') == [] or (len(a.get('monthly') or []) > index and a['monthly'][index] is None))}
 
 
 def counted_as_nothing(data):
@@ -306,6 +316,8 @@ def read_of(run):
 
 
 def _counted_keys(read):
+    if not _fresh(read, read.grant):
+        return set()
     empty = counted_as_nothing(read.payload)
     return {account_key(a) for a in read.payload['accounts'] if a['id'] in empty}
 
@@ -331,6 +343,9 @@ def month_activity(run, line):
     read = read_of(run)
     if read is None:
         return None
+    label = f'Income in {month_label(read.period)}, from QuickBooks'
+    if not _fresh(read, read.grant):
+        return {'amount': None, 'label': label}
     index = int(read.period[5:7]) - 1
     accounts = {account_key(a): a for a in read.payload['accounts']}
     nothing = no_postings(read.payload)
@@ -344,7 +359,7 @@ def month_activity(run, line):
         return '0' if value is None and account and account['id'] in nothing else value
     amounts = [of(r) for r in run.result['rows'] if r['report_line'] == line]
     return {'amount': number(total(amounts)) if amounts else None,
-            'label': f'Income in {month_label(read.period)}, from QuickBooks'}
+            'label': label}
 
 
 def countable(run, read):
@@ -413,7 +428,7 @@ def trial_balance_csv(read):
     out = io.StringIO()
     writer = csv.writer(out, lineterminator='\n')
     writer.writerow(['account', 'amount', 'currency', 'period'])
-    nothing = counted_as_nothing(read.payload)
+    nothing = counted_as_nothing(read.payload) if _fresh(read, read.grant) else set()
     for account in read.payload['accounts']:
         # An account QuickBooks gives no closing balance for is left empty (the import records it as an unknown amount, not zero), except
         # an income or cost account with no postings at all, which is 0.

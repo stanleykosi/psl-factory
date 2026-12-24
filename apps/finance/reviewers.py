@@ -1,6 +1,6 @@
 """Who reviews Finance work (P54; design engineer, 19 Dec 2026: the Finance Lead reviews and approves everything in Finance, their own
 work included, and the Admin sets these rules). One row per review. Setting them writes new versions of the existing review authority
-components through the policy service, and only for the reviews that have no rule: a rule already in force is never changed here."""
+components through the policy service. Existing assignments are preserved when a component covers only some reviews."""
 import uuid
 from datetime import timedelta
 
@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
 
+from apps.core.models import Case
 from apps.core.services import event
 from apps.policy.services import reference_values, register_reference, resolve, save_draft
 
@@ -44,10 +45,17 @@ def missing(case, key):
     _, value = _rule(case, key)
     if value is None:
         return True
+    if key == 'schedules':
+        return bool(_missing_purposes(value))
     if key == 'accounts':
         named = {e['purpose'] for e in value.get('finance', []) if e['role'] == 'Finance'}
         return not named.issuperset(ACCOUNT_PURPOSES)
     return False
+
+
+def _missing_purposes(value):
+    covered = {p for row in value['assignments'] for p in row['purposes']}
+    return [p for p in PURPOSES['schedules'] if p not in covered]
 
 
 def _names(case, ids):
@@ -58,9 +66,9 @@ def _names(case, ids):
 def _who(case, key):
     from apps.policy.role_assignments import COMPONENT
 
-    if missing(case, key):
-        return []
     _, value = _rule(case, key)
+    if value is None or (key == 'accounts' and missing(case, key)):
+        return []
     if key == 'accounts':
         found = resolve(COMPONENT, case)
         ids = [r['user_id'] for r in reference_values(found.configuration) if r['role'] == 'Finance'] if found.status == 'ACTIVE' else []
@@ -81,10 +89,12 @@ def state(actor, case):
     from .books_rules import administers
 
     admin = administers(actor, case)
-    lead = _names(case, _leads(case))
+    ids = _leads(case)
+    lead = _names(case, ids)
     rows = [{'key': key, 'label': label, 'set': not missing(case, key), 'who': _who(case, key)} for key, (label, _) in REVIEWS.items()]
     open_ = [r for r in rows if not r['set']]
-    return {'title': TITLE, 'anchor': ANCHOR, 'rows': rows, 'lead': lead, 'can_set': admin and bool(lead) and bool(open_),
+    return {'title': TITLE, 'anchor': ANCHOR, 'rows': rows, 'lead': lead, 'lead_user_ids': ids,
+            'can_set': admin and bool(lead) and len(lead) == len(ids) and bool(open_),
             'note': None if not open_ else 'No Finance Lead has joined yet, so there is no one to name.' if not lead
             else None if admin else 'Ask the Admin: only the Admin sets who reviews Finance work.'}
 
@@ -92,6 +102,18 @@ def state(actor, case):
 def _value(case, key, ids):
     if key == 'ledger':
         return {'independent_reviewer': True, 'user_ids': ids}
+    if key == 'schedules':
+        _, existing = _rule(case, key)
+        if existing:
+            missing = _missing_purposes(existing)
+            assignments = [dict(row, purposes=list(row['purposes'])) for row in existing['assignments']]
+            for user in ids:
+                row = next((a for a in assignments if a['user_id'] == user), None)
+                if row:
+                    row['purposes'].extend(missing)
+                else:
+                    assignments.append({'user_id': user, 'role': 'Finance', 'purposes': missing})
+            return dict(existing, assignments=assignments)
     body = {'independent_reviewer': True, 'assignments': [{'user_id': i, 'role': 'Finance', 'purposes': PURPOSES[key]} for i in ids]}
     return {'human_only': True, **body} if key == 'bu' else body
 
@@ -138,6 +160,8 @@ def set_missing(actor, case, body):
     """The Admin names the Finance Lead for every review that has no rule. `missing` is what the page showed."""
     from . import books_rules as rules
 
+    # books_rules.set_reviewers holds the transaction through the final activation.
+    case = Case.objects.select_for_update().get(pk=case.pk)
     rules.require_home(case)
     if not rules.administers(actor, case):
         raise PermissionDenied('Only the Admin sets who reviews Finance work.')
@@ -145,6 +169,8 @@ def set_missing(actor, case, body):
     if sorted(body['missing']) != sorted(open_) or not open_:
         raise rules.Stale('These rules changed while you were looking. Reload and try again.')
     ids = _leads(case)
+    if ids != body['expected_lead_ids'] or len(_names(case, ids)) != len(ids):
+        raise rules.Stale('The Finance Lead changed. Reload and confirm who should review.')
     if not ids:
         raise ValidationError('No Finance Lead has joined yet, so there is no one to name.')
     for key in open_:

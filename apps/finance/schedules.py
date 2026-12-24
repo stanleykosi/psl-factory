@@ -1,6 +1,6 @@
 """Versioned income explanations and selected-scope schedule inventory, never a ledger."""
 import re,json
-from decimal import localcontext
+from decimal import Decimal, localcontext
 from django.db import transaction
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.contrib.auth import get_user_model
@@ -207,7 +207,10 @@ def stale_comparison(w):
  """Whether this held income schedule was compared with the year so far although its mapping can say what the month itself added."""
  if not w or w.kind!='income' or w.result['status']!='held' or w.result.get('parent_basis'):return False
  from .month_books import month_activity
- return month_activity(w.parent,w.payload['report_line']) is not None
+ month=month_activity(w.parent,w.payload['report_line'])
+ if month is None or month['amount'] is None:return False
+ previous=w.result['parent_amount']
+ return previous is None or Decimal(month['amount'])!=Decimal(previous)
 
 def current(w):
  if ScheduleWork.objects.filter(case=w.case,kind=w.kind,reference=w.reference,version__gt=w.version).exists():raise ValidationError('Work was superseded; preserve historical review and create a successor')

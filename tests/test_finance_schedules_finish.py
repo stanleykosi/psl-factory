@@ -4,7 +4,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.core.models import Audit
 from apps.finance import month_books, reviewers
@@ -171,6 +171,47 @@ class SchedulesFinishTests(TestCase):
         self.assertTrue(month_books.is_current(run))
         self.assertFalse(month_books.needs_confirming(self.lead, self.case, run))
 
+    def test_changed_account_rows_cannot_be_confirmed_on_the_old_schedule(self):
+        work, api = self.started(self.quiet_books())
+        old = self.parent(work)
+        read = self.read(self.quiet_books(sales='-2000.00', bank='2000.00'))
+        self.case.refresh_from_db()
+        new = month_books.mapping(self.lead, self.case, read)
+        self.assertNotEqual(new.pk, old.pk)
+        self.client.force_login(self.lead)
+        station = self.client.get(api + '/schedules-stations').json()
+        self.assertFalse(station['confirm']['can'])
+        self.assertEqual(station['confirm']['review']['mapping_id'], old.pk)
+        before = self.recorded()
+        forged = dict(station['confirm']['review'], **month_books.mapping_review(new))
+        self.assertEqual(self.press(api, forged).status_code, 409)
+        self.assertEqual(before, self.recorded())
+        self.assertEqual(self.parent(work).pk, old.pk)
+
+    def test_legacy_comparison_with_identical_month_amount_is_not_reoffered(self):
+        from apps.finance import schedules
+        work, _ = self.started(self.year_to_date_books())
+        with patch.object(month_books, 'month_activity', return_value=None):
+            old = self.draw(work)
+        with patch.object(month_books, 'month_activity', return_value={'amount': old.result['parent_amount']}):
+            self.assertFalse(schedules.stale_comparison(old))
+            self.assertIsNone(factory_schedules.newer_source(work, self.lead))
+
+    def test_repair_adds_only_the_uncovered_schedule_purpose(self):
+        from .schedule_helpers import policy
+        admin = self.f['actor']
+        existing = {'user_id': self.member.pk, 'role': 'Finance', 'purposes': ['inventory']}
+        policy(self.f, 'SCHEDULES.review_authority', {'independent_reviewer': True, 'assignments': [existing]})
+        shown = self.page(admin)['reviewers']
+        missing = [r['key'] for r in shown['rows'] if not r['set']]
+        self.assertIn('schedules', missing)
+        response = self.save(admin, rule='reviewers', missing=missing, expected_lead_ids=shown['lead_user_ids'])
+        self.assertEqual(response.status_code, 201, response.content[:300])
+        value = reviewers._rule(self.case, 'schedules')[1]
+        self.assertTrue(value['independent_reviewer'])
+        self.assertEqual(value['assignments'], [existing, {'user_id': self.lead.pk, 'role': 'Finance', 'purposes': ['income']}])
+        self.assertFalse(reviewers.missing(self.case, 'schedules'))
+
     def test_the_admin_names_the_finance_lead_for_every_review_that_has_no_rule(self):
         admin = self.f['actor']
         first = self.page()['reviewers']
@@ -178,10 +219,14 @@ class SchedulesFinishTests(TestCase):
         self.assertIn('Ask the Admin', first['note'])
         missing = [r['key'] for r in first['rows'] if not r['set']]
         self.assertTrue(missing)
-        self.assertEqual(self.save(self.lead, rule='reviewers', missing=missing).status_code, 403)
+        self.assertEqual(self.save(self.lead, rule='reviewers', missing=missing, expected_lead_ids=first['lead_user_ids']).status_code, 403)
         shown = self.page(admin)['reviewers']
         self.assertTrue(shown['can_set'])
-        done = self.save(admin, rule='reviewers', missing=missing)
+        self.assertEqual(shown['lead_user_ids'], [self.lead.pk])
+        stale = self.save(admin, rule='reviewers', missing=missing, expected_lead_ids=[self.member.pk])
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(self.page(admin)['reviewers'], shown)
+        done = self.save(admin, rule='reviewers', missing=missing, expected_lead_ids=first['lead_user_ids'])
         self.assertEqual(done.status_code, 201, done.content[:600])
         after = done.json()['reviewers']
         self.assertTrue(all(r['set'] for r in after['rows']), after)
@@ -189,7 +234,41 @@ class SchedulesFinishTests(TestCase):
             if row['key'] in missing:
                 self.assertIn(self.lead.get_full_name() or self.lead.get_username(), row['who'])
         self.assertFalse(reviewers.missing(self.case, 'accounts'))
-        self.assertEqual(self.save(admin, rule='reviewers', missing=missing).status_code, 409)
+        self.assertEqual(self.save(admin, rule='reviewers', missing=missing, expected_lead_ids=first['lead_user_ids']).status_code, 409)
 
 
 del Base   # the line's own tests run in their module, not again here
+
+
+class ReviewerRaceTests(TransactionTestCase):
+    def test_two_confirmations_activate_each_missing_rule_only_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        from apps.finance import books_rules
+
+        from apps.policy import organisation_rules
+        from .helpers import admit_department, setup_case
+
+        admin, case = setup_case()
+        admit_department(admin, case, 'finance-lead')
+        organisation_rules.register(admin, case, admin)
+        shown = reviewers.state(admin, case)
+        self.assertTrue(shown['can_set'])
+        missing = [row['key'] for row in shown['rows'] if not row['set']]
+        body = {'missing': missing, 'expected_lead_ids': shown['lead_user_ids']}
+        ready = Barrier(2)
+
+        def confirm():
+            try:
+                ready.wait(timeout=30)
+                books_rules.set_reviewers(admin, case, body)
+                return 'saved'
+            except books_rules.Stale:
+                return 'stale'
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(lambda _: confirm(), range(2)), ['saved', 'stale'])
+        self.assertEqual(Audit.objects.filter(case=case, action='policy.finance_reviewers_set').count(), 1)

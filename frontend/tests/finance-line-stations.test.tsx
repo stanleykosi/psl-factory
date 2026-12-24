@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
+import { AddedRows, addedHeld, additionLimit } from '@/features/finance/forecast-stations/AddedRows';
 import { millions } from '@/features/finance/line-stations/common';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
@@ -255,6 +256,36 @@ describe('FL4 Fixed assets', () => {
   });
 });
 
+describe('Superseded Finance sources', () => {
+  function staleSupplement(path: string) {
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => new URL(request.url).pathname.endsWith(path)
+      ? json(422, { code: 'action_unavailable', message: 'Superseded' }) : base(request));
+  }
+
+  it('can adopt the newer file register when the old assets read fails', async () => {
+    staleSupplement('/assets');
+    await open('ppe', /A newer register was recorded/, { correction: { register_id: 22, prior_id: null, ledger_id: null, newer_version: 3, notes: [] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use register version 3' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(await body()).toMatchObject({ line: 'finance-ppe/v1', source: { register_id: 22 } });
+  });
+
+  it('can correct a schedule even when the old parent is no longer current', async () => {
+    staleSupplement('/finance-schedule');
+    const source = { kind: 'income', parent_id: 46, evidence_id: 18, payload: null };
+    await open('schedules', /The income schedule/, { kind: 'income', schedules: [], correction: { label: 'Use the newer records', source } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use the newer records' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(await body()).toMatchObject({ line: 'finance-schedules/v1', source });
+  });
+
+  it.each(['review_rule_missing', 'reviewer_missing'])('explains %s in plain words', async (review_hold) => {
+    await open('schedules', /Who reviews Finance work/, { stage: 'output_review', review_hold }, 'review');
+    expect(screen.queryByText(review_hold)).toBeNull();
+  });
+});
+
 describe('FL4 Fixed assets, a schedule held for want of an accounting note', () => {
   const HELD = {
     stage: 'calculation',
@@ -398,6 +429,20 @@ describe('FL5 Schedules, accounts with no postings', () => {
     expect(screen.getByText('Training')).toBeTruthy();
     expect(screen.getByText(/₦0 · No postings in QuickBooks this month/)).toBeTruthy();
   });
+  it('requires a new review when only the counting fingerprint changes', async () => {
+    const confirm = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64),
+      label: 'Count and confirm', can: true, accounts: ['Training'], covers_maps: false, fingerprint: 'f'.repeat(64) };
+    await open('schedules', /The income schedule/, { kind: 'income', confirm, schedules: [] });
+    fireEvent.click(screen.getByText('Review the account mapping'));
+    await screen.findByText('Travel');
+    current.read.confirm = { ...confirm, fingerprint: 'a'.repeat(64) };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: confirm.label }));
+    await screen.findByText('Review the account mapping');
+    expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await body()).toMatchObject({ fingerprint: confirm.fingerprint });
+  });
+
   it('names the accounts before offering to count them as ₦0', async () => {
     const reviewed = { work_revision: 5, case_revision: 40, source_head_id: 9, mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64) };
     const confirm = { ...reviewed, label: 'Count this account as ₦0 and confirm the mapping', can: true, why: null, accounts: ['Training'], covers_maps: false, fingerprint: 'f'.repeat(64) };
@@ -535,6 +580,40 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     await waitFor(() => expect(writes().length).toBe(1));
     expect(await body()).toMatchObject({ station: 'inputs', payload: { changes: [], added: [{ direction: 'out', what: 'Sample office rent', amount: null, expected_on: '2026-12-10', why: 'Due under the lease' }] } });
   });
+  it.each([[0, 50], [99, 1], [100, 0]])('limits new rows with %i source rows', (base, limit) => {
+    const onChange = vi.fn();
+    const row = { id: 'row', key: null, direction: 'in' as const, what: 'Sales', unknown: false, amount: '1', expected_on: '2026-12-10', why: 'Confirmed' };
+    const rows = Array.from({ length: limit }, (_, n) => ({ ...row, id: String(n) }));
+    expect(additionLimit(base)).toBe(limit);
+    expect(addedHeld([...rows, row], ['2026-12'], limit)).toMatch(/100 rows/);
+    render(<AddedRows rows={rows} months={['2026-12']} currency="NGN" limit={limit} readOnly={false} onChange={onChange} />);
+    const button = screen.getByRole('button', { name: 'Add a money in or money out row' });
+    fireEvent.click(button);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('uses the scenario currency for new rows and the live totals', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...drafted.inputs, currency: 'USD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a money in or money out row' }));
+    fireEvent.change(screen.getByLabelText('added row 1, amount'), { target: { value: '125' } });
+    expect(screen.getByText('USD')).toBeTruthy();
+    expect(screen.getAllByText('USD 125').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/₦/)).toBeNull();
+  });
+
+  it('drops a stale replacement list after another person saves an addition', async () => {
+    const saved = { key: 'added-1', label: 'First row', added: true, kind: 'outflow', amount: '5', expected_on: '2026-12-09', why: 'Rent' };
+    await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...drafted.inputs, items: [saved] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove First row' }));
+    current.read = { ...current.read, expected_revision: 6, inputs: { ...drafted.inputs, items: [saved, { ...saved, key: 'added-2', label: 'Their row' }] } };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await screen.findByLabelText('Their row, what it is');
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect((await body(1)).payload).toEqual({ changes: [] });
+  });
+
   it('takes a row back out before saving', async () => {
     await open('forecast', /Chidi’s read of money in and out/, drafted);
     fireEvent.click(screen.getByRole('button', { name: 'Add a money in or money out row' }));

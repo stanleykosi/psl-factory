@@ -67,6 +67,7 @@ export type CommandTokens = {
   mapping_id?: number;
   source_version?: number;
   review_fingerprint?: string;
+  fingerprint?: string;
   expected_revision?: number | null;
   case_revision?: number | null;
   action_revision?: number | null;

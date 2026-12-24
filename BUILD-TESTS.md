@@ -1,5 +1,113 @@
 # Actual test execution ledger
 
+## 24 December 2026 - Finance audit verification
+
+### Test evidence
+
+All 84 selected Django tests passed across runs on a fresh PostgreSQL 16.15 database with 537 migrations. The initial selection passed 67. The 16 forecast tests encountered an incomplete timestamp fixture, and the race fixture unnecessarily required a QuickBooks connection. The first forecast rerun also exposed a missing operation key in the synthetic pending request. After fixing the fixtures, all 17 passed together under the Django runner. The four #471 tests passed separately and again in the selection, including the original file evidence flow. Two additional recovery tests passed. Tests used synthetic records and local services. No live provider was contacted.
+
+Seven CI planner tests passed with the workflow's SUITES list. Django system checks, compilation of all 20 changed Python files and `git diff --check` passed. The 1.160.0 OpenAPI export matched byte for byte. Offline regeneration using the locked openapi-typescript 7.13.0 AST transformation with a local reference parser reproduced the original and updated declarations byte for byte. A strict TypeScript 5.9.3 check accepted a valid generated forecast write and rejected a bad direction and a numeric amount. The official CLI drift test still requires Redocly and the locked npm install.
+
+All 113 tests passed together across five files using an isolated offline copy with Vitest 5.1.2, jsdom 27.3.0, cached packages and Next.js stand-ins. The final run used a 120-second timeout after one earlier timeout under load. The files were `finance-line-stations.test.tsx`, `finance-month-hub.test.tsx`, `setup-finance-rules.test.tsx`, `assets-model.test.ts` and `fixed-assets-writes.test.tsx` under `frontend/tests/`. The registry request timed out and approval failed for the elevated retry. The offline typecheck returned 206 diagnostics with dependencies missing. On changed files it reported missing Next.js declarations. Locked typecheck, lint, Vitest, CLI drift and the complete CI matrix remain unverified.
+
+### Remediation checklist
+
+| Report | Finding and fix |
+| --- | --- |
+| A REG-03 | XLSX fits 10,000 settlements, headings and the completion declaration. |
+| B H1 | Lock the case before comparing missing rules and activating reviewer assignments. |
+| B H2 | Reject edits against a superseded forecast scenario. |
+| B H3 | Replay opening receivables at the same Lagos cutoff as opening cash. |
+| B H4 | Compare mapping rows before offering confirmation and again during the write. |
+| B M1 | Apply reading freshness to current and historical zero calculations. |
+| B M2 | Treat truncated account series as unknown. |
+| B M3 | Require reconciliation of outstanding planning responses before input replacement. |
+| B M4 | Include day 92 in a partial fourteenth week. |
+| B M5 | Preserve exact decimal digits in invoice amounts and totals. |
+| B M6 | Format dates portably on Windows. |
+| B L1 | Return the stored forecast owner. |
+| B L2 | Search all newer evidence for the same month and skip implicit inventory replacement. |
+| B L3 | Suppress recalculation when the month and year-to-date amounts agree. |
+| C H1 | Keep PPE recovery available after an optional assets read returns 422, including the #471 file flow. |
+| C H2 | Keep schedule recovery available after an optional detail read returns 422. |
+| C H3 | Reset the input draft when the work or revisions change. |
+| C H4 | Bind confirmation to the displayed Finance Lead IDs. |
+| C M1 | Type forecast changes and additions in the live contract and editor. |
+| C M2 | Render forecast scenario choices on the month hub. |
+| C M3 | Identify uncovered schedule reviews and retain existing assignments and independence settings. |
+| C M4 | Use scenario currency for added rows, receipts and forecast displays. |
+| C M5 | Include the counting fingerprint in the reviewed confirmation and reset key. |
+| C L1 | Enforce 50 additions and 100 total items in the editor. |
+| C L2 | Translate both missing-reviewer holds. |
+| C L3 | Require both Finance modules in the CI planner. |
+| C L4 | Run the forecast recovery case through its full module once. |
+
+### Django selectors
+
+```text
+tests.test_ppe_finish
+tests.test_factory_ppe.FactoryPPETests.test_superseded_file_register_station_can_switch_and_review_with_new_attachment
+tests.test_factory_ppe.FactoryPPETests.test_stopped_superseded_register_recovers_only_with_fresh_instruction_and_selection
+tests.test_finance_month_forecast
+tests.test_finance_schedules_finish
+tests.test_finance_month_books.MonthBooksTests.test_truncated_months_and_stale_readings_cannot_create_zeroes
+tests.test_finance_month_books.MonthBooksTests.test_no_postings_is_not_assumed_when_the_read_does_not_say_so
+tests.test_finance_generation.GenerationTests.test_excel_settlements_fit_the_full_population_plus_declaration
+tests.test_finance_generation.GenerationTests.test_settlement_declaration_does_not_use_a_transaction_slot
+tests.test_factory_schedules.FactorySchedulesTests.test_replacement_search_uses_the_whole_month_and_never_guesses_inventory
+tests.test_factory_schedules.FactorySchedulesTests.test_inventory_has_no_implicit_month_for_replacement
+tests.test_finance_schedules_holds
+tests.test_finance_stations
+```
+
+### Changed files relative to a306c5e54
+
+```text
+.github/scripts/runner_plan.py
+.github/scripts/test_runner_plan.py
+.github/workflows/backend-checks.yml
+BUILD-BACKLOG.json
+BUILD-DECISIONS.md
+BUILD-LOG.md
+BUILD-STATE.md
+BUILD-TESTS.md
+HANDOFF.md
+apps/core/factory_api/finance_rules.py
+apps/core/factory_api/finance_stations.py
+apps/core/factory_api/urls.py
+apps/finance/books_rules.py
+apps/finance/month_books.py
+apps/finance/month_forecast.py
+apps/finance/report_books.py
+apps/finance/reviewers.py
+apps/finance/schedules.py
+apps/workflows/factory_forecast.py
+apps/workflows/factory_schedules.py
+apps/workflows/finance_forecast_records.py
+contracts/psl-factory.openapi.json
+frontend/src/api/live-schema.d.ts
+frontend/src/features/finance/forecast-stations/AddedRows.tsx
+frontend/src/features/finance/forecast-stations/ForecastStations.tsx
+frontend/src/features/finance/forecast-stations/model.ts
+frontend/src/features/finance/ppe-stations/ppeStationsAdapter.ts
+frontend/src/features/finance/reports/MonthHub.tsx
+frontend/src/features/finance/schedules-stations/SchedulesStations.tsx
+frontend/src/features/finance/schedules-stations/model.ts
+frontend/src/features/finance/schedules-stations/schedulesStationsAdapter.ts
+frontend/src/features/setup/finance-rules/FinanceRulesView.tsx
+frontend/src/features/stations/rows.tsx
+frontend/src/features/workspace/adapter.ts
+frontend/tests/finance-line-stations.test.tsx
+frontend/tests/finance-month-hub.test.tsx
+frontend/tests/setup-finance-rules.test.tsx
+tests/test_factory_ppe.py
+tests/test_factory_schedules.py
+tests/test_finance_generation.py
+tests/test_finance_month_books.py
+tests/test_finance_month_forecast.py
+tests/test_finance_schedules_finish.py
+```
+
 ## 23 December 2026 - Regression hotfix
 
 Local PostgreSQL 16.15 used a restored test snapshot upgraded from 530 to 536 migrations. The first Django run passed 52 of 54 tests. Both errors were stale forecast fixture revisions after review. All seven forecast recovery tests passed after refreshing the fixture, giving 54 distinct passes across runs. The selection covered chat count recovery, Finance generation, forecast receipt recovery, authoritative forecast absence, assistant safety and pre-sale decisions. QuickBooks used local HTTP socket pairs and synthetic responses. Seven CI planner tests passed. The OpenAPI export matched byte for byte, ten Python files compiled and `git diff --check` passed.
@@ -1976,7 +2084,7 @@ Fixture run `615e2c48` prepared the two named sample cases. In the Codex browser
 
 ## Bid award and Money precision · 17 November 2026
 
-On Railway `design-acceptance`, deployment `4a4114ca` passed three tests in 100.389 seconds with exit 0. Django system checks passed. Migration `pmo.0052_rfp_award_amount` applied in the fresh test database and preview web deployment `f6e8a214`. The expanded bid variant test rejected a missing award currency, award pricing on a loss and a direct invalid database write. It successfully saved and rendered an exact synthetic award. The two Money tests verified populated contract terms, exact source links, issued invoice and receipt separation, and Finance access denial. The worker deployment is `c4e44ae0`.
+On Railway `design-acceptance`, deployment `4a4114ca` passed three tests in 100.389 seconds with exit 0. Django system checks, compilation of all 20 changed Python files and `git diff --check` passed. Migration `pmo.0052_rfp_award_amount` applied in the fresh test database and preview web deployment `f6e8a214`. The expanded bid variant test rejected a missing award currency, award pricing on a loss and a direct invalid database write. It successfully saved and rendered an exact synthetic award. The two Money tests verified populated contract terms, exact source links, issued invoice and receipt separation, and Finance access denial. The worker deployment is `c4e44ae0`.
 
 In the native browser on the updated preview, the known signed project showed NGN 42.50 and NGN 63.75 without display padding. Work 24 showed uncertain minutes delivery on Decisions and linked to the original receipt lookup. The recovery page showed Awaiting evidence without an approval or a resend action. The new minutes mock does not establish the remaining native row-edit and selection coverage.
 
@@ -2128,7 +2236,7 @@ The first hosted test attempt `65f6057b` failed the unknown-ageing assertion in 
 
 16 November 2026. Railway `d3c232fb` passed all 12 focused tests in 145.291 seconds on `test_psl_design_workflow_03`. The suite covered discovery for all registered Start Work lines, chat replay, cross-department confirmation, revoked grants, native Finance intake and receipt progression, and exact-source prefill. The suite uses a provider mock for department chat. Separately, a live Tola reply selected the exact Planning packet and the human confirmation linked the conversation to the original native work item. Replaying it preserved that item. An earlier live reply had contradictory prose. Worker `d478c155` used the corrected instructions and accurately reported the existing Planning work and its current recorded status. Chidi and Zainab both returned insufficient evidence in that synthetic workspace. The interactive in-app walkthrough remains open. The temporary synthetic setup flag was turned off for subsequent deployments.
 
-16 November 2026. Railway web deployment `437707d1` applied migrations to a new PostgreSQL database and returned HTTP 200 for health and sign-in. Local Django system checks passed. Railway `2e1f352d` ran 16 tests and reported one class setup error. PostgreSQL rejected a new test fixture that attempted to create an issue workflow without its exact source. The follow-up uses native invoice-work fixtures and adds the single-design onboarding regression. The in-app browser opened the test URL. Windows automation approval timed out during inspection, so authenticated browser verification remained pending at this point.
+16 November 2026. Railway web deployment `437707d1` applied migrations to a new PostgreSQL database and returned HTTP 200 for health and sign-in. Local Django system checks, compilation of all 20 changed Python files and `git diff --check` passed. Railway `2e1f352d` ran 16 tests and reported one class setup error. PostgreSQL rejected a new test fixture that attempted to create an issue workflow without its exact source. The follow-up uses native invoice-work fixtures and adds the single-design onboarding regression. The in-app browser opened the test URL. Windows automation approval timed out during inspection, so authenticated browser verification remained pending at this point.
 
 16 November 2026. Railway `1da3267f` passed 11 of 12 PostgreSQL tests, including all five consolidation tests and the native invoice decision through verified issuance and delivery. The failure expected the previous organization access label. The assertion now follows the presented label. Authenticated HTTPS checks returned 200 for My Work, Overview, Project Journey, Assistant, password change and workspace creation, all using the same layout. The synthetic account used the private bucket and OpenRouter worker. Seven roles produced cited drafts, passed human review and created native handoff records, including PDF quality review. Repeating the evidence handoff preserved the original record. Finance held the formula-only Excel fixture. The in-app preview is open. Authenticated verification used HTTPS requests to Railway.
 

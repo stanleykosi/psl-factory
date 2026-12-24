@@ -239,6 +239,30 @@ class FactoryPPETests(TestCase):
         review(f,f['register'],'register');self.advance()
         for queue in ('needs_me', 'decisions'):
             self.assertIn(self.work.pk, [item['id'] for item in factory_api.queue(self, queue)])
+    def test_superseded_file_register_station_can_switch_and_review_with_new_attachment(self):
+        from .test_ppe_finish import AssetFinishTests
+        f = self.f
+        f['register'] = AssetFinishTests.upload(self)
+        self.start()
+        newer = AssetFinishTests.upload(self, b'corrected', 'corrected.csv', 'New laptop')
+        self.client.force_login(f['actor'])
+        base = f'/api/v1/work/{self.work.pk}'
+        self.assertEqual(self.client.get(base + '/assets').status_code, 422)
+        station = self.client.get(base + '/ppe-stations')
+        self.assertEqual(station.status_code, 200, station.content[:300])
+        read = station.json()
+        correction = read['correction']
+        self.assertEqual(correction['register_id'], newer.pk)
+        fixed = self.client.post(base + '/corrections', {
+            'line': flow.DEFINITION, 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+            'source': {k: correction[k] for k in ('register_id', 'ledger_id', 'prior_id')}, 'reason': 'Use the corrected register.'},
+            content_type='application/json')
+        self.assertEqual(fixed.status_code, 200, fixed.content[:300])
+        self.work.refresh_from_db()
+        self.assertEqual(flow.source(self.work)[0], newer)
+        decision = AssetFinishTests.decide(self, newer, 'approve')
+        self.assertIn('corrected.csv', decision.evidence.body)
+
     def test_stopped_superseded_register_recovers_only_with_fresh_instruction_and_selection(self):
         f=self.f;self.start();factory.manage(f['actor'],self.work.pk,self.work.revision,'cancel');self.advance();spent=self.work.budget_used
         r=capture(f);review(f,r,'register')

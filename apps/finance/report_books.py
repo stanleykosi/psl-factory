@@ -12,7 +12,7 @@ from xml.etree.ElementTree import ParseError
 
 MAIN = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 REL = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
-CELL_LIMIT = 60_000
+CELL_LIMIT = 6 * (10_000 + 2)  # settlements, header and completion declaration
 ADDRESS = re.compile(r'[A-Z]{1,3}[1-9]\d{0,6}')
 REFERENCE = re.compile(r"(?<![A-Za-z0-9_.])(?:(?:'([^']+)'|([A-Za-z][A-Za-z0-9_.]*))!)?([A-Z]{1,3}[1-9]\d{0,6})(?![A-Za-z0-9_(])")
 

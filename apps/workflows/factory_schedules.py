@@ -240,8 +240,13 @@ def newer_source(work,actor):
         if latest and month_books.is_current(latest) and not month_books.unconfirmed(work.case,latest):parent_id=latest.pk
     period=e_period(e) or (parent.result['period'] if parent else None)
     evidence_id=e.pk
-    for row in work.case.evidence.filter(kind=e.kind,pk__gt=e.pk).order_by('-pk')[:20]:
-        if e_period(row)==period and not restricted(row):evidence_id=row.pk;break
+    # Inventory has no period. It requires an explicit replacement, never a None == None match.
+    if period and data['kind']=='income':
+        newer=work.case.evidence.filter(kind=e.kind,pk__gt=e.pk).order_by('-pk')
+        for row in newer.iterator(chunk_size=50):
+            if e_period(row)==period and not restricted(row):
+                evidence_id=row.pk
+                break
     changed=(parent_id,evidence_id)!=(data['parent_id'],data['evidence_id'])
     if not changed and not native.stale_comparison(s):return None
     month=month_books.month_label(period) if period else 'the month'
@@ -320,6 +325,8 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
     current = parent if keys else month_books.latest_mapping(w.case, parent.result['period'])
     if not current or reviewed != month_books.mapping_review(current):
         raise ValidationError(stale)
+    if not keys and not month_books.only_counted(parent,current,set()):
+        raise ValidationError(stale)
     target=parent
     if keys:
         if not month_books.can_count(actor,w.case,parent):raise ValidationError('Only the Finance Lead can count these as ₦0 and confirm the mapping.')
@@ -340,6 +347,8 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
     except PermissionDenied as exc:
         raise ValidationError('The review of the account maps must come from someone other than who set them.' if 'different reviewer' in str(exc) else
                                'You may not record the review of the account maps. Ask the Finance Lead.') from None
+    if not month_books.only_counted(target if keys else current, made, set()):
+        raise ValidationError(stale)
     # Counting does not wait for a maps review someone else records: that hold stays, with its own button.
     if not keys and month_books.maps_unreviewed(w.case):raise ValidationError('You may not record the review of the account maps. Ask the Finance Lead.')
     w.case.refresh_from_db(fields=['revision'])

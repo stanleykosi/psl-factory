@@ -1,5 +1,13 @@
 # Build decisions
 
+## 24 December 2026 - Finance audit and opening receivables
+
+The monthly forecast uses the same exclusive local cutoff for opening cash and outstanding invoices. It replays issued invoices, accepted corrections, cash allocations and reversals recorded before the start of the first forecast day, following the receivables report. This is an engineering choice for consistency. It does not assert that a later project receipt is a workspace actual. The forecast keeps separate evidence and the existing native constraints on workspace receivables.
+
+Reviewer setup serializes changes on the case and compares the full set of active Finance Lead IDs that the Admin saw. A partial schedule rule keeps its existing assignments and independence setting. Only uncovered purposes are added. H-01 remains in force.
+
+The live API advances to 1.160.0. The forecast input branch of the station write describes changed and added rows. A three-month forecast can have a partial fourteenth week. No database migration or process change is required.
+
 ## 23 December 2026 - Regression hotfix
 
 A settlement declaration has no payment fields and consumes no transaction slot. A held forecast job requires an inbox-absence audit entry for its current fence to block work. Pre-sale publication establishes the default for new projects. Existing project results come from the rollout receipt.
