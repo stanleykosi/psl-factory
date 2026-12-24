@@ -3,7 +3,7 @@
 From the stored company read (never a new call to QuickBooks), Chidi takes the balances of the fixed asset accounts and the depreciation and
 amortisation accounts and lays them out as PSL's own movement pages do: one column per type of asset and a total, cost, accumulated
 depreciation, impairment and net. Chidi suggests each account's type from its own name; what the name does not make clear is left "Not placed
-yet" for the Finance Lead, who confirms the list once. The confirmed list is kept and reused: only new or renamed accounts are asked again.
+yet", first in the list, for the Finance Lead, who confirms the list once. An account that was 0 at both ends of the period is not asked about. The confirmed list is kept and reused: only new or renamed accounts are asked again.
 
 Balances give the net change only, so nothing here is called additions or disposals. Depreciation is what QuickBooks recorded; nothing is
 worked out from asset lives. An unknown balance stays unknown and so does every total it is part of.
@@ -52,12 +52,14 @@ EXPENSE_TYPES = {'Expense', 'Other Expense', 'Cost of Goods Sold'}
 ASSET_TYPES = {'Fixed Asset', 'Other Asset'}
 
 WORDS = {
-    'leasehold': r'leasehold', 'motor': r'motor|vehicle', 'office': r'office equipment', 'furniture': r'furniture|fitting',
-    'right_of_use': r'right[ -]of[ -]use|\brou\b', 'building': r'building', 'land': r'\bland\b', 'software': r'software', 'brand': r'\bbrand',
+    'leasehold': r'leasehold', 'motor': r'motor|vehicle', 'office': r'office equip', 'furniture': r'furniture|fitting',
+    'right_of_use': r'right[ -]of[ -]use|\brou\b', 'building': r'building', 'land': r'\bland\b', 'software': r'software|\bapps?\b|website|web portal|(?:internet|mobile|whatsapp) banking', 'brand': r'\bbrand',
     'goodwill': r'goodwill',
 }
 ACCUMULATED = re.compile(r'accumulated|accum\b|acc\.? ?dep|depreciation|amorti[sz]')
 CHARGE = re.compile(r'depreciat|amorti[sz]')
+# What a company may keep among its fixed or other assets that is neither equipment nor an intangible. Only ever a suggestion.
+OUTSIDE = re.compile(r'receivable|placement|investment|eurobond|\bshares?\b|deferred tax|\bassociates?\b')
 
 NOT_IN = 'Not in yet'
 SPLIT_NOTE = 'QuickBooks gives the balances, so this is the net change. The split into additions, disposals and reclassifications is not in yet.'
@@ -101,7 +103,14 @@ def suggest(account):
             both = 'depreciat' in name and re.search(r'amorti[sz]', name)
             asset = 'both' if both else 'tangible' if 'depreciat' in name else 'intangible'
         return asset, 'charge'
+    if not matched and OUTSIDE.search(name):
+        return None, 'outside'
+    if 'disposal' in name:  # what is held there depends on how it is posted
+        return None, None
     part = 'impairment' if 'impair' in name else 'accumulated' if ACCUMULATED.search(name) else 'cost' if asset else None
+    if part == 'accumulated' and not matched:  # one account for the whole group
+        depreciation, amortisation = 'depreciat' in name, bool(re.search(r'amorti[sz]|intangible', name))
+        asset = None if depreciation == amortisation else 'tangible' if depreciation else 'intangible'
     return asset, part
 
 
@@ -122,19 +131,28 @@ def confirmed(case, cfg):
 def accounts(read, saved):
     """Every account the schedule asks about, with its confirmed placement, or Chidi's suggestion while it has none.
 
-    A saved placement holds only while the account keeps its name and type."""
-    rows = []
+    A saved placement holds only while the account keeps its name and type. The accounts still to place come first."""
+    rows, openings = [], ledger_schedules.openings(read.payload)
     for account in read.payload['accounts']:
         if not listed(account):
             continue
         kept = saved.get(account['id'])
+        if not kept and empty(account, openings):
+            continue
         fresh = not kept or (kept['name'], kept['type']) != (account['name'], account['type'])
         asset, part = suggest(account) if fresh else (kept['asset'], kept['part'])
         rows.append({'id': account['id'], 'name': account['name'], 'number': account['number'], 'type': account['type'],
                      'asset': asset, 'part': part, 'confirmed': not fresh, 'placed': part == 'outside' or bool(asset and part),
                      'balance': _closing(read.payload, account, part),
                      'note': month_books.NO_POSTINGS_WORDS if _quiet_year(read.payload, account) else None})
-    return rows
+    return sorted(rows, key=lambda row: row['placed'])
+
+
+def empty(account, openings):
+    """An asset account that was 0 at the start of the year and at the month end: it adds nothing to the schedule. Unknown is not empty."""
+    opening = openings[account['id']][0]
+    return (account['type'] in ASSET_TYPES and account['closing'] is not None and opening is not None
+            and Decimal(account['closing']) == 0 and Decimal(opening) == 0)
 
 
 def _choice(account_type, asset, part):
