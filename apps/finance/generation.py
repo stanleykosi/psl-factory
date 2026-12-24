@@ -18,7 +18,7 @@ from .report_models import ReportEdition, RevenueEntry
 
 ACTIVITY_RULES = 'service-sales/v3'
 CLASSIFICATION_RULES = 'explicit-inventory/v3'
-SPLIT_RULES = 'exact-pool/v1'
+SPLIT_RULES = 'exact-pool/v2'
 
 
 def label(code):
