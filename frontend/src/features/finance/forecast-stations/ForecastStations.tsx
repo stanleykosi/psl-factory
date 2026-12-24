@@ -57,7 +57,7 @@ export function ForecastStations(props: LineActionsProps<Readback>) {
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
   // Bind every draft to the records it was edited against, independently of case activity. A calculation finishing in the background
   // changes no record the person is typing over; the decision draft below is bound to its own calculation.
-  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, st.inputs, st.inputs_saved, st.opening_saved]);
+  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.version_id, st.inputs, st.inputs_saved, st.opening_saved]);
   return (
     <ReceiptProblem.Provider value={problem}>
       <ForecastEditor key={source} {...props} send={send} />

@@ -231,7 +231,8 @@ class SchedulesFinishTests(TestCase):
         after = done.json()['reviewers']
         self.assertTrue(all(r['set'] for r in after['rows']), after)
         for row in after['rows']:
-            if row['key'] in missing:
+            # A review read from the decision matrix names whoever holds the Finance role, which this hand-set fixture gives to others.
+            if row['key'] in missing and row['key'] not in reviewers.MATRIX_PURPOSES:
                 self.assertIn(self.lead.get_full_name() or self.lead.get_username(), row['who'])
         self.assertFalse(reviewers.missing(self.case, 'accounts'))
         self.assertEqual(self.save(admin, rule='reviewers', missing=missing, expected_lead_ids=first['lead_user_ids']).status_code, 409)

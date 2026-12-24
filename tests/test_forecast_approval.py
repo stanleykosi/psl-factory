@@ -18,13 +18,15 @@ from django.utils import timezone
 from apps.documents.models import PublicationReceipt
 from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
 from apps.finance.models import ForecastRun, ForecastScenario
-from apps.policy import forecast_method, organisation_rules
+from apps.policy import forecast_method
 from apps.policy.services import register_reference, resolve, reference_values
 from apps.workflows import factory
 
+from tests import test_bid_assignment_work as bid
+
 from .billing_helpers import evidence, policy
 from .forecast_helpers import publication
-from .helpers import activate, rev, setup_case
+from .helpers import activate, rev
 from .test_finance_month_forecast import PERIOD, START, MonthForecastBase, books
 
 
@@ -87,14 +89,7 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertEqual(response.status_code, 201, response.content[:500])
         return response
 
-    # --- the method and the reviewer --------------------------------------------------------------------------------------------------
-
-    def test_a_project_gets_the_method_with_its_own_check_cases(self):
-        self.project.refresh_from_db()
-        if self.project.tenant != self.case.tenant:
-            self.skipTest('the invoice project belongs to another organisation')
-        self.assertEqual(resolve('D10.forecast_inclusion_rule_id', self.project).status, 'ACTIVE')
-        forecast.method(self.project)
+    # --- the reviewer ----------------------------------------------------------------------------------------------------------------
 
     def test_cash_forecasts_are_named_with_the_other_finance_reviews(self):
         rows = {r['key']: r for r in reviewers.state(self.admin, self.case)['rows']}
@@ -185,21 +180,34 @@ class ForecastApprovalTests(MonthForecastBase):
 
 
 class ForecastMethodCommandTests(TestCase):
-    def test_the_command_lists_first_and_the_method_needs_no_hand_written_evidence(self):
-        admin, home = setup_case(username='method-owner', synthetic=False)
-        organisation_rules.register(admin, home, admin)
+    """On the operational organisation the execution settings are tested on: a home workspace, a set-up account and a project."""
 
-        def command(**options):
-            output = io.StringIO()
-            call_command('apply_forecast_method', tenant=home.tenant, stdout=output, **options)
-            return output.getvalue()
+    setUp_organisation = bid.BidAssignmentWorkTests.setUp_organisation
+    url = bid.BidAssignmentWorkTests.url
+    read = bid.BidAssignmentWorkTests.read
+    send = bid.BidAssignmentWorkTests.send
+    draft = bid.BidAssignmentWorkTests.draft
+    review = bid.BidAssignmentWorkTests.review
+    in_force_rules = bid.BidAssignmentWorkTests.in_force_rules
+    setUp = bid.BidAssignmentWorkTests.setUp
+    fresh = bid.BidAssignmentWorkTests.fresh
+    screen = bid.BidAssignmentWorkTests.screen
+    post = bid.BidAssignmentWorkTests.post
 
-        self.assertIn('Nothing was changed', command())
-        self.assertNotEqual(resolve('D10.forecast_inclusion_rule_id', home).status, 'ACTIVE')
-        self.assertIn('put in force', command(apply=True))
-        rule = resolve('D10.forecast_inclusion_rule_id', home)
-        self.assertEqual(rule.status, 'ACTIVE')
-        value = reference_values(rule.configuration)[0]
+    def command(self, **options):
+        output = io.StringIO()
+        call_command('apply_forecast_method', tenant='acme', stdout=output, **options)
+        return output.getvalue()
+
+    def test_the_command_lists_first_and_puts_the_method_in_force_without_hand_written_evidence(self):
+        rule = 'D10.forecast_inclusion_rule_id'
+        self.assertIn('Nothing was changed', self.command())
+        self.assertNotEqual(resolve(rule, self.project).status, 'ACTIVE')
+        applied = self.command(apply=True)
+        self.project.refresh_from_db()
+        found = resolve(rule, self.project)
+        self.assertEqual(found.status, 'ACTIVE', applied)
+        value = reference_values(found.configuration)[0]
         self.assertEqual((value['partial_publication'], value['oracles'][1]['expected']), ('label_partial', None))
-        forecast.method(home)
-        self.assertIn('was already in force', command(apply=True))
+        forecast.method(self.project)   # its check cases are the project's own
+        self.assertIn('was already in force', self.command(apply=True))
