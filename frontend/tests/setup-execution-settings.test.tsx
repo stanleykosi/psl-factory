@@ -27,7 +27,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 const scopes = { organisations: ['PSL Nigeria'], organisation_homes: [{ organisation: 'PSL Nigeria', case_id: CASE }], workspaces: [{ case_id: CASE, organisation: 'PSL Nigeria', name: 'PSL organisation', revision: 4, can_configure: true, rules_url: '', policy_scopes_url: '' }],
   organisation_policies: [], organisation_policies_limited: false, next_page: null };
-const limits = { max_steps: 60, max_tokens: 20000, tokens_per_call: 100, max_children: 100, max_depth: 1, lease_seconds: 120, max_age_seconds: 86400 };
+const limits = { max_steps: 60, max_tokens: 20000, tokens_per_call: 100, max_children: 100, max_depth: 1, lease_seconds: 120, max_age_seconds: 2678400 };
 const costing = { component: 'OPS.factory_commercial_execution', line: 'commercial/v1', title: 'Costing and commercial submission', in_force: true, version: 1,
   coordinator: 'Governed coordinator', enabled: true, limits, required_evidence: ['requirements'],
   people: [{ field: 'Information resolver', role: 'PM' }, { field: 'Publisher', role: 'PM' }] };
@@ -62,7 +62,7 @@ describe('the execution settings', () => {
     render(<AppShell><SetupScopeProvider><ExecutionSettingsPageView /></SetupScopeProvider></AppShell>);
     expect(await screen.findByText('Costing and commercial submission')).toBeTruthy();
     expect(screen.getByText('Information resolver: Project manager; Publisher: Project manager')).toBeTruthy();
-    expect(screen.getAllByText('60 steps, up to 100 supporting tasks, evidence up to 24 h old')).toHaveLength(2);
+    expect(screen.getAllByText('60 steps, up to 100 supporting tasks, evidence up to 31 days old')).toHaveLength(2);
     expect(screen.queryByText(/tokens/i)).toBeNull();
     expect(screen.getByText('No person needed')).toBeTruthy();
     expect(screen.getByText('Whoever the work runs as')).toBeTruthy();

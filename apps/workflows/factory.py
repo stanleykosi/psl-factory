@@ -22,6 +22,8 @@ from .factory_definitions import definition
 
 # preparer_needed: the work waits for its department to name who prepares it (factory_preparers); nothing runs as the starter.
 TERMINAL={'verified','cancelled','blocked','owner_needed','configuration_needed','followup_needed','preparer_needed'}
+# Work that is over: its outcome stands, or only a follow-up of its own can continue it.
+FINISHED={'verified','cancelled','followup_needed'}
 AWAITING_INVOICE_SEND = 'Approved. A Finance Lead can now issue the invoice. Sending the client copy is a separate step.'
 INVOICE_ISSUE_WAIT_STATES = (AWAITING_INVOICE_SEND, 'Approved. A Finance Lead can now confirm sending this invoice.')
 
@@ -50,10 +52,19 @@ def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
         from apps.finance.ppe import readable
         readable(actor,case)
 
+def only_record_age_raised(pinned,current):
+    """Whether the current execution setting differs from the pinned one only by a longer record age limit."""
+    before=dict(reference_values(pinned)[0]);after=dict(current)
+    return before.pop('max_age_seconds',0)<after.pop('max_age_seconds',0) and before==after
+
 def profile(work,*,recovery=False):
     config=active_component(definition(work.definition)['component'],work.case);value=reference_values(config)[0]
     if work.definition!=value['definition']:raise ValidationError('unknown_case: no matching versioned process definition is configured')
-    if work.policy_id and work.policy_id!=config.pk:raise ValidationError('policy_changed: explicit revalidation required; budget is not reset')
+    if work.policy_id and work.policy_id!=config.pk:
+        # 24 Dec 2026: finished work is never moved, and a longer record age alone does not make what it produced out of date.
+        if not (recovery and work.status in FINISHED and only_record_age_raised(work.policy,value)):
+            raise ValidationError('policy_changed: explicit revalidation required; budget is not reset')
+        config=work.policy
     if not value['enabled']:raise ValidationError('Factory execution is disabled')
     # The organisation's execution setting names no one: its people are resolved by role from Who does what (D-218).
     from apps.policy.execution_settings import people
@@ -397,7 +408,10 @@ def claim(work_id, *, progress=None):
         from .factory_progress import owns_request
         if work.cancel_requested or not owns_request(progress, work.pk):
             return None
-    access(work.execution_actor,work.case,'factory.execute',work.definition);config,value=profile(work)
+    access(work.execution_actor,work.case,'factory.execute',work.definition)
+    from .record_age import catch_up
+    catch_up(work)    # reopened finished work follows the longer record age (24 Dec 2026)
+    config,value=profile(work)
     if work.policy_id is None:
         work.policy=config;work.budget_limit=value['max_tokens']
     work.fence+=1;work.lease_until=timezone.now()+timedelta(seconds=value['lease_seconds']);work.save()

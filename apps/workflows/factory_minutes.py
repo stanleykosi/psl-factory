@@ -537,7 +537,7 @@ def correct(actor,work_id,expected,case_expected,data,reason):
     event(actor,w.case,'factory.minutes_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
 
 def notes_too_old(work,note):
-    """True when the meeting notes are older than the line's limit (a PSL setting, one day by default), so Tola cannot draft from them."""
+    """True when the meeting notes are older than the line's limit (a PSL setting, 31 days by default), so Tola cannot draft from them."""
     from .factory import profile
     try:_,v=profile(work,recovery=True)
     except (ValidationError,PermissionDenied):return False
