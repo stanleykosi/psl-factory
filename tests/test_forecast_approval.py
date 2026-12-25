@@ -19,7 +19,7 @@ from apps.documents.models import PublicationReceipt
 from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
 from apps.policy import forecast_method
 from apps.policy.services import register_reference, resolve, reference_values
-from apps.workflows import factory
+from apps.workflows import factory, factory_forecast
 
 from tests import test_bid_assignment_work as bid
 
@@ -48,7 +48,8 @@ class ForecastApprovalTests(MonthForecastBase):
         a, c = self.admin, self.case
         value = json.loads((settings.BASE_DIR / 'fixtures/factory-forecast.json').read_text(encoding='utf-8'))
         value.pop('classification')
-        value.update(provider='synthetic_factory_v1', preparer_id=None, executor_id=None)
+        sender = getattr(self, 'sender', None)
+        value.update(provider='synthetic_factory_v1', preparer_id=sender and sender.pk, executor_id=sender and sender.pk)
         self.enterContext(patch('apps.policy.execution_settings.organisation_setting', return_value=True))
         profile = draft_operator_policy(a, c.pk, 'OPS.factory_forecast_execution', value, owner.pk, timezone.now() - timedelta(seconds=1))
         transition(a, profile.pk, 'validated')
@@ -100,8 +101,8 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertIsNotNone(run, work.finding)
         return work, run
 
-    def approve(self, work, run):
-        self.assertEqual(run.actor, self.lead)   # she approves the calculation that is her own
+    def approve(self, work, run, calculated_by=None):
+        self.assertEqual(run.actor, calculated_by or self.lead)   # as production is set up, she approves the calculation that is her own
         response = self.post(work, 'review', run_id=run.pk, role='Finance', verdict='approve', reason='Checked the sample forecast.')
         self.assertEqual(response.status_code, 201, response.content[:500])
         return response
@@ -120,16 +121,32 @@ class ForecastApprovalTests(MonthForecastBase):
 
     # --- approval and time -----------------------------------------------------------------------------------------------------------
 
+    def test_as_production_is_set_up_the_approved_forecast_waits_for_who_sends_it(self):
+        """The execution setting names no one, so the Finance Lead prepares and sends; she may not publish Finance documents."""
+        publication(self.admin, self.case)
+        self.name_releaser()
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual((work.status, work.finding), ('waiting', factory_forecast.SENDER_WAITS))
+        self.assertEqual(self.stations(work)['internal_waits'], factory_forecast.SENDER_WAITS)
+        # Sending out is a separate right she does not hold either.
+        self.assertEqual(self.station(work, 'release', {}).status_code, 403)
+        self.assertTrue(forecast.approval_stands(run))
+
     def test_the_walk_from_start_to_the_roll_forward(self):
+        # PSL has not said who sends the cash forecast: the workspace owner, who holds the publish right, stands in by name.
+        self.sender = self.admin
+        self.configure_profile(evidence(self.admin, self.case, 'policy_decision', 'Synthetic named sender decision'))
         publication(self.admin, self.case)
         self.name_releaser()
         self.name_reviewer()
         work, run = self.drafted()
         read = self.stations(work)
         self.assertEqual((read['hold'], read['provisional']), (None, False), read)
-        self.approve(work, run)
-        # Sending the version out is a separate right the Finance Lead does not hold (PSL to confirm who releases it).
-        self.assertEqual(self.station(work, 'release', {}).status_code, 403)
+        self.approve(work, run, calculated_by=self.sender)
         released = self.station(work, 'release', {}, user=self.admin)
         self.assertEqual(released.status_code, 200, released.content[:500])
         factory.run_until_wait(work.pk)

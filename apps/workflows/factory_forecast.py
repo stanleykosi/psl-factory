@@ -179,6 +179,29 @@ def monthly_in_force(work, actor, scenario):
     return bool(run and forecast.approval_stands(run))
 
 
+SENDER_WAITS = ('The internal version waits: PSL to confirm who sends the cash forecast. The Finance Lead may approve it but may not '
+                'publish Finance documents.')
+
+
+def internal_waits(work, selected, value=None):
+    """Why the internal version of an approved month forecast can't be prepared or sent, in plain words, or None."""
+    why = forecast_documents.waits(work.case, selected)
+    if why:
+        return why
+    if value is None:
+        from .factory import profile
+        try:
+            value = profile(work, recovery=True)[1]
+        except ValidationError:
+            return None
+    try:
+        principal(work, value, 'preparer_id')
+        principal(work, value, 'executor_id')
+    except ValidationError:
+        return SENDER_WAITS
+    return None
+
+
 def outdated(work, binding):
     """The prepared version is of an earlier calculation or approval."""
     run = calculation(work)
@@ -215,7 +238,7 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     if binding and drafted and outdated(work, binding):
         binding = None
     if not binding and drafted and state['native']['audience'] != 'group':
-        why = forecast_documents.waits(work.case, selected)
+        why = internal_waits(work, selected, value)
         if why:
             return [], why
     if not binding:

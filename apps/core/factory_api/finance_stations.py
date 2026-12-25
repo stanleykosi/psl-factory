@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
-from apps.finance import finding_words, forecast_documents, month_books, month_forecast, ppe, register_file, reviewers
+from apps.finance import finding_words, month_books, month_forecast, ppe, register_file, reviewers
 from apps.finance import schedules as finance_schedules
 from apps.finance.models import ForecastReview, ScheduleWork
 from apps.finance.rules import number, total
@@ -583,7 +583,7 @@ def forecast_read(request, work_id):
             'can_roll': released is not None and records.may_record(actor, work, 'roll') and audience != 'group',
             'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
     state = gaps_state(actor, work, run if result else None, review)
-    waits = forecast_documents.waits(work.case, panel['selection']) if month_forecast.drafted(scenario) and audience != 'group' else None
+    waits = factory_forecast.internal_waits(work, panel['selection']) if month_forecast.drafted(scenario) and audience != 'group' else None
     stands = state.pop('stands')
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
             'investigated': investigated, 'texts': texts, **state,
