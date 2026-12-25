@@ -13,6 +13,23 @@ from apps.policy.services import save_draft, transition
 from apps.core.management.commands.seed_demo import ACTIONS
 
 
+def use_environment(test, values):
+    """Set environment values for one test, and afterwards undo only those.
+
+    patch.dict puts the whole environment back as it found it. Used as a cleanup in a test whose class is decorated with patch.dict, it
+    runs after the decorator is undone and brings the decorator's values back for every later test in the same worker."""
+    before = {key: os.environ.get(key) for key in values}
+
+    def restore():
+        for key, value in before.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    test.addCleanup(restore)
+    os.environ.update(values)
+
+
 def setup_case(kind='project', synthetic=True, username='human',case_id=None):
     actor = get_user_model().objects.create_user(username=username, password='test-only-password')
     case = Case.objects.create(**({'id':case_id} if case_id else {}),tenant='test-tenant',title='Test engagement',kind=kind,synthetic=synthetic)
