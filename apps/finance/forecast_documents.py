@@ -27,7 +27,7 @@ def waits(case, selected):
     """Why the internal version of an approved forecast can't be prepared yet, in plain words, or None."""
     if not selected['template_id']:
         return ('The internal version waits: no report template is set up for the cash forecast. Ask the Admin to set one up, then save '
-                'the inputs again.')
+                'the inputs again and approve the new calculation.')
     try:
         rows = reference_values(active_component('D10.audience_projection_rules', case))[0].get('forecast', [])
     except ValidationError:

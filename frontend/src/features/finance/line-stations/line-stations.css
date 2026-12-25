@@ -86,6 +86,10 @@
   .fls-pair > div:nth-child(odd) { border-right: 0; }
   .fls-inline > * { min-width: 100%; }
   .fls-chart { height: 130px; }
+  .fls-table .fls-num { white-space: normal; }
+  .st-row__field:has(> .fls-aside) { flex-basis: 100%; flex-wrap: wrap; }
+  .st-row__field:has(> .fls-aside) > * { flex: 1 1 170px; }
+  .st-row__field > .fls-aside { flex-basis: 100%; }
 }
 .fls-add { padding: 12px 16px; }
 .fls-added { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--rule-soft); }

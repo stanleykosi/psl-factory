@@ -8,7 +8,6 @@
 // The calculation method, currency scope and group recipients read "PSL to confirm" until Setup holds them. Unknown stays Unknown, never 0.
 import { useState } from 'react';
 
-
 import { Tag, useIsPhone, useToastWhen } from '@/components';
 import { ActualsForms } from '@/features/forecast/ActualsForms';
 import { DisclosureForm } from '@/features/forecast/DisclosureForm';
@@ -343,7 +342,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             id="station-versions"
             label="Internal and group versions"
             title={plain('Internal and group versions')}
-            badge={st.review?.verdict === 'approve' ? <Tag tone="done">APPROVED</Tag> : <Tag tone="waiting">WAITING</Tag>}
+            badge={st.review?.verdict === 'approve' ? st.provisional ? <Tag tone="waiting">APPROVED · PROVISIONAL</Tag> : <Tag tone="done">APPROVED</Tag> : <Tag tone="waiting">WAITING</Tag>}
             work={
               <>
                 <Handover lead={st.review?.verdict === 'approve' ? `${st.review.by} approved the forecast on ${when(st.review.at)}.` : 'The forecast has not been approved yet.'}>
@@ -353,7 +352,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 {st.provisional && st.review?.verdict === 'approve' && (
                   <>
                     <Fact tone="held" lead={<strong>Provisional</strong>} mark="!"><span className="fls-aside">The version that is sent says so and lists what is not in.</span></Fact>
-                    <NotIn items={st.not_in} />
+                    <div className="fls-add"><NotIn items={st.not_in} /></div>
                   </>
                 )}
                 {st.internal_waits && <Fact tone="held" lead={<strong>{st.internal_waits}</strong>} mark="!" />}
@@ -361,7 +360,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   {st.release.configured ? (
                     <RowText label="Release approval">
                       <strong>{st.release.for_this_forecast && st.release.done ? `Approved by ${st.release.done.by}` : st.release.done ? 'Approved for an earlier calculation' : 'Not approved yet'}</strong>{' '}
-                      <span className="fls-aside">{st.release.done ? when(st.release.done.at) : `Approver: ${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'no one holds the role yet'}`}</span>
+                      <span className="fls-aside">{st.release.done ? when(st.release.done.at) : st.release.approvers.length > 0 ? `Release approval: ${st.release.approvers.join(', ')}` : 'No one is named to approve the release yet'}</span>
                     </RowText>
                   ) : (
                     <RowText label="Release approval">
@@ -391,10 +390,10 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             receipt={
               <Receipt
                 title="Versions"
-                lines={lines(['Forecast', st.review?.verdict === 'approve' ? 'Approved' : 'Not approved'], ['Internal release', st.release.for_this_forecast ? 'Approved' : st.release.configured ? 'Not approved' : PSL_TO_CONFIRM], ['Group', st.audience === 'group' ? 'In review' : 'Not sent'], ['Delivery receipts', st.receipts])}
+                lines={lines(['Forecast', st.review?.verdict === 'approve' ? (st.provisional ? 'Approved as provisional' : 'Approved') : 'Not approved'], ['Internal release', st.release.for_this_forecast ? 'Approved' : st.release.configured ? 'Not approved' : PSL_TO_CONFIRM], ['Group', st.audience === 'group' ? 'In review' : 'Not sent'], ['Delivery receipts', st.receipts])}
                 card={phone}
                 action={st.release.done && st.release.for_this_forecast ? undefined : act(RELEASE, 'Approve the internal release', 'primary', !st.release.configured ? (st.release.hold ?? 'Setup names no approver.') : st.review?.verdict !== 'approve' ? 'The forecast reviewer has not approved the forecast yet.' : !st.release.can_release ? `Only ${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'the approver Setup names'} can approve the release.` : null, () => void send.run(byId(RELEASE)!, { payload: {} }))}
-                note={st.release.configured ? 'Records you and the time. The factory sends it and checks each receipt. Chidi sends nothing.' : 'Nothing is sent until Setup names who approves it. The rest of the forecast is not held.'}
+                note={st.release.configured ? 'Records you and the time. The factory sends it and checks each receipt. Chidi sends nothing.' : 'Nothing is sent until Setup names who approves the release. The rest of the forecast is not held.'}
                 reference={reference}
               >
                 <ToConfirm items={toConfirm} />
@@ -469,6 +468,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   <RowInput label="Weeks in the new forecast" inputMode="numeric" value={st.roll.weeks !== null ? String(st.roll.weeks) : horizon} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || st.roll.done !== null} />
                 </FieldRow>
                 {st.roll.new_version && <Fact tone="held" lead={<strong>The new version waits</strong>} mark="!"><span className="fls-aside">{st.roll.new_version}</span></Fact>}
+                {st.internal_waits && <Fact tone="held" lead={<strong>The roll comes after the release</strong>} mark="!"><span className="fls-aside">{st.internal_waits}</span></Fact>}
                 {!st.release.configured && st.audience !== 'group' && <Fact tone="held" lead={<strong>{PSL_TO_CONFIRM}</strong>}><span className="fls-aside">The roll comes after the release, and Setup names no approver for it yet.</span></Fact>}
                 <Foot>The Finance Lead reviews whether each item is still valid. Old dates and the earlier forecast stay in the history.</Foot>
               </>
@@ -522,7 +522,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
             {st.provisional && !approved && !st.hold && (
               <Fact tone="held" lead={<strong>Some things are not in yet</strong>} mark="!"><span className="fls-aside">Approving signs this forecast as provisional, with the list below.</span></Fact>
             )}
-            {st.not_in.length > 0 && <NotIn items={st.not_in} />}
+            {st.not_in.length > 0 && <div className="fls-add"><NotIn items={st.not_in} /></div>}
             <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `${st.inputs?.currency ?? UNKNOWN} · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : `${st.inputs?.currency ?? UNKNOWN} · read only`} />
             {st.weeks.length > 0 && (
               <>
@@ -562,9 +562,9 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
             )}
             <FieldRow label="Calculation" bare>
               <RowText label="Calculation">
-                <strong>{st.method === 'confirmed' ? 'Set in Setup' : 'Calculation chain not confirmed'}</strong>
+                <strong>{st.method === 'confirmed' ? 'Opening cash + money in − money out' : 'Calculation chain not confirmed'}</strong>
               </RowText>
-              {st.method !== 'confirmed' && <span className="st-note">{PSL_TO_CONFIRM}</span>}
+              <span className="st-note">{st.method === 'confirmed' ? 'Set in Setup' : PSL_TO_CONFIRM}</span>
             </FieldRow>
             {decide?.form}
             {!decide && st_f === null && <Foot>The forecast’s review controls are not shown to you.</Foot>}

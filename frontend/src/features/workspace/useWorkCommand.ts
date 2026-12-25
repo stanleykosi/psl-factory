@@ -169,5 +169,5 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
     [begin, busy, end, item, lock, locked, onAccessLost, reload, setUnreadAt],
   );
 
-  return { run, pending, busy, notice, lockedReason, clearNotice: () => setNotice(null) };
+  return { run, pending, busy, refreshing, notice, lockedReason, clearNotice: () => setNotice(null) };
 }

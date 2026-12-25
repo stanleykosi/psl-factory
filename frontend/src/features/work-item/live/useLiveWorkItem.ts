@@ -27,6 +27,7 @@ export function useLiveWorkItem(id: number) {
   const generation = useRef(0);
   const active = useRef<AbortController | null>(null);
   const denied = useRef(false);
+  const checking = useRef(0);   // reloads still checking their panel: a poll would supersede them, and a save would read as unverified
   const invalidate = useCallback(() => {
     generation.current++;
     active.current?.abort();
@@ -61,7 +62,14 @@ export function useLiveWorkItem(id: number) {
       const verified = typeof verify === 'function' ? verify(item) : undefined;
       active.current = null;
       setState({ status: 'ready', item, loadedAt: new Date(), refreshFailed: false });
-      if (verified && !(await verified)) return null;
+      if (verified) {
+        checking.current++;
+        try {
+          if (!(await verified)) return null;
+        } finally {
+          checking.current--;
+        }
+      }
       return ticket === generation.current ? item : null;
     } catch (caught) {
       if (ticket !== generation.current) return null;
@@ -91,7 +99,7 @@ export function useLiveWorkItem(id: number) {
 
   useEffect(() => {
     if (!polling) return;
-    let active = true;
+    let watching = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const schedule = () => {
@@ -99,15 +107,16 @@ export function useLiveWorkItem(id: number) {
       timer = document.visibilityState === 'visible' ? setTimeout(() => void poll(), POLL_MS) : undefined;
     };
     const poll = async () => {
-      if (!active || denied.current) return;
-      await reload();
-      if (active) schedule();
+      if (!watching || denied.current) return;
+      // a read in flight (a save's own re-read) is left to finish
+      if (!active.current && !checking.current) await reload();
+      if (watching) schedule();
     };
 
     schedule();
     document.addEventListener('visibilitychange', schedule);
     return () => {
-      active = false;
+      watching = false;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', schedule);
     };

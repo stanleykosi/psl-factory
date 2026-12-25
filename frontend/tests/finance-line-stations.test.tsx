@@ -157,7 +157,7 @@ const LINES: Record<string, Line> = {
       closing: null,
       weeks: [],
       lowest_week: null,
-      release: { configured: false, roles: [], approvers: [], done: null, for_this_forecast: false, can_release: false, hold: 'PSL to confirm who approves the forecast.' },
+      release: { configured: false, roles: [], approvers: [], done: null, for_this_forecast: false, can_release: false, hold: 'PSL to confirm who approves the release of the forecast.' },
       roll: { done: null, start: null, weeks: null, can_roll: false, new_version: null, carried: 0 },
       changes: 0,
       unsettled: [],
@@ -520,7 +520,7 @@ describe('FL8 Cash forecast', () => {
   });
   it('holds the release and says PSL to confirm who approves when Setup names no approver', async () => {
     await open('forecast', /Internal and group versions/, { stage: 'publication', review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
-    expect(screen.getAllByText(/PSL to confirm who approves the forecast/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/PSL to confirm who approves the release of the forecast/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Approved by/)).toBeNull();
   });
   it('the approver of the release records it as their own step', async () => {

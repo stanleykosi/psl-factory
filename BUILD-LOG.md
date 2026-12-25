@@ -11,6 +11,8 @@ Branch `fix/cash-forecast-to-approval` (P75, P76, P77).
 - Money in and out lists the receivable and payable balances in the books, not placed, with Add to the forecast. Nothing is totalled, netted or dated.
 - A queued or running job is watched on every line, so pages update when it finishes.
 
+- Browser walk at 1440 and 390 with the production progress worker: a save's own re-read is no longer overtaken by the page's watch (it read as unverified), phone item rows and the group table fit, station 4 and the versions panel say provisional, and a greyed button says it is checking for the latest record.
+
 ## 24 December 2026 · Fixed assets start from QuickBooks; the asset register is optional (API 1.164.0, no migration)
 
 Branch `feature/assets-from-quickbooks`.

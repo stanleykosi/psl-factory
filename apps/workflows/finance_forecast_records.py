@@ -17,7 +17,7 @@ from apps.identity.models import Grant
 from apps.identity.services import can
 
 WHY_LIMIT = 500
-NOT_SET = 'PSL to confirm who approves the forecast.'
+NOT_SET = 'PSL to confirm who approves the release of the forecast.'
 ITEM_KEYS = {'key', 'amount', 'expected_on', 'why'}
 ADDED_KEYS = {'key', 'direction', 'what', 'amount', 'expected_on', 'why'}
 ADDED_LIMIT, WHAT_LIMIT = 50, 160

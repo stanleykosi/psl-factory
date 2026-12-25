@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // F-85: /work/[id] and /work/[id]/history on the live API (GET /work/{id}, /history). Fixtures come from the mock itself.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
+import { useLiveWorkItem } from '@/features/work-item/live/useLiveWorkItem';
 import { decisionHref, historyCaption, historyLine, isLiveWorkId, lineName, needsPolling, safeHref } from '@/features/work-item/live/model';
 import { POLL_MS } from '@/features/work-item/useWorkItem';
 import type { LiveWorkItem } from '@/api/types';
@@ -201,6 +202,21 @@ describe('polling (AC4, AC5)', () => {
     const count = reads().length;
     await tick();
     expect(reads()).toHaveLength(count);
+  });
+
+  it('a poll leaves a save’s own re-read to finish, so the save is not reported as unverified', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useLiveWorkItem(4102));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.state.status).toBe('ready');
+    let checked: (ok: boolean) => void = () => undefined;
+    let saved: Promise<LiveWorkItem | null> | undefined;
+    await act(async () => {
+      saved = result.current.reload(() => new Promise<boolean>((resolve) => { checked = resolve; }));
+      await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    });
+    await act(async () => checked(true));
+    expect((await saved)?.id).toBe(4102);
   });
 
   it('a hidden tab pauses reads', async () => {
