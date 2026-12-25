@@ -28,14 +28,20 @@ def operator_scratch(prefix):
 
 
 def provision_test_database():
+    """Parallel test workers share this one database, so only one may set it up at a time."""
     import psycopg
-    from psycopg import sql
+    from psycopg import errors, sql
     name=settings.OPERATOR_DRILL_DATABASE
     assert name=='test_psl_drill_operators' and name!=connection.settings_dict['NAME']
     args=connection.get_connection_params()
     with psycopg.connect(**args,autocommit=True) as conn:
-        if not conn.execute('SELECT 1 FROM pg_database WHERE datname=%s',[name]).fetchone():conn.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
-    provision_target() # Never deletes an existing database or reinitialises operational data.
+        if not conn.execute('SELECT 1 FROM pg_database WHERE datname=%s',[name]).fetchone():
+            try:conn.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(name)))
+            except (errors.DuplicateDatabase,errors.UniqueViolation):pass  # another worker created it after the check above
+    # Each worker has its own Django database, and an advisory lock only holds within one, so take it in the shared one.
+    with psycopg.connect(**{**args,'dbname':name},autocommit=True) as conn:
+        conn.execute("SELECT pg_advisory_lock(hashtext('psl-test-operator-setup'))")
+        provision_target() # Never deletes an existing database or reinitialises operational data.
 
 def evidence(f,kind,body='EXPLICIT SYNTHETIC operator evidence'):
     return add_evidence(f['actor'],f['case'].pk,kind,json.dumps(body) if isinstance(body,(dict,list)) else body,'synthetic:operator-tests')
