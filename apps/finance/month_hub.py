@@ -403,6 +403,11 @@ def _stamp(at):
     return timezone.localtime(at).strftime('%d %b %H:%M').lstrip('0')
 
 
+def _through(value):
+    """A record's last day ('2026-11-30') the way people read it: 30 Nov 2026."""
+    return datetime.strptime(value, '%Y-%m-%d').strftime('%d %b %Y').lstrip('0')
+
+
 def _team(actor, case, preparer):
     """Finance people other than the preparer: who can review (the line's own independence rule: never the person who prepared).
     The current Finance Lead's review of her own work (19 Dec 2026) comes from the line itself, through `needs_me`."""
@@ -547,7 +552,7 @@ def _assets(actor, case, period, item):
         if changed:
             _set(item, 'attention', text=f'The books changed after {record["reviewed_by"]} reviewed it. Check it again.')
         else:
-            _set(item, 'ready', text=f'Reviewed by {record["reviewed_by"]}, {_stamp(at)}. From the books, through {record["through"]}.')
+            _set(item, 'ready', text=f'Reviewed by {record["reviewed_by"]}, {_stamp(at)}. From the books, through {_through(record["through"])}.')
             item['finished'] = {'by': record['reviewed_by'], 'prepared_by': 'Chidi', 'at': at}
         item['action'] = _action('open', 'Open the schedule', url=url) if lead else None
     elif not lead:
@@ -782,8 +787,7 @@ def _go_ahead(actor, case, period, key, item, ready):
     words, through = report_gaps.from_books(found)
     item['from_books'] = words
     item['pin'] = found['pin']
-    day = datetime.strptime(through, '%Y-%m-%d')
-    _set(item, 'can_go_ahead', text=f'From the books, checked through {day.day} {day.strftime("%b %Y")}.')
+    _set(item, 'can_go_ahead', text=f'From the books, checked through {_through(through)}.')
     item['action'] = _action('draft', 'Prepare the draft')
     return item
 

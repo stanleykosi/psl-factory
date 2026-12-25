@@ -9,7 +9,8 @@ from django.core.exceptions import ValidationError
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
 from apps.core.services import add_evidence
-from apps.finance import asset_books, report_gaps
+from apps.finance import asset_books, intuit_connection as oauth, ledger_layout, report_gaps, report_ledger
+from apps.finance.report_models import ReportLedgerLayout
 
 from .test_finance_report_gaps import PERIOD, GapCase, made_up_books
 
@@ -104,6 +105,21 @@ class AssetBooksTests(GapCase):
         self.assertNotIn('616', placed)   # 0 at both ends; an unknown balance (618) is still asked about
         self.assertEqual([row['placed'] for row in rows], sorted(row['placed'] for row in rows))
 
+    def test_the_matched_workbook_line_decides_over_the_name(self):
+        """An account can be named like software and still belong on another line of the balance sheet (P80)."""
+        extra = [account('621', 'Other App', 'Fixed Asset', '70.00', '70.00'), account('622', 'Own App', 'Fixed Asset', '30.00', '30.00'),
+                 account('623', 'New App', 'Fixed Asset', '10.00', '10.00')]
+        rows = {'621': 37, '622': 31}   # rows of the matched workbook: other assets, intangible assets; 623 is not in it
+        salt = 'f' * 40
+        ReportLedgerLayout.objects.create(case=self.case, company=report_ledger.company_key(oauth.options()), sha256='9' * 64,
+                                          rows={'salt': salt, 'rows': {ledger_layout.tag(salt, n): [row, ''] for n, row in rows.items()}})
+        self.read_books(books(extra=extra))
+        placed = {row['id']: (row['asset'], row['part']) for row in self.page()['accounts']}
+        self.assertEqual({k: placed[k] for k in ('621', '622', '623')},
+                         {'621': (None, 'outside'), '622': ('software', 'cost'), '623': ('software', 'cost')})
+        self.confirm()   # what the Finance Lead saw is what is confirmed
+        self.assertTrue(all(row['confirmed'] for row in self.page()['accounts']))
+
     def test_an_account_already_confirmed_stays_listed_when_it_empties(self):
         self.read_books(books())
         self.confirm()
@@ -152,6 +168,7 @@ class AssetBooksTests(GapCase):
         self.approve(page['pin'])
         self.assertEqual(Evidence.objects.filter(case=self.case, kind=asset_books.REVIEW).count(), 1)
         self.assertEqual(self.card()['state'], 'ready')
+        self.assertRegex(self.card()['text'], r'From the books, through \d{1,2} [A-Z][a-z]{2} \d{4}\.$')
         self.assertNotIn('register', [m['key'] for m in self.card('accounts')['missing']])
         self.assertIn(report_gaps.BOOKS_ASSETS, report_gaps.lines_in(self.case, PERIOD))
         # a newer read with another figure: the review stays on record, but the gap is open again

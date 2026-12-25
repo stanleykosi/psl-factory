@@ -23,7 +23,7 @@ from apps.core.services import add_evidence, event, lock_case
 from apps.documents.contracts import digest
 from apps.identity.factory_access import finance_lead_membership
 
-from . import ledger_schedules, month_books, report_ledger
+from . import ledger_layout, ledger_schedules, month_books, report_ledger
 from .report_models import ReportLedgerReading
 from .rules import number, total
 
@@ -50,6 +50,7 @@ PARTS = {'cost': 'Cost', 'accumulated': 'Accumulated depreciation or amortisatio
 BALANCE_PARTS = ('cost', 'accumulated', 'impairment')
 EXPENSE_TYPES = {'Expense', 'Other Expense', 'Cost of Goods Sold'}
 ASSET_TYPES = {'Fixed Asset', 'Other Asset'}
+ASSET_LINES = {'equipment', 'intangibles'}  # the two balance sheet lines this schedule supports
 
 WORDS = {
     'leasehold': r'leasehold', 'motor': r'motor|vehicle', 'office': r'office equip', 'furniture': r'furniture|fitting',
@@ -91,8 +92,13 @@ def listed(account):
     return account['type'] in EXPENSE_TYPES and bool(CHARGE.search(account['name'].lower()))
 
 
-def suggest(account):
-    """(type of asset, what the account holds) from the account's own name and QuickBooks type; None for whatever they do not make clear."""
+def suggest(account, line=None):
+    """(type of asset, what the account holds) from the account's own name and QuickBooks type; None for whatever they do not make clear.
+
+    `line` is the balance sheet line the matched workbook gives the account, when there is one. It decides over the name, so this
+    schedule and the balance sheet never count the same account in two places (P80)."""
+    if account['type'] in ASSET_TYPES and line and line not in ASSET_LINES:
+        return None, 'outside'
     name = account['name'].lower()
     matched = [key for key, pattern in WORDS.items() if re.search(pattern, name)]
     asset = matched[0] if len(matched) == 1 else None
@@ -128,7 +134,11 @@ def confirmed(case, cfg):
     return body['accounts'] if body else {}
 
 
-def accounts(read, saved):
+def _report_line(layout, account, period):
+    return ledger_layout.POSITION_ROWS.get(ledger_layout.locate(layout, account, period)[0])
+
+
+def accounts(read, saved, layout=None):
     """Every account the schedule asks about, with its confirmed placement, or Chidi's suggestion while it has none.
 
     A saved placement holds only while the account keeps its name and type. The accounts still to place come first."""
@@ -140,7 +150,7 @@ def accounts(read, saved):
         if not kept and empty(account, openings):
             continue
         fresh = not kept or (kept['name'], kept['type']) != (account['name'], account['type'])
-        asset, part = suggest(account) if fresh else (kept['asset'], kept['part'])
+        asset, part = suggest(account, _report_line(layout, account, read.period)) if fresh else (kept['asset'], kept['part'])
         rows.append({'id': account['id'], 'name': account['name'], 'number': account['number'], 'type': account['type'],
                      'asset': asset, 'part': part, 'confirmed': not fresh, 'placed': part == 'outside' or bool(asset and part),
                      'balance': _closing(read.payload, account, part),
@@ -177,7 +187,7 @@ def confirm(actor, case, period, choices, shown):
     if read is None:
         raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
     saved = confirmed(case, cfg)
-    rows = accounts(read, saved)
+    rows = accounts(read, saved, report_ledger.layout_for(case, cfg))
     if shown != pin_of_accounts(rows):
         raise ValidationError('The account list changed. Check it again before confirming.')
     chosen = {c['id']: c for c in choices}
@@ -516,7 +526,7 @@ def approve(actor, case, period, pin):
     cfg, read = usable_read(actor, case, period)
     if read is None:
         raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
-    rows = accounts(read, confirmed(case, cfg))
+    rows = accounts(read, confirmed(case, cfg), report_ledger.layout_for(case, cfg))
     result = schedule(read, rows)
     waiting = hold(rows, result)
     if waiting:
@@ -547,7 +557,7 @@ def read(actor, case, period):
                           'whole': [{'value': k, 'label': v} for k, v in WHOLE.items()],
                           'parts': [{'value': k, 'label': v} for k, v in PARTS.items()]}}
     if current is not None:
-        rows = accounts(current, confirmed(case, cfg))
+        rows = accounts(current, confirmed(case, cfg), report_ledger.layout_for(case, cfg))
         figures = schedule(current, rows)
         result.update(accounts=rows, accounts_pin=pin_of_accounts(rows), schedule=figures, pin=figures_digest(figures),
                       hold=hold(rows, figures), through=current.payload['through'], checked_at=current.created_at)
