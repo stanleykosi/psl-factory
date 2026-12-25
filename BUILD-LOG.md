@@ -2955,3 +2955,4 @@ Branch `feature/forecast-start`. The forecast's six stations existed but nothing
 - Still PSL's to set on production before a forecast calculates and is released: the factory execution rule for the line, the calculation method, the Finance role assignment and decision matrix, and who approves release.
 - A forecast Chidi drafted belongs to the month before its first month (`month_forecast.period_of`), so the next month offers its own start; supplied forecasts belong to their first month as before.
 - CI now also runs the factory forecast, forecast sources, forecast, month hub and factory schedules tests.
+- **Record age 31 days (24 Dec 2026, P69):** every line's record age limit is 31 days; `raise_record_age` brings an existing organisation and its started work there (not yet run on production). Tests: `tests.test_record_age`.

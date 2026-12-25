@@ -112,7 +112,7 @@ jobs:
               tests.test_factory_minutes tests.test_factory_minutes_console
               tests.test_minutes_line tests.test_minutes_transcript
               tests.test_delayed_minutes_receipt tests.test_minutes_reporting
-              tests.test_policy_scopes
+              tests.test_policy_scopes tests.test_record_age
               tests.test_factory_rfp tests.test_factory_rfp_console_flow
               tests.test_factory_rfp_worker_expiry
               tests.test_factory_rfp_operator_recovery

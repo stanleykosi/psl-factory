@@ -7,7 +7,7 @@
   "max_children": 100,
   "max_depth": 1,
   "lease_seconds": 120,
-  "max_age_seconds": 86400,
+  "max_age_seconds": 2678400,
   "required_evidence_kinds": ["finance_source", "financial_input"],
   "review_role": "Finance",
   "provider": "synthetic_factory_v1",

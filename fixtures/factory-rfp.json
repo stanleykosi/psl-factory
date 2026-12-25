@@ -7,7 +7,7 @@
   "max_children": 30,
   "max_depth": 3,
   "lease_seconds": 30,
-  "max_age_seconds": 86400,
+  "max_age_seconds": 2678400,
   "required_evidence_kinds": ["rfp_intake"],
   "information_resolver_id": null,
   "executor_id": null,
