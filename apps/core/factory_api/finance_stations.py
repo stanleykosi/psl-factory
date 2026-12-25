@@ -515,6 +515,7 @@ def unsettled(result, work, carried, labels):
 
 
 WEEK = obj({'week': {'type': 'integer'}, 'from': TEXT, 'to': TEXT, 'inflow': AMOUNT, 'outflow': AMOUNT, 'closing': AMOUNT})
+FORECAST_GAP = obj({'key': TEXT, 'what': TEXT, 'instead': TEXT, 'who': TEXT})
 RELEASE = obj({'configured': BOOLEAN, 'roles': array(TEXT, limit=20), 'approvers': array(TEXT, limit=50), 'done': WHEN, 'for_this_forecast': BOOLEAN,
                'can_release': BOOLEAN, 'hold': nullable(TEXT)})
 CARRY = obj({'new_date': TEXT, 'why': TEXT})
@@ -530,7 +531,10 @@ ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'i
     'basis': nullable(TEXT), 'asks': array(TEXT, limit=200), 'unsettled': array(obj({'key': TEXT, 'label': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT), 'owner': TEXT, 'rolled': {'type': 'integer'},
                             'carry': nullable(CARRY)}), limit=200),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
-    'recipients': array(TEXT, limit=100)}),
+    'recipients': array(TEXT, limit=100), 'provisional': BOOLEAN, 'not_in': array(FORECAST_GAP, limit=20), 'hold': nullable(TEXT),
+    'internal_waits': nullable(TEXT),
+    'in_books': array(obj({'key': TEXT, 'account': TEXT, 'balance': TEXT, 'direction': nullable(choice('in', 'out')),
+                           'group': choice('owed', 'check'), 'note': nullable(TEXT), 'added': BOOLEAN}), limit=200)}),
     summary='Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after')
 def forecast_read(request, work_id):
     from apps.finance.forecast import METHOD
@@ -578,8 +582,12 @@ def forecast_read(request, work_id):
             'start': (rolled.data.get('payload') or {}).get('start') if rolled else None, 'weeks': (rolled.data.get('payload') or {}).get('weeks') if rolled else None,
             'can_roll': released is not None and records.may_record(actor, work, 'roll') and audience != 'group',
             'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
+    state = gaps_state(actor, work, run if result else None, review)
+    waits = factory_forecast.internal_waits(work, panel['selection']) if month_forecast.drafted(scenario) and audience != 'group' else None
+    stands = state.pop('stands')
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
-            'investigated': investigated, 'texts': texts,
+            'investigated': investigated, 'texts': texts, **state,
+            'in_books': month_forecast.in_the_books(scenario)[:200] if inputs is not None else [], 'internal_waits': waits if stands else None,
             'basis': month_forecast.basis_line(date.fromisoformat(scenario.payload['as_of'])) if drafted else None,
             'asks': month_forecast.asks(scenario.payload, labels) if drafted and inputs is not None else [],
             'header': header(work, work.case.title if drafted else scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
@@ -593,6 +601,26 @@ def forecast_read(request, work_id):
             'unsettled': unsettled(result, work, carried, labels) if result else [], 'reviewers': [name(actor)] if panel['review_roles'] else [],
             'can_record': records.may_record(actor, work, 'inputs'), 'can_review': bool(panel['review_roles']),
             'can_actuals': can(actor, work.case, 'finance.forecast.actual'), 'receipts': sum(len(j.receipts) for j in docs), 'recipients': recipients}
+
+
+def gaps_state(actor, work, run, review):
+    """Provisional, what is not in, and why approval is held. After approval, the list as it was signed."""
+    from apps.finance import forecast, forecast_gaps
+    none = {'provisional': False, 'not_in': [], 'hold': None, 'stands': False}
+    if run is None:
+        return none
+    try:
+        if review is not None and review.verdict == 'approve' and forecast.approval_stands(run):
+            provisional, not_in = forecast_gaps.signed(run)
+            return {'provisional': provisional, 'not_in': not_in, 'hold': None, 'stands': True}
+        if run.result['status'] == 'held':
+            return {**none, 'hold': 'The forecast can’t be approved: the calculation method is not set up. Ask the set-up account to put it '
+                                    'in force.' if 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']) else
+                    'The forecast can’t be approved while the calculation is held.'}
+        missing = forecast_gaps.missing(run)
+        return {'provisional': bool(missing), 'not_in': missing, 'hold': forecast_gaps.hold(run), 'stands': False}
+    except (ValidationError, PermissionDenied):
+        return none
 
 
 # --- the one new command -------------------------------------------------------------------------------------------------------

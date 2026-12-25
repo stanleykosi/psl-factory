@@ -20,11 +20,12 @@ export const HISTORY_FILTERS: readonly { kind: LiveHistoryKind; label: string }[
 
 /** The item is re-read while an agent is at work on it (current_activity.watching) or it is processing, and (F-90) while a release
  *  we sent is still offered at the revision it was sent with: the page waits for the server and never sends again. */
-const preparingInvoice = (item: LiveWorkItem) => item.line === 'pmo-finance/v1' &&
-  (item.state === 'ready' || item.state === 'waiting') && !item.invoice_check &&
+// 24 Dec 2026 (P76): straight after a start or a save the work is queued with no activity yet, so the queued job is watched too, on every line.
+const jobUnderWay = (item: LiveWorkItem) => (item.state === 'ready' || item.state === 'waiting') && !item.invoice_check &&
   (item.progress?.status === 'queued' || item.progress?.status === 'running');
+const preparingInvoice = (item: LiveWorkItem) => item.line === 'pmo-finance/v1' && jobUnderWay(item);
 export const needsPolling = (item: LiveWorkItem) => item.current_activity?.watching === true || item.state === 'processing' ||
-  preparingInvoice(item) || heldMark(item) !== null;
+  jobUnderWay(item) || heldMark(item) !== null;
 
 /** The activity line: the agent's own label, else the progress status with its time. Nothing when the item carries neither. */
 export function activityOf(item: LiveWorkItem): { text: string; updatedAt?: string } | null {

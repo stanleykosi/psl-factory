@@ -1,5 +1,18 @@
 # Build progress log
 
+## 24 December 2026 · Cash forecast from start to approval (API 1.165.0, no migration)
+
+Branch `fix/cash-forecast-to-approval` (P75, P76, P77).
+
+- `apply_forecast_method` puts the calculation chain (opening plus in less out is closing) in force as an engineering default, with its own generated check cases.
+- "Cash forecasts" is in Who reviews Finance work.
+- A forecast that starts on the 1st can be approved on any later day of that month. The approval lapses when a balance, row, actual, match or the method changes, not with the date.
+- A forecast with gaps is approved as Provisional with the gaps listed.
+- Money in and out lists the receivable and payable balances in the books, not placed, with Add to the forecast. Nothing is totalled, netted or dated.
+- A queued or running job is watched on every line, so pages update when it finishes.
+
+- Browser walk at 1440 and 390 with the production progress worker: a save's own re-read is no longer overtaken by the page's watch (it read as unverified), phone item rows and the group table fit, station 4 and the versions panel say provisional, and a greyed button says it is checking for the latest record.
+
 ## 24 December 2026 · Fixed assets start from QuickBooks; the asset register is optional (API 1.164.0, no migration)
 
 Branch `feature/assets-from-quickbooks`.

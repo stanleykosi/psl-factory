@@ -1,5 +1,11 @@
 # Build decisions
 
+## 24 December 2026 - Cash forecast approval
+
+Design engineer decision (PSL to confirm): the Finance Lead may approve a cash forecast with gaps, marked Provisional with the gaps listed. Only missing items are let through. Figures that disagree or a changed source hold approval.
+
+Engineering proposals: the calculation method's other fields are defaults, not PSL policy. A forecast from the 1st stays approvable through that month; after it, an unapproved one is held. The group version of a provisional forecast is held until PSL confirms the group may receive one.
+
 ## 24 December 2026 - Accounts not listed at the start of the year
 
 Design engineer decision (finding P72): a balance sheet account with a closing balance and no opening counts as an opening of ₦0 only when the read is complete, it is the company read, and the openings QuickBooks does list add up to exactly zero. It is labelled "Not in QuickBooks at the start of the year". Otherwise the opening stays unknown with its reason. A missing closing balance is never filled in. The stored read is not changed; `ledger_schedules.openings` is the one place for the rule.

@@ -17,6 +17,7 @@ from apps.finance import preparation, report_inputs, generation
 from apps.finance.report_books import Book
 from apps.finance.report_models import ReportAction, ReportEdition, ReportInput, ReportPreparation
 from . import test_finance_generation as fixtures
+from .helpers import use_environment
 
 
 class IntentTests(SimpleTestCase):
@@ -658,7 +659,7 @@ class ReportChatTests(TestCase):
         from apps.policy.organisation_rules import register
         from .test_intuit_connection import CFG, ORIGIN
 
-        self.enterContext(patch.dict('os.environ', dict(CFG, PSL_QBO_TENANT=self.case.tenant)))
+        use_environment(self, dict(CFG, PSL_QBO_TENANT=self.case.tenant))
         self.enterContext(override_settings(CSRF_TRUSTED_ORIGINS=[ORIGIN]))
         register(self.admin, self.case, self.admin)
         grant = IntuitConnection(home=self.case, status='connected', configuration=oauth.fingerprint(oauth.options()))

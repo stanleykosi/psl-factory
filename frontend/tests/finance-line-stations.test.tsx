@@ -157,7 +157,7 @@ const LINES: Record<string, Line> = {
       closing: null,
       weeks: [],
       lowest_week: null,
-      release: { configured: false, roles: [], approvers: [], done: null, for_this_forecast: false, can_release: false, hold: 'PSL to confirm who approves the forecast.' },
+      release: { configured: false, roles: [], approvers: [], done: null, for_this_forecast: false, can_release: false, hold: 'PSL to confirm who approves the release of the forecast.' },
       roll: { done: null, start: null, weeks: null, can_roll: false, new_version: null, carried: 0 },
       changes: 0,
       unsettled: [],
@@ -167,6 +167,11 @@ const LINES: Record<string, Line> = {
       can_actuals: false,
       receipts: 0,
       recipients: [],
+      provisional: false,
+      not_in: [],
+      hold: null,
+      internal_waits: null,
+      in_books: [],
     },
   },
 };
@@ -515,7 +520,7 @@ describe('FL8 Cash forecast', () => {
   });
   it('holds the release and says PSL to confirm who approves when Setup names no approver', async () => {
     await open('forecast', /Internal and group versions/, { stage: 'publication', review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
-    expect(screen.getAllByText(/PSL to confirm who approves the forecast/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/PSL to confirm who approves the release of the forecast/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Approved by/)).toBeNull();
   });
   it('the approver of the release records it as their own step', async () => {
@@ -550,6 +555,31 @@ describe('FL8 Cash forecast', () => {
     await open('forecast', /Chidi’s opening cash/, { inputs_saved: { by: 'Bisi Ade', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');
     expect(screen.getAllByText('PSL to confirm').length).toBeGreaterThan(0);
     expect(screen.getAllByText('₦18,000,000').length).toBeGreaterThan(0);
+  });
+});
+
+describe('FL8 Cash forecast, the books and a forecast with gaps (24 Dec 2026)', () => {
+  const owed = { key: '1200', account: 'Sample customers', balance: '7000', direction: 'in', group: 'owed', note: null, added: false };
+  const other = { key: '2300', account: 'Sample tax payable', balance: '900', direction: 'out', group: 'check', note: null, added: false };
+
+  it('lists what the books show as owed, not as nothing owed, and fills the add-a-row form without a date', async () => {
+    const inputs = { ...(LINES.forecast.read.inputs as Record<string, unknown>), items: [], receivable: group(0, 0, '0') };
+    await open('forecast', /Chidi’s read of money in and out/, { inputs, in_books: [owed, other] });
+    expect(screen.getByText('In the books, not placed yet')).toBeTruthy();
+    expect(screen.getByText('Check whether any of this moves in these months')).toBeTruthy();
+    expect(screen.getByText('None placed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sample customers to the forecast' }));
+    expect((screen.getByLabelText('Sample customers, what it is') as HTMLInputElement).value).toBe('Sample customers');
+    expect((screen.getByLabelText('Sample customers, expected date') as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('button', { name: 'Add Sample customers to the forecast' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Already added as a row.')).toBeTruthy();
+    expect(writes()).toHaveLength(0);
+  });
+  it('calls the approval provisional and lists what is not in', async () => {
+    const not_in = [{ key: 'opening', what: 'Opening balance of a bank account', instead: 'Opening and closing cash are not in.', who: 'Finance Lead' }];
+    await open('forecast', /What you are reviewing/, { stage: 'review', provisional: true, not_in }, 'review');
+    expect(screen.getByText('PROVISIONAL')).toBeTruthy();
+    expect(screen.getByText('Opening balance of a bank account')).toBeTruthy();
   });
 });
 

@@ -24,7 +24,9 @@ import { Checkbox, Select, TextArea } from '@/components';
 
 import { buildAction, Chain, chidi, dayOf, Fact, Figures, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, Steps, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
 import { money } from '../naira';
+import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
+import { BooksOwed, type Owed } from './BooksOwed';
 import { known, monthsOf, plainOf, RELEASE, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type AddedRow, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
@@ -52,9 +54,9 @@ export function ForecastStations(props: LineActionsProps<Readback>) {
   useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
-  // Bind every draft to the forecast it was edited against, independently of case activity.
-  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.run_id, forecast?.version_id,
-    st.inputs, st.inputs_saved, st.opening_saved]);
+  // Bind every draft to the records it was edited against, independently of case activity. A calculation finishing in the background
+  // changes no record the person is typing over; the decision draft below is bound to its own calculation.
+  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.version_id, st.inputs, st.inputs_saved, st.opening_saved]);
   return (
     <ReceiptProblem.Provider value={problem}>
       <ForecastEditor key={source} {...props} send={send} />
@@ -69,9 +71,12 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const f = r.forecast;
   const station: FcStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
   const [pressed, setPressed] = useState('');
-  const [role, setRole] = useState('');
-  const [chosen, setChosen] = useState('');
-  const [note, setNote] = useState('');
+  const [decision, setDecision] = useState({ run: f?.run_id, role: '', chosen: '', note: '' });
+  const { role, chosen, note } = decision.run === f?.run_id ? decision : { role: '', chosen: '', note: '' };
+  const decide = (patch: Partial<typeof decision>) => setDecision({ run: f?.run_id, role, chosen, note, ...patch });
+  const setRole = (v: string) => decide({ role: v });
+  const setChosen = (v: string) => decide({ chosen: v });
+  const setNote = (v: string) => decide({ note: v });
   const [edit, setEdit] = useState<Record<string, Edit>>({});
   const [openEdit, setOpenEdit] = useState<Record<string, Edit>>({});
   const [carry, setCarry] = useState<Record<string, Carry>>({});
@@ -123,6 +128,11 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     return { count: part.length, unknown: amounts.filter((a) => a === null).length, total: known(amounts) };
   };
   const live = { receivable: group(['receivable']), other: group(['other_inflow']), outflow: group(['outflow']) };
+  const books = st.in_books ?? [];
+  // A group with nothing placed must not read as "nothing owed" while the books show a balance.
+  const owedInBooks = books.some((b) => b.group === 'owed' && b.direction === 'in');
+  const addFromBooks = (item: Owed) =>
+    setAddedDraft([...added, { id: `books-${item.key}`, key: null, direction: item.direction ?? 'in', what: item.account, amount: item.balance, unknown: false, expected_on: '', why: '' }]);
   const groups = [['Customer money owed', live.receivable], ['Other money in', live.other], ['Money out', live.outflow]] as const;
   const liveIn = known([live.receivable.total, live.other.total]);
   const liveOut = live.outflow.total;
@@ -194,7 +204,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   <Figures
                     label="Money in and out"
                     head={['Group', 'Items', 'Unknown', 'Known total']}
-                    rows={groups.map(([name, g]) => [name, g.count, g.unknown, amountText(g.total)])}
+                    rows={groups.map(([name, g]) => (name === 'Customer money owed' && g.count === 0 && owedInBooks ? [name, 'None placed', '—', 'See the books below'] : [name, g.count, g.unknown, amountText(g.total)]))}
                   />
                   {live.outflow.count === 0 && inp.outflows === 'unknown' && <Fact tone="held" lead={<strong>{NO_PAYMENTS}</strong>} />}
                   {st.asks.map((ask) => (
@@ -222,6 +232,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     );
                   })}
                   <AddedRows currency={inp.currency} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
+                  <BooksOwed items={books} amountText={amountText} addedNames={added.map((a) => a.what.trim().toLowerCase())} full={added.length >= addedLimit} readOnly={!st.can_record} onAdd={addFromBooks} />
                   {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
                       <span className="fls-aside">{inp.omissions.filter((o) => !o.startsWith(NO_PAYMENTS)).join(' ')}</span>
@@ -306,7 +317,8 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     const command = byId(FC.review)!;
                     const roleNow = f.review_roles.length === 1 ? f.review_roles[0] : role;
                     const held = reviewHeld({ role: roleNow, evidence: chosen, note });
-                    const go = (verdict: string) => void send.run(command, reviewInputs({ role: roleNow, verdict, evidence: chosen, note }, false)).then((o) => o === 'sent' && (setChosen(''), setNote('')));
+                    const provisional = st.provisional;
+                    const go = (verdict: string) => void send.run(command, reviewInputs({ role: roleNow, verdict, evidence: chosen, note }, false)).then((o) => o === 'sent' && decide({ chosen: '', note: '' }));
                     return {
                       form: (
                         <section className="fls-decide" aria-label="Your decision">
@@ -316,7 +328,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                           <TextArea label="Reason, needed for every decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
                         </section>
                       ),
-                      approve: act(FC.review, 'Approve the forecast', 'primary', held, () => go('approve')),
+                      approve: act(FC.review, provisional ? 'Approve as provisional' : 'Approve the forecast', 'primary', st.hold ?? held, () => go('approve')),
                       back: act(FC.review, `Return to ${prep}`, 'secondary', held, () => go('return')),
                     };
                   })()
@@ -330,18 +342,25 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             id="station-versions"
             label="Internal and group versions"
             title={plain('Internal and group versions')}
-            badge={st.review?.verdict === 'approve' ? <Tag tone="done">APPROVED</Tag> : <Tag tone="waiting">WAITING</Tag>}
+            badge={st.review?.verdict === 'approve' ? st.provisional ? <Tag tone="waiting">APPROVED · PROVISIONAL</Tag> : <Tag tone="done">APPROVED</Tag> : <Tag tone="waiting">WAITING</Tag>}
             work={
               <>
                 <Handover lead={st.review?.verdict === 'approve' ? `${st.review.by} approved the forecast on ${when(st.review.at)}.` : 'The forecast has not been approved yet.'}>
                   {st.audience === 'group' ? 'This is the group’s version.' : 'The internal version goes to its reviewers; the group sees only the rows and fields chosen below.'}
                 </Handover>
                 <ColHead title="Internal version" note={`${st.receipts} delivery ${st.receipts === 1 ? 'receipt' : 'receipts'}`} />
+                {st.provisional && st.review?.verdict === 'approve' && (
+                  <>
+                    <Fact tone="held" lead={<strong>Provisional</strong>} mark="!"><span className="fls-aside">The version that is sent says so and lists what is not in.</span></Fact>
+                    <div className="fls-add"><NotIn items={st.not_in} /></div>
+                  </>
+                )}
+                {st.internal_waits && <Fact tone="held" lead={<strong>{st.internal_waits}</strong>} mark="!" />}
                 <FieldRow label="Release approval" bare agent="Chidi" whyHeading="why this is a person’s decision." why="Sending the forecast out is approved by the person Setup names. Chidi sends nothing; the factory sends it and checks each receipt.">
                   {st.release.configured ? (
                     <RowText label="Release approval">
                       <strong>{st.release.for_this_forecast && st.release.done ? `Approved by ${st.release.done.by}` : st.release.done ? 'Approved for an earlier calculation' : 'Not approved yet'}</strong>{' '}
-                      <span className="fls-aside">{st.release.done ? when(st.release.done.at) : `Approver: ${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'no one holds the role yet'}`}</span>
+                      <span className="fls-aside">{st.release.done ? when(st.release.done.at) : st.release.approvers.length > 0 ? `Release approval: ${st.release.approvers.join(', ')}` : 'No one is named to approve the release yet'}</span>
                     </RowText>
                   ) : (
                     <RowText label="Release approval">
@@ -364,17 +383,17 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 {f && byId(FC.disclosure) && f.disclosure && (
                   <DisclosureForm key={JSON.stringify([f.disclosure.configuration_id, f.disclosure.selected_rows, f.disclosure.selected_fields, f.disclosure.selected_metadata])} forecast={f} send={send} command={byId(FC.disclosure)!} />
                 )}
-                {f && byId(FC.groupReview) && f.review_roles.length > 0 && <ReviewForm send={send} command={byId(FC.groupReview)!} roles={f.review_roles} group evidence={evidence} />}
+                {f && byId(FC.groupReview) && f.review_roles.length > 0 && <ReviewForm key={f.run_id} send={send} command={byId(FC.groupReview)!} roles={f.review_roles} group evidence={evidence} />}
                 <Foot>Chidi drafts what the group would see; people approve it. Nothing goes to the group until its reviewer approves.</Foot>
               </>
             }
             receipt={
               <Receipt
                 title="Versions"
-                lines={lines(['Forecast', st.review?.verdict === 'approve' ? 'Approved' : 'Not approved'], ['Internal release', st.release.for_this_forecast ? 'Approved' : st.release.configured ? 'Not approved' : PSL_TO_CONFIRM], ['Group', st.audience === 'group' ? 'In review' : 'Not sent'], ['Delivery receipts', st.receipts])}
+                lines={lines(['Forecast', st.review?.verdict === 'approve' ? (st.provisional ? 'Approved as provisional' : 'Approved') : 'Not approved'], ['Internal release', st.release.for_this_forecast ? 'Approved' : st.release.configured ? 'Not approved' : PSL_TO_CONFIRM], ['Group', st.audience === 'group' ? 'In review' : 'Not sent'], ['Delivery receipts', st.receipts])}
                 card={phone}
                 action={st.release.done && st.release.for_this_forecast ? undefined : act(RELEASE, 'Approve the internal release', 'primary', !st.release.configured ? (st.release.hold ?? 'Setup names no approver.') : st.review?.verdict !== 'approve' ? 'The forecast reviewer has not approved the forecast yet.' : !st.release.can_release ? `Only ${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'the approver Setup names'} can approve the release.` : null, () => void send.run(byId(RELEASE)!, { payload: {} }))}
-                note={st.release.configured ? 'Records you and the time. The factory sends it and checks each receipt. Chidi sends nothing.' : 'Nothing is sent until Setup names who approves it. The rest of the forecast is not held.'}
+                note={st.release.configured ? 'Records you and the time. The factory sends it and checks each receipt. Chidi sends nothing.' : 'Nothing is sent until Setup names who approves the release. The rest of the forecast is not held.'}
                 reference={reference}
               >
                 <ToConfirm items={toConfirm} />
@@ -449,6 +468,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   <RowInput label="Weeks in the new forecast" inputMode="numeric" value={st.roll.weeks !== null ? String(st.roll.weeks) : horizon} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || st.roll.done !== null} />
                 </FieldRow>
                 {st.roll.new_version && <Fact tone="held" lead={<strong>The new version waits</strong>} mark="!"><span className="fls-aside">{st.roll.new_version}</span></Fact>}
+                {st.internal_waits && <Fact tone="held" lead={<strong>The roll comes after the release</strong>} mark="!"><span className="fls-aside">{st.internal_waits}</span></Fact>}
                 {!st.release.configured && st.audience !== 'group' && <Fact tone="held" lead={<strong>{PSL_TO_CONFIRM}</strong>}><span className="fls-aside">The roll comes after the release, and Setup names no approver for it yet.</span></Fact>}
                 <Foot>The Finance Lead reviews whether each item is still valid. Old dates and the earlier forecast stay in the history.</Foot>
               </>
@@ -487,7 +507,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
       id="station-review"
       label="Review the forecast"
       title={plain(phone ? 'The cash forecast' : 'What you are reviewing · the cash forecast')}
-      badge={calculating ? <Tag tone="agent" pulse>CALCULATING</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : undefined}
+      badge={calculating ? <Tag tone="agent" pulse>CALCULATING</Tag> : st.provisional ? <Tag tone="waiting">PROVISIONAL</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : undefined}
       work={
         calculating ? (
           <>
@@ -498,6 +518,11 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           <>
             <Handover lead={`${prep} saved the inputs and Chidi worked out the forecast.`}>
               {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
+            {st.hold && <Fact tone="held" lead={<strong>{st.hold}</strong>} mark="!" />}
+            {st.provisional && !approved && !st.hold && (
+              <Fact tone="held" lead={<strong>Some things are not in yet</strong>} mark="!"><span className="fls-aside">Approving signs this forecast as provisional, with the list below.</span></Fact>
+            )}
+            {st.not_in.length > 0 && <div className="fls-add"><NotIn items={st.not_in} /></div>}
             <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `${st.inputs?.currency ?? UNKNOWN} · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : `${st.inputs?.currency ?? UNKNOWN} · read only`} />
             {st.weeks.length > 0 && (
               <>
@@ -537,9 +562,9 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
             )}
             <FieldRow label="Calculation" bare>
               <RowText label="Calculation">
-                <strong>{st.method === 'confirmed' ? 'Set in Setup' : 'Calculation chain not confirmed'}</strong>
+                <strong>{st.method === 'confirmed' ? 'Opening cash + money in − money out' : 'Calculation chain not confirmed'}</strong>
               </RowText>
-              {st.method !== 'confirmed' && <span className="st-note">{PSL_TO_CONFIRM}</span>}
+              <span className="st-note">{st.method === 'confirmed' ? 'Set in Setup' : PSL_TO_CONFIRM}</span>
             </FieldRow>
             {decide?.form}
             {!decide && st_f === null && <Foot>The forecast’s review controls are not shown to you.</Foot>}
@@ -554,7 +579,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           card={phone}
           action={decide?.approve}
           more={decide?.back ? [decide.back] : undefined}
-          note={decide ? 'Records you and the time. Returning goes to the preparer with your reason.' : approved ? 'The forecast is approved.' : 'Only the forecast reviewer decides this. This page changes nothing for you.'}
+          note={decide ? 'Records you and the time. Returning goes to the preparer with your reason.' : approved ? (st.provisional ? 'Approved as provisional. When something listed arrives, save it and approve the updated forecast.' : 'The forecast is approved.') : 'Only the forecast reviewer decides this. This page changes nothing for you.'}
           reference={reference}
         >
           <ToConfirm items={toConfirm} />

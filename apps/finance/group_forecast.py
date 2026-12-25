@@ -13,7 +13,7 @@ from apps.documents.models import Template, ControlledReview, PublicationReceipt
 from apps.documents.controlled import _create_version, project_payload
 from apps.pmo.services import subject
 from .models import ForecastRun, ForecastBinding
-from . import forecast
+from . import forecast, forecast_gaps
 
 IMPLEMENTATION='forecast-group/selected-items-v1'
 TITLE='Selected group cash forecast'
@@ -40,6 +40,7 @@ def project(result, policy):
 
 def inputs(run):
     review=forecast.approved(run)
+    if forecast_gaps.signed(run)[0]:raise ValidationError('PSL to confirm whether the group may receive a provisional forecast.')
     c=active_component('D10.audience_projection_rules',run.case)
     policy=reference_values(c)[0].get('group')
     if policy is None:raise ValidationError('owner_needed: Configure exact group disclosure rows, fields, recipients and review authority')

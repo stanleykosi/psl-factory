@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.164.0",
+    "version": "1.165.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -63921,6 +63921,129 @@
                         "minLength": 1
                       },
                       "maxItems": 100
+                    },
+                    "provisional": {
+                      "type": "boolean"
+                    },
+                    "not_in": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "what": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "instead": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "who": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "what",
+                          "instead",
+                          "who"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 20
+                    },
+                    "hold": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "internal_waits": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "in_books": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "balance": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "direction": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "in",
+                                  "out"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "group": {
+                            "type": "string",
+                            "enum": [
+                              "owed",
+                              "check"
+                            ]
+                          },
+                          "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "added": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "account",
+                          "balance",
+                          "direction",
+                          "group",
+                          "note",
+                          "added"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 200
                     }
                   },
                   "required": [
@@ -63952,7 +64075,12 @@
                     "can_review",
                     "can_actuals",
                     "receipts",
-                    "recipients"
+                    "recipients",
+                    "provisional",
+                    "not_in",
+                    "hold",
+                    "internal_waits",
+                    "in_books"
                   ],
                   "additionalProperties": false
                 }

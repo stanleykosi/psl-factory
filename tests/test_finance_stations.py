@@ -520,10 +520,10 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         self.approve()
         with mock.patch.object(forecast_records, 'release_roles', return_value=[]):
             read = self.read()
-            self.assertEqual((read['release']['configured'], read['release']['hold'], read['release']['can_release']), (False, 'PSL to confirm who approves the forecast.', False))
+            self.assertEqual((read['release']['configured'], read['release']['hold'], read['release']['can_release']), (False, 'PSL to confirm who approves the release of the forecast.', False))
             refused = self.record('release')
             self.assertEqual(refused.status_code, 422)
-            self.assertIn('PSL to confirm who approves the forecast', refused.content.decode())
+            self.assertIn('PSL to confirm who approves the release of the forecast', refused.content.decode())
         self.assertFalse(records.records(self.work, 'release').exists())
         self.assertEqual(self.read()['stage'], 'publication')             # the rest of the forecast is not held
 

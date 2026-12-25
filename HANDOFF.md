@@ -1,3 +1,7 @@
+## 24 December 2026 - Cash forecast to approval
+
+On `fix/cash-forecast-to-approval` (API 1.165.0, no migration). After release, in order: run `manage.py apply_forecast_method --tenant <key>` to see the list, then again with `--apply`; the Admin presses "Name the Finance Lead for all missing" under Who reviews Finance work. To send the internal version there must be a cash forecast report template, and PSL still has to decide who receives it, how long it is kept, who approves its release, and who prepares and sends it (the Finance Lead may approve the forecast but holds no publish right). Until then the forecast is approved, actuals can be recorded, and the internal version and roll forward wait with the reason on screen. A template added later needs the inputs saved and the new calculation approved.
+
 ## 24 December 2026 - Accounts not listed at the start of the year
 
 On `fix/opening-not-listed` (API 1.163.0). No migration and no command. After release the Finance Lead reads the books again, places any account with no report line in Connected books, then prepares the draft.

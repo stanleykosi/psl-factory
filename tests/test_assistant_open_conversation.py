@@ -108,7 +108,7 @@ class OpenConversationTests(TestCase):
 
         # A record of a project the member cannot read never reaches the model, even when the question names it.
         add_evidence(self.admin, self.other.pk, 'requirements', 'Bvndle needs a payments review.', 'open scope test')
-        with patch.dict(os.environ, {'OPENROUTER_MODEL': MODEL}):
+        with patch.dict(os.environ, {'OPENROUTER_MODEL': MODEL, 'PSL_PMO_REASONING': '0'}):
             turn = assistant.reserve(self.member, member.pk, uuid4(), 'What does Bvndle App require?')
             with patch('adapters.openrouter.answer', return_value=reply('Nothing on that project.')) as provider:
                 assistant.answer_claim(assistant.claim_turn(turn.pk), MODEL)
@@ -159,7 +159,7 @@ class OpenConversationTests(TestCase):
         self.assertNotIn('asking which project', provider.call_args.args[1])
         self.assertNotIn('projects_in_view', json.loads(provider.call_args.args[2]))
 
-    @patch.dict(os.environ, {'OPENROUTER_MODEL': MODEL})
+    @patch.dict(os.environ, {'OPENROUTER_MODEL': MODEL, 'PSL_PMO_REASONING': '0'})
     def test_answer_finished_after_a_cached_read_shows_as_answered(self):
         chat = open_conversation(self.lead, 'tola', None, uuid4(), 'department')
         question = 'What is this project about?'

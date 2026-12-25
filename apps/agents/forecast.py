@@ -11,7 +11,7 @@ from apps.finance.models import ForecastItemSupport,ForecastRun,ForecastMatch,Fo
 def investigate(actor,case_id,run_id,expected):
     case=lock_case(actor,case_id,'agent.forecast',expected);require(actor,case,'finance.read');run=forecast.exact(case,ForecastRun,run_id)
     findings=list(run.result['findings'])
-    try:forecast.ensure_current(run);current=True
+    try:forecast.current(run);current=True
     except (ValidationError,PermissionDenied) as exc:findings.append(str(exc));current=False
     sources=[run.scenario.evidence]
     from apps.finance.forecast_workbook import source_ids

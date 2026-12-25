@@ -197,7 +197,7 @@ export const Foot = ({ children }: { children: ReactNode }) => <p className="st-
 /** DONE, YOUR TURN, WAITING in a station's work head. */
 export const turnTag = (done: boolean, mine: boolean) => <Tag tone={done ? 'done' : mine ? 'person' : 'waiting'}>{done ? 'DONE' : mine ? 'YOUR TURN' : 'WAITING'}</Tag>;
 
-type SendLike = { run: (c: CommandDescriptor, inputs?: Record<string, unknown>) => Promise<string>; lockedReason: (id: string) => string | null; busy: boolean; pending: string | null };
+type SendLike = { run: (c: CommandDescriptor, inputs?: Record<string, unknown>) => Promise<string>; lockedReason: (id: string) => string | null; busy: boolean; refreshing?: boolean; pending: string | null };
 
 /** One receipt button: off, with its reason, while the command is held, another write of the line is locked or the form is not complete; the pressed one shows its loader. */
 export function buildAction(send: SendLike, ids: string[], pressed: string, setPressed: (label: string) => void, c: CommandDescriptor, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void): PrimaryAction {
@@ -205,7 +205,7 @@ export function buildAction(send: SendLike, ids: string[], pressed: string, setP
   return {
     label,
     kind,
-    reason: c.disabledReason ?? send.lockedReason(c.id) ?? (locked ? LOCKED : null) ?? held,
+    reason: c.disabledReason ?? send.lockedReason(c.id) ?? (locked ? LOCKED : null) ?? held ?? (send.refreshing && send.pending === null ? 'Checking for the latest record…' : null),
     busy: send.pending === c.id && pressed === label && !send.lockedReason(c.id),
     busyLabel: 'Working…',
     disabled: send.busy,

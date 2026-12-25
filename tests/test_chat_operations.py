@@ -20,6 +20,7 @@ from apps.finance.report_books import Book
 from apps.finance.report_models import ReportEdition, ReportAction, ReportPreparation
 from apps.policy.organisation_rules import register
 from . import test_finance_generation as fixtures
+from .helpers import use_environment
 from .test_intuit_connection import CFG, ORIGIN
 
 
@@ -322,7 +323,7 @@ class OperationTests(TestCase):
         self.batches = self.enterContext(patch.object(qb, '_json_response', side_effect=batch_fixture))
 
     def connected(self):
-        self.enterContext(patch.dict(os.environ, dict(CFG, PSL_QBO_TENANT=self.case.tenant)))
+        use_environment(self, dict(CFG, PSL_QBO_TENANT=self.case.tenant))
         self.enterContext(override_settings(CSRF_TRUSTED_ORIGINS=[ORIGIN]))
         register(self.admin, self.case, self.admin)
         self.grant = IntuitConnection(home=self.case, status='connected', configuration=oauth.fingerprint(oauth.options()))
@@ -955,3 +956,16 @@ class OperationTests(TestCase):
         body = json.loads(network.call_args.args[0].data)
         self.assertEqual(body['provider'], {'data_collection': 'deny', 'sort': 'latency'})
         self.assertEqual(body['max_tokens'], openrouter.MAX_COMPLETION_TOKENS)
+
+
+class EnvironmentTests(SimpleTestCase):
+    def test_a_test_under_a_patched_class_leaves_no_values_behind(self):
+        @patch.dict(os.environ, {'PSL_SAMPLE_OUTER': 'class'})
+        class Inner(SimpleTestCase):
+            def test_connects(self):
+                use_environment(self, {'PSL_SAMPLE_INNER': 'test'})
+                self.assertEqual((os.environ['PSL_SAMPLE_OUTER'], os.environ['PSL_SAMPLE_INNER']), ('class', 'test'))
+
+        before = dict(os.environ)
+        self.assertTrue(Inner('test_connects').run().wasSuccessful())
+        self.assertEqual(dict(os.environ), before)

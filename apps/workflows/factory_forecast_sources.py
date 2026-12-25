@@ -60,7 +60,7 @@ def selected_run(actor, case, value, run_id, *, current=True):
     if run is None:
         raise ValidationError('Calculation pin must belong to the exact selected scenario')
     if current:
-        forecast.ensure_current(run)
+        forecast.current(run)
     return run
 
 
@@ -100,7 +100,7 @@ def investigation(actor, case, value, run_id=None):
         run = selected_run(actor, case, value, run_id, current=False)
         findings.extend(run.result['findings'])
         try:
-            forecast.ensure_current(run)
+            forecast.current(run)
             current = True
         except (ValidationError, PermissionDenied) as exc:
             findings.append('; '.join(exc.messages) if isinstance(exc, ValidationError) else str(exc))

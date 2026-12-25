@@ -24197,6 +24197,25 @@ export interface operations {
                         can_actuals: boolean;
                         receipts: number;
                         recipients: string[];
+                        provisional: boolean;
+                        not_in: {
+                            key: string;
+                            what: string;
+                            instead: string;
+                            who: string;
+                        }[];
+                        hold: string | null;
+                        internal_waits: string | null;
+                        in_books: {
+                            key: string;
+                            account: string;
+                            balance: string;
+                            direction: ("in" | "out") | null;
+                            /** @enum {string} */
+                            group: "owed" | "check";
+                            note: string | null;
+                            added: boolean;
+                        }[];
                     };
                 };
             };
