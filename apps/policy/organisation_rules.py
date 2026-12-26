@@ -259,6 +259,13 @@ def has_own(case, component, refresh=()):
         return active.exists()
     if _drafted(case, component):
         return True
+    # A prior activation that no longer resolves is not an empty project.
+    # In particular, a newer organisation copy must never undo a revocation.
+    from .execution_settings import COMPONENTS
+    if component in COMPONENTS and active.exists():
+        from .services import resolve
+        if resolve(component, case).status != 'ACTIVE':
+            return True
     if component == COSTING and active.exists():
         from apps.pmo.costing_studio import priced
         return priced(case)

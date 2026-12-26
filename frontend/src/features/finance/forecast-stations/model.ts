@@ -4,6 +4,7 @@
 // write. The page shows the months as the read gives them and works out nothing: unknown stays Unknown, never 0.
 import type { paths } from '@/api/live-schema';
 import type { LiveForecast } from '@/api/types';
+import { nonempty, record, revision } from '@/api/validate';
 import { forecastCommands } from '@/features/forecast/forecastCommands';
 import type { CommandDescriptor, LineContext } from '@/features/workspace/adapter';
 
@@ -95,14 +96,50 @@ export function approvalCurrent(st: ForecastRead) {
   return st.review?.verdict === 'approve' && st.approval_current === true;
 }
 
+export function matchingRevisions({ st, forecast }: Readback) {
+  return !!st && revision(st.expected_revision) && revision(st.case_revision) &&
+    (forecast === null || (!!forecast && forecast.expected_revision === st.expected_revision && forecast.case_revision === st.case_revision));
+}
+
+const strings = (value: unknown) => Array.isArray(value) && value.every(v => typeof v === 'string');
+const rows = (value: unknown) => Array.isArray(value) && value.every(record);
+export function validForecastRead(pair: Readback) {
+  if (!matchingRevisions(pair)) return false;
+  const { st, forecast: f } = pair;
+  if (!record(st.header) || !record(st.release) || !record(st.roll) || !strings(st.release.approvers)
+      || !strings(st.asks) || !strings(st.recipients) || !rows(st.not_in) || !rows(st.unsettled) || !rows(st.weeks)
+      || !rows(st.in_books) || !st.in_books.every(b => nonempty(b.key) && nonempty(b.account) && (b.note == null || typeof b.note === 'string'))) return false;
+  const i = st.inputs;
+  if (i !== null && (!i || !strings(i.months) || !strings(i.accounts) || !strings(i.omissions)
+      || !rows(i.items) || !i.items.every(row => nonempty(row.key) && (row.added
+        ? nonempty(row.label) && (row.why == null || typeof row.why === 'string') && (row.expected_on == null || typeof row.expected_on === 'string')
+        : strings(row.changed)))
+      || !rows(i.openings) || !i.openings.every(row => nonempty(row.account)))) return false;
+  if (!f) return true;
+  if (!strings(f.review_roles) || !rows(f.jobs) || !f.jobs.every(job => nonempty(job.status))) return false;
+  const d = f.disclosure;
+  if (d !== null && (!record(d) || !strings(d.row_keys) || !Array.isArray(d.recipient_ids) || !rows(d.oracle_choices) || !rows(d.decision_choices)
+      || !strings(d.selected_rows) || !strings(d.selected_fields) || !strings(d.selected_metadata))) return false;
+  return f.result === null || (!!f.result && rows(f.result.periods)
+    && f.result.periods.every(p => typeof p.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)));
+}
+
+export function validDate(value: string) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export function forecastStationCommands(r: Readback, ctx: LineContext): CommandDescriptor[] {
+  if (!validForecastRead(r)) return [];
   const out: CommandDescriptor[] = [];
   if (r.st.can_record) {
     out.push(recordCommand(SAVE_INPUTS, 'Save the inputs', 'inputs', ctx.workId, r.st), recordCommand(SAVE_OPENING, 'Save the opening cash', 'opening', ctx.workId, r.st));
   }
+  if (!r.forecast || r.st.weeks.some(w => !validDate(w.from) || !validDate(w.to))) return out;
   if (approvalCurrent(r.st) && r.st.release.can_release) out.push(recordCommand(RELEASE, 'Approve the internal release', 'release', ctx.workId, r.st));
   if (r.st.roll.can_roll) out.push(recordCommand(ROLL, 'Roll the items', 'roll', ctx.workId, r.st));
-  return [...out, ...(r.forecast ? forecastCommands(r.forecast, ctx) : [])];
+  return [...out, ...forecastCommands(r.forecast, ctx)];
 }
 
 export type Month = { month: string; opening: string | null; inflow: string | null; outflow: string | null; closing: string | null };

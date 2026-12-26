@@ -28,6 +28,25 @@ def needs_worker(*args, **kwargs):
     return False
 
 
+def _current_parent(run):
+    """A standalone scenario needs current approval. Station work also needs its release."""
+    from apps.workflows import factory_forecast as native, finance_forecast_records
+    from apps.workflows.models import FactoryWork
+    if not forecast.approval_stands(run):
+        return False
+    works = FactoryWork.objects.filter(case=run.case, definition=native.DEFINITION,
+                                       request__scenario_reference=run.scenario.reference)
+    for work in works.select_related('source_head'):
+        try:
+            scenario, selection = native.source(work, current=False)
+        except (PermissionDenied, ValidationError):
+            return False
+        if selection['audience'] != 'group' and (
+                scenario.pk != run.scenario_id or not finance_forecast_records.released(work, run)):
+            return False
+    return True
+
+
 def _scope(c, pk):
     if c.persona != 'chidi':
         raise PermissionDenied
@@ -79,8 +98,8 @@ def _capture(f):
         runs = ForecastRun.objects.filter(case=case).annotate(
             decision=Subquery(latest.values('verdict')[:1])).filter(decision='approve').order_by('-pk')
         parent = f.choose('parent', 'Approved forecast', [
-            (pk, f'Run #{pk} · {ref} v{version}') for pk, ref, version in
-            runs.values_list('pk', 'scenario__reference', 'scenario__number')], auto=False,
+            (run.pk, f'Run #{run.pk} · {run.scenario.reference} v{run.scenario.number}')
+            for run in runs.select_related('case', 'scenario') if _current_parent(run)], auto=False,
             empty='I need an approved forecast for this project before I can roll it forward.')
     if f.state.get('attachments'):
         upload = f.uploaded('file', 'Forecast file', {'.txt'}, 'Attach the forecast JSON as a UTF-8 text file.')
@@ -124,6 +143,11 @@ def _capture(f):
         evidence_id = add_evidence(f.actor, case.pk, 'forecast_input', body,
                                    f'Private forecast upload #{upload.pk}', expected).pk
         expected += 1
+    if parent:
+        from apps.core.services import lock_case
+        locked = lock_case(f.actor, case.pk, 'finance.forecast.capture', expected)
+        if not _current_parent(ForecastRun.objects.get(case=locked, pk=parent)):
+            raise ValidationError('The forecast needs current approval and any required release before roll-forward.')
     record = forecast.capture(f.actor, case.pk, reference, evidence_id, reason, expected, parent)
     return Reply(f'Saved scenario #{record.pk} · {reference} v{record.number}. '
                  'Calculation and review are still pending.', status='Saved', kind='lines',

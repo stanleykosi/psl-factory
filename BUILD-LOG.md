@@ -1,5 +1,13 @@
 # Build progress log
 
+## 26 December 2026 - Option A on cc2e20ca8
+
+- The pre-push follow-up rechecks work access for releases, preserves withdrawals across owner changes and withholds stale or delayed opening totals. Ordinary actuals follow the selected accounts and months. An unresolved reversed match holds the case. Finance screens reject malformed records, show report totals with kobo and wait for evidence of group review.
+
+- Backend H-02 through H-05 and M-01 through M-08 cover stored correction pairs, per-scenario matching, corrected books, unavailable settings, chat and release checks, native monthly redraft, current actuals, append-only completion, opening coverage, typed station input errors and current schedule alerts.
+- Frontend H-01 and H-02 bind decisions and drafts to their reads. M-01 through M-08 cover report amounts, ledger totals, movement tables, malformed reads, group status, signed openings and eight-place amounts, condensed register actions and mandatory group forecast CI. The uncertain-decision tests now use one clock for creating and clearing timers.
+- Added regression cases alongside the affected services, station APIs, UI and runner plan. No schema, migration, external effect or policy grant was required.
+
 ## 26 December 2026 - Pre-push gate Round 2
 
 Fixed the five backend findings and four forecast editor findings. Added PostgreSQL regressions for consent changes, newly reported receipts, empty account removal, zero asset balances and reviewer work lists. Added Vitest coverage for unreadable or missing balances, independent warnings and reversing a draft. See BUILD-TESTS.md for results.

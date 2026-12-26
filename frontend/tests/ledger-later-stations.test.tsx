@@ -328,6 +328,21 @@ describe('the ledger later-station rules', () => {
     expect(differenceWords('-96.00')).toBe('−₦96');
   });
 
+  it('propagates unknown amounts through placements, supplier moves and the unallocated gap', () => {
+    const empty = { suppliers: {}, rows: {} };
+    expect(liveUnits(units({ gap: null, in_units: null, no_unit: [] }), empty)).toMatchObject({ gap: null, inUnits: null, complete: false });
+    expect(liveUnits(units({ gap: '0', no_unit: [] }), empty)).toMatchObject({ gap: 0n, complete: true });
+    const u = units();
+    u.placed.Product = '';
+    expect(liveUnits(u, empty).inUnits).toBeNull();
+    const moved = units();
+    moved.groups[0].amount = 'N/A';
+    expect(liveUnits(moved, { suppliers: { 'Kola Print Works': 'Product' }, rows: {} }).placed).toEqual({ Studio: null, Product: null });
+    const outstanding = units();
+    outstanding.no_unit[0].amount = 'bad';
+    expect(liveUnits(outstanding, { suppliers: {}, rows: { '6': 'Product' } })).toMatchObject({ gap: null, inUnits: null });
+  });
+
   it('live totals follow the person’s choices and keep the gap as it is', () => {
     const u = units();
     const base = liveUnits(u, { suppliers: {}, rows: {} });

@@ -13,6 +13,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
+from adapters.forecast import opening_eligible
 from apps.finance import finding_words, month_books, month_forecast, ppe, register_file, reviewers
 from apps.finance import schedules as finance_schedules
 from apps.finance.models import ForecastReview, ScheduleWork
@@ -368,7 +369,8 @@ def schedules_read(request, work_id):
     keys = {s['key'] for s in body.get('schedules', [])}
     users = {u.pk: u for u in get_user_model().objects.filter(pk__in={s['owner_id'] for s in body.get('schedules', []) if s['owner_id']}
                                                               | {int(v) for v in chosen.get('owners', {}).values()})}
-    sent_rows, answers = records.deliveries(work), records.replies(work)
+    sent_rows = records.deliveries(work, actor)
+    answers = records.replies(work, sent_rows)
     from apps.core.alert_models import AlertRead
     from apps.core.models import Audit
     seen = dict(AlertRead.objects.filter(key__in=[records.delivery_key(a) for a in sent_rows.values()]).values_list('key', 'read_at'))
@@ -489,7 +491,10 @@ def inputs_summary(payload, labels=None, accounts=None, added=()):
                    'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': added[i['key']]['why'] if i['key'] in added else i.get('why')} for i in items[:100]],
         'openings': [{'account': o['account'], 'label': accounts.get(o['account'], o['account']), 'amount': o['amount'], 'observed_on': o['observed_on'], 'changed': 'was' in o,
                       'was_amount': o.get('was', {}).get('amount'), 'why': o.get('why')} for o in payload['openings']],
-        'opening_total': dec_sum([o['amount'] for o in payload['openings']]) if all(o['amount'] is not None for o in payload['openings']) else None,
+        'opening_total': dec_sum([o['amount'] for o in payload['openings']]) if (
+            {o['account'] for o in payload['openings']} == set(payload['coverage']['accounts'])
+            and payload['months'][0] <= payload['as_of'][:7]
+            and all(o['amount'] is not None and opening_eligible(o, payload['as_of']) for o in payload['openings'])) else None,
         'accounts': payload['coverage']['accounts'], 'inflows': payload['coverage']['inflows'], 'outflows': payload['coverage']['outflows'],
         'omissions': payload['coverage']['omissions'],
     }
@@ -579,7 +584,7 @@ def forecast_read(request, work_id):
     known_weeks = [(w['week'], w['closing']) for w in weekly if w['closing'] is not None]
     low_week = min(known_weeks, key=lambda w: Decimal(w[1])) if known_weeks else None
     roles = forecast_records.release_roles(work.case, audience) if audience != 'group' else []
-    approvers = forecast_records.approvers(work.case, roles)
+    approvers = forecast_records.approvers(work, roles)
     released = records.latest(work, 'release')
     state = gaps_state(actor, work, run if result else None, review)
     stands = state.pop('stands')
@@ -592,7 +597,7 @@ def forecast_read(request, work_id):
     carried = {i['key']: {'new_date': i['new_date'], 'why': i['why']} for i in ((rolled.data.get('payload') or {}).get('items', []) if rolled else [])}
     release = {'configured': bool(roles), 'roles': roles, 'approvers': [name(u) for u in approvers], 'done': records.said(released) and {k: v for k, v in records.said(released).items() if k != 'payload'},
                'for_this_forecast': exact_release and stands,
-               'can_release': stands and bool(roles) and records.holds(actor, work.case, 'finance.publish', 'finance.read') and forecast_records.holds_release(actor, work.case, roles),
+               'can_release': stands and bool(roles) and records.may_record(actor, work, 'release') and forecast_records.holds_release(actor, work.case, roles),
                'hold': None if roles or audience == 'group' else forecast_records.NOT_SET}
     roll = {'done': records.said(rolled) and {k: v for k, v in records.said(rolled).items() if k != 'payload'},
             'start': (rolled.data.get('payload') or {}).get('start') if rolled else None, 'weeks': (rolled.data.get('payload') or {}).get('weeks') if rolled else None,

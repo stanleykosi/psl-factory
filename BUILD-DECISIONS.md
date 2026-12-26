@@ -1,5 +1,16 @@
 # Build decisions
 
+## 26 December 2026 - Option A post-merge hardening
+
+- Keep the case-wide reversed-match hold used by PostgreSQL `psl_workbook_native_inputs`. The forecast root determines settlement offsets. Account, entity, basis, currency and date determine which current actuals enter the forecast and its disclosure. No migration is needed.
+- Once the effective schedule owner changes, only a fresh delivery can reopen the request. For a group release, the publication stage confirms independent review only when the paired group read identifies the document.
+
+- Sort unordered activity rows only. JSON arrays preserve the field order of each correction acceptance and job. Settlement capacity belongs to the transaction across the case. The residual, duplicate-count hold and explanation belong to the forecast lineage and exact scenario.
+- Use current observations for reconciliation. Retain historical observations and unresolved reversed matches. Independent evidence can complete an unverified unknown amount with the same dimensions through a successor that still needs verification.
+- A corrected monthly reading can replace the source on the existing internal work through the normal correction safeguards. Keep adjustments and decisions on the old source for audit. Finance must review and re-enter any adjustments that still apply. Chat requires current approval, plus current release for station work that requires it. A release must still have a permitted publisher for its audience.
+- An inherited execution setting may be refreshed only while active. Prior activation followed by withdrawal or expiry is distinct from a missing setting. No new policy or Finance Lead self-review rule was introduced.
+- A forecast decision needs consistent work and case revisions. Retry both reads together up to three times. A Finance Setup editor keeps its own version and offers an explicit reset on conflict. Incomplete money and schedules remain visible as unavailable and block dependent decisions.
+
 ## 26 December 2026 - Round 2 approval checks
 
 - Preserve signed runs. Compare the entire receivables manifest, omitted invoices and all eight queues against current records aged at the reviewed cutoff. A second receipt in an already disclosed queue also needs a new review.

@@ -19,6 +19,63 @@ from .helpers import rev
 
 class ForecastTests(TestCase):
     def setUp(self):self.a,self.c,self.m=fixture()
+    def test_other_scenario_cannot_hide_unmatched_actual_or_spend_capacity_twice(self):
+        from apps.finance import forecast_actuals, forecast_gaps
+        a, c = self.a, self.c
+        transaction = actual(a, c, '50')
+        first = scenario(a, c, reference='first')
+        second = scenario(a, c, reference='second')
+        match(a, c, first, transaction, '50')
+        with self.assertRaisesMessage(ValidationError, 'capacity'):
+            match(a, c, second, transaction, '50', op='OTHER')
+        calculation = forecast.prepare(a, c.pk, second.pk, rev(c))
+        self.assertEqual(calculation.result['actuals'][0]['unmatched'], '50')
+        self.assertIn('unmatched', [g['key'] for g in forecast_gaps.missing(calculation)])
+        with self.assertRaisesMessage(ValidationError, 'counted twice'):
+            review(a, c, calculation)
+        forecast_actuals.leave_unmatched(a, c.pk, second.pk, month(), 'receipt-1', transaction.pk,
+                                        'A different receipt.', rev(c))
+        self.assertFalse(forecast_gaps._twice(calculation))
+        reconciled = forecast.prepare(a, c.pk, first.pk, rev(c))
+        self.assertEqual(forecast.decimal(reconciled.result['actuals'][0]['unmatched']), 0)
+
+    def test_other_account_does_not_hold_a_complete_forecast(self):
+        from apps.finance import forecast_gaps
+        a, c = self.a, self.c
+        policy(a, c, forecast.METHOD, dict(self.m, partial_publication='hold'))
+        other = scenario(a, c, reference='other')
+        matched = actual(a, c, '50')
+        match(a, c, other, matched, '50')
+        v = payload(a, c)
+        v['coverage']['accounts'] = ['account-2']
+        opening = v['openings'][0]
+        opening.pop('evidence_id')
+        opening['account'] = 'account-2'
+        opening['evidence_id'] = evidence(a, c, 'forecast_opening', json.dumps(opening)).pk
+        prepared = run(a, c, v)
+        self.assertEqual(prepared.result['status'], 'ready')
+        self.assertEqual(prepared.result['actuals'], [])
+        self.assertEqual(forecast_gaps.missing(prepared), [])
+        review(a, c, prepared)
+        actual(a, c, transaction='UNCHECKED', verified=False)
+        self.assertEqual(forecast.prepare(a, c.pk, prepared.scenario_id, rev(c)).pk, prepared.pk)
+        self.assertEqual(forecast.approved(prepared).verdict, 'approve')
+
+    def test_unknown_actual_completed_by_independent_evidence_keeps_history(self):
+        a, c = self.a, self.c
+        old = actual(a, c, None, verified=False)
+        with self.assertRaisesMessage(ValidationError, 'dimensions'):
+            actual(a, c, '15', direction='outflow', verified=False)
+        current = actual(a, c, '15', verified=False)
+        self.assertEqual(current.supersedes_id, old.pk)
+        self.assertFalse(forecast.actual_available(current))
+        old.refresh_from_db()
+        self.assertIsNone(old.payload['amount'])
+        self.assertEqual(actual(a, c, '15').pk, current.pk)
+        self.assertEqual([r['id'] for r in run(a, c).result['actuals']], [current.pk])
+        with self.assertRaisesMessage(ValidationError, 'different facts'):
+            actual(a, c, '16')
+
     def test_unmatched_notes_are_per_scenario_row_and_actual(self):
         from apps.finance import forecast_actuals, forecast_gaps
         a, c = self.a, self.c
@@ -278,6 +335,32 @@ class ForecastTests(TestCase):
         review(self.a,self.c,r);self.assertEqual(forecast.approved(r).verdict,'approve')
 
 class ForecastSettlementIntegrationTests(TestCase):
+    def test_stored_accepted_correction_is_current_until_another_correction(self):
+        from . import correction_helpers as fixes
+        from .forecast_helpers import configure
+        from apps.finance import forecast_gaps
+        a, c, _, issue, e = fixes.fixture(identity=True)
+        fixes.apply(a, c, fixes.note(a, c, issue, e), e)
+        configure(a, c)
+        value = payload(a, c)
+        value['items'][0].update(kind='receivable', issue_id=issue.pk, amount='20', source_ref='invoice')
+        calculation = run(a, c, value)
+        calculation.refresh_from_db()
+        pairs = calculation.manifest['receivables']['applied_corrections']
+        self.assertEqual(len(pairs), 1)
+        self.assertIsInstance(pairs[0], list)
+        signed = review(a, c, calculation)
+        self.assertEqual(forecast.approved(calculation), signed)
+        changed = copy.deepcopy(calculation.manifest)
+        changed['receivables']['applied_corrections'][0].reverse()
+        with self.assertRaises(ValidationError):
+            forecast_gaps.require_current_activity(calculation, changed, calculation.result)
+        fixes.apply(a, c, fixes.note(a, c, issue, e, amount='1.00', reference='NOTE-2'), e)
+        with self.assertRaisesMessage(ValidationError, 'activity changed'):
+            forecast.approved(calculation)
+        with self.assertRaises(ValidationError):
+            review(a, c, calculation)
+
     def test_corrected_receivables_and_current_cash_successor_are_real_inputs(self):
         from .correction_helpers import fixture as corrected_fixture,note as legal_note,apply as apply_note,successor,review as correction_review
         from .forecast_helpers import configure
@@ -307,5 +390,11 @@ class ForecastSettlementIntegrationTests(TestCase):
         old=imported(lot);m=match(a,c,s,old,'10');cash.reverse(a,c.pk,'lot',lot.pk,'Finance',e['cash_correction'].pk,'Full source correction',rev(c))
         held=forecast.prepare(a,c.pk,s.pk,rev(c));self.assertIsNone(held.result['periods'][0]['closing'])
         request=successor(a,c,lot,e,'40');correction_review(a,c,request,e,'cash');accepted=cash_successors.apply(a,c.pk,request.pk,'Finance',rev(c));new=imported(accepted.lot)
-        self.assertEqual(new.supersedes_id,old.pk);proof=evidence(a,c,'forecast_match','Explicit source reversal reconciled');forecast.unmatch(a,c.pk,m.pk,proof.pk,'Reversed predecessor actual',rev(c));match(a,c,s,new,'10',op='SUCCESSOR-MATCH')
+        self.assertEqual(new.supersedes_id,old.pk)
+        from apps.finance import forecast_gaps
+        pending = forecast.prepare(a, c.pk, s.pk, rev(c))
+        self.assertIn(forecast.REVERSED, pending.result['findings'])
+        self.assertNotIn(old.pk, [row['id'] for row in pending.result['actuals']])
+        self.assertNotIn('unchecked', [g['key'] for g in forecast_gaps.missing(pending)])
+        proof=evidence(a,c,'forecast_match','Explicit source reversal reconciled');forecast.unmatch(a,c.pk,m.pk,proof.pk,'Reversed predecessor actual',rev(c));match(a,c,s,new,'10',op='SUCCESSOR-MATCH')
         self.assertEqual(forecast.matched(s,'receipt-1'),10);self.assertEqual(forecast.residual(s,s.payload['items'][0]),__import__('decimal').Decimal('17.25'))

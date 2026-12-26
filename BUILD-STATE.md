@@ -1,5 +1,11 @@
 # PSL Operations Factory build state
 
+## 26 December 2026 - Option A post-merge hardening
+
+The follow-up covers five backend and four frontend Medium findings from the pre-push gate. Release access, effective schedule ownership, forecast account scope and opening eligibility now drive the station reads. Group publication distinguishes document preparation from reviewed delivery. The existing workbook guard remains in force.
+
+On `fix/postmerge-22-hardening`, the review changes cover forecast evidence, reconciliation, approval, release, redrafting, record-age safeguards and schedule assignments. Finance pages check read revisions, preserve draft origins and distinguish incomplete amounts from zero. CI requires the whole group forecast module. API 1.167.0 and the database schema are unchanged. See BUILD-TESTS for the local verification scope. The deferred Finance Lead exception and the low-severity findings remain outside Option A.
+
 ## 26 December 2026 - Finance audit remediation
 
 Round 2 changes cover all nine findings. Asset freshness follows the company's consent history. Approval checks compare current receivables and queues to the signed run. Empty accounts, known-zero assets and group disclosure waits have distinct handling. The editor requires a valid remainder and tracks invoice warnings and draft direction independently. The API stays at 1.167.0.

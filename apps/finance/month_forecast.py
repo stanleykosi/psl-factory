@@ -275,8 +275,9 @@ def opening_changed(scenario):
         return False
 
     def balances(read):
-        return {a['id']: (a.get('currency'), None if a['closing'] is None else Decimal(a['closing']))
-                for a in read.payload['accounts'] if a['type'] == 'Bank'}
+        return {a['id']: (a['type'], _owed_side(a), a.get('currency'),
+                          None if a.get('closing') in (None, '') else Decimal(a['closing']))
+                for a in read.payload['accounts'] if a['type'] == 'Bank' or _owed_side(a)}
 
     return latest.grant != source.grant or balances(latest) != balances(source)
 
@@ -300,6 +301,12 @@ OWED_TYPES = {'Accounts Receivable': 'in', 'Accounts Payable': 'out'}
 OWED_NAMES = (('receivable', 'in'), ('payable', 'out'))
 
 
+def _owed_side(account):
+    name = account.get('name') or account.get('number') or month_books.account_key(account)
+    return OWED_TYPES.get(account.get('type')) or next(
+        (direction for word, direction in OWED_NAMES if word in name.casefold()), None)
+
+
 def in_the_books(scenario):
     """What the books showed as owed to and owed by the company when the forecast starts, not placed in any month (24 Dec 2026, P75).
 
@@ -319,13 +326,12 @@ def in_the_books(scenario):
     for account in _accounts(scenario):
         name = account.get('name') or account.get('number') or month_books.account_key(account)
         side = OWED_TYPES.get(account.get('type'))
-        by_name = next((direction for word, direction in OWED_NAMES if word in name.casefold()), None)
-        if (side is None and by_name is None) or account.get('type') == 'Bank' or account.get('closing') in (None, ''):
+        direction = _owed_side(account)
+        if direction is None or account.get('type') == 'Bank' or account.get('closing') in (None, ''):
             continue
         balance = Decimal(account['closing'])
         if not balance:
             continue
-        direction = side or by_name
         notes = []
         # A customer balance in credit, or a supplier balance in debit, is not money the usual way round.
         if (balance < 0) == (direction == 'in'):

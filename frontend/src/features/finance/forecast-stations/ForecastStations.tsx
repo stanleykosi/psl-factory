@@ -8,6 +8,7 @@
 // The calculation method, currency scope and group recipients read "PSL to confirm" until Setup holds them. Unknown stays Unknown, never 0.
 import { useState } from 'react';
 
+import { positiveId } from '@/api/validate';
 import { Tag, useIsPhone, useToastWhen } from '@/components';
 import { ActualsForms } from '@/features/forecast/ActualsForms';
 import { DisclosureForm } from '@/features/forecast/DisclosureForm';
@@ -27,7 +28,7 @@ import { money } from '../naira';
 import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
-import { approvalCurrent, bookPlacement, known, monthsOf, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
+import { approvalCurrent, bookPlacement, known, monthsOf, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -41,9 +42,10 @@ const NO_PAYMENTS = 'Chidi has no record of planned payments yet';
 type Edit = { amount?: string; expected_on?: string; why?: string };
 type Carry = { on?: boolean; date?: string; why?: string };
 const addDays = (iso: string, n: number) => {
+  if (!validDate(iso)) return '';
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+  return d.getUTCFullYear() > 9999 || d.getUTCFullYear() < 1 ? '' : d.toISOString().slice(0, 10);
 };
 
 const displayMoney = (currency?: string) => (amount: string | null | undefined) => money(amount, currency ?? UNKNOWN, UNKNOWN);
@@ -52,6 +54,7 @@ export function ForecastStations(props: LineActionsProps<Readback>) {
   const { forecast, st } = props.readback;
   const send = useWorkCommand({ item: props.ctx, reload: props.reload, onAccessLost: props.onAccessLost });
   useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
+  if (!validForecastRead(props.readback)) return <p role="alert">Reload the forecast to check the latest figures.</p>;
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
   // Bind every draft to the records it was edited against, independently of case activity. A calculation finishing in the background
@@ -102,6 +105,13 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const inp = st.inputs;
   const amountText = displayMoney(inp?.currency);
   const approved = approvalCurrent(st);
+  const groupWork = st.audience === 'group';
+  // Publication also covers preparation before the group document exists.
+  const reviewedGroup = f?.audience === 'group' && f.stage === 'publication' && positiveId(f.version_id);
+  const groupStatus = !groupWork ? 'Not sent' : st.stage === 'complete' ? 'Complete'
+    : st.stage === 'publication' && st.receipts > 0 ? 'Delivery in progress'
+    : st.stage === 'publication' && reviewedGroup ? 'Approved, awaiting delivery'
+    : st.stage === 'group_review' ? 'In review' : 'Awaiting group review';
   const returned = st.review?.verdict === 'return' || st.review?.verdict === 'reject';
   const reference = records.links;
   const prep = st.header.preparer ?? 'The preparer';
@@ -156,7 +166,8 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     const amount = e.amount ?? o.amount ?? '';
     return { o, amount, baseAmount, changed: !sameAmount(amount, baseAmount), why: e.why ?? o.why ?? '' };
   });
-  const openingTotal = orows.length > 0 && orows.every((x) => units(x.amount) !== null) ? known(orows.map((x) => x.amount)) : null;
+  const openingsIneligible = !!inp && inp.opening_total === null && inp.openings.length > 0 && inp.accounts.every((account) => inp.openings.some((o) => o.account === account && o.amount !== null));
+  const openingTotal = !openingsIneligible && orows.length > 0 && inp?.accounts.every(account => orows.some(x => x.o.account === account)) && orows.every((x) => units(x.amount) !== null) ? known(orows.map((x) => x.amount)) : null;
   const badOpening = orows.find((x) => x.changed && (x.why.trim() === '' || units(x.amount) === null));
   const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
   const openingChanges = orows.filter((x) => x.changed).map((x) => ({ account: x.o.account, amount: x.amount, why: x.why.trim() }));
@@ -227,7 +238,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                         changed={changed ? { was } : null}
                         why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
-                        <MoneyBox currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                        <MoneyBox maxDecimals={8} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
                         <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
                         <span className="fls-aside">{[KIND[i.kind] ?? i.kind, i.owner].filter(Boolean).join(' · ')}</span>
                         {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
@@ -278,7 +289,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     changed={x.changed ? { was: amountText(x.baseAmount) } : null}
                     why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
-                    <MoneyBox currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                    <MoneyBox allowNegative maxDecimals={8} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
                     <span className="fls-aside">{st.basis ? `At close of ${day(addDays(x.o.observed_on, -1))}` : `Observed ${day(x.o.observed_on)}`}</span>
                     {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
                   </FieldRow>
@@ -354,7 +365,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 <Handover lead={approved ? `${st.review!.by} approved the forecast on ${when(st.review!.at)}.` : 'The forecast has not been approved yet.'}>
                   {st.audience === 'group' ? 'This is the group’s version.' : 'The internal version goes to its reviewers; the group sees only the rows and fields chosen below.'}
                 </Handover>
-                <ColHead title="Internal version" note={`${st.receipts} delivery ${st.receipts === 1 ? 'receipt' : 'receipts'}`} />
+                <ColHead title={groupWork ? 'Group version' : 'Internal version'} note={`${st.receipts} delivery ${st.receipts === 1 ? 'receipt' : 'receipts'}`} />
                 {st.provisional && approved && (
                   <>
                     <Fact tone="held" lead={<strong>Provisional</strong>} mark="!"><span className="fls-aside">The version that is sent says so and lists what is not in.</span></Fact>
@@ -362,6 +373,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   </>
                 )}
                 {st.internal_waits && <Fact tone="held" lead={<strong>{st.internal_waits}</strong>} mark="!" />}
+                {!groupWork && <>
                 <FieldRow label="Release approval" bare agent="Chidi" whyHeading="why this is a person’s decision." why="Sending the forecast out is approved by the person Setup names. Chidi sends nothing; the factory sends it and checks each receipt.">
                   {st.release.configured ? (
                     <RowText label="Release approval">
@@ -380,9 +392,10 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     <strong>{st.receipts > 0 ? 'Sent, receipts on file' : st.release.for_this_forecast ? 'Approved, not yet sent' : 'Not released'}</strong> <span className="fls-aside">{st.receipts > 0 ? `${plural(st.receipts, 'receipt', 'receipts')} on file` : 'No delivery receipt yet'}</span>
                   </RowText>
                 </FieldRow>
+                </>}
                 <FieldRow label="Group version" bare agent="Chidi" whyHeading="why this is held." why="The group sees only what the disclosure chooses and the group reviewer approves. The recipients and fields come from Setup.">
                   <RowText label="Group version">
-                    <strong>{st.audience === 'group' ? 'In review' : 'Not sent'}</strong> <span className="fls-aside">{st.recipients.length > 0 ? `To ${st.recipients.join(', ')}` : 'Recipients not set'}</span>
+                    <strong>{groupStatus}</strong> <span className="fls-aside">{st.recipients.length > 0 ? `To ${st.recipients.join(', ')}` : 'Recipients not set'}</span>
                   </RowText>
                   {st.recipients.length === 0 && <span className="st-note">{PSL_TO_CONFIRM}</span>}
                 </FieldRow>
@@ -396,10 +409,10 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             receipt={
               <Receipt
                 title="Versions"
-                lines={lines(['Forecast', approved ? (st.provisional ? 'Approved as provisional' : 'Approved') : 'Not approved'], ['Internal release', st.release.for_this_forecast ? 'Approved' : st.release.configured ? 'Not approved' : PSL_TO_CONFIRM], ['Group', st.audience === 'group' ? 'In review' : 'Not sent'], ['Delivery receipts', st.receipts])}
+                lines={lines(['Forecast', approved ? (st.provisional ? 'Approved as provisional' : 'Approved') : 'Not approved'], [groupWork ? 'Group release' : 'Internal release', groupWork ? groupStatus : st.release.for_this_forecast ? 'Approved' : st.release.configured ? 'Not approved' : PSL_TO_CONFIRM], [groupWork ? 'Group delivery receipts' : 'Internal delivery receipts', st.receipts])}
                 card={phone}
-                action={!approved || (st.release.done && st.release.for_this_forecast) ? undefined : act(RELEASE, 'Approve the internal release', 'primary', !st.release.configured ? (st.release.hold ?? 'Setup names no approver.') : st.review?.verdict !== 'approve' ? 'The forecast reviewer has not approved the forecast yet.' : !st.release.can_release ? `Only ${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'the approver Setup names'} can approve the release.` : null, () => void send.run(byId(RELEASE)!, { payload: {} }))}
-                note={st.release.configured ? 'Records you and the time. The factory sends it and checks each receipt. Chidi sends nothing.' : 'Nothing is sent until Setup names who approves the release. The rest of the forecast is not held.'}
+                action={groupWork || !approved || (st.release.done && st.release.for_this_forecast) ? undefined : act(RELEASE, 'Approve the internal release', 'primary', !st.release.configured ? (st.release.hold ?? 'Setup names no approver.') : st.review?.verdict !== 'approve' ? 'The forecast reviewer has not approved the forecast yet.' : !st.release.can_release ? `Only ${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'the approver Setup names'} can approve the release.` : null, () => void send.run(byId(RELEASE)!, { payload: {} }))}
+                note={groupWork ? 'Delivery receipts belong to this group version.' : st.release.configured ? 'Records you and the time. The factory sends it and checks each receipt. Chidi sends nothing.' : 'Nothing is sent until Setup names who approves the release. The rest of the forecast is not held.'}
                 reference={reference}
               >
                 <ToConfirm items={toConfirm} />

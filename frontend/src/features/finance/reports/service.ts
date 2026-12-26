@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { call, csrfHeader, liveApi } from '@/api/client';
 import { expectResponse, positiveId } from '@/api/validate';
+import { naira as formatNaira } from '../naira';
 import type { MappingReview } from '../mappingReview';
 import type { operations } from '@/api/live-schema';
 
@@ -204,10 +205,10 @@ export function errorText(e: unknown) {
   return e instanceof Error ? e.message : 'Unable to load this record. Refresh and try again.';
 }
 
-export function naira(value: string | null) {
-  if (value === null) return 'Unavailable';
-  const [whole, decimals = '00'] = value.split('.');
-  return (whole.startsWith('-') ? '−₦' : '₦') + BigInt(whole.replace(/^-/, '')).toLocaleString('en-NG') + '.' + decimals;
+export function naira(value: unknown) {
+  const amount = formatNaira(value, '');
+  if (!amount) return 'Unavailable';
+  return amount.includes('.') ? amount : `${amount}.00`;
 }
 
 export { today } from '../calendar';

@@ -174,6 +174,20 @@ class RaiseRecordAgeTests(TestCase):
             self.assertEqual(record_age._assess(rules, sources, work, False), record_age.OTHER_CHANGES)
         self.assertEqual(FactoryWork.objects.get(pk=work.pk).policy_id, work.policy_id)
 
+    def test_revoked_copy_is_not_missing_during_preview_or_rollout(self):
+        self.old_settings()
+        rule_set = organisation_rules.current_set('acme', False)
+        prior = resolve(HANDOFF, self.project).configuration
+        transition(rule_set.applier, prior.pk, 'revoked')
+        _, projects, _ = record_age.preview(rule_set)
+        for project, changing, _ in projects:
+            if project == self.project:
+                self.assertNotIn(HANDOFF, changing)
+        self.run_command('--apply')
+        self.assertEqual(resolve(HANDOFF, self.project).status, 'REVOKED')
+        self.assertEqual(self.value(HANDOFF, self.earlier)['max_age_seconds'], MONTH)
+        self.assertEqual(self.value(COMMERCIAL, self.project)['max_age_seconds'], MONTH)
+
     def test_a_project_with_its_own_setting_keeps_it_and_so_does_its_work(self):
         self.old_settings()
         applier = settings_.organisation_rules.current_set('acme', False).applier

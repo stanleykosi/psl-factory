@@ -73,6 +73,15 @@ class ScenarioChatTests(TestCase):
         self.assertFalse(self.case.evidence.filter(kind='forecast_input').exists())
         self.assertFalse(ForecastScenario.objects.exists())
 
+    def test_roll_forward_does_not_offer_stale_approval(self):
+        from .forecast_helpers import actual, configure
+        configure(self.actor, self.case)
+        prior = run(self.actor, self.case)
+        review(self.actor, self.case, prior)
+        self.assertTrue(chat._current_parent(prior))
+        actual(self.actor, self.case)
+        self.assertIn('need an approved forecast', self.ask('Roll forward forecast').answer)
+
     def test_roll_forward_requires_approved_parent_and_fresh_opening(self):
         from .forecast_helpers import configure
 

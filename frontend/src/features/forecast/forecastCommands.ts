@@ -66,11 +66,12 @@ export function observableJobs(f: LiveForecast): LiveForecast['jobs'] {
 
 export const groupReview = (f: LiveForecast) => f.audience === 'group' && f.stage === 'group_review';
 export const showsReview = (f: LiveForecast) => f.review_roles.length > 0 && (groupReview(f) ? present(f.version_id) : (f.result !== null || f.stage === 'rework') && present(f.run_id));
-export const showsActuals = (f: LiveForecast) => f.audience !== 'group' && f.result !== null && f.result.periods.length > 0 && present(f.scenario_id);
-export const showsDisclosure = (f: LiveForecast) => f.disclosure !== null && present(f.run_id);
+export const showsActuals = (f: LiveForecast) => f.audience !== 'group' && Array.isArray(f.result?.periods) && f.result.periods.length > 0 && present(f.scenario_id);
+export const showsDisclosure = (f: LiveForecast) => f.disclosure != null && present(f.run_id);
 
 /** Every command the forecast page may send, as the read describes it. The leave-unmatched route carries the month: see `leaveUnmatchedCommand`. */
 export function forecastCommands(f: LiveForecast, ctx: { workId: number }): CommandDescriptor[] {
+  if (f.result !== null && !Array.isArray(f.result?.periods)) return [];
   const out: CommandDescriptor[] = [];
   const url = `/api/v1/work/${ctx.workId}/forecast`;
   const base = { tokens: tokensOf(f), successStatuses: [201] as (200 | 201)[], ...heldOn(f) };

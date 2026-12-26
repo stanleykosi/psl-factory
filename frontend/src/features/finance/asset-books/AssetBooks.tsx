@@ -8,6 +8,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 
+import { nonempty } from '@/api/validate';
 import { Breadcrumb, Button, Callout, Disclosure, Loading, PageTitle, Select, StationTrack, Tag, useIsPhone, useToastWhen, type Station } from '@/components';
 import { Receipt, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 import { naira } from '@/features/finance/naira';
@@ -24,7 +25,21 @@ type Picks = Record<string, Pick<Choice, 'asset' | 'part'>>;
 type TableData = NonNullable<Page['schedule']>['tables'][number];
 type Cell = TableData['columns'][number]['cells'][string];
 const WHY: Record<Cell['state'], string> = { amount: '', unknown: 'Not in yet', none: 'No account', unsplit: 'Not split' };
-const amount = (cell: Cell) => cell.state !== 'amount' ? <span className="ab-why">{WHY[cell.state]}</span>
+const usable = (cell?: Cell) => !!cell && Object.hasOwn(WHY, cell.state) && (cell.state !== 'amount' || !!naira(cell.amount, ''));
+const totalCell = (table: TableData) => table.columns.find(c => c.key === 'total')?.cells?.net_closing;
+// A data row before its section heading would be silently dropped by Table.
+function renderable(table: TableData) {
+  return Array.isArray(table?.columns) && table.columns.every(c => nonempty(c?.key))
+    && Array.isArray(table.lines) && table.lines[0]?.key === null
+    && table.lines.every((line, index) => line?.key === null
+      ? nonempty(line.heading) && nonempty(table.lines[index + 1]?.key)
+      : nonempty(line?.key));
+}
+function complete(table: TableData) {
+  return table.columns.filter(c => c.key === 'total').length === 1 && usable(totalCell(table))
+    && table.lines.every(line => line.key === null || table.columns.every(c => usable(c.cells?.[line.key!])));
+}
+const amount = (cell?: Cell) => !cell || !usable(cell) ? <span className="ab-why">Not available</span> : cell.state !== 'amount' ? <span className="ab-why">{WHY[cell.state]}</span>
   : <><span className="ab-money">{naira(cell.amount)}</span>{cell.note && <small className="ab-note">{cell.note}</small>}</>;
 const day = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
 
@@ -182,18 +197,20 @@ function Accounts({ data, picks, onChange, busy, onConfirm, onCancel }: {
 function Movement({ data, station, busy, onApprove, onDownload, onEdit }: { data: Page; station: number; busy: string; onApprove: () => void; onDownload: () => void; onEdit?: () => void }) {
   const schedule = data.schedule;
   const checks = schedule?.checks ?? [];
-  const lines: ReceiptLine[] = (schedule?.tables ?? []).map(t => {
-    const total = t.columns[t.columns.length - 1].cells;
-    return { key: t.key, label: `${t.title}, net`, value: amount(total.net_closing) };
+  const tables = Array.isArray(schedule?.tables) ? schedule.tables.filter(renderable) : [];
+  const lines: ReceiptLine[] = tables.map(t => {
+    return { key: t.key, label: `${t.title}, net`, value: amount(totalCell(t)) };
   });
   lines.push({ key: 'checks', label: 'Checks that agree', value: `${checks.filter(c => c.state === 'agrees').length} of ${checks.length}` });
   const reviewed = station === 3;
+  const incomplete = !tables.length || tables.length !== schedule?.tables?.length || !tables.every(complete) || !data.pin;
   return (
     <div className="ab-full"><StationLayout label="Schedule" title={reviewed ? 'The reviewed schedule' : 'Chidi prepared the schedule from the books'}
       badge={<Tag tone={reviewed ? 'done' : station === 2 ? 'person' : 'waiting'}>{reviewed ? 'DONE' : station === 2 ? 'YOUR TURN' : 'HELD'}</Tag>}
       work={<>
-        {!schedule?.tables.length && <p className="ab-hand">{data.hold ?? 'There is no fixed asset account to show.'}</p>}
-        {schedule?.tables.map(t => <Table key={t.key} table={t} />)}
+        {!schedule?.tables?.length && <p className="ab-hand">{data.hold ?? 'There is no fixed asset account to show.'}</p>}
+        {!!schedule?.tables?.length && tables.length !== schedule.tables.length && <Callout kind="problem">The schedule is incomplete. Reload it to see all sections.</Callout>}
+        {tables.map(t => <Table key={t.key} table={t} />)}
         {checks.length > 0 && <ul className="ab-checks" aria-label="Checks">{checks.map(c => (
           <li key={c.key}>
             <Tag tone={c.state === 'agrees' ? 'done' : c.blocks ? 'person' : 'waiting'}>{c.state === 'agrees' ? 'Agrees' : c.state === 'differs' ? 'Differs' : 'Not checked'}</Tag>
@@ -203,8 +220,8 @@ function Movement({ data, station, busy, onApprove, onDownload, onEdit }: { data
         {[...(schedule?.missing ?? []), ...(schedule?.notes ?? [])].map(note => <p key={note} className="ab-small">{note}</p>)}
       </>}
       receipt={<Receipt title={reviewed ? 'Reviewed' : 'Your review'} lines={schedule ? lines : []}
-        action={reviewed ? undefined : { label: 'Approve the schedule', reason: data.hold, busy: busy === 'approve', busyLabel: 'Working…', onClick: onApprove }}
-        more={schedule?.tables.length ? [{ label: 'Download as Excel', kind: 'secondary', reason: null, busy: busy === 'download', busyLabel: 'Working…', onClick: onDownload }] : undefined}
+        action={reviewed ? undefined : { label: 'Approve the schedule', reason: data.hold ?? (incomplete ? 'The schedule is incomplete. Reload it before approving.' : null), busy: busy === 'approve', busyLabel: 'Working…', onClick: onApprove }}
+        more={schedule?.tables?.length ? [{ label: 'Download as Excel', kind: 'secondary', reason: null, busy: busy === 'download', busyLabel: 'Working…', onClick: onDownload }] : undefined}
         note={reviewed ? <>Reviewed by {data.reviewed!.by}, {day(data.reviewed!.at)}, from the books through {day(data.reviewed!.through)}.</> : 'As Finance Lead you can approve what Chidi prepared. No reason is needed.'}
         back={onEdit && <Button kind="link" onClick={onEdit}>Change the account list</Button>} />} /></div>
   );
@@ -237,9 +254,9 @@ function Table({ table }: { table: TableData }): ReactNode {
           {sections.map(({ heading, lines }) => (
             <tbody key={heading.heading}>
               <tr className="ab-group"><th scope="colgroup" colSpan={span}><span>{heading.heading}</span></th></tr>
-              {lines.every(line => columns.every(c => c.cells[line.key!].state === 'none'))
+              {lines.every(line => columns.every(c => c.cells?.[line.key!]?.state === 'none'))
                 ? <tr className="ab-empty"><td colSpan={span}><span className="ab-why">{table.empty}</span></td></tr>
-                : lines.map(line => <tr key={line.key}><th scope="row">{line.label}</th>{columns.map(c => <td key={c.key} className="ab-num">{amount(c.cells[line.key!])}</td>)}</tr>)}
+                : lines.map(line => <tr key={line.key}><th scope="row">{line.label}</th>{columns.map(c => <td key={c.key} className="ab-num">{amount(c.cells?.[line.key!])}</td>)}</tr>)}
             </tbody>
           ))}
         </table>

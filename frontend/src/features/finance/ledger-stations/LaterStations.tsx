@@ -445,7 +445,7 @@ function ReviewStation({ r, name, send, problem, cmd, phone, reference, layout, 
   const blocked = mine && !own;
   const canReview = r.viewer.can_review_units && !blocked && !reviewed;
   const off = reviewed ? null : blocked ? 'You sent these proposals, so you can’t review them.' : !r.viewer.can_review_units ? 'Only the BU reviewer can review the totals.' : null;
-  const approve = press(send, cmd(IDS.approve), 'Approve', off ?? u.review_held);
+  const approve = press(send, cmd(IDS.approve), 'Approve', off ?? u.review_held ?? (live.inUnits === null || live.gap === null ? 'Check the missing unit amounts first.' : null));
   const back = press(send, cmd(IDS.sendBack), 'Send back', off ?? (reason.trimmed === '' ? 'Write a reason to send it back.' : null), { note: reason.trimmed }, 'secondary');
   const lines: ReceiptLine[] = [
     line('in', 'In units', KOBO(live.inUnits)),

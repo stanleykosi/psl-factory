@@ -414,6 +414,18 @@ def _team(actor, case, preparer):
     return [u for u in people(case, 'finance-lead') if u.pk != getattr(preparer, 'pk', None)]
 
 
+def _needs_redraft(actor, work, period):
+    from apps.workflows import factory_forecast
+    if work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
+        return False
+    try:
+        scenario, selection = factory_forecast.source(work, actor, False)
+    except (PermissionDenied, ValidationError):
+        return False
+    return (selection['audience'] == 'internal' and scenario.reference == month_forecast.reference(period)
+            and month_forecast.opening_changed(scenario))
+
+
 def _work_item(actor, case, period, key, item, work):
     if key == 'payroll':
         return _payroll_item(actor, case, period, item, work)
@@ -424,7 +436,11 @@ def _work_item(actor, case, period, key, item, work):
         return item
     item['station'] = _station(work, row)
     prepared = name(work.actor)
-    if work.status == 'verified' and not row.get('readiness_changed'):
+    if key == 'forecast' and _needs_redraft(actor, work, period):
+        _set(item, 'attention', text='The books changed. Prepare a fresh draft and review the previous adjustments again.')
+        item['action'] = _action('start', 'Redraft from corrected books', **(
+            {} if may_start(actor, LINE[key]) else {'enabled': False, 'why': NOT_YOURS}))
+    elif work.status == 'verified' and not row.get('readiness_changed'):
         by, at = _reviewed(work)
         at = at or _verified_at(work)
         item['finished'] = {'by': by, 'prepared_by': prepared, 'at': at}
@@ -1004,6 +1020,12 @@ def start(actor, case_id, period, key, chosen=None):
     case = _case(actor, case_id)
     existing = work_for(case, period, key)
     if existing is not None:
+        if key == 'forecast' and _needs_redraft(actor, existing, period):
+            from apps.workflows import factory_forecast
+            require_line(actor, line)
+            work = factory_forecast.redraft_month(actor, existing, period)
+            intake.progress_result(actor, work, False)
+            return work, False
         if key == 'ledger' and existing.status == 'verified' and month_finished.reopened(existing):
             return _check_again(actor, case, period, line, existing), False
         with transaction.atomic():

@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { AddedRows, addedHeld, additionLimit } from '@/features/finance/forecast-stations/AddedRows';
+import { forecastStationsAdapter } from '@/features/finance/forecast-stations/forecastStationsAdapter';
+import { forecastStationCommands, type Readback } from '@/features/finance/forecast-stations/model';
 import { millions } from '@/features/finance/line-stations/common';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
@@ -200,6 +202,10 @@ beforeEach(() => {
     if (url.pathname === `/api/v1/work/${ID}`) return json(200, item());
     if (url.pathname === `/api/v1/work/${ID}/tracking`) return json(200, tracking());
     if (url.pathname === `/api/v1/work/${ID}/${current.panel}`) return json(200, current.read);
+    if (current.panel === 'forecast-stations' && url.pathname === `/api/v1/work/${ID}/forecast`) {
+      const { expected_revision, case_revision } = current.read;
+      return json(200, { expected_revision, case_revision, review_roles: [], jobs: [], disclosure: null, result: null });
+    }
     if (url.pathname.endsWith('/accounting-mappings/61')) return json(200, { id: 61, period: '2026-11', has_more_rows: false,
       rows: [{ origin: 'import', account: 'Travel', report_line: 'Costs', unit: null }] });
     if (url.pathname.endsWith('/schedule-maps/confirmation')) return json(201, { confirmed: true });
@@ -488,6 +494,79 @@ describe('FL5 Schedules, the owners', () => {
 });
 
 describe('FL8 Cash forecast', () => {
+  const ctx = { workId: ID, caseId: CASE, revision: 5, caseRevision: 40 };
+  const ref = { key: 'forecast-stations', url: '' };
+  const detail = { ...tokens, scenario_id: 1, run_id: 2, review_roles: ['Finance'], jobs: [], disclosure: null, result: { periods: [] } };
+  it.each(['expected_revision', 'case_revision'] as const)('discards and reloads both reads on a different %s', async field => {
+    const stale = { ...detail, [field]: 99 };
+    const pair = { st: LINES.forecast.read, forecast: stale } as unknown as Readback;
+    expect(forecastStationCommands(pair, ctx)).toEqual([]);
+    let reads = 0;
+    fetchStub.mockImplementation(async req => json(200, req.url.endsWith('/forecast') ? (++reads === 1 ? stale : detail) : pair.st));
+    const currentPair = await forecastStationsAdapter.read(ref, ctx);
+    expect(fetchStub).toHaveBeenCalledTimes(4);
+    expect(forecastStationCommands(currentPair, ctx).some(c => c.id === 'forecast.review')).toBe(true);
+    fetchStub.mockImplementation(async req => json(200, req.url.endsWith('/forecast') ? stale : pair.st));
+    await expect(forecastStationsAdapter.read(ref, ctx)).rejects.toThrow(/changed while loading/);
+  });
+
+  it.each(['books', 'result', 'added label', 'disclosure'])('refuses malformed %s before creating decisions', async field => {
+    const st = { ...LINES.forecast.read };
+    if (field === 'books') st.in_books = [null];
+    if (field === 'added label') st.inputs = { ...(st.inputs as object), items: [{ key: 'saved', added: true, label: null }] };
+    const forecast = { ...detail, result: field === 'result' ? {} : detail.result };
+    if (field === 'disclosure') Reflect.deleteProperty(forecast, 'disclosure');
+    expect(forecastStationCommands({ st, forecast } as unknown as Readback, ctx)).toEqual([]);
+    fetchStub.mockImplementation(async req => json(200, req.url.endsWith('/forecast') ? forecast : st));
+    await expect(forecastStationsAdapter.read(ref, ctx)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('keeps inputs usable and withholds decisions when a weekly date is invalid', async () => {
+    const weeks = [{ week: 1, from: '2026-12-07', to: 'N/A', closing: null }];
+    await open('forecast', /Chidi’s read of money in and out/, { weeks });
+    expect(screen.getByLabelText('RENT-JAN, amount')).toBeTruthy();
+    const pair = { st: current.read, forecast: detail } as unknown as Readback;
+    expect(forecastStationCommands(pair, ctx).map(c => c.id)).toEqual(['forecast-stations.inputs', 'forecast-stations.opening']);
+  });
+
+  it.each([
+    ['complete', 2, 51, 'Complete'],
+    ['publication', 0, null, 'Awaiting group review'],
+    ['group_review', 0, 51, 'In review'],
+    ['publication', 0, 51, 'Approved, awaiting delivery'],
+    ['publication', 1, 51, 'Delivery in progress'],
+  ] as const)('labels group delivery at %s with %i receipts and version %s', async (stage, receipts, version_id, expected) => {
+      const serve = fetchStub.getMockImplementation()!;
+      fetchStub.mockImplementation(async req => req.url.endsWith('/forecast')
+        ? json(200, { ...detail, stage, audience: 'group', version_id, review_roles: [] }) : serve(req));
+      await open('forecast', /Internal and group versions/, { stage, audience: 'group', receipts }, 'versions');
+      expect(screen.getAllByText(expected).length).toBeGreaterThan(0);
+      if (version_id === null) expect(screen.queryByText('Approved, awaiting delivery')).toBeNull();
+      expect(screen.getByText('Group delivery receipts')).toBeTruthy();
+      expect(screen.queryByText('Internal version')).toBeNull();
+      if (stage !== 'group_review') expect(screen.queryByText('In review')).toBeNull();
+    });
+
+  it('submits an exact signed opening with eight decimals', async () => {
+    await open('forecast', /Chidi’s opening cash/, { inputs_saved: { by: 'Ada', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');
+    fireEvent.change(screen.getByLabelText('GTBank operating, balance'), { target: { value: '-75.12345678' } });
+    fireEvent.change(screen.getByLabelText('GTBank operating, your reason'), { target: { value: 'Overdraft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(await body()).toMatchObject({ payload: { changes: [{ amount: '-75.12345678' }] } });
+  });
+
+  it('accepts eight decimal places on a forecast item without accepting a negative item', async () => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    const field = screen.getByLabelText('RENT-JAN, amount');
+    fireEvent.change(field, { target: { value: '-1' } });
+    expect(screen.getByText('Negative amounts are not allowed.')).toBeTruthy();
+    fireEvent.change(field, { target: { value: '0.12345678' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Exact rate' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(await body()).toMatchObject({ payload: { changes: [{ amount: '0.12345678' }] } });
+  });
   it('draws the inputs with unknown amounts as Unknown, never 0', async () => {
     await open('forecast', /Chidi’s read of money in and out/);
     expect(screen.getByRole('list', { name: /Cash forecast stations in order/ })).toBeTruthy();
@@ -636,7 +715,7 @@ describe('FL8 Cash forecast, the books and a forecast with gaps (24 Dec 2026)', 
   });
 
   it.each([{}, { return: 'Finance', reject: null, approve: [null] }])('limits group calculation actions for malformed decisions %j', async decisions => {
-    const forecast = { scenario_id: 1, run_id: 2, version_id: null, stage: 'review', review_roles: ['Finance'], audience: 'group',
+    const forecast = { ...tokens, scenario_id: 1, run_id: 2, version_id: null, stage: 'review', review_roles: ['Finance'], audience: 'group',
       result: { periods: [] }, jobs: [], disclosure: null };
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request));
@@ -746,7 +825,7 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
   });
 
   it.each(['scenario_id', 'version_id'] as const)('keeps the conflict alert but resets the draft on a changed %s even if the amounts match', async (field) => {
-    const forecast = { scenario_id: 1, version_id: 2, review_roles: [], audience: 'internal', result: null, disclosure: null, jobs: [] };
+    const forecast = { ...tokens, scenario_id: 1, version_id: 2, review_roles: [], audience: 'internal', result: null, disclosure: null, jobs: [] };
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
     await open('forecast', /Chidi’s read of money in and out/);
@@ -789,7 +868,7 @@ describe('FL8 Cash forecast, months nothing is recorded for', () => {
   const months = [['2026-12', '900', '100'], ['2027-01', null, null], ['2027-02', null, null]].map(([month, closing, outflow]) => ({ month, opening: null, inflow: null, outflow, closing }));
   it('shows Unknown in the month table with what Finance has to say, never ₦0', async () => {
     current = { ...LINES.forecast, current: 'review', read: { ...LINES.forecast.read, stage: 'review', inputs_saved: { by: 'A', at: '2026-12-01T09:00:00Z', note: '' }, opening_saved: { by: 'A', at: '2026-12-01T09:00:00Z', note: '' }, asks: [ask] } };
-    const forecast = { work_id: ID, review_roles: [], audience: 'internal', result: { periods: months }, actuals: [], jobs: [], disclosure: null };
+    const forecast = { ...tokens, work_id: ID, review_roles: [], audience: 'internal', result: { periods: months }, actuals: [], jobs: [], disclosure: null };
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
     render(

@@ -1,3 +1,13 @@
+## 26 December 2026 - Option A post-merge fixes
+
+Branch `fix/postmerge-22-hardening` starts at `cc2e20ca8`. The 22 requested High and Medium changes are in the working tree. Backend H-01, the Finance Lead self-review exception, remains as it was. Low findings are outside this change.
+
+The nine Medium follow-ups are local. Recheck group publication with and without a document. A missing group document still awaits review. If a schedule owner changes and later returns, send a new request. Reconcile any reversed match before relying on workbook flows, including matches on another forecast in the case.
+
+For corrected books, use **Redraft from corrected books** on the monthly forecast card. This keeps the same work, preserves the earlier source and approval in history and requires a new review. Re-enter applicable adjustments on the new draft. A withdrawn publisher grant or release policy blocks roll-forward. A changed Finance Setup section requires an explicit reload before saving its old draft.
+
+Check the Option A entry in BUILD-TESTS.md for the exact local results and offline dependencies. Run the full locked frontend checks in CI. API 1.167.0 has no contract drift. No live QuickBooks call or publication was made.
+
 ## 26 December 2026 - Finance audit branch
 
 Round 2 keeps API 1.167.0 and the existing database schema. A change in outstanding activity requires recalculation and a new decision, even if the forecast amounts are unchanged. When a book remainder is unknown, refresh the inputs before placing the account. Keep the excess warning suffix in sync with the editor if its wording changes.

@@ -86,6 +86,7 @@ const rules = { revision: 4, as_of: '2026-12-18T10:00:00Z', items: [
 ] };
 
 let current: unknown;
+let afterSave: unknown;
 let drafted: typeof draft;
 let sent: unknown[];
 let asked: string[];
@@ -93,6 +94,7 @@ let asked: string[];
 beforeEach(() => {
   setCsrfToken('token');
   current = unset;
+  afterSave = set;
   drafted = draft;
   sent = [];
   asked = [];
@@ -109,7 +111,7 @@ beforeEach(() => {
     if (url.pathname === `/api/v1/setup/${HOME}/finance-rules`) {
       if (request.method === 'POST') {
         sent.push(JSON.parse(await request.text()));
-        return json(201, set);
+        return json(201, afterSave);
       }
       return json(200, current);
     }
@@ -258,6 +260,25 @@ describe('Setup › Finance rules', () => {
     fireEvent.click(within(maps).getByRole('button', { name: 'Use these maps for December 2026' }));
     await waitFor(() => expect(sent).toEqual([{ rule: 'carry', version: 3, period: '2026-12' }]));
     expect(await screen.findByText('Account maps in use for December 2026.')).toBeTruthy();
+  });
+
+  it('keeps the report draft on its original version after a concurrent change and an unrelated save', async () => {
+    const controls = { version: 3, require_source_total: true, tolerance: '1', bu_tolerance: null };
+    current = { ...set, maps: { ...set.maps, controls } };
+    afterSave = { ...set, maps: { ...set.maps, controls: { ...controls, version: 4, tolerance: '2' } } };
+    open();
+    const field = () => screen.getByRole('textbox', { name: 'Allowed difference' }) as HTMLInputElement;
+    await screen.findByRole('textbox', { name: 'Allowed difference' });
+    fireEvent.change(field(), { target: { value: '9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use these maps for December 2026' }));
+    const reset = await screen.findByRole('button', { name: /Discard this draft/ });
+    expect(field().value).toBe('9');
+    expect(field().matches(':disabled')).toBe(true);
+    expect(sent).toHaveLength(1);
+    fireEvent.click(reset);
+    expect(field().value).toBe('2');
+    fireEvent.click(screen.getByRole('button', { name: 'Save the report checks' }));
+    await waitFor(() => expect(sent[1]).toMatchObject({ version: 4, tolerance: '2' }));
   });
 
   it('shows the report checks as not set and saves what Finance enters, nothing filled in for them', async () => {

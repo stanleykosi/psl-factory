@@ -3,7 +3,7 @@ import hashlib,json,re
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 from apps.core.read_observation import observed_fact
 from apps.core.services import lock_case,event,bump
@@ -258,8 +258,17 @@ def calculate(s, *, receivables_as_of=None):
     if selection is not None:
         manifest['report_selection'] = selection
     ledger,position=receivables.calculate(case,day(receivables_as_of) if receivables_as_of else reckoned);manifest['receivables']=ledger
-    actuals=list(ForecastActual.objects.filter(case=case).order_by('pk'));links=list(active_matches().filter(case=case).order_by('pk'))
-    manifest['actuals']=[[a.pk,actual_available(a),a.evidence.sha256] for a in actuals];manifest['verifications']=list(ForecastActualVerification.objects.filter(actual__case=case).values_list('pk',flat=True));manifest['matches']=list(ForecastMatch.objects.filter(case=case).values_list('pk',flat=True));manifest['match_reversals']=list(ForecastMatchReversal.objects.filter(match__case=case).values_list('pk',flat=True))
+    from .forecast_actuals import actuals_for
+    actuals = list(actuals_for(case, s).select_related('evidence').order_by('pk'))
+    # Settlement capacity is global in match(). Only this lineage offsets its expectations.
+    root = root_of(s)
+    links = list(active_matches().filter(root=root).order_by('pk'))
+    manifest['actuals'] = [[a.pk, actual_available(a), a.evidence.sha256] for a in actuals]
+    manifest['verifications'] = list(ForecastActualVerification.objects.filter(
+        actual_id__in=[a.pk for a in actuals]).order_by('pk').values_list('pk', flat=True))
+    manifest['matches'] = list(ForecastMatch.objects.filter(root=root).order_by('pk').values_list('pk', flat=True))
+    manifest['match_reversals'] = list(ForecastMatchReversal.objects.filter(
+        match__root=root).order_by('pk').values_list('pk', flat=True))
     if not m:findings.append('Configure '+METHOD+': '+r.status)
     if not current_start(v['as_of']):findings.append(HISTORICAL)
     openings={o['account']:o for o in v['openings']}
@@ -276,10 +285,17 @@ def calculate(s, *, receivables_as_of=None):
     queues={k:position[k] for k in ['unbilled_drafts','uncertain_issuance','pending_corrections','uncertain_corrections','pending_cash_successors','reported_unverified','unmatched_cash']}
     queues['verified_unallocated_cash']=[g for g in position['groups'] if g['unallocated_cash'] is None or decimal(g['unallocated_cash'])>0]
     if any(queues.values()):findings.append('Captured unbilled, unmatched, unverified or uncertain activity remains outside selected cash assumptions')
-    inputs=[];unscheduled=[];invalid_actuals=[a.pk for a in actuals if not actual_available(a) and any(x.actual_id==a.pk for x in links)]
+    inputs=[];unscheduled=[]
+    verified_ids = {pk for pk, verified, _ in manifest['actuals'] if verified}
+    # psl_workbook_native_inputs holds all flows in the case until the
+    # invalid match is reversed, even when it belongs to another root.
+    invalid_actuals = active_matches().filter(case=case).filter(
+        Q(actual__lot__cashreversal__isnull=False) |
+        Q(actual__lot__isnull=True, actual__forecastactualverification__isnull=True)
+    ).exists()
     if invalid_actuals:findings.append(REVERSED)
-    if any(not actual_available(a) and not a.lot_id for a in actuals):findings.append('Unverified actuals remain in the actual queue')
-    if any(a.payload['amount'] is None or decimal(a.payload['amount'])>amount_sum(x.amount for x in links if x.actual_id==a.pk) for a in actuals if actual_available(a)):findings.append('Unmatched actuals require explicit investigation; no automatic settlement inferred')
+    if any(a.pk not in verified_ids for a in actuals):findings.append('Unverified actuals remain in the actual queue')
+    if any(a.payload['amount'] is None or decimal(a.payload['amount'])>amount_sum(x.amount for x in links if x.actual_id==a.pk) for a in actuals if a.pk in verified_ids):findings.append('Unmatched actuals require explicit investigation; no automatic settlement inferred')
     with localcontext() as ctx:
         ctx.prec=512
         for i in v['items']:
@@ -321,7 +337,7 @@ def calculate(s, *, receivables_as_of=None):
             expected_values=dict(values)
             realized={}
             for d in ['inflow','outflow']:
-                realized[d]=sum((decimal(a.payload['amount']) for a in actuals if actual_available(a) and a.payload['amount'] is not None and a.payload['direction']==d and all(a.payload[k]==v[k] for k in ['entity','currency','basis']) and a.payload['account'] in v['coverage']['accounts'] and a.payload['occurred_on']>=v['as_of'] and a.payload['occurred_on'][:7]==month),Decimal(0))
+                realized[d]=sum((decimal(a.payload['amount']) for a in actuals if a.pk in verified_ids and a.payload['amount'] is not None and a.payload['direction']==d and a.payload['occurred_on'][:7]==month),Decimal(0))
                 if values[d] is not None:values[d]+=realized[d]
             if m:close=chain(number(opening),number(values['inflow']),number(values['outflow']))
             periods.append({'month':month,'opening':number(opening),'inflow':number(values['inflow']),'outflow':number(values['outflow']),'closing':close,
@@ -330,7 +346,7 @@ def calculate(s, *, receivables_as_of=None):
     if any(p['closing'] is None for p in periods):findings.append('Projected balance is unknown; missing input is not zero')
     result={'implementation':IMPLEMENTATION,'continuation':continuation_summary(inputs),'status':'held' if not m else 'partial' if findings else 'ready','entity':v['entity'],'currency':v['currency'],'basis':v['basis'],'as_of':v['as_of'],
         'coverage':v['coverage'],'scope':'captured_case_and_explicit_account_inventory_only','full_business_cash_forecast':False,'periods':periods,'items':inputs,'omitted_receivables':omitted,'queues':queues,'findings':findings,
-        'actuals':[{'id':a.pk,'direction':a.payload['direction'],'amount':a.payload['amount'],'verified':actual_available(a),'unmatched':unmatched_actual(a,links)} for a in actuals],
+        'actuals':[{'id':a.pk,'direction':a.payload['direction'],'amount':a.payload['amount'],'verified':a.pk in verified_ids,'unmatched':unmatched_actual(a,links)} for a in actuals],
         'rollover':v['rollover'],'execution_authorized':False}
     if silent:result['unrecorded']=silent
     opening_sources=opening_provenance(s)
@@ -407,7 +423,7 @@ def approval_stands(run):
 def check_sources(run):
     from .month_forecast import opening_changed
     if opening_changed(run.scenario):
-        raise ValidationError('The bank balances in the books changed. Prepare the forecast from the corrected reading.')
+        raise ValidationError('The balances in the books changed. Prepare the forecast from the corrected reading.')
     from apps.workflows.finance_forecast_records import saved_changes
     for change in saved_changes(run.scenario):
         key, rows = ('key', 'items') if 'key' in change else ('account', 'openings')
@@ -506,7 +522,12 @@ def capture_actual(actor,case_id,evidence_id,expected,lot_id=None):
     predecessor=None
     if old:
         if old.payload==v and old.lot_id==(lot.pk if lot else None):return old
-        if not lot or not old.lot_id or not lot.successor_id or lot.successor.parent_id!=old.lot_id or not CashReversal.objects.filter(lot=old.lot).exists():raise ValidationError('Actual source transaction already captured with different facts; investigate')
+        completing = (not lot and not old.lot_id and old.payload['amount'] is None
+                      and v['amount'] is not None and not actual_available(old))
+        replacing_lot = (lot and old.lot_id and lot.successor_id and lot.successor.parent_id == old.lot_id
+                         and CashReversal.objects.filter(lot=old.lot).exists())
+        if not (completing or replacing_lot):
+            raise ValidationError('Actual source transaction already captured with different facts; investigate')
         if any(v[k]!=old.payload[k] for k in ['entity','account','currency','basis','source','transaction','direction','occurred_on']):raise ValidationError('Corrected cash actual preserves original dimensions')
         predecessor=old
     r=ForecastActual.objects.create(case=case,source=v['source'],transaction=v['transaction'],payload=v,evidence=e,lot=lot,supersedes=predecessor,actor=actor)
@@ -517,6 +538,8 @@ def verify_actual(actor,case_id,actual_id,role,evidence_id,expected):
     case=lock_case(actor,case_id,'finance.forecast.actual_verify',expected);list(Grant.objects.select_for_update().filter(case=case));r=exact(case,ForecastActual,actual_id);c,m=method(case)
     require(actor,case,'finance.read')
     proof=subject(case,evidence_id,'forecast_actual_verification')
+    if ForecastActual.objects.filter(supersedes=r).exists():
+        raise ValidationError('Select the current actual for verification.')
     if r.lot_id:raise ValidationError('Existing verified cash lot is already the actual source; no second attestation')
     if role not in m['actual_roles']:raise PermissionDenied('Configured actual verifier role/separation is required')
     # 19 Dec 2026: the current Finance Lead may verify an actual she reported; the verification records it.
