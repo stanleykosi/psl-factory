@@ -200,3 +200,27 @@ class OpenRouterToolTests(TestCase):
         self.assertEqual(openrouter.completion('sample', 'system', 'user', with_receipt=True),
                          ({'answer': 'ok'}, 'test-generation', 'sample'))
         self.assertEqual(json.loads(send.call_args.args[0].data)['max_tokens'], 16384)
+
+    @patch.object(openrouter, 'open_completion')
+    def test_stream_accepts_trailing_empty_usage_chunk_and_rejects_trailing_content(self, open_stream):
+        def sse(chunks):
+            lines = [f'data: {json.dumps(c)}\n\n'.encode() for c in chunks] + [b'data: [DONE]\n\n']
+            return BytesIO(b''.join(lines))
+
+        open_stream.return_value = sse([
+            {'id': 'gen-1', 'model': 'sample', 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': 'Hi!'}, 'finish_reason': None}]},
+            {'id': 'gen-1', 'model': 'sample', 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': ''}, 'finish_reason': 'stop'}]},
+            {'id': 'gen-1', 'model': 'sample', 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': ''}, 'finish_reason': 'stop'}],
+             'usage': {'prompt_tokens': 5, 'completion_tokens': 2}},
+        ])
+        deltas = []
+        result = openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda text: deltas.append(text) or True)
+        self.assertEqual(result['content'], 'Hi!')
+        self.assertEqual(deltas[-1], 'Hi!')
+
+        open_stream.return_value = sse([
+            {'id': 'gen-2', 'model': 'sample', 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': 'Hi!'}, 'finish_reason': 'stop'}]},
+            {'id': 'gen-2', 'model': 'sample', 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'content': ' extra'}, 'finish_reason': 'stop'}]},
+        ])
+        with self.assertRaises(openrouter.IncompleteResponse):
+            openrouter.chat_step('sample', MESSAGES, TOOLS, on_delta=lambda _text: True)
