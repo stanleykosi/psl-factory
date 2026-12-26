@@ -474,18 +474,26 @@ def _read_stream(body, timeout, on_delta, measured):
                 raise IncompleteResponse('Unexpected content outside stream choices')
             if choices == [] and isinstance(chunk.get('usage'), dict):
                 continue
-            if (not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict)
-                    or finish_reason is not None or choices[0].get('error')):
+            if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict) or choices[0].get('error'):
                 raise IncompleteResponse('Invalid stream choice')
             c0 = choices[0]
-            finish_reason = c0.get('finish_reason')
             delta = c0.get('delta')
             if (not isinstance(delta, dict) or delta.get('role', 'assistant') != 'assistant'
                     or set(delta) - {'role', 'content', 'tool_calls', 'reasoning', 'reasoning_content',
                                      'reasoning_details', 'refusal', 'function_call', 'annotations'}
                     or delta.get('refusal') or delta.get('function_call') is not None
-                    or c0.get('index', 0) != 0 or 'message' in c0 or 'text' in c0 or 'content' in c0
-                    or finish_reason not in (None, 'stop', 'tool_calls')):
+                    or c0.get('index', 0) != 0 or 'message' in c0 or 'text' in c0 or 'content' in c0):
+                raise IncompleteResponse('Invalid stream delta')
+            if finish_reason is not None:
+                # Some providers (e.g. DeepInfra via OpenRouter) emit a trailing usage chunk with an empty
+                # delta and the same finish_reason after completion. Reject any new content or tool calls.
+                if (c0.get('finish_reason') not in (None, finish_reason)
+                        or delta.get('content') not in (None, '')
+                        or delta.get('tool_calls') or delta.get('reasoning_details')):
+                    raise IncompleteResponse('Invalid stream choice')
+                continue
+            finish_reason = c0.get('finish_reason')
+            if finish_reason not in (None, 'stop', 'tool_calls'):
                 raise IncompleteResponse('Invalid stream delta')
             details = delta.get('reasoning_details')
             if details is not None:
