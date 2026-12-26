@@ -34,6 +34,13 @@ def _day(value):
         raise ValidationError('Use a calendar date written YYYY-MM-DD.') from None
 
 
+def _stored_day(value):
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return _day(value)
+
+
 def _amount(value, *, signed=False):
     """An amount written as plain digits with up to eight decimals: no exponent, spaces, signs or other digits."""
     if not isinstance(value, str) or not re.fullmatch(r'-?[0-9]{1,23}(\.[0-9]{1,8})?' if signed else r'[0-9]{1,23}(\.[0-9]{1,8})?', value):
@@ -346,10 +353,10 @@ def weekly_actuals(run):
     from apps.finance.models import ForecastActual
     v = run.scenario.payload
     ids = [a['id'] for a in run.result['actuals'] if a['verified']]
-    return [dict(kind=a['direction'], expected_on=a['occurred_on'], residual=a['amount'])
+    return [dict(kind=a['direction'], expected_on=_stored_day(a['occurred_on']).isoformat(), residual=a['amount'])
             for a in ForecastActual.objects.filter(case=run.case, pk__in=ids).values_list('payload', flat=True)
             if all(a[k] == v[k] for k in ('entity', 'currency', 'basis')) and a['account'] in v['coverage']['accounts']
-            and a['occurred_on'] >= v['as_of'] and a['amount'] is not None]
+            and _stored_day(a['occurred_on']) >= _stored_day(v['as_of']) and a['amount'] is not None]
 
 
 def weeks(result, actuals=()):
@@ -368,13 +375,13 @@ def weeks(result, actuals=()):
     limit = 14 if len(result['periods']) == 3 else 13
     count = min(limit, max(1, -(-((end - start).days + 1) // 7)))
     months = {p['month'] for p in result['periods']}
-    undated = any(not i['expected_on'] or i['expected_on'][:7] not in months for i in result['items'])
+    undated = any(not i['expected_on'] or _stored_day(i['expected_on']).isoformat()[:7] not in months for i in result['items'])
     out, closing = [], result['periods'][0]['opening']
     # A missing amount with a known date affects its own week first. Only
     # unexplained monthly gaps and unrecorded directions affect the whole month.
     unknown_months = {}
     for direction in ('inflow', 'outflow'):
-        dated_gaps = {i['expected_on'][:7] for i in result['items'] if i['expected_on'] and i['residual'] is None
+        dated_gaps = {_stored_day(i['expected_on']).isoformat()[:7] for i in result['items'] if i['expected_on'] and i['residual'] is None
                       and (i['kind'] == 'outflow') == (direction == 'outflow')}
         unknown_months[direction] = {p['month'] for p in result['periods']
                                      if direction in p and p[direction] is None and p['month'] not in dated_gaps}
@@ -386,9 +393,9 @@ def weeks(result, actuals=()):
         last = first + timedelta(days=6)
         flow = {}
         for direction in ('inflow', 'outflow'):
-            rows = [i for i in [*result['items'], *actuals] if i['expected_on'] and i['expected_on'][:7] in months
+            rows = [i for i in [*result['items'], *actuals] if i['expected_on'] and _stored_day(i['expected_on']).isoformat()[:7] in months
                     and (i['kind'] == 'outflow') == (direction == 'outflow')
-                    and (first <= _day(i['expected_on']) <= last or (n == 0 and _day(i['expected_on']) < first))]
+                    and (first <= _stored_day(i['expected_on']) <= last or (n == 0 and _stored_day(i['expected_on']) < first))]
             # a week touching a month nothing is recorded for in this direction is unknown (only drafted forecasts carry the list)
             unknown = unknown_months[direction] | set((result.get('unrecorded') or {}).get(direction, ()))
             silent = {first.isoformat()[:7], min(last, end).isoformat()[:7]} & unknown

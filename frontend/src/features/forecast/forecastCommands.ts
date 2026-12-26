@@ -61,7 +61,7 @@ export const jobFinished = (status: string) => FINISHED_JOB.has(status.toLowerCa
 
 /** The jobs a person may record what happened for: those not finished, or all of them while the recorded outcome is unknown. */
 export function observableJobs(f: LiveForecast): LiveForecast['jobs'] {
-  return f.jobs.filter((j) => j.status !== 'held' && (f.observation?.outcome === 'unknown' || !jobFinished(j.status)));
+  return f.jobs.filter((j) => j.status !== 'held' && j.status !== 'pending' && j.status !== 'confirmed' && (f.observation?.outcome === 'unknown' || !jobFinished(j.status)));
 }
 
 export const groupReview = (f: LiveForecast) => f.audience === 'group' && f.stage === 'group_review';
@@ -229,7 +229,7 @@ export function observeHeld(v: { outcome: string; proof: File | null }): string 
 
 /** Only uncertain deliveries need an observation before the operator can act. */
 export function operateHeld(f: LiveForecast, job: LiveForecast['jobs'][number], operation: 'retry' | 'cancel'): string | null {
-  if (job.status !== 'held') {
+  if (job.status !== 'held' && job.status !== 'pending') {
     if (f.observation === null) return TEXT.recordFirst;
     if (operation === 'retry' && f.observation.outcome === 'delivered') return TEXT.alreadyDone;
   }
