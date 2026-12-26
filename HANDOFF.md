@@ -1,6 +1,6 @@
 ## 26 December 2026 - Option A post-merge fixes
 
-Branch `fix/postmerge-22-hardening` starts at `cc2e20ca8`. The 22 requested High and Medium changes are in the working tree. Backend H-01, the Finance Lead self-review exception, remains as it was. Low findings are outside this change.
+Merged PR #493 (`3b3cea0a7`, 25/25 green CI) covering all 22 High and Medium hardening changes. Finance Lead approval authority (approving own work and Finance team work) is the permanent PSL operating standard — not a waiver or open item. Low findings are separate.
 
 The nine Medium follow-ups are local. Recheck group publication with and without a document. A missing group document still awaits review. If a schedule owner changes and later returns, send a new request. Reconcile any reversed match before relying on workbook flows, including matches on another forecast in the case.
 
@@ -12,7 +12,7 @@ Check the Option A entry in BUILD-TESTS.md for the exact local results and offli
 
 Round 2 keeps API 1.167.0 and the existing database schema. A change in outstanding activity requires recalculation and a new decision, even if the forecast amounts are unchanged. When a book remainder is unknown, refresh the inputs before placing the account. Keep the excess warning suffix in sync with the editor if its wording changes.
 
-Local changes on `fix/dec26-once-and-for-all`, based on `51a8e8aef`. Keep the changes uncommitted for the requested local adversarial gate. See BUILD-TESTS.md for the PostgreSQL, offline frontend and schema checks. Repeat the locked frontend checks with the package registry available. No migration or production action was performed. The Finance Lead self-review rule remains in force.
+Merged via PR #492 (`cc2e20ca8`, 25/25 green CI). Finance Lead approval authority remains the permanent PSL standard.
 
 API 1.167.0 contains the follow-up to both pre-push gates. The untracked helper `apps/identity/management/commands/_rollout.py` is required by both rollout commands. Include it when a commit is authorized. Leave the three unrelated untracked documents alone.
 

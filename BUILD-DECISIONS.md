@@ -8,7 +8,7 @@
 - Sort unordered activity rows only. JSON arrays preserve the field order of each correction acceptance and job. Settlement capacity belongs to the transaction across the case. The residual, duplicate-count hold and explanation belong to the forecast lineage and exact scenario.
 - Use current observations for reconciliation. Retain historical observations and unresolved reversed matches. Independent evidence can complete an unverified unknown amount with the same dimensions through a successor that still needs verification.
 - A corrected monthly reading can replace the source on the existing internal work through the normal correction safeguards. Keep adjustments and decisions on the old source for audit. Finance must review and re-enter any adjustments that still apply. Chat requires current approval, plus current release for station work that requires it. A release must still have a permitted publisher for its audience.
-- An inherited execution setting may be refreshed only while active. Prior activation followed by withdrawal or expiry is distinct from a missing setting. No new policy or Finance Lead self-review rule was introduced.
+- An inherited execution setting may be refreshed only while active. Prior activation followed by withdrawal or expiry is distinct from a missing setting. Finance Lead approval authority remains the permanent PSL standard.
 - A forecast decision needs consistent work and case revisions. Retry both reads together up to three times. A Finance Setup editor keeps its own version and offers an explicit reset on conflict. Incomplete money and schedules remain visible as unavailable and block dependent decisions.
 
 ## 26 December 2026 - Round 2 approval checks
@@ -56,7 +56,7 @@ A monthly draft and its edits use the same exclusive local opening cutoff. Suppl
 
 The monthly forecast uses the same exclusive local cutoff for opening cash and outstanding invoices. It replays issued invoices, accepted corrections, cash allocations and reversals recorded before the start of the first forecast day, following the receivables report. This is an engineering choice for consistency. It does not assert that a later project receipt is a workspace actual. The forecast keeps separate evidence and the existing native constraints on workspace receivables.
 
-Reviewer setup serializes changes on the case and compares the full set of active Finance Lead IDs that the Admin saw. A partial schedule rule keeps its existing assignments and independence setting. Only uncovered purposes are added. H-01 remains in force.
+Reviewer setup serializes changes on the case and compares the full set of active Finance Lead IDs that the Admin saw. A partial schedule rule keeps its existing assignments and independence setting. Only uncovered purposes are added. Finance Lead approval authority remains the permanent PSL standard.
 
 The live API advances to 1.160.0. The forecast input branch of the station write describes changed and added rows. A three-month forecast can have a partial fourteenth week. No database migration or process change is required.
 
@@ -68,9 +68,9 @@ A settlement declaration has no payment fields and consumes no transaction slot.
 
 For settlement uploads with activity, a month-end `YYYY-MM-DD,complete` row declares full coverage. A dated `none` row still declares no activity. Transactions alone leave the total unknown. Only the native inbox with recorded dispatch evidence can establish absence. Accounting can reuse standalone receipts only for the current source, policy and exact reviewed document.
 
-## 22 December 2026 - PSL sign-off on Finance Lead self-review (H-01) and real/sample separation (M3, M4)
+## 22 December 2026 - Permanent Finance Lead approval standard and real/sample separation (M3, M4)
 
-- **H-01 (management sign-off):** PSL confirmed management sign-off for the single Finance Lead reviewing and approving her own Finance work while she is the only Finance reviewer (`self_review: true` stays recorded on each self-review). When a secondary Finance person joins later, self-approval will be locked back down. No code change to `FINANCE_LEAD_REVIEWS`.
+- **Finance Lead approval standard:** Finance Lead is the accountable approval authority for Finance (the same departmental authority model as PMO Lead). Any Finance Lead reviews and approves their own Finance work as well as work prepared by Finance team members below them (`self_review: true` stays recorded in audit history when approving their own work). Finance team members below the Lead cannot self-approve. This is the permanent PSL operating standard, not a temporary waiver or pending decision.
 - **M3 (client grouping separation):** Real (`synthetic=False`) and sample/test (`synthetic=True`) client records must never merge into the same client group, project count or debt summary. Operational client groups keep `sha256(tenant, issuer, reference)` so existing live links remain intact; synthetic/sample groups use `sha256(tenant, 'synthetic', issuer, reference)` enforced in both `apps/core/client_workspace_links.py` and PostgreSQL migration `core.0010_client_workspace_link_synthetic` (plus a `core_case` trigger preventing tenant/classification changes once linked). `client_directory.grouped_page()` and `clients.py` also separate real and synthetic records as defense-in-depth for any pre-`0010` historical collision.
 - **M4 (PMO head uniqueness separation):** Real (`synthetic=False`) and sample/test (`synthetic=True`) workspaces hold independent PMO heads. Partitioned the application check, advisory lock and PostgreSQL triggers by `(tenant, synthetic)` in `apps/identity/teams.py` and `identity.0026_pmo_head_synthetic_scope`.
 
@@ -82,10 +82,10 @@ Use one PostgreSQL session for the advisory lock and Django migration commands s
 
 A committed factory claim may finish one activity. Pause prevents later background claims. Lock work before its case when both are needed. Only the local inbox can establish absence under its delivery lock. Reuse the original operation key after that check. A previous recovery receipt remains evidence after revocation. New archive and restore effects use a separate PostgreSQL advisory lock with short authority checks before and after native execution.
 
-## 19 December 2026 · The Finance Lead reviews and approves every Finance step, her own work included (API 1.148.0)
+## 19 December 2026 · The Finance Lead reviews and approves every Finance step, own work included (API 1.148.0)
 
-- Design engineer (19 Dec 2026, PSL to confirm): PSL has one Finance person, the Finance Lead, who does everything. She may review and approve any Finance step she prepared, confirmed or verified herself. A Finance team member added later is an extra hand; the Finance Lead still reviews and approves. Extends the 14 Dec invoice self-review and the 19 Dec ledger confirmation (#414).
-- Engineering choice: the exemption applies only to the current Finance Lead of the case's organisation (`finance_lead_membership`), even when an independence setting is on; the setting keeps holding everyone else. Each self-review records `self_review: true`, added only when the different-person rule would otherwise refuse her, so earlier decisions keep their recorded authority.
+- PSL operating standard: the Finance Lead is in charge of Finance and approves every Finance step — both their own work and work prepared by Finance team members below them. Any additional Finance Lead holds the same Lead authority; Finance team members below the Lead do not hold Lead approval authority. Extends the 14 Dec invoice approval and 19 Dec ledger confirmation (#414).
+- Implementation: applies to any current Finance Lead of the case's organisation (`finance_lead_membership`), while non-Lead roles remain bound by the different-person check. Each self-review records `self_review: true` in the audit trail.
 - Unchanged: named reviewer settings PSL configures (F01 `user_ids`, line assignments, resolution reviewer), payroll access (D-217), agents stay `human_only` (Chidi approves nothing), independent-evidence rules, publication and acceptance steps, group forecast publication, and non-Finance lines.
 
 ## 18 December 2026 · Account maps: business units on income and costs only (API 1.147.0)

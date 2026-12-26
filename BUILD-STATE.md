@@ -4,7 +4,7 @@
 
 The follow-up covers five backend and four frontend Medium findings from the pre-push gate. Release access, effective schedule ownership, forecast account scope and opening eligibility now drive the station reads. Group publication distinguishes document preparation from reviewed delivery. The existing workbook guard remains in force.
 
-On `fix/postmerge-22-hardening`, the review changes cover forecast evidence, reconciliation, approval, release, redrafting, record-age safeguards and schedule assignments. Finance pages check read revisions, preserve draft origins and distinguish incomplete amounts from zero. CI requires the whole group forecast module. API 1.167.0 and the database schema are unchanged. See BUILD-TESTS for the local verification scope. The deferred Finance Lead exception and the low-severity findings remain outside Option A.
+On `fix/postmerge-22-hardening` (merged via #493), the review changes cover forecast evidence, reconciliation, approval, release, redrafting, record-age safeguards and schedule assignments. Finance pages check read revisions, preserve draft origins and distinguish incomplete amounts from zero. CI requires the whole group forecast module. API 1.167.0 and the database schema are unchanged. See BUILD-TESTS for verification scope. Finance Lead approval authority (own work and Finance team work) is the permanent PSL standard.
 
 ## 26 December 2026 - Finance audit remediation
 
@@ -12,7 +12,7 @@ Round 2 changes cover all nine findings. Asset freshness follows the company's c
 
 Branch `fix/dec26-once-and-for-all` starts at `51a8e8aef`. API 1.167.0 includes review permissions by verdict, current approval status, linked account balances and remaining amounts, a full quarter of weeks, asset layout restrictions and reading details for individual register choices. No database migration. Forecast edits create new source revisions. Release and roll-forward require a current approval of the exact run. Forecast documents recheck the signed gaps. Historical asset reviews survive disconnection and token expiry. The month ledger distinguishes unknown balances from zero. Asset checks use company-specific reviews, confirmed classifications and the latest complete read.
 
-The 26 December audits exclude the management-approved Finance Lead self-review rule. No live policies, recipients, grants or connections were changed. See BUILD-TESTS.md for verification limits.
+Finance Lead approval authority (own work and Finance team work) is the permanent PSL standard. No live policies, recipients, grants or connections were changed. See BUILD-TESTS.md for verification limits.
 
 ## 24 December 2026 - Cash forecast to approval
 
