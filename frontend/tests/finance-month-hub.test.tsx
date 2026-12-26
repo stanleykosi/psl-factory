@@ -488,6 +488,22 @@ it('offers to read a month that has not been read', async () => {
   await screen.findAllByText('Chidi is reading the books.');
 });
 
+it('keeps register choices, upload, reading and schedule link in the glance while the ledger is missing', () => {
+  const value = hub();
+  value.inputs[0] = item({ needs: { title: 'Ledger required', text: 'Missing', choices: [], upload: null, where: null, items: [], stations: [] } });
+  const choices = ['r1', 'r2'].map(ref => ({ ref, title: ref, by: 'Ada', at: '2026-12-02T09:00:00Z', reading: null }));
+  value.inputs[1] = item({ key: 'ppe', title: 'Fixed asset schedule', register: { accept: ['.xlsx'], added: null, source: null, choices },
+    reading: { file: 'book.xlsx', read: 2, unread: [] }, also: { label: 'See schedule', url: '/work/44' } });
+  render(<MonthHub {...props(value)} />);
+  expect(screen.getByText('This month at a glance')).toBeTruthy();
+  const card = within(screen.getByRole('article', { name: 'Fixed asset schedule' }));
+  expect(card.getAllByRole('radio')).toHaveLength(2);
+  expect(card.getByText(/Read from book.xlsx/)).toBeTruthy();
+  expect(card.getByRole('link', { name: 'See schedule' })).toBeTruthy();
+  fireEvent.click(card.getByRole('button', { name: 'Add another asset register' }));
+  expect(document.querySelector('input[type=file]')).toBeTruthy();
+});
+
 it('offers the asset register under the schedule card as optional, and only adds it: checking it is its own press', async () => {
   const fetcher = vi.fn(async (r: Request) => new URL(r.url).pathname.endsWith('/source') ? reply({ source: 'r7' }, 201) : reply({ work_id: 9, url: '/work/9', created: true }));
   vi.stubGlobal('fetch', fetcher);

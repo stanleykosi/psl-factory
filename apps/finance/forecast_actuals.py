@@ -4,6 +4,8 @@ from collections import defaultdict
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, Sum
+from django.db.models.fields.json import KT
+from django.db.models.functions import Left
 
 from apps.core.services import bump, event, lock_case
 from apps.identity.models import Grant
@@ -26,18 +28,24 @@ def items_for(scenario, month):
             if item['expected_on'] and item['expected_on'][:7] == month}
 
 
-def source_scope(case, scenario, month):
+def source_scope(case, scenario, month=None):
     scope = scenario.payload
-    return ForecastActual.objects.filter(
+    actuals = ForecastActual.objects.filter(
         case=case, payload__entity=scope['entity'], payload__currency=scope['currency'],
         payload__basis=scope['basis'], payload__account__in=scope['coverage']['accounts'],
-        payload__occurred_on__startswith=f'{month}-', payload__occurred_on__gte=scope['as_of'],
+        payload__occurred_on__gte=scope['as_of'],
     )
+    months = [month] if month is not None else scope['months']
+    return actuals.alias(actual_month=Left(KT('payload__occurred_on'), 7)).filter(actual_month__in=months)
 
 
-def actuals_for(case, scenario, month):
-    return source_scope(case, scenario, month).filter(
+def current_actuals(query):
+    return query.filter(
         ~Exists(ForecastActual.objects.filter(supersedes_id=OuterRef('pk')))).exclude(lot__cashreversal__isnull=False)
+
+
+def actuals_for(case, scenario, month=None):
+    return current_actuals(source_scope(case, scenario, month))
 
 
 @transaction.atomic
@@ -60,7 +68,7 @@ def leave_unmatched(actor, case_id, scenario_id, month, item_key, actual_id, rea
     if remaining is not None and remaining <= 0:
         raise ValidationError('This forecast item has no remaining amount to reconcile.')
     if amount is not None:
-        used = forecast.amount_sum(forecast.active_matches().filter(actual=actual).values_list('amount', flat=True))
+        used = forecast.amount_sum(forecast.active_matches().filter(actual=actual, root=forecast.root_of(scenario)).values_list('amount', flat=True))
         if decimal(amount) <= used:
             raise ValidationError('This actual has no remaining amount to reconcile.')
 

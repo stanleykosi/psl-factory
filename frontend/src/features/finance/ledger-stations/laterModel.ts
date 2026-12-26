@@ -54,7 +54,7 @@ export function laterStation(viewed: string | null, r: Read): Later {
 // --- amounts: exact, in whole kobo, so a total is never a rounding of floats ----------------------------------------------------
 
 export const toKobo = (value: string | null | undefined): bigint | null => {
-  if (value === null || value === undefined || !/^-?\d+(\.\d{1,2})?$/.test(value)) return null;
+  if (typeof value !== 'string' || !/^-?\d+(\.\d{1,2})?$/.test(value)) return null;
   const [whole, frac = ''] = value.split('.');
   const kobo = BigInt(whole.replace('-', '')) * 100n + BigInt(frac.padEnd(2, '0'));
   return value.startsWith('-') ? -kobo : kobo;
@@ -71,25 +71,31 @@ export type Choices = { suppliers: Record<string, string>; rows: Record<string, 
 
 /** What the unit totals say after the person's changes, from the read's own figures (the read is built with Chidi's suggestions applied). */
 export function liveUnits(u: Units, c: Choices) {
-  const placed: Record<string, bigint> = Object.fromEntries(Object.entries(u.placed).map(([k, v]) => [k, toKobo(v) ?? 0n]));
+  const placed: Record<string, bigint | null> = Object.fromEntries(Object.entries(u.placed).map(([k, v]) => [k, toKobo(v)]));
+  const adjust = (unit: string, amount: bigint | null) => {
+    const prior = Object.hasOwn(placed, unit) ? placed[unit] : 0n;
+    placed[unit] = prior === null || amount === null ? null : prior + amount;
+  };
   for (const g of u.groups) {
-    const now = c.suppliers[g.supplier];
-    if (now === undefined || now === g.suggested) continue;
-    const amount = toKobo(g.amount) ?? 0n;
-    placed[g.suggested] = (placed[g.suggested] ?? 0n) - amount;
-    placed[now] = (placed[now] ?? 0n) + amount;
+    const now = c.suppliers[g.supplier] ?? g.suggested;
+    const amount = toKobo(g.amount);
+    if (now === g.suggested && amount !== null) continue;
+    adjust(g.suggested, amount === null ? null : -amount);
+    adjust(now, amount);
   }
-  let gap = toKobo(u.gap) ?? 0n;
+  let gap = toKobo(u.gap);
   for (const n of u.no_unit) {
     const now = c.rows[String(n.row)];
+    const amount = toKobo(n.amount);
+    if (amount === null) gap = null;
     if (now === undefined) continue;
-    const amount = toKobo(n.amount) ?? 0n;
-    placed[now] = (placed[now] ?? 0n) + amount;
-    gap -= amount;
+    adjust(now, amount);
+    if (gap !== null && amount !== null) gap -= amount;
   }
-  const inUnits = Object.values(placed).reduce((a, b) => a + b, 0n);
+  const inUnits = toKobo(u.in_units) === null ? null : Object.values(placed).reduce<bigint | null>(
+    (a, b) => a === null || b === null ? null : a + b, 0n);
   const open = u.no_unit.filter((n) => c.rows[String(n.row)] === undefined);
-  return { placed, inUnits, gap, open, ledger: toKobo(u.ledger), shared: toKobo(u.shared), complete: open.length === 0 };
+  return { placed, inUnits, gap, open, ledger: toKobo(u.ledger), shared: toKobo(u.shared), complete: open.length === 0 && gap === 0n && inUnits !== null };
 }
 export const kobo = (v: bigint | null): string | null => (v === null ? null : `${v < 0n ? '-' : ''}${(v < 0n ? -v : v) / 100n}.${((v < 0n ? -v : v) % 100n).toString().padStart(2, '0')}`);
 

@@ -73,6 +73,33 @@ it('shows what is not in yet as words, keeps a difference in view, and approves 
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve the schedule' })).toBeNull());
 });
 
+it('reads the total by key even when it is the first column', async () => {
+  const data = page();
+  const table = data.schedule!.tables[0];
+  table.columns[0].cells.net_closing = cell('777');
+  table.columns.reverse();
+  vi.stubGlobal('fetch', vi.fn(async () => reply(data)));
+  render(<AssetBooks />);
+  expect(await screen.findByText('₦1,200')).toBeTruthy();
+  expect(screen.queryByText('₦777')).toBeNull();
+});
+
+it.each(['columns', 'cells', 'net_closing', 'cost_opening', 'null column', 'null line', 'section heading'])('holds approval for missing %s', async missing => {
+  const data = page();
+  const table = data.schedule!.tables[0];
+  if (missing === 'columns') table.columns = [];
+  else if (missing === 'null column') Reflect.set(table.columns, 0, null);
+  else if (missing === 'null line') Reflect.set(table.lines, 1, null);
+  else if (missing === 'section heading') table.lines.shift();
+  else if (missing === 'cells') Reflect.deleteProperty(table.columns[1], 'cells');
+  else delete table.columns[1].cells[missing];
+  vi.stubGlobal('fetch', vi.fn(async () => reply(data)));
+  render(<AssetBooks />);
+  const approve = await screen.findByRole('button', { name: 'Approve the schedule' }) as HTMLButtonElement;
+  expect(approve.disabled).toBe(true);
+  expect(screen.getAllByText(/schedule is incomplete/).length).toBeGreaterThan(0);
+});
+
 it('says why the schedule cannot be approved yet', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => reply(page({ hold: 'The accounts do not add up to the balance sheet.' }))));
   render(<AssetBooks />);

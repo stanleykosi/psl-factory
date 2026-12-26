@@ -52,7 +52,7 @@ def check_required_suites(labels):
         "git", "ls-files", "-z", "--", "tests/test_*concurrency*.py", "tests/test_*audit*.py",
     ]).decode().split("\0")
     required = {"tests.test_client_workspace_link", "tests.test_rescan_ops", "tests.test_screen_map_coverage",
-                "tests.test_forecast_receipt_recovery", "tests.test_finance_month_forecast",
+                "tests.test_factory_group_forecast", "tests.test_forecast_receipt_recovery", "tests.test_finance_month_forecast",
                 "tests.test_finance_schedules_finish"}
     required.update(path[:-3].replace("/", ".") for path in files if path)
     if missing := required.difference(labels):

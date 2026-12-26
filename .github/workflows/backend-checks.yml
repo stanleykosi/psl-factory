@@ -146,7 +146,7 @@ jobs:
               tests.test_contract_support tests.test_pmo_meeting_trackers
               tests.test_finance_lead_guards tests.test_finance_month_books tests.test_finance_month_forecast tests.test_forecast_approval tests.test_finance_schedules_holds
               tests.test_finance_schedules_finish
-              tests.test_factory_forecast tests.test_factory_forecast_sources
+              tests.test_factory_forecast tests.test_factory_group_forecast tests.test_factory_forecast_sources
               tests.test_forecast tests.test_finance_month_hub
               tests.test_factory_schedules tests.test_ppe_finish
               tests.test_ppe tests.test_factory_ppe tests.test_finance_asset_books

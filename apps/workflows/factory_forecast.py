@@ -361,6 +361,10 @@ def correct(actor, work_id, expected, case_expected, selected, reason):
     w = Work.objects.select_for_update(of=('self',)).select_related('case','actor','source_head').get(pk=work_id,definition=DEFINITION)
     access(actor,w.case,'factory.manage',DEFINITION)
     w.case = lock_case(actor,w.case_id,'evidence.add',case_expected)
+    return _replace_source(actor, w, expected, selected, reason)
+
+
+def _replace_source(actor, w, expected, selected, reason):
     if type(expected) is not int or w.revision != expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:
         raise ValidationError('STALE_VERSION: refresh exact forecast work')
     if w.lease_until and w.lease_until > timezone.now() or PublicationJob.objects.filter(publication__factory_work=w,status__in=['pending','unknown','leased','held']).exists():
@@ -395,6 +399,25 @@ def correct(actor, work_id, expected, case_expected, selected, reason):
     w.status='ready';w.finding='';w.revision+=1;w.save()
     event(actor,w.case,'factory.forecast_corrected',work=w.pk,previous=old_head,current=w.source_head_id,reason=reason)
     return w
+
+
+@transaction.atomic
+def redraft_month(actor, work, period):
+    """Only a corrected stored reading can replace a monthly draft through this path."""
+    from .factory import access
+    w = Work.objects.select_for_update(of=('self',)).select_related('case', 'source_head').get(
+        pk=work.pk, case_id=work.case_id, definition=DEFINITION)
+    access(actor, w.case, 'factory.start', DEFINITION)
+    w.case = lock_case(actor, w.case_id, 'finance.forecast.capture', work.case.revision)
+    require(actor, w.case, 'evidence.add')
+    old, selection = source(w, actor, False)
+    if (selection['audience'] != 'internal' or old.reference != month_forecast.reference(period)
+            or not month_forecast.opening_changed(old)):
+        raise ValidationError('Refresh the monthly forecast before preparing it again.')
+    draft = month_forecast.prepare(actor, w.case, period)
+    w.case.refresh_from_db()
+    selected = month_forecast.selection_of(draft)['value']
+    return _replace_source(actor, w, work.revision, selected, 'Redrafted from corrected monthly books.')
 
 
 @transaction.atomic

@@ -14,7 +14,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.finance.rules import decimal, number, total
 from apps.identity.models import Grant
-from apps.identity.services import can
 
 WHY_LIMIT = 500
 NOT_SET = 'PSL to confirm who approves the release of the forecast.'
@@ -51,7 +50,7 @@ def _why(row):
 
 def _rows(given, name, allowed):
     rows = given.get(name) if isinstance(given, dict) else None
-    if set(given) != {name} or not isinstance(rows, list) or len(rows) > 100:
+    if not isinstance(given, dict) or set(given) != {name} or not isinstance(rows, list) or len(rows) > 100:
         raise ValidationError('Send the changes you made.')
     if any(not isinstance(r, dict) or set(r) - allowed for r in rows):
         raise ValidationError('A change may carry only its own fields.')
@@ -77,7 +76,7 @@ def inputs_payload(actor, work, given):
     out, seen, scheduled = [], set(), []
     for row in _rows({k: v for k, v in given.items() if k == 'changes'}, 'changes', ITEM_KEYS):
         key = row.get('key')
-        if key not in items or key in seen:
+        if not isinstance(key, str) or key not in items or key in seen:
             raise ValidationError('Change each item of the forecast once.')
         seen.add(key)
         change = {'key': key, 'why': _why(row)}
@@ -119,7 +118,7 @@ def _added(rows, current, months):
     out, seen = [], set()
     for row in rows:
         key, what = row.get('key'), row.get('what')
-        if key is not None and (key not in current or key in seen):
+        if key is not None and (not isinstance(key, str) or key not in current or key in seen):
             raise ValidationError('A row you added earlier is listed once.')
         seen.add(key)
         if row.get('direction') not in ('in', 'out'):
@@ -152,6 +151,8 @@ def opening_payload(actor, work, given):
     out, seen = [], set()
     for row in _rows(given, 'changes', OPENING_KEYS):
         account = row.get('account')
+        if isinstance(account, (list, dict)):
+            raise ValidationError('Supply a single opening account.', code='invalid_station_payload')
         if account not in openings or account in seen or row.get('amount') is None:
             raise ValidationError('Change each account of the opening cash once, to an amount.')
         seen.add(account)
@@ -232,21 +233,23 @@ def holds_release(user, case, roles):
     return False
 
 
-def approvers(case, roles):
+def approvers(work, roles):
     """The people who may release: a current right to publish and read Finance and one of the configured roles."""
     if not roles:
         return []
     from django.contrib.auth import get_user_model
+    from .finance_line_records import may_record
+    case = work.case
     ids = set(Grant.objects.filter(case=case, action='finance.publish', active=True).values_list('user_id', flat=True)[:100])
     users = get_user_model().objects.filter(pk__in=ids, is_active=True).order_by('first_name', 'username')
-    return [u for u in users if can(u, case, 'finance.read') and holds_release(u, case, roles)]
+    return [u for u in users if may_record(u, work, 'release') and holds_release(u, case, roles)]
 
 
-def release_payload(actor, work, given):
-    from apps.finance import forecast
+def release_audience(actor, work):
     from . import factory_forecast as native
-    if given:
-        raise ValidationError('The release records your approval and nothing else.')
+    from .finance_line_records import may_record
+    if not may_record(actor, work, 'release'):
+        raise PermissionDenied('Current release access is required.')
     audience = native.source(work, actor, False)[1]['audience']
     if audience == 'group':
         raise ValidationError('The group version is released by its own reviewer.')
@@ -255,6 +258,15 @@ def release_payload(actor, work, given):
         raise ValidationError(NOT_SET)
     if not holds_release(actor, work.case, roles):
         raise PermissionDenied('You are not named to approve this forecast.')
+    return audience
+
+
+def release_payload(actor, work, given):
+    from apps.finance import forecast
+    from . import factory_forecast as native
+    if given:
+        raise ValidationError('The release records your approval and nothing else.')
+    audience = release_audience(actor, work)
     run = native.calculation(work, actor)
     if run is None:
         raise ValidationError('The forecast has not been calculated yet.')
@@ -270,11 +282,12 @@ def released(work, run):
         return False
     from apps.finance import forecast
     try:
+        audience = release_audience(row.actor, work)
         review = forecast.approved(run)
     except (ValidationError, PermissionDenied):
         return False
     payload = row.data.get('payload') or {}
-    return bool(review and review.verdict == 'approve' and payload.get('run') == run.pk
+    return bool(payload.get('audience') == audience and review and review.verdict == 'approve' and payload.get('run') == run.pk
                 and payload.get('run_hash') == run.sha256 and payload.get('review') == review.pk)
 
 
@@ -297,11 +310,17 @@ def roll_payload(actor, work, given):
         raise ValidationError('The new forecast starts after the one you are rolling.')
     if type(weeks) is not int or not 1 <= weeks <= 13:
         raise ValidationError('Choose between 1 and 13 weeks.')
+    try:
+        end = start + timedelta(weeks=weeks)
+    except OverflowError:
+        raise ValidationError('The horizon exceeds the calendar.', code='invalid_station_payload') from None
     rows, seen, out = given['items'], set(), []
     if not isinstance(rows, list) or len(rows) > 100 or any(not isinstance(r, dict) or set(r) != ROLL_ITEM_KEYS for r in rows):
         raise ValidationError('Each carried item needs its own new date and a reason.')
     for row in rows:
         key = row['key']
+        if isinstance(key, (list, dict)):
+            raise ValidationError('Supply a single carried item key.', code='invalid_station_payload')
         item = left.get(key)
         if item is None or key in seen:
             raise ValidationError('Carry only items that are still owed, once each.')
@@ -309,7 +328,7 @@ def roll_payload(actor, work, given):
             raise ValidationError('An item whose amount is unknown stays unknown and is not rolled.')
         seen.add(key)
         new = _day(row['new_date'])
-        if not start <= new < start + timedelta(weeks=weeks):
+        if not start <= new < end:
             raise ValidationError('A new date falls inside the new horizon.')
         out.append({'key': key, 'new_date': new.isoformat(), 'was_expected_on': item['expected_on'], 'amount': item['residual'], 'why': _why(row)})
     return {'start': start.isoformat(), 'weeks': weeks, 'items': out}

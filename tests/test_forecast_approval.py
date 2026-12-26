@@ -224,7 +224,42 @@ class ForecastApprovalTests(MonthForecastBase):
         for verdict in ('return', 'reject'):
             self.assertIn('Finance', state['decisions'][verdict])
 
+    def test_corrected_books_redraft_same_work_without_reusing_approval(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        self.read(books(savings='510.00'))
+        self.assertEqual(self.card()['action']['kind'], 'start')
+        fresh = self.started()
+        self.assertEqual(fresh.pk, work.pk)
+        updated = self.run_of(fresh)
+        self.assertNotEqual(updated.scenario_id, run.scenario_id)
+        self.assertEqual(Decimal(updated.result['periods'][0]['opening']), Decimal('1510.00'))
+        self.assertFalse(forecast.approval_stands(updated))
+        self.assertIsNotNone(forecast.latest_review(run))
+        self.assertEqual(self.started().source_head_id, fresh.source_head_id)
+
+    def test_owed_account_balance_currency_and_classification_invalidate_approval(self):
+        self.name_reviewer()
+        data = books(savings='500')
+        data['accounts'] += [account('4', '1100', 'Debtors', 'Accounts Receivable', '7000'),
+                             account('5', '2100', 'Creditors', 'Accounts Payable', '-500'),
+                             account('6', '2110', 'Other payable', 'Other', '-100')]
+        work, run = self.drafted(data=data)
+        self.approve(work, run)
+        self.read(dict(data, accounts=list(reversed(data['accounts']))))
+        self.assertTrue(forecast.approval_stands(run))
+        for index, change in [(3, {'closing': '4000'}), (4, {'closing': '-400'}), (4, {'currency': 'USD'}),
+                              (3, {'type': 'Other'}), (5, {'name': 'Other receivable'})]:
+            rows = list(data['accounts'])
+            rows[index] = dict(rows[index], **change)
+            self.read(dict(data, accounts=rows))
+            self.assertFalse(forecast.approval_stands(run), change)
+
     def test_replacing_approval_on_the_same_run_requires_another_release(self):
+        from apps.agents.chat_scenarios import _current_parent
+        from apps.identity.models import Grant
+        from apps.policy.services import transition
         from apps.workflows import finance_forecast_records as records
         self.sender = self.admin
         self.configure_profile(evidence(self.admin, self.case, 'policy_decision', 'Synthetic named sender decision'))
@@ -236,11 +271,35 @@ class ForecastApprovalTests(MonthForecastBase):
         released = self.station(work, 'release', {}, user=self.admin)
         self.assertEqual(released.status_code, 200, released.content[:500])
         self.assertTrue(records.released(work, run))
+        self.assertTrue(_current_parent(run))
+        access = Grant.objects.filter(case=self.case, user=self.admin, action='factory.read')
+        self.assertEqual(access.update(active=False), 1)
+        self.assertFalse(records.released(work, run))
+        self.assertFalse(_current_parent(run))
+        with self.assertRaisesMessage(ValidationError, 'Release the forecast'):
+            records.roll_payload(self.lead, work, {})
+        access.update(active=True)
+        self.assertTrue(records.released(work, run))
+        publish = Grant.objects.filter(case=self.case, user=self.admin, action='finance.publish')
+        self.assertEqual(publish.update(active=False), 1)
+        self.assertFalse(_current_parent(run))
+        self.assertFalse(records.released(work, run))
+        with self.assertRaisesMessage(ValidationError, 'Release the forecast'):
+            records.roll_payload(self.lead, work, {})
+        publish.update(active=True)
+        self.assertTrue(records.released(work, run))
         self.approve(work, run, calculated_by=self.sender)
         self.assertFalse(records.released(work, run))
         self.assertFalse(self.stations(work)['roll']['can_roll'])
         with self.assertRaisesMessage(ValidationError, 'Release the forecast'):
             records.roll_payload(self.lead, work, {})
+        self.assertFalse(_current_parent(run))
+        self.assertEqual(self.station(work, 'release', {}, user=self.admin).status_code, 200)
+        self.assertTrue(records.released(work, run))
+        projection = resolve('D10.audience_projection_rules', self.case).configuration
+        transition(self.admin, projection.pk, 'revoked')
+        self.assertFalse(records.released(work, run))
+        self.assertFalse(_current_parent(run))
 
     def test_new_template_is_discovered_on_unchanged_save(self):
         self.name_reviewer()

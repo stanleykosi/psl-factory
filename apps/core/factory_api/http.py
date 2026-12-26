@@ -195,6 +195,8 @@ def setup_missing(message):
 def validation_parts(exc):
     """Return (status, code, sentence) for a native refusal."""
     message = exc.messages[0]
+    if getattr(exc, 'code', None) == 'invalid_station_payload':
+        return 400, 'invalid_input', message
     plain = setup_missing(message)
     if plain:
         return 422, 'setup_required', plain

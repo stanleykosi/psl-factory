@@ -606,7 +606,7 @@ describe('refusals and uncertain decides (AC 16, 17, 20)', () => {
     ['a timeout', () => Promise.reject(new DOMException('Timed out', 'TimeoutError'))],
   ] as const) {
     it(`${name} re-reads first, shows the uncertain notice, says nothing was decided and never sends again by itself`, async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'], shouldAdvanceTime: true });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
       onDecide = reply as unknown as Handler;
       await open(item('W-4002'));
       await ready('Approve forecast');

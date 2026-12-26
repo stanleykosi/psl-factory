@@ -70,11 +70,22 @@ def holds(actor, case, *actions):
 
 
 def may_record(actor, work, station):
-    return actor is not None and holds(actor, work.case, 'case.read', *STATIONS[work.definition][station])
+    from .factory import access
+    if actor is None:
+        return False
+    try:
+        access(actor, work.case, 'factory.read', work.definition)
+    except PermissionDenied:
+        return False
+    return holds(actor, work.case, *STATIONS[work.definition][station])
 
 
 def _owner(case, owner_id):
     from django.contrib.auth import get_user_model
+    if isinstance(owner_id, str) and owner_id.isascii() and owner_id.isdigit() and len(owner_id) <= 19:
+        owner_id = int(owner_id)
+    if type(owner_id) is not int or not -(2**63) <= owner_id < 2**63:
+        raise ValidationError('Choose a valid schedule owner.', code='invalid_station_payload')
     user = get_user_model().objects.filter(pk=owner_id, is_active=True, grant__case=case, grant__active=True).distinct().first()
     if user is None:
         raise ValidationError('Choose a person who works on this case.')
@@ -117,6 +128,8 @@ def payload_for(actor, work, station, given):
         out, seen = [], set()
         for item in items:
             key, text = item.get('schedule') if isinstance(item, dict) else None, item.get('text') if isinstance(item, dict) else None
+            if isinstance(key, (list, dict)):
+                raise ValidationError('Supply a single schedule key.', code='invalid_station_payload')
             if key not in keys or key in seen or key not in owners or not isinstance(text, str) or not text.strip() or len(text) > REQUEST_LIMIT:
                 raise ValidationError('Each request needs a schedule that has an owner, and words (up to 1,000 characters).')
             seen.add(key)
@@ -126,9 +139,14 @@ def payload_for(actor, work, station, given):
         return {'requests': out}
     sent = {r['schedule'] for r in (said(latest(work, 'requests')) or {}).get('payload', {}).get('requests', [])}
     asked = given.get('schedules')
+    if isinstance(asked, list) and any(not isinstance(key, str) for key in asked):
+        raise ValidationError('Supply schedule keys as text.', code='invalid_station_payload')
     if set(given) != {'schedules'} or not isinstance(asked, list) or not asked or not set(asked) <= sent:
         raise ValidationError('Remind only owners a request was sent to.')
-    if set(asked) & set(replies(work)):
+    current = deliveries(work, actor)
+    if not set(asked) <= current.keys():
+        raise ValidationError('Send a new request to the current owner before reminding them.')
+    if set(asked) & set(replies(work, current)):
         raise ValidationError('Remind only owners who have not answered.')
     return {'schedules': sorted(set(asked))}
 
@@ -174,7 +192,7 @@ def record(actor, work_id, expected, case_expected, station, note='', payload=No
         for item in body['requests']:
             event(actor, case, DELIVERY, work=work.pk, schedule=item['schedule'], to=item['owner_id'], text=item['text'], source=work.source_head_id)
     if work.definition == SCHEDULES and station == 'reminder':
-        sent = deliveries(work)
+        sent = deliveries(work, actor)
         for key in body['schedules']:
             event(actor, case, REMINDER, work=work.pk, schedule=key, to=sent[key].data['to'], request=sent[key].pk, source=work.source_head_id,
                   text='A reminder: ' + sent[key].data['text'])
@@ -192,17 +210,36 @@ def delivery_key(audit):
     return digest(['schedule_request', audit.pk])
 
 
-def deliveries(work):
+def deliveries(work, actor=None):
     """The latest request sent for each schedule of this intake: {schedule: Audit}."""
     out = {}
     for row in Audit.objects.filter(case_id=work.case_id, action=DELIVERY, data__work=work.pk, data__source=work.source_head_id).order_by('pk'):
         out[row.data['schedule']] = row
+    if not out:
+        return out
+    # Every intervening reassignment withdraws a delivery permanently, even
+    # when a later inventory restores its recipient or clears the override.
+    defaults = None
+    first = min(row.pk for row in out.values())
+    for inventory in records(work, 'inventory').filter(pk__gt=first).order_by('pk'):
+        owners = (inventory.data.get('payload') or {}).get('owners', {})
+        for key, row in list(out.items()):
+            if row.pk > inventory.pk:
+                continue
+            if key not in owners and defaults is None:
+                defaults = {k: item['owner_id'] for k, item in inventory_keys(work, actor).items()}
+            if owners.get(key, (defaults or {}).get(key)) != row.data['to']:
+                del out[key]
+        if not out:
+            break
     return out
 
 
-def replies(work):
+def replies(work, sent=None):
     """The latest reply on each schedule's request: {schedule: Audit}."""
-    sent, out = deliveries(work), {}
+    if sent is None:
+        sent = deliveries(work)
+    out = {}
     for row in Audit.objects.filter(case_id=work.case_id, action=REPLY, data__work=work.pk).select_related('actor').order_by('pk'):
         if sent.get(row.data['schedule']) is not None and row.data.get('request') == sent[row.data['schedule']].pk:
             out[row.data['schedule']] = row
@@ -211,13 +248,29 @@ def replies(work):
 
 def request_alerts(actor):
     """In-app alerts for the owners a request was sent to (the latest per schedule), until they have answered it."""
-    rows, seen = [], set()
+    from .models import FactoryWork
+    from .factory import access
+    rows, seen, active = [], set(), {}
     for audit in Audit.objects.filter(action__in=(DELIVERY, REMINDER), data__to=actor.pk).select_related('case').order_by('-pk')[:60]:
         ident = (audit.data['work'], audit.data['schedule'])
         if ident in seen:
             continue
+        work_id, schedule = ident
+        if work_id not in active:
+            work = FactoryWork.objects.filter(pk=work_id, case=audit.case, definition=SCHEDULES,
+                                              cancel_requested=False).exclude(status__in=('verified', 'cancelled', 'followup_needed')).first()
+            active[work_id] = {}
+            if work and holds(actor, audit.case, 'case.read', 'evidence.add'):
+                try:
+                    access(actor, audit.case, 'factory.read', SCHEDULES)
+                except PermissionDenied:
+                    continue
+                active[work_id] = deliveries(work, actor)
+        sent = active[work_id].get(schedule)
+        if not sent or sent.data['to'] != actor.pk or sent.pk != audit.data.get('request', audit.pk):
+            continue
         seen.add(ident)
-        if Audit.objects.filter(action=REPLY, data__request=audit.data.get('request', audit.pk)).exists():
+        if Audit.objects.filter(case=audit.case, action=REPLY, data__request=sent.pk).exists():
             continue
         rows.append({'key': delivery_key(audit), 'label': f'{"Reminder" if audit.action == REMINDER else "Evidence asked of you"}: {audit.data["schedule"]}', 'subject': audit.case.title,
                      'detail': audit.data['text'][:200], 'url': f'/work/{audit.data["work"]}', 'group': 'action', 'at': audit.created_at,
@@ -239,7 +292,7 @@ def reply(actor, work_id, schedule, note):
     access(actor, work.case, 'factory.read', SCHEDULES)
     case = lock_case(actor, work.case_id, 'evidence.add')
     require(actor, case, 'case.read')
-    sent = deliveries(work).get(schedule)
+    sent = deliveries(work, actor).get(schedule)
     if sent is None or sent.data['to'] != actor.pk:
         raise PermissionDenied('This request was not sent to you.')
     if work.cancel_requested or work.status in ('cancelled', 'followup_needed'):

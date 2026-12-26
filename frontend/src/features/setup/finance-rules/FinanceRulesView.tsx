@@ -64,7 +64,7 @@ function Body({ caseId }: { caseId: string }) {
     setMessage(null);
     setMessage(text);
   };
-  return <Page caseId={caseId} read={state.data} done={done} otherRules={otherRules} />;
+  return <Page key={caseId} caseId={caseId} read={state.data} done={done} otherRules={otherRules} />;
 }
 
 function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; done: Done; otherRules: ReturnType<typeof useSetupRules> }) {
@@ -80,11 +80,35 @@ function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; 
       <ReviewersSection key={JSON.stringify([read.reviewers.lead_user_ids, read.reviewers.rows])} caseId={caseId} read={read} done={done} />
       <LedgerSection caseId={caseId} read={read} done={done} />
       <MapsSection caseId={caseId} read={read} done={done} />
-      <IncomeSection caseId={caseId} read={read} done={done} />
+      <Draft editor={IncomeSection} version={r => r.income.version} caseId={caseId} read={read} done={done} />
       <PoolsSection caseId={caseId} read={read} done={done} />
       <OtherRules otherRules={otherRules} />
     </div>
   );
+}
+
+type EditorProps = { caseId: string; read: Read; done: Done };
+
+// A write returns all sections. Only the editor that saved may adopt a new
+// version automatically. Keep other drafts visible until explicitly reset.
+function Draft({ editor: Editor, version, caseId, read, done }: EditorProps & {
+  editor: React.ComponentType<EditorProps>; version: (read: Read) => number | null;
+}) {
+  const [origin, setOrigin] = useState(read);
+  const changed = version(origin) !== version(read);
+  const saved: Done = (next, message) => {
+    setOrigin(next);
+    done(next, message);
+  };
+  return <>
+    {changed && <Callout kind="warning">
+      This setting changed while you were editing. Check your draft against the latest values before saving.
+      <Button kind="link" onClick={() => setOrigin(read)}>Discard this draft and load the latest values</Button>
+    </Callout>}
+    <fieldset disabled={changed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <Editor key={String(version(origin))} caseId={caseId} read={changed ? origin : read} done={saved} />
+    </fieldset>
+  </>;
 }
 
 function Section({ stamp, children }: { stamp: Stamp; children: ReactNode }) {
@@ -183,7 +207,7 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
       ]} />
       {read.can_set && (live ? (
         <Disclosure lazy summary="Change the ledger check rules" defaultOpen={ledger.status !== 'set'}>
-          <LedgerForm caseId={caseId} read={read} done={done} />
+          <Draft editor={LedgerForm} version={r => r.ledger.version} caseId={caseId} read={read} done={done} />
         </Disclosure>
       ) : <Callout kind="warning">Connect the accounting system in Setup › Accounting connection first. The rules use the connected books.</Callout>)}
     </Section>
@@ -296,11 +320,11 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
           <MappedAccountsTable read={read} />
         </Disclosure>
       )}
-      {read.can_set && <CarryForward caseId={caseId} read={read} done={done} />}
-      <ReportChecks caseId={caseId} read={read} done={done} />
+      {read.can_set && <Draft editor={CarryForward} version={r => r.maps.version} caseId={caseId} read={read} done={done} />}
+      <Draft editor={ReportChecks} version={r => r.maps.controls.version} caseId={caseId} read={read} done={done} />
       {read.can_set && (
         <Disclosure lazy summary="Change the account maps" defaultOpen={maps.status !== 'set'}>
-          <MapsEditor caseId={caseId} read={read} done={done} />
+          <Draft editor={MapsEditor} version={r => r.maps.version} caseId={caseId} read={read} done={done} />
         </Disclosure>
       )}
     </Section>
@@ -498,7 +522,7 @@ function PoolsSection({ caseId, read, done }: { caseId: string; read: Read; done
       ]} />
       {read.can_set && (
         <Disclosure lazy summary="Change the business unit splits" defaultOpen={pools.status !== 'set'}>
-          <PoolsForm caseId={caseId} read={read} done={done} />
+          <Draft editor={PoolsForm} version={r => r.pools.version} caseId={caseId} read={read} done={done} />
         </Disclosure>
       )}
     </Section>

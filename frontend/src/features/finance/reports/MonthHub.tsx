@@ -126,6 +126,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       setNotice({ text: errorText(e), problem: true });
     } finally { setBusy(''); }
   }
+  const inputCard = (item: HubItem) => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)}
+    onRegister={file => addRegister(item, file)} onCheckRegister={source => void act({ ...item, action: { kind: 'start', label: '', url: null, enabled: true, why: null, report: null } }, source)} />;
   const all = [...hub.inputs, ...hub.reports];
   const needingAll = all.filter(i => i.needs && !i.work_id);
   const reviewing = all.find(i => i.review);
@@ -137,7 +139,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
-    {focus ? <Glance hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /> : <>
+    {focus ? <Glance inputCard={inputCard} hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
         {hub.books.state === 'ready' && hub.books.checked_at && <Tag tone="done">Checked {when(hub.books.checked_at)}</Tag>}</span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
@@ -155,8 +157,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     </Panel>}
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
-      <div className="mh-grid">{hub.inputs.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)}
-        onRegister={file => addRegister(item, file)} onCheckRegister={source => void act({ ...item, action: { kind: 'start', label: '', url: null, enabled: true, why: null, report: null } }, source)} />)}</div>
+      <div className="mh-grid">{hub.inputs.map(inputCard)}</div>
       <p className="mh-note">Each input opens its own work area. When it finishes, it comes back here and this page updates.</p>
     </Panel>
     <Panel head={<span className="mh-head">Reports this month<Tag tone="agent">{hub.ready.reports} of {hub.reports.length} ready</Tag></span>}
@@ -185,7 +186,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
 }
 
 /** Board 2 and 3: while one item needs the person, the month shrinks to a glance and the item's own panel opens below it. */
-function Glance({ hub, shown, busy, onAct, onOpen }: { hub: Hub; shown: (HubItem | undefined)[]; busy: string; onAct: (item: HubItem) => void; onOpen: (item: HubItem) => void }) {
+function Glance({ hub, shown, busy, onAct, onOpen, inputCard }: { inputCard: (item: HubItem) => React.ReactNode; hub: Hub; shown: (HubItem | undefined)[]; busy: string; onAct: (item: HubItem) => void; onOpen: (item: HubItem) => void }) {
   const held = hub.reports.flatMap(r => r.holds);
   const short = (item: HubItem): string => {
     if (item.kind === 'input') {
@@ -202,7 +203,7 @@ function Glance({ hub, shown, busy, onAct, onOpen }: { hub: Hub; shown: (HubItem
   };
   const group = (title: string, note: string, items: HubItem[]) => <>
     <h3 className="mh-group"><strong>{title}</strong> <span>{note}</span></h3>
-    <div className="mh-grid">{items.map(item => <article key={item.key} className="mh-cell" aria-label={item.title}>
+    <div className="mh-grid">{items.map(item => item.key === 'ppe' && (item.register || item.reading || item.also) && !shown.includes(item) ? inputCard(item) : <article key={item.key} className="mh-cell" aria-label={item.title}>
       <Tag tone={TONES[item.tone]}>{item.state_label}</Tag><h3>{item.title}</h3><p>{item.missing?.length || item.pin ? item.text : short(item)}</p>
       <Gaps item={item} />
       {item.action?.enabled && !shown.includes(item) && <ActionButton item={item} busy={busy === item.key} onAct={() => onAct(item)} />}

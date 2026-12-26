@@ -41,6 +41,13 @@ const read = (id: number, scenario?: string) => (forecastActionsLive({ method: '
 const ctx = { workId: 8201 };
 const byId = (f: LiveForecast, id: string) => forecastCommands(f, ctx).find((c) => c.id === id)!;
 
+it('offers no disclosure command when the field was omitted', () => {
+  const f = read(8211);
+  Reflect.deleteProperty(f, 'disclosure');
+  expect(showsDisclosure(f)).toBe(false);
+  expect(byId(f, IDS.disclosure)).toBeUndefined();
+});
+
 describe('tokens (AC4)', () => {
   it('every write is held with one reason when either token is unknown, and null is never sent as 0', () => {
     const f = read(8211);

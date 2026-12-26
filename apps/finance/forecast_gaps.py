@@ -45,20 +45,16 @@ def _actuals(run):
 
 def require_current_activity(run, manifest, result):
     """The run hash already binds these records. Check them without replacing the signed disclosure."""
-    def canonical(value):
-        if isinstance(value, dict):
-            return {k: canonical(v) for k, v in sorted(value.items())}
-        if isinstance(value, list):
-            items = [canonical(v) for v in value]
-            return sorted(items, key=lambda item: json.dumps(item, sort_keys=True, separators=(',', ':'), default=str))
-        return value
+    def unordered(rows):
+        # JSON encodes tuples as arrays. Sort the row collection only, never the
+        # fields of a row (acceptance id and hash, job id/status/fence, etc.).
+        return sorted(rows, key=lambda row: json.dumps(row, sort_keys=True, separators=(',', ':')))
 
     def activity(inputs, output):
-        return forecast.digest([
-            canonical(inputs['receivables']),
-            canonical(output['queues']),
-            canonical(output['omitted_receivables']),
-        ])
+        ledger = {k: unordered(v) if isinstance(v, (list, tuple)) else v
+                  for k, v in inputs['receivables'].items()}
+        queues = {k: unordered(v) for k, v in output['queues'].items()}
+        return forecast.digest([ledger, queues, unordered(output['omitted_receivables'])])
 
     if activity(run.manifest, run.result) != activity(manifest, result):
         raise ValidationError('Receivables or outstanding activity changed. Calculate the forecast again for a new review.')

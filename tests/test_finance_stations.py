@@ -239,6 +239,35 @@ class ScheduleStationsTests(TestCase):
         other = get_user_model().objects.create_user('someone-else', password='x')
         self.assertEqual([r for r in alerts.items(other) if r['label'].startswith('Evidence asked')], [])
 
+    def test_request_alert_follows_latest_delivery_and_current_access(self):
+        key = self.send_requests()[0]
+        actor, case = self.f['actor'], self.f['case']
+        self.assertEqual(len(records.request_alerts(actor)), 1)
+        other = get_user_model().objects.create_user('new-owner')
+        for action in ('case.read', 'factory.read', 'evidence.add', 'schedules.read', 'finance.read'):
+            Grant.objects.create(case=case, user=other, action=action)
+        self.assertEqual(self.post('inventory', {'owners': {key: other.pk}}).status_code, 200)
+        self.assertFalse(records.request_alerts(actor))
+        self.assertFalse(records.request_alerts(other))
+        self.assertEqual(self.post('reminder', {'schedules': [key]}).status_code, 422)
+        self.assertEqual(self.post('inventory', {'owners': {}}).status_code, 200)
+        self.assertFalse(records.request_alerts(actor))
+        self.assertFalse(records.request_alerts(other))
+        self.assertNotIn(key, records.deliveries(self.work))
+        self.assertEqual(self.post('inventory', {'owners': {key: other.pk}}).status_code, 200)
+        self.assertEqual(self.post('requests', {'requests': [{'schedule': key, 'text': 'Now yours.'}]}).status_code, 200)
+        self.assertFalse(records.request_alerts(actor))
+        self.assertEqual(len(records.request_alerts(other)), 1)
+        self.assertEqual(self.post('inventory', {'owners': {}}).status_code, 200)
+        self.assertFalse(records.request_alerts(other))
+        self.assertFalse(records.request_alerts(actor))
+        self.assertEqual(self.post('inventory', {'owners': {key: other.pk}}).status_code, 200)
+        self.assertFalse(records.request_alerts(other))
+        self.assertEqual(self.post('requests', {'requests': [{'schedule': key, 'text': 'Fresh request.'}]}).status_code, 200)
+        self.assertEqual(len(records.request_alerts(other)), 1)
+        Grant.objects.filter(user=other, action='evidence.add').update(active=False)
+        self.assertFalse(records.request_alerts(other))
+
     def test_a_reminder_is_delivered_too_and_an_owner_who_answered_is_not_reminded(self):
         from apps.core import alerts
         keys = self.send_requests()
@@ -321,6 +350,17 @@ class ForecastStationsTests(TestCase):
     def post(self, station, **extra):
         read = self.client.get(self.url('forecast-stations')).json()
         return self.client.post(self.url('station-record'), {'station': station, 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'], **extra}, content_type='application/json')
+
+    def test_declared_account_without_opening_keeps_station_total_unknown(self):
+        from apps.core.factory_api.finance_stations import inputs_summary
+        payload = self.scenario.payload
+        self.assertIsNotNone(inputs_summary(payload)['opening_total'])
+        opening = payload['openings'][0]
+        stale = dict(opening, observed_on=(timezone.localdate() - timedelta(days=1)).isoformat())
+        self.assertIsNone(inputs_summary(dict(payload, openings=[stale]))['opening_total'])
+        self.assertIsNone(inputs_summary(dict(payload, months=payload['months'][1:]))['opening_total'])
+        payload['coverage']['accounts'].append('missing')
+        self.assertIsNone(inputs_summary(payload)['opening_total'])
 
     def test_the_six_stations_and_the_inputs_the_person_checked(self):
         walk, current, step = stations(self.client, self.work)
@@ -482,6 +522,8 @@ class ForecastEditsReleaseAndRollTests(TestCase):
     def test_a_changed_opening_balance_keeps_what_it_was_and_the_family_of_changes_is_refused(self):
         self.assertEqual(self.record('inputs', {'changes': []}).status_code, 200)
         why = 'The bank corrected it.'
+        malformed = {'account': [], 'amount': '120', 'why': why}
+        self.assertEqual(self.record('opening', {'changes': [malformed]}).status_code, 400)
         for payload in ({'changes': [{'account': 'account-1', 'amount': '100', 'why': why}]},           # same
                         {'changes': [{'account': 'account-1', 'amount': None, 'why': why}]},
                         {'changes': [{'account': 'account-1', 'amount': 'x', 'why': why}]},
@@ -602,6 +644,8 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         start = (date.fromisoformat(self.scenario.payload['as_of']) + timedelta(days=1)).isoformat()
         good = {'key': 'receipt-1', 'new_date': start, 'why': 'Their finance team said so.'}
         base = {'start': start, 'weeks': 4, 'items': [good]}
+        for invalid in (dict(base, start='9999-12-31'), dict(base, items=[dict(good, key=[])])):
+            self.assertEqual(self.record('roll', invalid).status_code, 400)
         refused = [
             dict(base, start=self.scenario.payload['as_of']),                  # not after the one it rolls
             dict(base, start='2030-1-7'), dict(base, start=''), dict(base, start=None),

@@ -61,6 +61,49 @@ class WorkbookReferenceTests(TestCase):
         self.assertIsNone(r.result['periods'][0]['closing']);self.assertIsNone(r.result['periods'][1]['opening'])
         with self.assertRaises(ValidationError):review(self.a,self.c,r)
 
+    def test_reversed_match_on_another_root_holds_workbook_until_reconciled(self):
+        from django.db import connection
+        from django.utils import timezone
+        from apps.finance import cash
+        from .forecast_helpers import configure, match
+        from .settlement_helpers import configured, receipt
+
+        a, c = self.a, self.c
+        configured(a, c)
+        self.method = configure(a, c)
+        v, snapshot = self.fixture()
+        workbook = scenario(a, c, v)
+        other = scenario(a, c, reference='other')
+        _, lot = receipt(a, c, received_at=timezone.localtime().isoformat())
+        source = cash.lot_payload(lot)
+        value = dict(entity=v['entity'], currency=v['currency'], basis=v['basis'], account='account-1',
+                     source=source['source'], transaction=source['transaction_ref'], direction='inflow',
+                     amount=str(lot.amount), occurred_on=source['received_at'][:10])
+        proof = evidence(a, c, 'forecast_actual', json.dumps(value))
+        actual = forecast.capture_actual(a, c.pk, proof.pk, rev(c), lot.pk)
+        link = match(a, c, other, actual, '50')
+        correction = evidence(a, c, 'cash_correction', 'Reversed bank transaction')
+        cash.reverse(a, c.pk, 'lot', lot.pk, 'Finance', correction.pk, 'Source reversed', rev(c))
+        held = forecast.prepare(a, c.pk, workbook.pk, rev(c))
+        self.assertIn(forecast.REVERSED, held.result['findings'])
+        self.assertEqual(held.result['workbook_comparison']['status'], 'held')
+        self.assertTrue(all(p['inflow'] is None and p['outflow'] is None for p in held.result['periods']))
+
+        def accepted(periods):
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT psl_workbook_native_inputs(%s, %s::jsonb)', [workbook.pk, json.dumps(periods)])
+                return cursor.fetchone()[0]
+
+        self.assertTrue(accepted(held.result['periods']))
+        supplied = [dict(month=row['month'], **row['literals']) for row in snapshot['months']]
+        self.assertFalse(accepted(supplied))
+        proof = evidence(a, c, 'forecast_match', 'Reconcile the reversed match')
+        forecast.unmatch(a, c.pk, link.pk, proof.pk, 'Release the reversed source', rev(c))
+        restored = forecast.prepare(a, c.pk, workbook.pk, rev(c))
+        self.assertEqual(restored.result['workbook_comparison']['status'], 'equivalent')
+        self.assertTrue(accepted(restored.result['periods']))
+        self.assertFalse(accepted(held.result['periods']))
+
     def test_valid_explicit_graph_exact_citations_repeat(self):
         v,_=self.fixture();r=self.prepare(v)
         self.assertEqual(r.result['workbook_comparison']['status'],'equivalent')
