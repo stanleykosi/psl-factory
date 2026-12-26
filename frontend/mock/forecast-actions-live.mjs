@@ -57,6 +57,7 @@ const BASE = {
   finding: 'Waiting for the finance review.',
   review_roles: ['Finance'],
   audience: 'management',
+  evidence_choices: { actual: [{ id: 188, label: 'Bank statement' }], match: [{ id: 189, label: 'Ledger extract' }] },
   jobs: [],
   disclosure: null,
   can_restart: false,
@@ -83,7 +84,7 @@ const EVIDENCE = [
 ];
 const START = {
   8201: {},
-  8202: { evidence: [] },
+  8202: { evidence: [], evidence_choices: { actual: [], match: [] } },
   8203: { review_roles: [], stage: 'verified', finding: 'The forecast was checked against the ledger.' },
   8204: { audience: 'group', version_id: 51, stage: 'group_review', finding: 'The group version is ready to read.' },
   8205: { audience: 'management', stage: 'draft', review_roles: [], finding: 'The group rows are not chosen yet.', disclosure: DISCLOSURE() },
@@ -126,8 +127,8 @@ const fresh = (id) => ({
 const current = (id) => live[id] ?? fresh(id);
 
 const ROWS = (c) => [
-  { key: 'kola-receipt', expected: '1500000.00', actual: c.matched['kola-receipt'] ?? null, status: c.matched['kola-receipt'] ? 'matched' : c.notes.some((n) => n.item_key === 'kola-receipt') ? 'unmatched' : 'open', notes: c.notes.filter((n) => n.item_key === 'kola-receipt').map((n, i) => ({ id: i + 1, actual_id: n.actual_id, reason: n.reason })) },
-  { key: 'rent', expected: '2000000.00', actual: '2000000.00', status: 'matched', notes: [] },
+  { key: 'kola-receipt', expected: '1500000.00', actual: c.matched['kola-receipt'] ?? null, status: c.matched['kola-receipt'] ? 'Matched' : c.notes.some((n) => n.item_key === 'kola-receipt') ? 'unmatched' : 'open', notes: c.notes.filter((n) => n.item_key === 'kola-receipt').map((n, i) => ({ id: i + 1, actual_id: n.actual_id, reason: n.reason })) },
+  { key: 'rent', expected: '2000000.00', actual: '2000000.00', status: 'Matched', notes: [] },
 ];
 const ACTUALS = (c) => [
   { id: 5, direction: 'inflow', amount: '1000000.00', verified: true },
@@ -171,6 +172,7 @@ const forecast = (id) => {
     decisions: { approve: c.review_roles, return: c.review_roles, reject: c.review_roles },
     audience: c.audience,
     result: c.result ?? RESULT(),
+    evidence_choices: c.evidence_choices,
     jobs: c.jobs,
     disclosure: c.disclosure,
     can_restart: c.can_restart,
@@ -216,13 +218,13 @@ function problem(route, b, c) {
       if (b.action === 'group_review' && (!int(b.version_id) || 'evidence_id' in b)) return 'version_id';
       return text(b.reason, 4000) ? null : 'reason';
     }
-    if (b.action === 'actual') return int(b.evidence_id) && b.lot_id === null ? null : 'evidence_id';
+    if (b.action === 'actual') return c.evidence_choices.actual.some(row => row.id === b.evidence_id) && b.lot_id === null ? null : 'evidence_id';
     if (b.action === 'match') {
       if (!text(b.item_key, 160)) return 'item_key';
       if (!int(b.actual_id)) return 'actual_id';
       if (typeof b.amount !== 'string' || !AMOUNT.test(b.amount)) return 'amount';
       if (!text(b.operation_key, 80)) return 'operation_key';
-      return int(b.evidence_id) ? null : 'evidence_id';
+      return c.evidence_choices.match.some(row => row.id === b.evidence_id) ? null : 'evidence_id';
     }
     return 'action';
   }
@@ -309,7 +311,7 @@ function write(id, route, scenario, csrfOk, rawBytes) {
   } else {
     const found = c.jobs.find((j) => j.id === body.job_id);
     if (!found) return invalid('job_id', 'That delivery is not on this forecast.');
-    if (c.observation === null || (body.operation === 'retry' && (!found.can_retry || c.observation.outcome === 'delivered')) || (body.operation === 'cancel' && !found.can_operate)) return [403, BODIES[403]];
+    if ((found.status !== 'held' && c.observation === null) || (body.operation === 'retry' && (!found.can_retry || (found.status !== 'held' && c.observation?.outcome === 'delivered'))) || (body.operation === 'cancel' && !found.can_operate)) return [403, BODIES[403]];
     after.jobs = c.jobs.map((j) => (j.id === body.job_id ? { ...j, status: body.operation === 'retry' ? 'retrying' : 'cancelled', can_retry: false, can_operate: false } : j));
     reply = [200, { work_id: id, state: 'waiting', revision: after.revision }];
   }

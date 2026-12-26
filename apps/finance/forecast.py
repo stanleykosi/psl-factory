@@ -1,10 +1,12 @@
 """Versioned forecast assumptions and actual reconciliation; never money execution."""
 import hashlib,json,re
+from datetime import date
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from apps.core.read_observation import observed_fact
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require
@@ -17,6 +19,11 @@ from .analysis import note,digest,review_authority
 from .rules import decimal,number
 from .models import ForecastItemSupport,ForecastScenario,ForecastRun,ForecastReview,ForecastActual,ForecastActualVerification,ForecastMatch,ForecastMatchReversal,InvoiceIssue,CashVerification,CashReversal
 from . import receivables,cash,corrections
+
+def stored_month(value):
+    """Stored ISO dates can predate the canonical ingestion format."""
+    return date.fromisoformat(value).strftime('%Y-%m')
+
 
 METHOD='D10.forecast_inclusion_rule_id'
 IMPLEMENTATION='forecast/v2-continuation'
@@ -149,7 +156,7 @@ def capture(actor,case_id,reference,evidence_id,reason,expected,parent_id=None,*
         if set(roll)!=unresolved or set(new)!={k for k in unresolved if roll[k]['disposition']=='carry'}:raise ValidationError('Explicitly carry or cancel every unresolved item, and no other item')
         for k,i in new.items():
             if {x:y for x,y in i.items() if x!='expected_on'}!={x:y for x,y in source[k].items() if x!='expected_on'}:raise ValidationError('Roll-forward preserves original amount/due/source/owner; only expected date changes')
-            if not i['expected_on'] or i['expected_on'][:7] not in v['months']:raise ValidationError('Carried items require an explicit new expected date within horizon')
+            if not i['expected_on'] or stored_month(i['expected_on']) not in v['months']:raise ValidationError('Carried items require an explicit new expected date within horizon')
         # A forecast close is never silently promoted to an actual opening.
         if {o['evidence_id'] for o in v['openings']} & {o['evidence_id'] for o in old['openings']}:raise ValidationError('Roll-forward requires fresh actual opening evidence')
     elif v['rollover']:raise ValidationError('Rollover dispositions require an exact prior reviewed run')
@@ -310,7 +317,7 @@ def calculate(s, *, receivables_as_of=None):
             if p['continued_review_required']:findings.append('Continued review uncertainty: '+i['key']+'; '+p['uncertainty']+'; timing review is not fresh support or reliability')
             row=dict(i,residual=number(amount),matched=number(matched(root_of(s),i['key'])),provenance=p)
             inputs.append(row)
-            if not i['expected_on'] or i['expected_on'][:7] not in v['months']:
+            if not i['expected_on'] or stored_month(i['expected_on']) not in v['months']:
                 unscheduled.append(i['key']);findings.append('Unknown/out-of-horizon timing: '+i['key'])
         opening_date_gap=any(not opening_eligible(o,v['as_of']) for o in openings.values())
         if opening_date_gap:findings.append('Opening is not the declared as-of start of day; intervening cash reconciliation is unavailable')
@@ -327,7 +334,7 @@ def calculate(s, *, receivables_as_of=None):
         for month in v['months']:
             values={}
             for d in ['inflow','outflow']:
-                rows=[i for i in inputs if direction(i)==d and i['expected_on'] and i['expected_on'][:7]==month]
+                rows=[i for i in inputs if direction(i)==d and i['expected_on'] and stored_month(i['expected_on'])==month]
                 unknown=month in silent.get(d,()) or bool(invalid_actuals) or any(i['residual'] is None for i in rows) or any(direction(i)==d and i['key'] in unscheduled for i in inputs)
                 values[d]=None if unknown else sum((decimal(i['residual']) for i in rows),Decimal(0))
             if m:
@@ -337,7 +344,7 @@ def calculate(s, *, receivables_as_of=None):
             expected_values=dict(values)
             realized={}
             for d in ['inflow','outflow']:
-                realized[d]=sum((decimal(a.payload['amount']) for a in actuals if a.pk in verified_ids and a.payload['amount'] is not None and a.payload['direction']==d and a.payload['occurred_on'][:7]==month),Decimal(0))
+                realized[d]=sum((decimal(a.payload['amount']) for a in actuals if a.pk in verified_ids and a.payload['amount'] is not None and a.payload['direction']==d and stored_month(a.payload['occurred_on'])==month),Decimal(0))
                 if values[d] is not None:values[d]+=realized[d]
             if m:close=chain(number(opening),number(values['inflow']),number(values['outflow']))
             periods.append({'month':month,'opening':number(opening),'inflow':number(values['inflow']),'outflow':number(values['outflow']),'closing':close,
@@ -507,6 +514,16 @@ def approved(run,current=True):
         raise ValidationError('The gaps on this forecast need a new review before it can be used.')
     return r
 
+def _norm_actual(payload):
+    out = dict(payload)
+    if isinstance(out.get('occurred_on'), str):
+        try:
+            out['occurred_on'] = date.fromisoformat(out['occurred_on']).isoformat()
+        except ValueError:
+            pass
+    return out
+
+
 @transaction.atomic
 def capture_actual(actor,case_id,evidence_id,expected,lot_id=None):
     case=lock_case(actor,case_id,'finance.forecast.actual',expected);list(Grant.objects.select_for_update().filter(case=case));require(actor,case,'finance.read');e=subject(case,evidence_id,'forecast_actual');v=parse_actual(e.body)
@@ -515,20 +532,28 @@ def capture_actual(actor,case_id,evidence_id,expected,lot_id=None):
     if lot_id:
         if not lot or CashReversal.objects.filter(lot=lot).exists():raise ValidationError('Select a current active verified cash lot')
         value=cash.lot_payload(lot)
-        if (v['source'],v['transaction'],v['amount'],v['currency'],v['direction'],v['occurred_on'])!=(value['source'],value['transaction_ref'],number(lot.amount),value['currency'],'inflow',value['received_at'][:10]):
-            # Compare money numerically; formatting does not create a different transaction.
-            if any(v[k]!=val for k,val in [('source',value['source']),('transaction',value['transaction_ref']),('currency',value['currency']),('direction','inflow'),('occurred_on',value['received_at'][:10])]) or v['amount'] is None or decimal(v['amount'])!=lot.amount:raise ValidationError('Actual statement differs from exact verified cash lot')
+        received = parse_datetime(value['received_at'])
+        if not received or not timezone.is_aware(received):
+            raise ValidationError('Verified cash requires a receipt time with a timezone')
+        received_on = timezone.localtime(received).date().isoformat()
+        dimensions = {'source': value['source'], 'transaction': value['transaction_ref'],
+                      'currency': value['currency'], 'direction': 'inflow', 'occurred_on': received_on}
+        # Compare money numerically; formatting does not create a different transaction.
+        if (any(v[key] != fact for key, fact in dimensions.items())
+                or v['amount'] is None or decimal(v['amount']) != lot.amount):
+            raise ValidationError('Actual statement differs from exact verified cash lot')
     old=ForecastActual.objects.filter(case=case,source=v['source'],transaction=v['transaction']).order_by('-pk').first()
     predecessor=None
     if old:
-        if old.payload==v and old.lot_id==(lot.pk if lot else None):return old
+        old_norm = _norm_actual(old.payload)
+        if old_norm==v and old.lot_id==(lot.pk if lot else None):return old
         completing = (not lot and not old.lot_id and old.payload['amount'] is None
                       and v['amount'] is not None and not actual_available(old))
         replacing_lot = (lot and old.lot_id and lot.successor_id and lot.successor.parent_id == old.lot_id
                          and CashReversal.objects.filter(lot=old.lot).exists())
         if not (completing or replacing_lot):
             raise ValidationError('Actual source transaction already captured with different facts; investigate')
-        if any(v[k]!=old.payload[k] for k in ['entity','account','currency','basis','source','transaction','direction','occurred_on']):raise ValidationError('Corrected cash actual preserves original dimensions')
+        if any(v[k]!=old_norm[k] for k in ['entity','account','currency','basis','source','transaction','direction','occurred_on']):raise ValidationError('Corrected cash actual preserves original dimensions')
         predecessor=old
     r=ForecastActual.objects.create(case=case,source=v['source'],transaction=v['transaction'],payload=v,evidence=e,lot=lot,supersedes=predecessor,actor=actor)
     event(actor,case,'forecast.actual_reported',actual=r.pk,verified_lot=lot_id);bump(case);return r
@@ -545,7 +570,7 @@ def verify_actual(actor,case_id,actual_id,role,evidence_id,expected):
     # 19 Dec 2026: the current Finance Lead may verify an actual she reported; the verification records it.
     own=finance_lead_self_review(actor,case,[r.actor_id],m['distinct_actual_reporter'],'Configured actual verifier role/separation is required') if role=='Finance' else {}
     if not own and m['distinct_actual_reporter'] and r.actor_id==actor.pk:raise PermissionDenied('Configured actual verifier role/separation is required')
-    if r.payload['amount'] is None or parse_actual(proof.body)!=r.payload:raise ValidationError('Known exact actual verification statement is required')
+    if r.payload['amount'] is None or parse_actual(proof.body)!=_norm_actual(r.payload):raise ValidationError('Known exact actual verification statement is required')
     precise(r.payload['amount'],m);auth=dict(decision_authority(actor,case,role),**{METHOD:c.pk},**own)
     result,created=ForecastActualVerification.objects.get_or_create(actual=r,defaults={'evidence':proof,'authority':auth,'actor':actor})
     if created:event(actor,case,'forecast.actual_verified',actual=r.pk,verification=result.pk);bump(case)
@@ -564,7 +589,7 @@ def match(actor,case_id,scenario_id,item_key,actual_id,amount,operation_key,evid
     item=next((i for i in s.payload['items'] if i['key']==item_key),None)
     if not item or not actual_available(a) or a.payload['amount'] is None:raise ValidationError('Select exact remaining forecast item and verified actual')
     if any(s.payload[k]!=a.payload[k] for k in ['entity','currency','basis']) or a.payload['direction']!=direction(item) or a.payload['account'] not in s.payload['coverage']['accounts']:raise ValidationError('Actual dimensions/direction/account do not match scenario')
-    if day(a.payload['occurred_on'])<day(root.payload['as_of']):raise ValidationError('Actual predates original forecast cut-off; opening double-count risk')
+    if date.fromisoformat(a.payload['occurred_on'])<day(root.payload['as_of']):raise ValidationError('Actual predates original forecast cut-off; opening double-count risk')
     remaining=residual(s,item)
     with localcontext() as ctx:
         ctx.prec=512

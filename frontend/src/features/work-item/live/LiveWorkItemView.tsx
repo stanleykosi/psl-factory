@@ -9,10 +9,11 @@ import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { Component, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { expectResponse } from '@/api/validate';
+import { call, csrfHeader, liveApi } from '@/api/client';
+import { expectResponse, positiveId } from '@/api/validate';
 import { PanelRefreshing } from '@/features/workspace/useWorkCommand';
 import { shareReadStamp } from '@/features/workspace/useWriteLock';
-import type { ApiError } from '@/api/errors';
+import { ApiError } from '@/api/errors';
 import {
   AgentAvatar,
   agentKey,
@@ -24,6 +25,8 @@ import {
   FactsStrip,
   formatDayTime,
   GateSlot,
+  Money,
+  Table,
   PageGate,
   PersonAvatar,
   Segmented,
@@ -562,6 +565,61 @@ function AgentCard({ item, tracking }: { item: LiveWorkItem; tracking: LiveTrack
   );
 }
 
+function RecipientAggregate({ workId, report, reload, lose }: {
+  workId: number;
+  report: NonNullable<LiveWorkItem['aggregate']>;
+  reload: ReloadItem;
+  lose: (error: ApiError) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const confirm = async () => {
+    if (busy || report.receipt_id !== null) return;
+    setBusy(true);
+    setError('');
+    try {
+      const receipt = await call(liveApi.POST('/api/v1/work/{work_id}/aggregate-receipt', {
+        params: { path: { work_id: workId }, ...csrfHeader }, body: { publication_id: report.report_id },
+      }));
+      expectResponse(receipt.publication_id === report.report_id && positiveId(receipt.receipt_id));
+      const fresh = await reload();
+      if (fresh?.aggregate?.receipt_id !== receipt.receipt_id) setError('Refresh the report to check your receipt.');
+    } catch (caught) {
+      if (caught instanceof ApiError && ['unauthenticated', 'forbidden', 'not_found'].includes(caught.kind)) lose(caught);
+      else setError('We could not confirm your receipt. Refresh the report and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="psl-panel" aria-labelledby="aggregate-title">
+      <h2 className="psl-panel__head" id="aggregate-title">Business unit totals for {report.period}</h2>
+      <div className="psl-panel__body ws-section__body">
+        <Table
+          caption="Published totals by business unit"
+          rows={Object.entries(report.values)}
+          rowKey={([unit]) => unit}
+          empty="No totals were published."
+          wrapClassName="ws-tablewrap"
+          tableClassName="ws-table"
+          columns={[
+            { key: 'unit', header: 'Business unit', cell: ([unit]) => unit },
+            { key: 'value', header: `Amount (${report.currency})`, num: true, cell: ([, value]) => <Money value={String(value)} sign={false} /> },
+          ]}
+        />
+        {report.receipt_id === null ? (
+          <div className="wr-buttons">
+            <Tag tone="waiting">Awaiting your receipt</Tag>
+            <Button busy={busy} disabled={busy} onClick={() => void confirm()}>Confirm receipt</Button>
+          </div>
+        ) : <Tag tone="done">Receipt confirmed (#{report.receipt_id})</Tag>}
+        {error && <Callout kind="problem">{error}</Callout>}
+      </div>
+    </section>
+  );
+}
+
 function Overview({
   item,
   ctx,
@@ -621,6 +679,9 @@ function Overview({
   const controls = <ItemControls item={item} reload={reload} onAccessLost={lose} />;
   const invoiceReview = item.line===INVOICE_LINE && item.tasks.find(t=>t.kind==='factory_review' && t.status==='open');
   const reviewHref = invoiceReview ? decisionHref(item.id,invoiceReview) : null;
+  if (item.aggregate && item.panels.length === 0) {
+    return <RecipientAggregate key={item.aggregate.report_id} workId={item.id} report={item.aggregate} reload={reload} lose={lose} />;
+  }
   if (engage || (waitingForTrack && engageViewing !== null)) {
     // 10 Dec 2026 (L04 boards): the station bar, then the one station on screen (the engagement panel draws it); the engagement's records are behind Reference
     return (

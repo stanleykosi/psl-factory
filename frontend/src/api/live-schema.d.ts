@@ -26518,6 +26518,16 @@ export interface operations {
                             selected_fields: ("kind" | "amount" | "expected_on" | "original_due" | "commitment" | "residual" | "matched")[];
                             selected_metadata: ("entity" | "currency" | "basis" | "as_of")[];
                         } | null;
+                        evidence_choices: {
+                            actual: {
+                                id: number;
+                                label: string;
+                            }[];
+                            match: {
+                                id: number;
+                                label: string;
+                            }[];
+                        };
                         can_restart: boolean;
                         restart_policy_id: number | null;
                         observation: {

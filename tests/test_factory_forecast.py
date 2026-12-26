@@ -58,6 +58,38 @@ class ForecastFactoryTests(TestCase):
         self.assertEqual(self.client.get(url, query).json()['items'], [])
         self.assertEqual(self.client.get(selection_url).status_code, 403)
 
+    def test_actual_and_match_choices_are_case_and_action_scoped(self):
+        from tests.helpers import setup_case
+        self.start()
+        self.client.force_login(self.actor)
+        url = f'/api/v1/work/{self.work.pk}'
+        other, case = setup_case(username='other-forecast')
+        evidence(other, case, 'forecast_actual', 'Other case')
+        actual = evidence(self.actor, self.case, 'forecast_actual', 'Private statement')
+        match = evidence(self.actor, self.case, 'forecast_match', 'Private match')
+        evidence(self.actor, self.case, 'forecast_actual_verification', 'Private verification')
+
+        def choices():
+            response = self.client.get(f'{url}/forecast')
+            self.assertEqual(response.status_code, 200, response.content)
+            return response.json()['evidence_choices']
+
+        both = choices()
+        for key, proof in [('actual', actual), ('match', match)]:
+            self.assertEqual([row['id'] for row in both[key]], [proof.pk])
+            self.assertEqual(set(both[key][0]), {'id', 'label'})
+            self.assertNotIn('Private', both[key][0]['label'])
+        history = self.client.get(f'{url}/history', {'kind': 'evidence'}).json()
+        self.assertTrue({actual.pk, match.pk}.isdisjoint(row.get('evidence_id') for row in history['items']))
+        grants = Grant.objects.filter(case=self.case, user=self.actor)
+        for key in ('actual', 'match'):
+            grant = grants.filter(action=f'finance.forecast.{key}')
+            grant.update(active=False)
+            self.assertEqual(choices(), {**both, key: []})
+            grant.update(active=True)
+        grants.filter(action='finance.read').update(active=False)
+        self.assertEqual(self.client.get(f'{url}/forecast').status_code, 404)
+
     def test_api_forecast_approval_actual_match_and_original_receipt(self):
         self.start()
         self.advance()
@@ -94,6 +126,7 @@ class ForecastFactoryTests(TestCase):
                      'source': 'supplied-source', 'transaction': 'TEST-ACTUAL-API', 'direction': 'inflow',
                      'amount': '15', 'occurred_on': timezone.localdate().isoformat()}
         source = evidence(self.actor, self.case, 'forecast_actual', json.dumps(cash_data))
+        self.assertEqual(read()['evidence_choices']['actual'][0]['id'], source.pk)
         captured = post('actual', evidence_id=source.pk, lot_id=None)
         self.assertEqual(captured.status_code, 201, captured.content)
         actual_id = captured.json()['record_id']
@@ -111,6 +144,7 @@ class ForecastFactoryTests(TestCase):
         verified = post('verify', actual_id=actual_id, role='Finance', evidence_id=verification.pk)
         self.assertEqual(verified.status_code, 201, verified.content)
         matching = evidence(self.actor, self.case, 'forecast_match', 'Synthetic exact actual reconciliation.')
+        self.assertEqual(read()['evidence_choices']['match'][0]['id'], matching.pk)
         matched = post('match', item_key='receipt-1', actual_id=actual_id, amount='15', operation_key='TEST-MATCH-API',
                        evidence_id=matching.pk)
         self.assertEqual(matched.status_code, 201, matched.content)

@@ -172,7 +172,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await expect(block.getByRole('row', { name: /kola-receipt.*Matched/ })).toBeVisible();
       expect(t.writes()).toHaveLength(1);
       const body = t.json();
-      expect(body).toMatchObject({ action: 'match', expected_revision: 7, case_revision: 12, scenario_id: 3, item_key: 'kola-receipt', actual_id: 5, amount: '1000000.00', evidence_id: 89 });
+      expect(body).toMatchObject({ action: 'match', expected_revision: 7, case_revision: 12, scenario_id: 3, item_key: 'kola-receipt', actual_id: 5, amount: '1000000.00', evidence_id: 189 });
       expect(typeof body.operation_key).toBe('string');
       // the reads after the write: the forecast and the month again, in that order, before the row says Matched
       const after = t.log.slice(before).map((l) => `${l.method} ${l.path}`);
@@ -202,7 +202,7 @@ for (const [label, viewport] of [['desktop 1440', { width: 1440, height: 900 }],
       await record.getByRole('button', { name: 'Record actual' }).click();
       await expect(block.getByText('Actual 7 · In · Unknown')).toHaveCount(0);
       await expect.poll(() => t.writes().length).toBe(2);
-      expect(t.json(1)).toEqual({ action: 'actual', expected_revision: 8, case_revision: 13, scenario_id: 3, evidence_id: 88, lot_id: null });
+      expect(t.json(1)).toEqual({ action: 'actual', expected_revision: 8, case_revision: 13, scenario_id: 3, evidence_id: 188, lot_id: null });
     });
 
     test('8205 disclosure: closed lists, off until complete, one request, nothing sent to the group', async ({ page }) => {

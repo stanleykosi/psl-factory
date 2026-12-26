@@ -219,9 +219,10 @@ def unrecorded(payload):
 
     Such a month is unknown, not 0 (a drafted forecast only: what a supplied file calculates is unchanged). Finance settles it with a row,
     of ₦0 when she expects nothing."""
+    from .forecast import stored_month
     out = {}
     for direction in ('inflow', 'outflow'):
-        dated = {i['expected_on'][:7] for i in payload['items']
+        dated = {stored_month(i['expected_on']) for i in payload['items']
                  if (i['kind'] == 'outflow') == (direction == 'outflow') and i['expected_on']}
         out[direction] = [] if payload['coverage'][direction + 's'] == 'complete' else [m for m in payload['months'] if m not in dated]
     return out
@@ -234,10 +235,11 @@ def _listed(values):
 
 def asks(payload, labels):
     """What Finance still has to say before every month can be known, in plain words."""
+    from .forecast import stored_month
     out = []
     for item in payload['items']:
         on = item['expected_on']
-        if on and on < payload['as_of'] and on[:7] not in payload['months']:
+        if on and date.fromisoformat(on) < date.fromisoformat(payload['as_of']) and stored_month(on) not in payload['months']:
             out.append(f'{labels.get(item["key"], item["key"])} was due on {_day(date.fromisoformat(on))}, before this forecast starts. '
                        'Give it a new expected date.')
     missing = unrecorded(payload)
@@ -314,12 +316,12 @@ def in_the_books(scenario):
     such; other accounts whose name says receivable or payable are listed to be checked. A nil balance is not listed.
     """
     invoices = sum(i['source_ref'].startswith('invoice:') for i in scenario.payload['items'])
-    from .forecast import amount_sum
+    from .forecast import amount_sum, stored_month
     added = added_rows(scenario)
     placed = {}
     for item in scenario.payload['items']:
         key = added.get(item['key'], {}).get('book_key')
-        if key and item['amount'] is not None and (item['expected_on'] or '')[:7] in scenario.payload['months']:
+        if key and item['amount'] is not None and item['expected_on'] and stored_month(item['expected_on']) in scenario.payload['months']:
             direction = 'out' if item['kind'] == 'outflow' else 'in'
             placed.setdefault((key, direction), []).append(Decimal(item['amount']))
     out = []

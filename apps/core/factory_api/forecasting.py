@@ -19,7 +19,7 @@ from apps.core.models import Evidence
 from apps.documents.models import Version
 from apps.finance import forecast as domain, forecast_actuals, group_disclosure_forms
 from apps.finance.models import CashVerification, ForecastActual, ForecastItemSupport, ForecastMatch
-from apps.identity.services import require
+from apps.identity.services import can, require
 from apps.policy.document_validators import ROLES
 from apps.policy.group_forecast_validators import FIELDS, METADATA
 from apps.policy.services import active_component, reference_values
@@ -50,6 +50,8 @@ ITEM = obj({'key': KEY, 'kind': TEXT, 'expected_on': nullable(DATE), 'matched': 
             'residual': nullable(AMOUNT), 'evidence_id': ID})
 RESULT = obj({'status': TEXT, 'entity': TEXT, 'currency': TEXT, 'basis': TEXT, 'as_of': DATE, 'findings': array(TEXT),
               'items': array(ITEM, limit=2000), 'periods': array(MONTH, limit=120), 'actuals': array(ACTUAL, limit=200)})
+EVIDENCE_CHOICE = obj({'id': ID, 'label': TEXT})
+EVIDENCE_LIMIT = 100
 JOB = obj({'id': ID, 'status': TEXT, 'receipt_ids': array(ID), 'can_retry': BOOLEAN, 'can_operate': BOOLEAN})
 DISCLOSURE = obj({'configuration_id': ID, 'row_keys': array(KEY), 'recipient_ids': array(ID, limit=100),
                   'oracle_choices': array(PROOF, limit=35), 'decision_choices': array(PROOF, limit=35),
@@ -62,6 +64,18 @@ def read_result(result):
     return {**{key: result[key] for key in keys}, 'actuals': result['actuals'][-200:],
             'items': [{key: row[key] for key in ('key', 'kind', 'expected_on', 'matched', 'residual', 'evidence_id')}
                       for row in result['items']]}
+
+
+def evidence_choices(actor, case):
+    choices = {'actual': [], 'match': []}
+    if not can(actor, case, 'finance.read'):
+        return choices
+    for action, title in (('actual', 'Actual statement'), ('match', 'Match evidence')):
+        if can(actor, case, f'finance.forecast.{action}'):
+            rows = case.evidence.filter(kind=f'forecast_{action}').order_by('-pk')
+            choices[action] = [{'id': pk, 'label': f'{title} #{pk} (v{version})'}
+                               for pk, version in rows.values_list('pk', 'version')[:EVIDENCE_LIMIT]]
+    return choices
 
 
 def disclosure_options(actor, work, run):
@@ -90,6 +104,7 @@ def disclosure_options(actor, work, run):
     'stage': TEXT, 'finding': {'type': 'string'}, 'review_roles': array(ROLE),
     'decisions': obj({v: array(ROLE) for v in ('approve', 'return', 'reject')}), 'audience': choice('internal', 'management', 'group'),
     'result': nullable(RESULT), 'jobs': array(JOB, limit=30), 'disclosure': nullable(DISCLOSURE),
+    'evidence_choices': obj({key: array(EVIDENCE_CHOICE, limit=EVIDENCE_LIMIT) for key in ('actual', 'match')}),
     'can_restart': BOOLEAN, 'restart_policy_id': nullable(ID),
     'observation': nullable(obj({'id': ID, 'outcome': choice(*recovery.OUTCOMES), 'has_proof': BOOLEAN})),
     'matches': array(obj({'id': ID, 'item_key': TEXT, 'actual_id': ID, 'amount': AMOUNT}), limit=100)}),
@@ -109,6 +124,7 @@ def detail(request, work_id):
                 'run_id': run.pk if run else None, 'stage': stage, 'finding': row['finding'] or row['status']['finding'],
                 'audience': row['selection']['audience'], 'result': result, 'review_roles': row['review_roles'], 'decisions': row['decisions'],
                 'disclosure': disclosure_options(actor, work, run) if result and row['selection']['audience'] == 'group' else None,
+                'evidence_choices': evidence_choices(actor, work.case),
                 'can_restart': row['can_restart'], 'restart_policy_id': row['restart_policy'] if row['can_restart'] else None,
                 'observation': {'id': observation.pk, 'outcome': observation.data['outcome'],
                                 'has_proof': bool(observation.data['proof'])} if observation else None,

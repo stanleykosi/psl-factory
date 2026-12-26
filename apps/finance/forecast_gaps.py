@@ -39,8 +39,8 @@ def _actuals(run):
     unmatched = {a['id'] for a in run.result['actuals'] if a['verified'] and a['unmatched'] is not None and decimal(a['unmatched']) > 0}
     rows = ForecastActual.objects.filter(case=run.case, pk__in=unmatched).order_by('pk')
     return [a for a in rows if all(a.payload[k] == v[k] for k in ('entity', 'currency', 'basis'))
-            and a.payload['account'] in v['coverage']['accounts'] and a.payload['occurred_on'] >= v['as_of']
-            and a.payload['occurred_on'][:7] in v['months']]
+            and a.payload['account'] in v['coverage']['accounts'] and date.fromisoformat(a.payload['occurred_on']) >= date.fromisoformat(v['as_of'])
+            and forecast.stored_month(a.payload['occurred_on']) in v['months']]
 
 
 def require_current_activity(run, manifest, result):
@@ -81,7 +81,7 @@ def missing(run):
     amounts = [i['key'] for i in result['items'] if i['residual'] is None]
     if amounts:
         out.append(_item('amounts', 'Amount of ' + _count(len(amounts), 'one row', 'rows'), 'Its month and every later closing are not in.'))
-    undated = [i['key'] for i in result['items'] if not i['expected_on'] or i['expected_on'][:7] not in v['months']]
+    undated = [i['key'] for i in result['items'] if not i['expected_on'] or forecast.stored_month(i['expected_on']) not in v['months']]
     if undated:
         out.append(_item('dates', 'Expected date of ' + _count(len(undated), 'one row', 'rows'), 'Closing cash is not in until it has one.'))
     if drafted:
@@ -126,9 +126,9 @@ def _twice(run):
     left unmatched settles it."""
     from .forecast_actuals import NOTE, NOTE_SCHEMA
     for actual in _actuals(run):
-        month, direction = actual.payload['occurred_on'][:7], actual.payload['direction']
+        month, direction = forecast.stored_month(actual.payload['occurred_on']), actual.payload['direction']
         open_keys = {i['key'] for i in run.result['items'] if forecast.direction(i) == direction
-                     and i['expected_on'] and i['expected_on'][:7] == month
+                     and i['expected_on'] and forecast.stored_month(i['expected_on']) == month
                      and (i['residual'] is None or decimal(i['residual']) > 0)}
         decisions = run.case.audit.filter(action=NOTE, data__schema=NOTE_SCHEMA, data__scenario=run.scenario_id,
                                           data__month=month, data__actual=actual.pk)

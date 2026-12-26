@@ -1,11 +1,11 @@
 """Case-scoped comparison and exact human reconciliation notes for a forecast month."""
 from collections import defaultdict
+from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, Sum
 from django.db.models.fields.json import KT
-from django.db.models.functions import Left
 
 from apps.core.services import bump, event, lock_case
 from apps.identity.models import Grant
@@ -25,7 +25,7 @@ def items_for(scenario, month):
     if month not in scenario.payload['months']:
         raise ValidationError('Select a month from this exact forecast.')
     return {item['key']: item for item in scenario.payload['items']
-            if item['expected_on'] and item['expected_on'][:7] == month}
+            if item['expected_on'] and forecast.stored_month(item['expected_on']) == month}
 
 
 def source_scope(case, scenario, month=None):
@@ -33,10 +33,18 @@ def source_scope(case, scenario, month=None):
     actuals = ForecastActual.objects.filter(
         case=case, payload__entity=scope['entity'], payload__currency=scope['currency'],
         payload__basis=scope['basis'], payload__account__in=scope['coverage']['accounts'],
-        payload__occurred_on__gte=scope['as_of'],
-    )
+    ).alias(occurred=KT('payload__occurred_on'))
     months = [month] if month is not None else scope['months']
-    return actuals.alias(actual_month=Left(KT('payload__occurred_on'), 7)).filter(actual_month__in=months)
+    cutoff = date.fromisoformat(scope['as_of'])
+    # Keep normal rows in SQL. Previously accepted compact and week dates need
+    # calendar conversion before either the cutoff or the horizon is applied.
+    canonical = Q(occurred__regex=r'^\d{4}-\d{2}-\d{2}$')
+    legacy = actuals.exclude(canonical).values_list('pk', 'payload__occurred_on')
+    legacy_ids = [pk for pk, value in legacy.iterator()
+                  if date.fromisoformat(value) >= cutoff and forecast.stored_month(value) in months]
+    # Scenario months are contiguous. A monthly comparison selects just one.
+    in_horizon = Q(occurred__gte=max(cutoff.isoformat(), months[0] + '-01'), occurred__lte=months[-1] + '-31')
+    return actuals.filter((canonical & in_horizon) | Q(pk__in=legacy_ids))
 
 
 def current_actuals(query):

@@ -1,5 +1,9 @@
 # Build progress log
 
+## 26 December 2026 - Final five High findings
+
+- Fixed both forecast date findings, scoped the two evidence selectors, aligned matched-row behavior with Django, restored recipient acknowledgement and mounted delivery recovery on the live forecast stations. Updated the API snapshot and generated types to 1.168.0. Regression evidence is in BUILD-TESTS.md.
+
 ## 26 December 2026 - Option A on cc2e20ca8
 
 - The pre-push follow-up rechecks work access for releases, preserves withdrawals across owner changes and withholds stale or delayed opening totals. Ordinary actuals follow the selected accounts and months. An unresolved reversed match holds the case. Finance screens reject malformed records, show report totals with kobo and wait for evidence of group review.
