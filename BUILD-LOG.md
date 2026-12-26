@@ -1,5 +1,17 @@
 # Build progress log
 
+## 26 December 2026 - Pre-push gate Round 2
+
+Fixed the five backend findings and four forecast editor findings. Added PostgreSQL regressions for consent changes, newly reported receipts, empty account removal, zero asset balances and reviewer work lists. Added Vitest coverage for unreadable or missing balances, independent warnings and reversing a draft. See BUILD-TESTS.md for results.
+
+## 26 December 2026 - Local pre-push follow-up
+
+Addressed the partial findings and regressions in both gate reports. Preserved signed asset history through expired consent and equivalent re-reads. Reconciled both asset groups, preserved known earlier weekly cash and distinguished shortfalls from excesses on linked balances. Added checks for signed gaps, current approvals, review roles, editor attribution and empty rollout refusals. Kept forecast history when selecting a new template. Updated the register and asset editors and regenerated the API 1.167.0 contracts. See BUILD-TESTS.md for verification.
+
+## 26 December 2026 - Finance and rollout controls
+
+Traced the two 26 December audits through native calculation, approval, source correction, publication, roll-forward, monthly reports, exports and the staff screens. Changed forecast input capture, actual matching, obligations, weekly cash and release checks. Updated asset placement, reconciliation, company scope and review freshness. Fixed month reopening, missing-rule handling, rollout serialization and refusal reporting. Added regression coverage and regenerated both live API artifacts at 1.166.0. Replaced the Windows-incompatible day formatter for duplicate Finance workspace names. Verification covered 337 distinct Django tests and 251 offline frontend tests. See BUILD-TESTS.md for the locked dependency limits.
+
 ## 24 December 2026 · Cash forecast from start to approval (API 1.165.0, no migration)
 
 Branch `fix/cash-forecast-to-approval` (P75, P76, P77).

@@ -183,11 +183,24 @@ def decision_evidence(actor, case, work, register, purpose, kind):
 
 def reading_for(register):
     """What Chidi could not read in the file behind a register, or None for a register that was not read from a file here."""
-    for row in Evidence.objects.filter(case=register.case, kind=READING, source=register.evidence.source).order_by('-pk').iterator():
+    return readings_for(register.case, [register]).get(register.pk)
+
+
+def readings_for(case, registers):
+    """Match file readings to exact register evidence, newest first, in one query."""
+    targets = {(r.evidence.source, r.evidence_id): r.pk for r in registers}
+    readings = {}
+    sources = {source for source, _ in targets}
+    for row in Evidence.objects.filter(case=case, kind=READING, source__in=sources).order_by('-pk').iterator():
         try:
             body = json.loads(row.body)
         except ValueError:
             continue
-        if isinstance(body, dict) and body.get('register_evidence_id') == register.evidence_id:
-            return {'file': body['file'], 'read': body['read'], 'unread': body['unread']}
-    return None
+        if not isinstance(body, dict) or type(body.get('register_evidence_id')) is not int:
+            continue
+        key = targets.pop((row.source, body['register_evidence_id']), None)
+        if key is not None:
+            readings[key] = {'file': body['file'], 'read': body['read'], 'unread': body['unread']}
+            if not targets:
+                break
+    return readings

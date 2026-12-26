@@ -1,3 +1,13 @@
+## 26 December 2026 - Finance audit branch
+
+Round 2 keeps API 1.167.0 and the existing database schema. A change in outstanding activity requires recalculation and a new decision, even if the forecast amounts are unchanged. When a book remainder is unknown, refresh the inputs before placing the account. Keep the excess warning suffix in sync with the editor if its wording changes.
+
+Local changes on `fix/dec26-once-and-for-all`, based on `51a8e8aef`. Keep the changes uncommitted for the requested local adversarial gate. See BUILD-TESTS.md for the PostgreSQL, offline frontend and schema checks. Repeat the locked frontend checks with the package registry available. No migration or production action was performed. The Finance Lead self-review rule remains in force.
+
+API 1.167.0 contains the follow-up to both pre-push gates. The untracked helper `apps/identity/management/commands/_rollout.py` is required by both rollout commands. Include it when a commit is authorized. Leave the three unrelated untracked documents alone.
+
+For legacy records, retain signed history. Save outstanding older forecast edits again to calculate them. Link older manual book rows to the correct account before treating the obligation as covered. A release without an exact review reference must be renewed before further release-dependent work. Recheck approval before roll-forward and renew understated provisional disclosures before issuing a document.
+
 ## 24 December 2026 - Cash forecast to approval
 
 On `fix/cash-forecast-to-approval` (API 1.165.0, no migration). After release, in order: run `manage.py apply_forecast_method --tenant <key>` to see the list, then again with `--apply`; the Admin presses "Name the Finance Lead for all missing" under Who reviews Finance work. To send the internal version there must be a cash forecast report template, and PSL still has to decide who receives it, how long it is kept, who approves its release, and who prepares and sends it (the Finance Lead may approve the forecast but holds no publish right). Until then the forecast is approved, actuals can be recorded, and the internal version and roll forward wait with the reason on screen. A template added later needs the inputs saved and the new calculation approved.

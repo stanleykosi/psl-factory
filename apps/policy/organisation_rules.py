@@ -59,7 +59,7 @@ def register(actor, home, applier):
     return row
 
 
-def active_sources(tenant, synthetic, *, components=None):
+def active_sources(tenant, synthetic, *, components=None, require_healthy=False):
     """The current head of each organisation rule of this organisation and classification, when ACTIVE."""
     from apps.core.read_observation import is_observing, observed_value
     from .models import RegisteredReference
@@ -88,6 +88,8 @@ def active_sources(tenant, synthetic, *, components=None):
         if key not in heads and source.latest_state in ('active', 'revoked', 'superseded'):
             heads[key] = source
     candidates = [s for s in heads.values() if s.latest_state == 'active']
+    if require_healthy and len(candidates) != len(heads):
+        raise ValidationError('An organisation rule was withdrawn. Review it before installing a replacement.')
     if not candidates:
         return []
     activated_by_source = {}
@@ -102,7 +104,7 @@ def active_sources(tenant, synthetic, *, components=None):
         for cid, refs in by_case.items():
             for ref_row in RegisteredReference.objects.filter(case_id=cid, ref__in=refs):
                 observed_value(('registered-ref', cid, ref_row.ref, ref_row.version), lambda r=ref_row: r)
-    return [
+    healthy = [
         source for source in candidates
         if scopes.source_health(
             source,
@@ -114,6 +116,9 @@ def active_sources(tenant, synthetic, *, components=None):
             },
         ) == 'ACTIVE'
     ]
+    if require_healthy and len(healthy) != len(candidates):
+        raise ValidationError('An organisation rule is unavailable. Review it before installing a replacement.')
+    return healthy
 
 
 def _grant(applier, case):

@@ -168,6 +168,7 @@ const forecast = (id) => {
     stage: c.stage,
     finding: c.finding,
     review_roles: c.review_roles,
+    decisions: { approve: c.review_roles, return: c.review_roles, reject: c.review_roles },
     audience: c.audience,
     result: c.result ?? RESULT(),
     jobs: c.jobs,

@@ -6,6 +6,14 @@ const id = '72ddd360-61ef-4fc8-b410-4b5d4c2c4ceb';
 const turn = 'b0000000-0000-4000-8000-000000009605';
 
 describe('staff links', () => {
+  it('requires both scope and period for an asset schedule', () => {
+    const assets = '/finance/reports/assets';
+    expect(staffHref(assets)).toBeUndefined();
+    expect(staffHref(assets + '?case=' + id)).toBeUndefined();
+    expect(staffHref(assets + '?period=2026-11')).toBeUndefined();
+    const link = assets + '?case=' + id + '&period=2026-11';
+    expect(staffHref(link)).toBe(link);
+  });
   it.each([
     '/work/31', '/work/31/decide?task=2', '/work/31/respond?task=17', '/work/31/history',
     '/assistant?agent=tola&process=P63&track=1', '/assistant?agent=chidi&process=F45',

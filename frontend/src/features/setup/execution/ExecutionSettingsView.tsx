@@ -16,9 +16,11 @@ import { readExecutionSettings, type ExecutionSetting } from './api';
 
 const ROLES: Record<string, string> = { PM: 'Project manager', Finance: 'Finance lead', 'PMO Lead': 'PMO lead' };
 
-/** The record age limit in days where it is whole days (31 days), otherwise in hours. */
+/** Use the largest whole unit that preserves the configured limit. */
 export function ageText(seconds: number): string {
-  const [amount, unit] = seconds % 86400 === 0 ? [seconds / 86400, 'day'] : [Math.round(seconds / 3600), 'hour'];
+  const [amount, unit] = seconds % 86400 === 0 ? [seconds / 86400, 'day']
+    : seconds % 3600 === 0 ? [seconds / 3600, 'hour']
+    : seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second'];
   return `${amount} ${unit}${amount === 1 ? '' : 's'}`;
 }
 

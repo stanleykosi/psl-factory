@@ -251,9 +251,18 @@ class HubTests(TestCase):
         # a second register for the month is added right there: now two match and Finance picks
         added = self.client.post(f'{self.base}/hub/ppe/source', {'file': self.register_file()})
         self.assertEqual(added.status_code, 201, added.content[:400])
-        # now two match: the newest is offered on the card, and a start that names none is still refused
+        from apps.core.services import add_evidence
+        from apps.finance import register_file
+        from apps.finance.models import ScheduleWork
+        register = ScheduleWork.objects.get(pk=int(added.json()['source'][1:]))
+        reading = {'file': 'register.xlsx', 'read': 2, 'unread': [{'row': 3, 'text': 'Van', 'reason': 'Missing cost'}]}
+        add_evidence(self.lead, self.case.pk, register_file.READING,
+                     json.dumps(dict(reading, register_evidence_id=register.evidence_id)), register.evidence.source)
+        # now two match: both are offered on the card, and a start that names none is still refused
         many = item(self.board(self.lead), 'ppe')
-        self.assertEqual(many['register']['source'], added.json()['source'])
+        self.assertIsNone(many['register']['source'])
+        self.assertEqual({c['ref']: c['reading'] for c in many['register']['choices']},
+                         {one['register']['source']: None, added.json()['source']: reading})
         self.assertEqual(self.post('ppe/start').status_code, 422)
         chosen = added.json()['source']
         started = self.client.post(f'{self.base}/hub/ppe/start', {'source': chosen}, content_type='application/json')

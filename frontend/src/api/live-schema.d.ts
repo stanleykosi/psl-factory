@@ -7507,6 +7507,22 @@ export interface operations {
                                     accept: string[];
                                     added: string | null;
                                     source: string | null;
+                                    choices: {
+                                        ref: string;
+                                        title: string;
+                                        /** Format: date-time */
+                                        at: string;
+                                        by: string;
+                                        reading: {
+                                            file: string;
+                                            read: number;
+                                            unread: {
+                                                row: number;
+                                                text: string;
+                                                reason: string;
+                                            }[];
+                                        } | null;
+                                    }[];
                                 } | null;
                                 also?: {
                                     label: string;
@@ -7641,6 +7657,22 @@ export interface operations {
                                     accept: string[];
                                     added: string | null;
                                     source: string | null;
+                                    choices: {
+                                        ref: string;
+                                        title: string;
+                                        /** Format: date-time */
+                                        at: string;
+                                        by: string;
+                                        reading: {
+                                            file: string;
+                                            read: number;
+                                            unread: {
+                                                row: number;
+                                                text: string;
+                                                reason: string;
+                                            }[];
+                                        } | null;
+                                    }[];
                                 } | null;
                                 also?: {
                                     label: string;
@@ -8301,6 +8333,7 @@ export interface operations {
                             placed: boolean;
                             balance: string | null;
                             note: string | null;
+                            line?: string | null;
                         }[];
                         accounts_pin: string | null;
                         schedule: {
@@ -8432,6 +8465,7 @@ export interface operations {
                             placed: boolean;
                             balance: string | null;
                             note: string | null;
+                            line?: string | null;
                         }[];
                         accounts_pin: string | null;
                         schedule: {
@@ -8561,6 +8595,7 @@ export interface operations {
                             placed: boolean;
                             balance: string | null;
                             note: string | null;
+                            line?: string | null;
                         }[];
                         accounts_pin: string | null;
                         schedule: {
@@ -24081,6 +24116,7 @@ export interface operations {
                                 key: string;
                                 label: string;
                                 added: boolean;
+                                book_key: string | null;
                                 kind: string;
                                 owner: string;
                                 amount: string | null;
@@ -24206,10 +24242,18 @@ export interface operations {
                         }[];
                         hold: string | null;
                         internal_waits: string | null;
+                        approval_current: boolean;
+                        decisions: {
+                            approve: string[];
+                            return: string[];
+                            reject: string[];
+                        };
                         in_books: {
                             key: string;
                             account: string;
                             balance: string;
+                            remaining: string;
+                            excess: boolean;
                             direction: ("in" | "out") | null;
                             /** @enum {string} */
                             group: "owed" | "check";
@@ -24274,6 +24318,7 @@ export interface operations {
                         })[];
                         added?: {
                             key?: string;
+                            book_key?: string;
                             /** @enum {string} */
                             direction: "in" | "out";
                             what: string;
@@ -26405,6 +26450,11 @@ export interface operations {
                         stage: string;
                         finding: string;
                         review_roles: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                        decisions: {
+                            approve: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                            return: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                            reject: ("HR" | "PM" | "Head of PMO" | "CEO" | "PMO Lead" | "Product" | "Product Owner" | "Engineering" | "Engineering Lead" | "Security Manager" | "Client" | "QA" | "PMO" | "CTO" | "Security Lead" | "Finance" | "BaaS" | "Data" | "Legal" | "Support" | "Reconciliation" | "Process User" | "Automation Team")[];
+                        };
                         /** @enum {string} */
                         audience: "internal" | "management" | "group";
                         result: {

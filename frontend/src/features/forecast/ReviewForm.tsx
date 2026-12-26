@@ -5,6 +5,7 @@
 // typed when a press is refused and clears only when the write was accepted; "approved" is said by the sections after the re-read, never here.
 import { useId, useState } from 'react';
 
+import type { LiveForecast } from '@/api/types';
 import { Select, TextArea } from '@/components';
 import type { CommandDescriptor } from '@/features/workspace/adapter';
 
@@ -38,7 +39,7 @@ const VERDICTS = [
   ['reject', 'reject'],
 ] as const;
 
-export function ReviewForm({ send, command, roles, group, evidence }: { send: Send; command: CommandDescriptor; roles: string[]; group: boolean; evidence: ForecastEvidence }) {
+export function ReviewForm({ send, command, roles, decisions, group, evidence }: { send: Send; command: CommandDescriptor; roles: string[]; decisions: LiveForecast['decisions']; group: boolean; evidence: ForecastEvidence }) {
   const [role, setRole] = useState(roles.length === 1 ? roles[0] : '');
   const [chosen, setChosen] = useState('');
   const [note, setNote] = useState('');
@@ -73,7 +74,8 @@ export function ReviewForm({ send, command, roles, group, evidence }: { send: Se
         </p>
       )}
       <div className="wr-buttons">
-        {VERDICTS.map(([verdict, kind]) => (
+        {VERDICTS.filter(([verdict]) => Array.isArray(decisions?.[verdict]) &&
+          decisions[verdict].some(r => roles.includes(r) && (!role || r === role))).map(([verdict, kind]) => (
           <Press key={verdict} send={send} command={command} label={labels[verdict]} kind={kind} held={held} sharedReason={whyId} onPress={() => void press(verdict)} />
         ))}
       </div>

@@ -112,7 +112,9 @@ def describe(f, line, panel):
                 facts.append(('Coverage', f"Showing 12 of {len(result['periods'])} periods. Check the full forecast before deciding."))
             for finding in result['findings'][:6]:
                 facts.append(('Finding', display(finding)))
-        return VERDICTS if result and panel['run_id'] and panel['review_roles'] else []
+        if not panel['run_id'] or panel['stage'] not in ('review', 'rework'):
+            return []
+        return [v for v in VERDICTS if panel['decisions'].get(v)]
     if line == PRIVATE:
         if panel['recipient_only']:
             raise PermissionDenied
@@ -219,7 +221,7 @@ def finance_step(f, action, line):
         # Same scoped choice as forecast_forms.commands(). Never pass proof text to a provider.
         records = f.case.evidence.filter(kind='forecast_review').order_by('-pk').values('id', 'kind', 'version')[:35]
         body.update(action='review', scenario_id=panel['scenario_id'], run_id=panel['run_id'],
-                    role=f.choose('role', 'Review role', [(r, r) for r in panel['review_roles']]),
+                    role=f.choose('role', 'Review role', [(r, r) for r in panel['decisions'][action]]),
                     evidence_id=proof(f, records))
     elif line == LEDGER:
         operation = ledger.command

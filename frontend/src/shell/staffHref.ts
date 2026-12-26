@@ -108,6 +108,7 @@ export function staffHref(url: string | null | undefined): string | undefined {
   const target = current(path) ? path : replacement(path);
   if (!target) return;
   const query = new URLSearchParams(parts[2]);
+  if (target === '/finance/reports/assets' && (!query.has('case') || !query.has('period'))) return;
   for (const [key, value] of query) {
     if (query.getAll(key).length !== 1 || !validParameter(target, key, value)) return;
   }

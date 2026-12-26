@@ -109,6 +109,15 @@ class ForecastApprovalTests(MonthForecastBase):
 
     # --- the reviewer ----------------------------------------------------------------------------------------------------------------
 
+    def test_a_return_only_entry_does_not_configure_approval(self):
+        matrix = {'finance': [{'purpose': purpose, 'role': 'Finance', 'actions': ['return']}
+                              for purpose in reviewers.MATRIX_PURPOSES['forecast']]}
+        with patch.object(reviewers, '_rule', return_value=(None, matrix)):
+            self.assertTrue(reviewers.missing(self.case, 'forecast'))
+            for entry in matrix['finance']:
+                entry['actions'].append('approve')
+            self.assertFalse(reviewers.missing(self.case, 'forecast'))
+
     def test_cash_forecasts_are_named_with_the_other_finance_reviews(self):
         rows = {r['key']: r for r in reviewers.state(self.admin, self.case)['rows']}
         self.assertEqual((rows['forecast']['label'], rows['forecast']['set']), ('Cash forecasts', False))
@@ -172,7 +181,9 @@ class ForecastApprovalTests(MonthForecastBase):
             rolled = self.station(work, 'roll', {'start': (START + timedelta(days=14)).isoformat(), 'weeks': 13,
                                   'items': [{'key': i['key'], 'new_date': (START + timedelta(days=20)).isoformat(), 'why': 'Still expected'}
                                             for i in left[:1]]})
-            self.assertEqual(rolled.status_code, 200, rolled.content[:500])
+            # The new actual and match invalidate the released forecast even though its IDs still match.
+            self.assertFalse(self.stations(work)['roll']['can_roll'])
+            self.assertEqual(rolled.status_code, 422, rolled.content[:500])
 
     def test_the_approval_holds_on_later_days_and_lapses_when_a_record_changes(self):
         self.name_reviewer()
@@ -190,6 +201,143 @@ class ForecastApprovalTests(MonthForecastBase):
         with self.assertRaises(ValidationError):
             forecast.approved(run)
         self.assertFalse(forecast.approval_stands(newer))
+
+    def test_corrected_opening_invalidates_approval_but_permits_return_and_rejection(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        self.read(books(savings='500.0'))
+        self.assertTrue(forecast.approval_stands(run))
+        self.read(books(savings='510.00'))
+        self.read(books(complete=False))
+        self.assertFalse(forecast.approval_stands(run))
+        state = self.stations(work)
+        self.assertFalse(state['approval_current'])
+        self.assertIsNone(state['review'])
+        self.assertFalse(state['release']['can_release'])
+        self.assertEqual(state['decisions']['approve'], [])
+        from types import SimpleNamespace
+        from apps.agents import chat_line_finance
+        panel = self.client.get(f'/api/v1/work/{work.pk}/forecast').json()
+        self.assertEqual(panel['decisions'], state['decisions'])
+        self.assertEqual(chat_line_finance.describe(SimpleNamespace(facts=[]), chat_line_finance.FORECAST, panel), ['return', 'reject'])
+        for verdict in ('return', 'reject'):
+            self.assertIn('Finance', state['decisions'][verdict])
+
+    def test_replacing_approval_on_the_same_run_requires_another_release(self):
+        from apps.workflows import finance_forecast_records as records
+        self.sender = self.admin
+        self.configure_profile(evidence(self.admin, self.case, 'policy_decision', 'Synthetic named sender decision'))
+        publication(self.admin, self.case)
+        self.name_releaser()
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run, calculated_by=self.sender)
+        released = self.station(work, 'release', {}, user=self.admin)
+        self.assertEqual(released.status_code, 200, released.content[:500])
+        self.assertTrue(records.released(work, run))
+        self.approve(work, run, calculated_by=self.sender)
+        self.assertFalse(records.released(work, run))
+        self.assertFalse(self.stations(work)['roll']['can_roll'])
+        with self.assertRaisesMessage(ValidationError, 'Release the forecast'):
+            records.roll_payload(self.lead, work, {})
+
+    def test_new_template_is_discovered_on_unchanged_save(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        template, _ = publication(self.admin, self.case)
+        saved = self.save_inputs(work, {'changes': []})
+        self.assertEqual(saved.status_code, 200, saved.content[:400])
+        work.refresh_from_db()
+        self.assertEqual(factory_forecast.source(work, self.lead)[1]['template_id'], template.pk)
+        self.assertNotEqual(self.run_of(work).pk, run.pk)
+        self.assertFalse(forecast.approval_stands(run))
+
+    def test_template_selection_preserves_existing_support_and_root(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        row = run.scenario.payload['items'][0]
+        support = forecast.record_support(self.lead, self.case.pk, run.scenario_id, row['key'], None, row['evidence_id'],
+                                          'reaffirmation', row.get('uncertainty', 'unknown'), None, 'Finance', 'Still current.', rev(self.case))
+        cash = json.dumps({'entity': run.scenario.payload['entity'], 'account': '1010', 'currency': run.scenario.payload['currency'],
+                           'basis': 'gross_cash', 'source': 'supplied-source', 'transaction': 'SAMPLE-2', 'direction': 'outflow',
+                           'amount': '100', 'occurred_on': START.isoformat()})
+        source = evidence(self.lead, self.case, 'forecast_actual', cash)
+        actual = forecast.capture_actual(self.lead, self.case.pk, source.pk, rev(self.case))
+        proof = evidence(self.lead, self.case, 'forecast_actual_verification', cash)
+        forecast.verify_actual(self.lead, self.case.pk, actual.pk, 'Finance', proof.pk, rev(self.case))
+        item = next(i['key'] for i in run.result['items'] if i['key'].startswith('added') and Decimal(i['amount']) == 250)
+        matching = evidence(self.lead, self.case, 'forecast_match', 'Synthetic partial match.')
+        forecast.match(self.lead, self.case.pk, run.scenario_id, item, actual.pk, '100', 'PARTIAL', matching.pk, rev(self.case))
+        template, _ = publication(self.admin, self.case)
+        saved = self.save_inputs(work, {'changes': []})
+        self.assertEqual(saved.status_code, 200, saved.content[:400])
+        work.refresh_from_db()
+        scenario, selected = factory_forecast.source(work, self.lead)
+        self.assertEqual((scenario.pk, selected['template_id']), (support.root_id, template.pk))
+        updated = self.run_of(work)
+        self.assertNotEqual(updated.pk, run.pk)
+        self.assertEqual(updated.manifest['item_provenance'][row['key']]['support_id'], support.pk)
+        self.assertEqual(updated.manifest['report_selection'], work.source_head_id)
+        self.assertEqual(Decimal(next(i['residual'] for i in updated.result['items'] if i['key'] == item)), 150)
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': []}).status_code, 422)
+
+    def test_private_balances_require_ledger_access_and_are_not_truncated(self):
+        from apps.identity.models import Grant
+        data = books(savings='500.00')
+        data['accounts'] += [account(str(n), str(1200+n), f'Private customer {n}', 'Accounts Receivable', '7.00')
+                             for n in range(4, 205)]
+        self.read(data)
+        work = self.started()
+        self.run_of(work)
+        self.assertEqual(len(self.stations(work)['in_books']), 201)
+        # The Finance Lead has a role-based right even without a direct grant.
+        # Use the fixture's direct-grant reader to remove just private ledger access.
+        from apps.identity.services import can
+        Grant.objects.filter(case=self.case, user=self.admin, action='ledger.private.read').update(active=False)
+        self.assertTrue(can(self.admin, self.case, 'finance.read'))
+        self.assertFalse(can(self.admin, self.case, 'ledger.private.read'))
+        state = self.stations(work, self.admin)
+        self.assertIsNotNone(state['inputs'])
+        self.assertEqual(state['in_books'], [])
+        self.assertNotIn('Private customer', json.dumps(state))
+
+    def test_wrong_side_shortfall_and_names_cannot_cover_a_different_account(self):
+        data = books(savings='500.00')
+        data['accounts'] += [account(str(n), str(1200+n), 'Same', 'Accounts Receivable', '7000.00') for n in (4, 5)]
+        self.read(data)
+        work = self.started()
+        self.run_of(work)
+        rows = [self.row(what='Same', direction='in', amount='7000'),
+                self.row(what='Same', direction='out', amount='7000', book_key='4'),
+                self.row(what='Same', direction='in', amount='6999', book_key='4'),
+                self.row(what='Renamed', direction='in', amount='7000', book_key='5')]
+        response = self.save_inputs(work, {'changes': [], 'added': rows})
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        self.assertEqual({b['key']: b['added'] for b in self.stations(work)['in_books']}, {'4': False, '5': True})
+
+    def test_only_the_remainder_is_available_and_excess_blocks_approval(self):
+        self.name_reviewer()
+        data = books(savings='500.00')
+        data['accounts'].append(account('4', '1200', 'Customer', 'Accounts Receivable', '7000.00'))
+        self.read(data)
+        work = self.started()
+        self.run_of(work)
+        partial = self.row(what='Part', direction='in', book_key='4', amount='3000')
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [partial]}).status_code, 200)
+        self.run_of(work)
+        entry = self.stations(work)['in_books'][0]
+        self.assertEqual((entry['balance'], entry['remaining'], entry['added'], entry['excess']), ('7000', '4000', False, False))
+        excess = dict(partial, amount='7000')
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [partial, excess]}).status_code, 200)
+        run = self.run_of(work)
+        entry = self.stations(work)['in_books'][0]
+        self.assertTrue(entry['excess'])
+        self.assertFalse(entry['added'])
+        self.assertIn('3000', entry['note'])
+        self.assertIn('exceeds', forecast_gaps.hold(run))
+        self.assertIn('books_excess', [gap['key'] for gap in forecast_gaps.missing(run)])
 
     def test_after_its_first_month_an_unapproved_forecast_is_held_with_the_reason(self):
         self.name_reviewer()
@@ -232,7 +380,7 @@ class ForecastApprovalTests(MonthForecastBase):
         read = self.stations(work)
         self.assertEqual((read['provisional'], [i['key'] for i in read['not_in']]), (True, ['books']), read)
         self.assertEqual(read['not_in'][0]['what'], 'Money the books show as owed in one account')
-        added = self.row(what='Sample customers', direction='in', amount='7000', why='Expected from the books')
+        added = self.row(book_key='4', what='Sample customers', direction='in', amount='7000', why='Expected from the books')
         kept = [{'key': i['key'], **self.row(what=i['label'], direction='out' if i['kind'] == 'outflow' else 'in', amount=i['amount'],
                                             expected_on=i['expected_on'], why=i['why'])} for i in read['inputs']['items'] if i['added']]
         self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [*kept, added]}).status_code, 200)
@@ -260,6 +408,23 @@ class ForecastMethodCommandTests(TestCase):
         output = io.StringIO()
         call_command('apply_forecast_method', tenant='acme', stdout=output, **options)
         return output.getvalue()
+
+    def test_unavailable_method_is_never_replaced_by_defaults(self):
+        from apps.policy.services import Resolution
+        for status in ('REVOKED', 'EXPIRED', 'INVALID'):
+            with patch('apps.policy.services.resolve', return_value=Resolution(status, forecast.METHOD)):
+                with self.assertRaisesMessage(ValidationError, status):
+                    forecast_method.put_in_force('acme')
+
+    def test_refusal_fails_command_even_with_a_legacy_output_encoding(self):
+        from django.core.management.base import CommandError
+        self.project.title = 'Project ₦'
+        out = io.TextIOWrapper(io.BytesIO(), encoding='cp1252')
+        with patch.object(forecast_method, 'apply_to_existing_projects', return_value=[(self.project, [], [], '')]):
+            with self.assertRaisesMessage(CommandError, 'Projects refused: 1'):
+                call_command('apply_forecast_method', tenant='acme', apply=True, stdout=out)
+        out.flush()
+        self.assertIn(b'not applied', out.buffer.getvalue())
 
     def test_the_command_lists_first_and_puts_the_method_in_force_without_hand_written_evidence(self):
         rule = 'D10.forecast_inclusion_rule_id'

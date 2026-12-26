@@ -53,6 +53,7 @@ const FORECAST = (patch) => ({
   stage: 'verified',
   finding: 'The forecast was checked against the ledger.',
   review_roles: [],
+  decisions: { approve: [], return: [], reject: [] },
   audience: 'management',
   result: RESULT(),
   jobs: [],
@@ -81,7 +82,7 @@ const GROUP = (rows, extra = {}) => ({
 });
 const FORECASTS = {
   4301: FORECAST({ jobs: [{ id: 1, status: 'delivered', receipt_ids: [9], can_retry: false, can_operate: false }] }),
-  4302: FORECAST({ stage: 'review', finding: 'Waiting for the finance review.', review_roles: ['Finance'] }),
+  4302: FORECAST({ stage: 'review', finding: 'Waiting for the finance review.', review_roles: ['Finance'], decisions: { approve: ['Finance'], return: ['Finance'], reject: ['Finance'] } }),
   4303: FORECAST({ stage: 'investigating', finding: 'Chidi is reading the opening balances.', run_id: null, version_id: null, result: null, matches: [] }),
   4304: FORECAST(GROUP(['rent', 'loan'], { matches: [] })),
   4305: FORECAST({

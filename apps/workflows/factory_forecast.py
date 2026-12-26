@@ -235,7 +235,7 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     if stage == 'complete':
         return ['ACT13'], 'Verify reviewed forecast and every aggregate recipient receipt'
     binding = document(work)
-    if binding and drafted and outdated(work, binding):
+    if binding and state['native']['audience'] != 'group' and outdated(work, binding):
         binding = None
     if not binding and drafted and state['native']['audience'] != 'group':
         why = internal_waits(work, selected, value)
@@ -310,6 +310,9 @@ def publication_scope(actor, case, version, work_id):
         raise ValidationError('Exact observed selected forecast document required')
     if forecast_documents.report_inputs(r,version.audience) != binding.snapshot:
         raise ValidationError('Forecast report inputs changed')
+    from .finance_forecast_records import released
+    if version.audience != 'group' and not released(w, r):
+        raise ValidationError('Approve release of this exact forecast review before publication.')
     return {'factory_work_id':w.pk,'factory_policy_id':config.pk,'factory_source_id':w.source_head_id}
 
 
@@ -485,16 +488,39 @@ def projection(actor, work, *, include_progress=False):
             job.can_operate=not (work.lease_until and work.lease_until>timezone.now()) and not job.receipts and job.status in ['pending','held']
             job.can_retry=job.can_operate and not work.cancel_requested and job.status=='held'
         except PermissionDenied:pass
-    review_roles=[]
-    if current and r and status['stage']=='review' and not work.cancel_requested and not (work.lease_until and work.lease_until>timezone.now()):
-        from apps.policy.document_validators import ROLES
+    decisions = {v: [] for v in ('approve', 'return', 'reject')}
+    if current and r and status['stage'] in ('review', 'rework') and not work.cancel_requested and not (work.lease_until and work.lease_until > timezone.now()):
+        from apps.policy.services import active_component, reference_values
+        from apps.finance import forecast_gaps
         try:
-            require(actor,work.case,'finance.forecast.review');forecast.review_snapshot(r)
-            for role in ROLES:
-                try:
-                    forecast.review_authority(actor,work.case,'forecast_rollover' if scenario.parent_id else 'forecast',role,'approve',r.actor_id);review_roles.append(role)
-                except (ValidationError,PermissionDenied):pass
-        except (ValidationError,PermissionDenied):pass
+            require(actor, work.case, 'finance.forecast.review')
+            require(actor, work.case, 'finance.read')
+            purpose = 'forecast_rollover' if scenario.parent_id else 'forecast'
+            matrix = reference_values(active_component('D05.decision_action_matrix', work.case))[0]
+            candidates = [entry for entry in matrix.get('finance', []) if entry['purpose'] == purpose]
+            for verdict in ('return', 'reject', 'approve'):
+                if verdict == 'approve':
+                    forecast.review_snapshot(r)
+                    if forecast_gaps.hold(r):
+                        continue
+                for role in dict.fromkeys(entry['role'] for entry in candidates if verdict in entry['actions']):
+                    try:
+                        forecast.review_authority(actor, work.case, purpose, role, verdict, r.actor_id)
+                    except (ValidationError, PermissionDenied):
+                        continue
+                    decisions[verdict].append(role)
+        except (ValidationError, PermissionDenied):
+            pass
+    if (current and group and status['stage'] == 'group_review' and not work.cancel_requested
+            and not (work.lease_until and work.lease_until > timezone.now())):
+        from apps.finance import group_forecast
+        binding = document(work)
+        try:
+            if binding:
+                decisions = group_forecast.review_options(binding, actor)
+        except (ValidationError, PermissionDenied):
+            pass
+    review_roles = list(dict.fromkeys(role for roles in decisions.values() for role in roles))
     can_restart=False;restart_policy=None
     try:
         require(actor,work.case,'factory.manage');require(actor,work.case,'evidence.add')
@@ -511,7 +537,7 @@ def projection(actor, work, *, include_progress=False):
             'recipients':list(get_user_model().objects.filter(pk__in=group_binding.snapshot['projection']['recipient_ids']).order_by('pk').values('id','username')),
             'payload_sha256':group_binding.version.payload_sha256}
     progress = {'label': 'Investigating the selected cash forecast sources.', 'watching': True} if step == 'ACT04' else None
-    return {'group_disclosure':group_disclosure,'can_restart':can_restart,'restart_policy':restart_policy,'review_roles':review_roles,'scenario':scenario,'selection':selected,'run':r,'document':document(work),'jobs':jobs,'status':status,'finding':issue,'intake_current':current,'readiness_changed':changed,'next_options':options,'next_action':next_action,'can_correct':can_correct,'progress':progress}
+    return {'group_disclosure':group_disclosure,'can_restart':can_restart,'restart_policy':restart_policy,'review_roles':review_roles,'decisions':decisions,'scenario':scenario,'selection':selected,'run':r,'document':document(work),'jobs':jobs,'status':status,'finding':issue,'intake_current':current,'readiness_changed':changed,'next_options':options,'next_action':next_action,'can_correct':can_correct,'progress':progress}
 
 
 def reconcile(actor,work_id,expected,adapter=None):

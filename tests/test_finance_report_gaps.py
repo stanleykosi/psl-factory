@@ -7,7 +7,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from apps.core.models import Audit
@@ -749,3 +749,13 @@ class TheMonthIsNotTheYearSoFar(GapCase):
         rows_changed = list(csv.DictReader(io.StringIO(raw_changed.decode('utf-8'))))
         self.assertEqual([(r['date'], r['unit']) for r in rows_changed], [('2026-01-01', '@unassigned'), ('2026-02-01', '@unassigned')])
         self.assertEqual(chosen_changed[0]['unit'], '@unassigned')
+
+
+class AllocationResolutionTests(SimpleTestCase):
+    def test_only_absent_rules_may_use_the_missing_pool_fallback(self):
+        from apps.policy.services import NO_ACTIVATED_VERSION, Resolution
+        key = 'D07.allocation_pool_rules'
+        for status, reason, expected in [('MISSING', NO_ACTIVATED_VERSION, []), ('MISSING', 'Version is not yet effective', None),
+                                         ('EXPIRED', '', None), ('REVOKED', '', None), ('INVALID', '', None)]:
+            with self.subTest(status=status, reason=reason), patch('apps.policy.services.resolve', return_value=Resolution(status, key, reason=reason)):
+                self.assertEqual(report_gaps._rule(None, key), expected)

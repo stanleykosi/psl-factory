@@ -12,7 +12,7 @@ describe('the one naira helper', () => {
   });
 
   it('never turns an unknown amount into ₦0: it reads as the words the screen gives, else "Not available"', () => {
-    for (const unknown of [null, undefined, '', 'x', '12abc', '1.2.3']) {
+    for (const unknown of [null, undefined, 4000, false, {}, ['123'], '', 'x', '12abc', '1.2.3', '4,00', '1,,000']) {
       expect(naira(unknown)).toBe('Not available');
       expect(naira(unknown, 'Unknown')).toBe('Unknown');
       expect(naira(unknown, '')).toBe('');

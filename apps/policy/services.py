@@ -17,6 +17,9 @@ from .envelope_validation import envelope_errors
 from .registry import components, dependencies
 
 
+NO_ACTIVATED_VERSION = 'No activated component version'
+
+
 @dataclass(frozen=True)
 class Resolution:
     status: str
@@ -449,7 +452,7 @@ def _resolve(component, case, at=None, expected_revision=None, *, budget=None):
     at = at or timezone.now()
     config = _resolution_candidate(component, case)
     if config is None:
-        return Resolution('MISSING', component, reason='No activated component version')
+        return Resolution('MISSING', component, reason=NO_ACTIVATED_VERSION)
     state = _latest_state(config)
     if state == 'revoked':
         return Resolution('REVOKED', component)

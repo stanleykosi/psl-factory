@@ -494,7 +494,7 @@ it('offers the asset register under the schedule card as optional, and only adds
   const value = hub();
   value.inputs[1] = item({ key: 'ppe', title: 'Fixed asset schedule', state: 'ready_to_start', state_label: 'Ready to start', tone: 'info',
     action: { kind: 'open', label: 'Prepare the schedule', url: '/finance/reports/assets?case=c&period=2026-11', enabled: true, why: null, report: null },
-    register: { accept: ['.xlsx'], added: null, source: null } });
+    register: { accept: ['.xlsx'], added: null, source: null, choices: [] } });
   render(<MonthHub {...props(value)} />);
   const card = screen.getByRole('article', { name: 'Fixed asset schedule' });
   expect(within(card).getByRole('link', { name: 'Prepare the schedule' }).getAttribute('href')).toBe('/finance/reports/assets?case=c&period=2026-11');
@@ -503,4 +503,42 @@ it('offers the asset register under the schedule card as optional, and only adds
   fireEvent.change(card.querySelector('input[type=file]') as HTMLInputElement, { target: { files: [new File(['a'], 'register.xlsx')] } });
   await waitFor(() => expect(fetcher).toHaveBeenCalled());
   expect(nav.push).not.toHaveBeenCalled();
+});
+
+it('offers each register and keeps failed replacements out of Uploaded', async () => {
+  const fetcher = vi.fn(async (r: Request) => {
+    if (new URL(r.url).pathname.endsWith('/source')) throw new Error('Upload failed');
+    return reply({ work_id: 9, url: '/work/9', created: true });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const value = hub();
+  const choices = ['First', 'Second'].map((title, i) => ({ ref: 'r' + (i + 1), title, by: 'Ada', at: i ? 'bad-date' : '2026-12-02T09:00:00Z',
+    reading: i ? { file: 'second.xlsx', read: 2, unread: [{ row: 7, text: 'Van', reason: 'Missing cost' }] } : null }));
+  value.inputs[1] = item({ key: 'ppe', title: 'Fixed asset schedule', register: { accept: ['.xlsx'], added: null, source: null, choices } });
+  render(<MonthHub {...props(value)} />);
+  const card = screen.getByRole('article', { name: 'Fixed asset schedule' });
+  expect(within(card).getAllByRole('radio')).toHaveLength(2);
+  fireEvent.click(within(card).getByRole('button', { name: 'Add another asset register' }));
+  fireEvent.change(card.querySelector('input[type=file]')!, { target: { files: [new File(['a'], 'replacement.xlsx')] } });
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(within(card).queryByText('Uploaded')).toBeNull());
+  expect(within(card).getByText(/time unavailable/)).toBeTruthy();
+  fireEvent.click(within(card).getAllByRole('radio')[1]);
+  expect(within(card).getByText(/Read from second.xlsx/)).toBeTruthy();
+  expect(within(card).getByText('Missing cost')).toBeTruthy();
+  fireEvent.click(within(card).getAllByRole('radio')[0]);
+  expect(within(card).queryByText('Missing cost')).toBeNull();
+  fireEvent.click(within(card).getAllByRole('radio')[1]);
+  fireEvent.click(within(card).getByRole('button', { name: 'Check it asset by asset' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  expect(await fetcher.mock.calls[1][0].json()).toMatchObject({ source: 'r2' });
+});
+
+it.each([{}, [null, {}, { ref: 3 }]])('ignores malformed register choices %j', choices => {
+  const value = hub();
+  value.inputs[1] = item({ key: 'ppe', title: 'Fixed asset schedule', register: { accept: ['.xlsx'], added: null, source: null, choices: choices as never } });
+  render(<MonthHub {...props(value)} />);
+  const card = screen.getByRole('article', { name: 'Fixed asset schedule' });
+  expect(within(card).queryByRole('radio')).toBeNull();
+  expect(within(card).queryByText('Check it asset by asset')).toBeNull();
 });

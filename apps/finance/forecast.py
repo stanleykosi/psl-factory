@@ -242,8 +242,11 @@ def record_support(actor,case_id,scenario_id,item_key,previous_id,evidence_id,mo
         observed_on=observed_on,role=role,snapshot=snapshot,authority=auth,reason=reason,actor=actor)
     event(actor,case,'forecast.support_declared',support=record.pk,scenario=s.pk,item=item_key,mode=mode,uncertainty=uncertainty);bump(case);return record
 
+TEMPLATE_SELECTED = 'forecast.report_template_selected'
+
+
 @observed_fact
-def calculate(s):
+def calculate(s, *, receivables_as_of=None):
     from . import month_forecast
     case=s.case;v=s.payload;findings=[]
     r=resolve(METHOD,case);c=r.configuration;m=reference_values(c)[0] if r.status=='ACTIVE' else None
@@ -251,7 +254,10 @@ def calculate(s):
     # A forecast from the 1st is reckoned on that day, so the same records give the same calculation on any later day.
     reckoned=day(v['as_of']) if month_opening(v['as_of']) and day(v['as_of'])<=timezone.localdate() else timezone.localdate()
     manifest={'implementation':IMPLEMENTATION,'item_provenance':provenance,'scenario':s.pk,'source_hash':s.evidence.sha256,'method':{'status':r.status,'id':c.pk if c else None},'today':reckoned.isoformat()}
-    ledger,position=receivables.calculate(case,reckoned);manifest['receivables']=ledger
+    selection = case.audit.filter(action=TEMPLATE_SELECTED, data__scenario=s.pk).order_by('-pk').values_list('data__source', flat=True).first()
+    if selection is not None:
+        manifest['report_selection'] = selection
+    ledger,position=receivables.calculate(case,day(receivables_as_of) if receivables_as_of else reckoned);manifest['receivables']=ledger
     actuals=list(ForecastActual.objects.filter(case=case).order_by('pk'));links=list(active_matches().filter(case=case).order_by('pk'))
     manifest['actuals']=[[a.pk,actual_available(a),a.evidence.sha256] for a in actuals];manifest['verifications']=list(ForecastActualVerification.objects.filter(actual__case=case).values_list('pk',flat=True));manifest['matches']=list(ForecastMatch.objects.filter(case=case).values_list('pk',flat=True));manifest['match_reversals']=list(ForecastMatchReversal.objects.filter(match__case=case).values_list('pk',flat=True))
     if not m:findings.append('Configure '+METHOD+': '+r.status)
@@ -353,6 +359,7 @@ def ensure_current(run):
     if run.sha256!=digest({'manifest':manifest,'result':result}):raise ValidationError('Forecast sources, actuals, matches, date or policy changed; calculate and review current evidence')
 
 def review_snapshot(run):
+    check_sources(run)
     ensure_current(run);c,m=method(run.case)
     if run.result['status']=='held' or run.result['status']=='partial' and m['partial_publication']=='hold':raise ValidationError('Configured policy holds this incomplete forecast')
     if any(not i['provenance']['support_authority_current'] for i in run.result['items']):raise ValidationError('Supplied support declaration authority changed; record a current authorized correction')
@@ -361,13 +368,20 @@ def review_snapshot(run):
         'review_kind':'continuation_of_uncertain_expectation' if run.result['continuation'] else 'forecast_expectation',
         'item_provenance':run.manifest['item_provenance'],'review_is_fresh_support':False}
 
-def approval_inputs(s):
-    """What an approval rests on: the opening balances, the rows, the actuals, the matches and the method. Not today's date, and not
-    records the forecast does not use (design engineer, 24 Dec 2026, P77; the shape of month_finished)."""
+def approval_inputs(s, *, run=None):
+    """Check the signed run's disclosure against the same fresh calculation used for the input digest."""
+    from . import forecast_gaps
     from apps.workflows.finance_forecast_records import saved_changes
-    manifest,result=calculate(s)
+    # Age the current records at the reviewed cutoff. The passage of time
+    # alone must not change the overdue amounts or the disclosure.
+    cutoff = run.manifest['receivables']['as_of'] if run is not None else None
+    manifest,result=calculate(s, receivables_as_of=cutoff)
+    if run is not None:
+        forecast_gaps.require_current_activity(run, manifest, result)
     keys=('implementation','item_provenance','scenario','source_hash','method','actuals','verifications','matches','match_reversals',
           'workbook_comparison','opening_contract','opening_provenance')
+    if 'report_selection' in manifest:
+        keys += ('report_selection',)
     selected=[InvoiceIssue.objects.get(pk=i['issue_id'],invoice__case=s.case) for i in s.payload['items'] if i['kind']=='receivable']
     return digest({'manifest':{k:manifest.get(k) for k in keys},'items':result['items'],'periods':result['periods'],
         'receivables':[[x.pk,number(cash.open_amount(x)),bool(corrections.unresolved(x))] for x in selected],'saved_changes':saved_changes(s)})
@@ -383,14 +397,24 @@ def signed_for(review):
     return row.data if row else None
 
 def approval_stands(run):
-    """Approved, and nothing it rests on has changed since."""
-    r=latest_review(run)
-    if not r or r.verdict!='approve' or r.snapshot.get('run_hash')!=run.sha256:return False
-    signed=signed_for(r)
-    if signed is None:return False
-    require(run.actor,run.case,'finance.forecast.calculate');require(run.scenario.actor,run.case,'finance.forecast.capture')
-    if ForecastScenario.objects.filter(case=run.case,reference=run.scenario.reference,number__gt=run.scenario.number).exists():return False
-    return signed['inputs']==approval_inputs(run.scenario)
+    try:
+        approved(run)
+    except (ValidationError, PermissionDenied):
+        return False
+    return True
+
+
+def check_sources(run):
+    from .month_forecast import opening_changed
+    if opening_changed(run.scenario):
+        raise ValidationError('The bank balances in the books changed. Prepare the forecast from the corrected reading.')
+    from apps.workflows.finance_forecast_records import saved_changes
+    for change in saved_changes(run.scenario):
+        key, rows = ('key', 'items') if 'key' in change else ('account', 'openings')
+        source = next((row for row in run.scenario.payload[rows] if row[key] == change[key]), None)
+        if not source or any(source[k] != change[k] for k in ('amount', 'expected_on') if k in change):
+            raise ValidationError('Save the forecast changes again to include them in a new calculation.')
+
 
 def current(run):
     """An approved calculation stays current while its inputs do; before approval the freshness checks apply."""
@@ -426,7 +450,7 @@ def review(actor,case_id,run_id,role,verdict,evidence_id,reason,expected):
     event(actor,case,'forecast.reviewed',review=r.pk,run=run.pk,verdict=verdict)
     if verdict=='approve':
         missing=forecast_gaps.missing(run)
-        event(actor,case,SIGNED,review=r.pk,inputs=approval_inputs(run.scenario),provisional=bool(missing),not_in=missing)
+        event(actor,case,SIGNED,review=r.pk,inputs=approval_inputs(run.scenario, run=run),provisional=bool(missing),not_in=missing)
     bump(case);return r
 
 def review_authority_matches(current, recorded):
@@ -441,12 +465,30 @@ def approved(run,current=True):
     if not current:
         if r.snapshot.get('run_hash')!=run.sha256:raise ValidationError('Historical forecast review does not identify exact run')
         return r
+    require(r.actor,run.case,'finance.read')
     require(r.actor,run.case,'finance.forecast.review')
     auth=review_authority(r.actor,run.case,'forecast_rollover' if run.scenario.parent_id else 'forecast',r.role,r.verdict,run.actor_id)
     if not review_authority_matches(auth,r.authority):raise ValidationError('Forecast review authority changed')
-    if signed_for(r):
-        if not approval_stands(run):raise ValidationError('The forecast’s records changed after this was approved. Approve the updated forecast.')
+    signed = signed_for(r)
+    if signed:
+        check_sources(run)
+        require(run.actor, run.case, 'finance.forecast.calculate')
+        require(run.scenario.actor, run.case, 'finance.forecast.capture')
+        if (r.snapshot.get('run_hash') != run.sha256 or
+                ForecastScenario.objects.filter(case=run.case, reference=run.scenario.reference, number__gt=run.scenario.number).exists()
+                or signed['inputs'] != approval_inputs(run.scenario, run=run)):
+            raise ValidationError('The forecast’s records changed after this was approved. Approve the updated forecast.')
     elif r.snapshot!=review_snapshot(run):raise ValidationError('Exact current forecast review is stale')
+    # Re-evaluate the signed calculation, never silently upgrade an older
+    # signature or replace its disclosure with a newly computed one.
+    from . import forecast_gaps
+    held = forecast_gaps.hold(run)
+    if held:
+        raise ValidationError(held)
+    missing = forecast_gaps.missing(run)
+    if (signed and (signed.get('provisional') != bool(missing) or signed.get('not_in') != missing)
+            or not signed and missing):
+        raise ValidationError('The gaps on this forecast need a new review before it can be used.')
     return r
 
 @transaction.atomic

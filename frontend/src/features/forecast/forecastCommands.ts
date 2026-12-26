@@ -64,7 +64,8 @@ export function observableJobs(f: LiveForecast): LiveForecast['jobs'] {
   return f.observation?.outcome === 'unknown' ? f.jobs : f.jobs.filter((j) => !jobFinished(j.status));
 }
 
-export const showsReview = (f: LiveForecast) => f.review_roles.length > 0 && (f.audience === 'group' ? present(f.version_id) : f.result !== null && present(f.run_id));
+export const groupReview = (f: LiveForecast) => f.audience === 'group' && f.stage === 'group_review';
+export const showsReview = (f: LiveForecast) => f.review_roles.length > 0 && (groupReview(f) ? present(f.version_id) : (f.result !== null || f.stage === 'rework') && present(f.run_id));
 export const showsActuals = (f: LiveForecast) => f.audience !== 'group' && f.result !== null && f.result.periods.length > 0 && present(f.scenario_id);
 export const showsDisclosure = (f: LiveForecast) => f.disclosure !== null && present(f.run_id);
 
@@ -75,7 +76,7 @@ export function forecastCommands(f: LiveForecast, ctx: { workId: number }): Comm
   const base = { tokens: tokensOf(f), successStatuses: [201] as (200 | 201)[], ...heldOn(f) };
   if (showsReview(f)) {
     out.push(
-      f.audience === 'group'
+      groupReview(f)
         ? makeCommand({ id: IDS.groupReview, label: 'Group review', url, ...base, fixed: { scenario_id: f.scenario_id, version_id: f.version_id } })
         : makeCommand({ id: IDS.review, label: 'Review', url, ...base, fixed: { scenario_id: f.scenario_id, run_id: f.run_id } }),
     );

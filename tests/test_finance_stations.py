@@ -410,6 +410,42 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         self.assertEqual(self.record('inputs', {'changes': []}).status_code, 200)
         self.assertEqual(next(i for i in self.read()['inputs']['items'] if i['key'] == 'receipt-1')['amount'], '50')
 
+    def test_carried_input_receipt_keeps_the_editor_and_original_time(self):
+        self.assertEqual(self.record('inputs', {'changes': []}).status_code, 200)
+        original = records.latest(self.work, 'inputs')
+        editor = get_user_model().objects.create_user('opening-editor')
+        for grant in Grant.objects.filter(case=self.case, user=self.actor, active=True):
+            Grant.objects.create(case=self.case, user=editor, action=grant.action)
+        self.client.force_login(editor)
+        response = self.record('opening', {'changes': [{'account': 'account-1', 'amount': '120', 'why': 'Corrected'}]})
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        self.work.refresh_from_db()
+        carried = records.latest(self.work, 'inputs')
+        self.assertEqual(carried.data['carried_from'], original.pk)
+        self.assertEqual((carried.actor, carried.data['carried_by']), (self.actor, editor.pk))
+        self.assertEqual(records.said(carried)['by'], records.said(original)['by'])
+        self.assertEqual(records.said(carried)['at'], original.created_at)
+        self.assertEqual(records.latest(self.work, 'opening').actor, editor)
+
+    def test_saved_edits_are_the_approved_native_calculation(self):
+        from decimal import Decimal
+        from apps.finance import forecast
+        date_in_second_month = self.scenario.payload['months'][1] + '-05'
+        change = {'key': 'receipt-1', 'amount': '80', 'expected_on': date_in_second_month, 'why': 'Client confirmation'}
+        self.assertEqual(self.record('inputs', {'changes': [change]}).status_code, 200)
+        opening = {'account': 'account-1', 'amount': '120', 'why': 'Updated balance'}
+        self.assertEqual(self.record('opening', {'changes': [opening]}).status_code, 200)
+        self.advance()
+        run = forecast_flow.calculation(self.work, self.actor)
+        first, second = run.result['periods']
+        self.assertEqual((Decimal(first['opening']), Decimal(first['inflow']), Decimal(second['inflow']), Decimal(second['closing'])),
+                         (120, 0, 80, 180))
+        self.assertEqual(run.result['items'][0]['expected_on'], date_in_second_month)
+        self.assertEqual(self.read()['changes'], 2)
+        forecast_review(self.actor, self.case, run, release=False)
+        self.assertTrue(forecast.approval_stands(run))
+        self.assertEqual(self.scenario.payload['items'][0]['amount'], '50')
+
     def test_the_family_of_changes_the_inputs_refuse(self):
         why = 'A reason.'
         refused = [
@@ -485,7 +521,9 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         self.assertEqual(len(known), 8)             # as-of 7 Dec to the end of January
         self.assertEqual([w['closing'] for w in known][:4], ['110', '110', '106', '106'])
         # an unknown amount in week 2: the week and everything after it is blank, the weeks before it are known
-        unknown = forecast_records.weeks(result([item('a', 'receivable', '2026-12-08', '10'), item('b', 'receivable', '2026-12-15', None)]))
+        partial = result([item('a', 'receivable', '2026-12-08', '10'), item('b', 'receivable', '2026-12-15', None)])
+        partial['periods'][0].update(inflow=None, outflow='0')
+        unknown = forecast_records.weeks(partial)
         self.assertEqual([w['closing'] for w in unknown][:3], ['110', None, None])
         self.assertIsNone(unknown[1]['inflow'])
         self.assertTrue(all(w['closing'] is None for w in unknown[1:]))
@@ -546,6 +584,10 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         self.assertEqual(self.record('release').status_code, 200)
         run = forecast_flow.calculation(self.work, self.actor)
         self.assertTrue(forecast_records.released(self.work, run))
+        forecast_review(self.actor, self.case, run, release=False)
+        self.assertFalse(forecast_records.released(self.work, run))
+        self.assertFalse(self.read()['roll']['can_roll'])
+        self.assertEqual(self.record('roll', {'start': '2030-01-07', 'weeks': 4, 'items': []}).status_code, 422)
         run.sha256 = 'someone-elses-run'
         self.assertFalse(forecast_records.released(self.work, run))
 

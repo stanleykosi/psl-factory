@@ -8,7 +8,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
-import { ExecutionSettingsPageView } from '@/features/setup/execution/ExecutionSettingsView';
+import { ageText, ExecutionSettingsPageView } from '@/features/setup/execution/ExecutionSettingsView';
 import { SETUP_TABS } from '@/features/setup/SetupFrame';
 import { SetupScopeProvider } from '@/features/setup/SetupScope';
 import { AppShell } from '@/shell/AppShell';
@@ -20,6 +20,12 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), prefetch: vi.fn() }),
   useSearchParams: () => new URLSearchParams(''),
 }));
+
+it('preserves age limits smaller than a whole hour', () => {
+  expect(ageText(5400)).toBe('90 minutes');
+  expect(ageText(1)).toBe('1 second');
+  expect(ageText(1800)).toBe('30 minutes');
+});
 
 const me = JSON.parse(readFileSync(join(__dirname, '../mock/fixtures/me.admin.json'), 'utf8'));
 const CASE = '11111111-1111-4111-8111-111111111111';

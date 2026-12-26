@@ -78,6 +78,7 @@ class ForecastFactoryTests(TestCase):
         state = read()
         self.assertEqual(state['stage'], 'review')
         self.assertIn('Finance', state['review_roles'])
+        self.assertEqual(state['decisions'], {v: ['Finance'] for v in ('approve', 'return', 'reject')})
         self.assertEqual(state['result']['items'][0]['key'], 'receipt-1')
         decision = post('review', run_id=state['run_id'], role='Finance', verdict='approve', evidence_id=proof.pk,
                         reason='The exact configured reviewer checked the synthetic forecast.')
@@ -121,12 +122,14 @@ class ForecastFactoryTests(TestCase):
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=self.work).count(), 1)
 
     def test_complete_native_review_and_aggregate_receipt_chain(self):
+        from apps.workflows.factory_views import presentation
         self.start()
         check_investigation_progress(self, self.actor, self.work, 'Investigating the selected cash forecast sources.')
         self.advance()
         r=service.calculation(self.work,self.actor)
         self.assertIsNotNone(r,self.work.finding)
         self.assertEqual(service.report(self.work,self.actor)['stage'],'review',self.work.finding)
+        self.assertEqual(presentation(self.actor, self.work, queue=True)['state'], 'Awaiting native forecast review')
         self.assertFalse(ForecastReview.objects.exists())
         review(self.actor,self.case,r)
         self.advance()

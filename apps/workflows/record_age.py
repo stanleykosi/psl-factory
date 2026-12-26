@@ -37,7 +37,8 @@ PROOF = 'the milestone proof was accepted under its current setting, and moving 
 OWN = 'it is on the project’s own setting'
 WAITS = 'another piece of work on this line in this project cannot move yet, so the line’s setting is kept there'
 # These keep the line's setting on the project as it is: a newer version there would stop the work.
-HOLDS = {RUNNING, UNCONFIRMED, SENT, REVIEWED, PROOF}
+OTHER_CHANGES = 'the proposed setting changes more than record age and needs a separate review'
+HOLDS = {RUNNING, UNCONFIRMED, SENT, REVIEWED, PROOF, OTHER_CHANGES}
 
 
 def _age(configuration):
@@ -94,6 +95,13 @@ def _assess(rule_set, sources, work, running):
         return None
     if running:
         return RUNNING
+    target = _current(component, work.case) if work.case_id == rule_set.home_id else sources[component].configuration
+    if target is None:
+        return OTHER_CHANGES
+    proposed = dict(reference_values(target)[0])
+    proposed[FIELD] = max(TARGET, proposed.get(FIELD, 0))
+    if not factory.only_record_age_raised(work.policy, proposed):
+        return OTHER_CHANGES
     blocker = _blocker(work)
     if blocker:
         return blocker
@@ -189,7 +197,8 @@ def follow(rule_set, case):
             if not reason:
                 config = _current(definition(work.definition)['component'], case)
                 if (config is None or _age(config) < TARGET
-                        or not execution_settings.organisation_setting(config)):
+                        or not execution_settings.organisation_setting(config)
+                        or not factory.only_record_age_raised(work.policy, reference_values(config)[0])):
                     reason = WAITS
                 else:
                     _move(rule_set.applier, work, config)

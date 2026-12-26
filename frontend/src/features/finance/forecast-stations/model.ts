@@ -15,7 +15,7 @@ export type ForecastInputs = NonNullable<Extract<StationBody, { station: 'inputs
 export type ForecastRead = Get<'/api/v1/work/{work_id}/forecast-stations'>;
 export type Readback = { st: ForecastRead; forecast: LiveForecast | null };
 /** A row Finance added: `key` is null until it has been saved. */
-export type AddedRow = { id: string; key: string | null; direction: 'in' | 'out'; what: string; amount: string; unknown: boolean; expected_on: string; why: string };
+export type AddedRow = { id: string; book_key?: string; key: string | null; direction: 'in' | 'out'; what: string; amount: string; unknown: boolean; expected_on: string; why: string };
 export type FcStation = 'inputs' | 'opening' | 'review' | 'versions' | 'actuals' | 'roll';
 export const STATIONS: FcStation[] = ['inputs', 'opening', 'review', 'versions', 'actuals', 'roll'];
 export const SAVE_INPUTS = 'forecast-stations.inputs';
@@ -25,8 +25,8 @@ export const ROLL = 'forecast-stations.roll';
 
 const SCALE = 8;
 /** A plain decimal text as whole 1e-8 units, so a sum is exact; text that is not an amount is null. */
-export function units(value: string | null | undefined): bigint | null {
-  if (value === null || value === undefined || !/^-?\d+(\.\d{1,8})?$/.test(value.trim())) return null;
+export function units(value: unknown): bigint | null {
+  if (typeof value !== 'string' || !/^-?\d+(\.\d{1,8})?$/.test(value.trim())) return null;
   const [whole, frac = ''] = value.trim().split('.');
   const negative = whole.startsWith('-');
   const n = BigInt(whole.replace('-', '') + frac.padEnd(SCALE, '0'));
@@ -41,6 +41,37 @@ export function plainOf(n: bigint): string {
   return `${negative ? '-' : ''}${digits.slice(0, -SCALE)}${frac ? `.${frac}` : ''}`;
 }
 
+type Owed = ForecastRead['in_books'][number];
+export type BookPlacement = Owed & { draft: boolean };
+
+export function remainder(item: Owed) {
+  const balance = units(item.balance);
+  const left = units(item.remaining);
+  return balance !== null && left !== null && left >= 0n && left <= balance ? left : null;
+}
+
+// The server appends this sentence pair after any independent source warnings.
+const EXCESS_SUFFIX = /(?:^| )The amount placed exceeds the book balance(?: by ₦\d+(?:\.\d+)?)?\. Correct the linked rows\.$/;
+
+export function bookPlacement(item: Owed, edits: AddedRow[] | null): BookPlacement {
+  const balance = units(item.balance);
+  if (!edits || !item.direction || balance === null || remainder(item) === null) return { ...item, draft: false };
+  // The editor owns the complete list, including resized or removed saved rows.
+  const linked = edits.filter(row => row.book_key === item.key && row.direction === item.direction);
+  const draft = linked.some(row => !row.key);
+  let placed = 0n;
+  for (const row of linked) {
+    const amount = row.unknown ? null : units(row.amount);
+    if (amount === null || amount < 0n) return { ...item, draft, added: false, remaining: '' };
+    placed += amount;
+  }
+  const remaining = balance - placed;
+  const sourceNote = item.excess ? item.note?.replace(EXCESS_SUFFIX, '') : item.note;
+  const excessNote = remaining < 0n ? 'The amount placed exceeds the book balance. Correct the linked rows.' : null;
+  return { ...item, draft, added: remaining === 0n, remaining: plainOf(remaining < 0n ? 0n : remaining),
+    excess: remaining < 0n, note: [sourceNote, excessNote].filter(Boolean).join(' ') || null };
+}
+
 /** The exact sum of the amounts that are known; null when there is none. Unknown amounts are left out, never counted as 0. */
 export function known(values: (string | null)[]): string | null {
   const parts = values.map(units).filter((n): n is bigint => n !== null);
@@ -52,6 +83,7 @@ export const sameAmount = (a: string | null | undefined, b: string | null | unde
 
 /** The station the line is at, from the read's own stage and recordings. */
 export function stationOf(st: ForecastRead): FcStation {
+  if (st.stage === 'rework' && st.can_review) return 'review';
   if (st.stage === 'source' || st.stage === 'rework') return st.inputs_saved === null || st.stage === 'rework' ? 'inputs' : st.opening_saved === null ? 'opening' : 'review';
   if (st.stage === 'review' && st.can_review) return 'review';
   if (st.stage === 'calculate' || st.stage === 'review') return st.inputs_saved === null ? 'inputs' : st.opening_saved === null ? 'opening' : 'review';
@@ -59,12 +91,16 @@ export function stationOf(st: ForecastRead): FcStation {
   return 'versions';
 }
 
+export function approvalCurrent(st: ForecastRead) {
+  return st.review?.verdict === 'approve' && st.approval_current === true;
+}
+
 export function forecastStationCommands(r: Readback, ctx: LineContext): CommandDescriptor[] {
   const out: CommandDescriptor[] = [];
   if (r.st.can_record) {
     out.push(recordCommand(SAVE_INPUTS, 'Save the inputs', 'inputs', ctx.workId, r.st), recordCommand(SAVE_OPENING, 'Save the opening cash', 'opening', ctx.workId, r.st));
   }
-  if (r.st.release.can_release) out.push(recordCommand(RELEASE, 'Approve the internal release', 'release', ctx.workId, r.st));
+  if (approvalCurrent(r.st) && r.st.release.can_release) out.push(recordCommand(RELEASE, 'Approve the internal release', 'release', ctx.workId, r.st));
   if (r.st.roll.can_roll) out.push(recordCommand(ROLL, 'Roll the items', 'roll', ctx.workId, r.st));
   return [...out, ...(r.forecast ? forecastCommands(r.forecast, ctx) : [])];
 }

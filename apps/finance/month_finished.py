@@ -14,12 +14,17 @@ from .report_models import ReportLedgerReading
 
 
 def _amount(value):
-    """One form for one amount. An account QuickBooks lists at 0.00 and one it leaves out hold the same money: nothing."""
+    """Canonical amount, preserving the difference between an unknown and a known zero."""
     amount = None if value is None else Decimal(value)
-    return None if not amount else format(amount.normalize(), 'f')
+    if amount is None:
+        return None
+    if amount == 0:
+        return '0'
+    text = format(amount, 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
 
 
-def figures(payload):
+def figures(payload, *, include_empty=False):
     """What the month's read says in money: each account's type, opening, closing and months. Names, numbers and empty accounts are not in it,
     so a renamed account, or one opened later with nothing in this month, is not a change."""
     rows = {}
@@ -28,9 +33,23 @@ def figures(payload):
         while months and months[-1] is None:
             months.pop()
         row = (a['type'], _amount(a['opening']), _amount(a['closing']), tuple(months))
-        if any(row[1:]):
+        if include_empty or not _empty(row):
             rows[a['id']] = row
     return rows
+
+
+def _empty(row):
+    _, opening, closing, months = row
+    return (opening is None and closing is None and not months
+            or opening == closing == '0' and all(value == '0' for value in months))
+
+
+def _same(before, after):
+    old = figures(before, include_empty=True)
+    new = figures(after, include_empty=True)
+    return (all(old[key] == new[key] for key in old.keys() & new.keys())
+            and all(_empty(old[key]) for key in old.keys() - new.keys())
+            and all(_empty(new[key]) for key in new.keys() - old.keys()))
 
 
 def reviewed(lineage):
@@ -50,7 +69,7 @@ def changed_since(read):
     """The month's latest complete read when its figures differ from `read`, else None. A partial or failed read proves nothing either way."""
     latest = (ReportLedgerReading.objects.filter(case_id=read.case_id, period=read.period, lane='company', pk__gt=read.pk, payload__complete=True)
               .exclude(payload__has_key='error').order_by('-pk').first())
-    return latest if latest and figures(latest.payload) != figures(read.payload) else None
+    return latest if latest and not _same(read.payload, latest.payload) else None
 
 
 def require_unchanged(lineage):
@@ -88,4 +107,4 @@ def covers(read):
     """This read is the approved one, or a later one with the same figures."""
     approved = finished_read(read.case, read.period) if read.lane == 'company' else None
     return bool(approved and (approved.pk == read.pk or read.payload.get('complete') and 'error' not in read.payload
-                              and figures(read.payload) == figures(approved.payload)))
+                              and _same(approved.payload, read.payload)))

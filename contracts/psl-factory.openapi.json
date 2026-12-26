@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.165.0",
+    "version": "1.167.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1534,12 +1534,99 @@
                                             "type": "null"
                                           }
                                         ]
+                                      },
+                                      "choices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "ref": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "title": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "at": {
+                                              "type": "string",
+                                              "format": "date-time"
+                                            },
+                                            "by": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "reading": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "file": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "read": {
+                                                      "type": "integer",
+                                                      "minimum": 0
+                                                    },
+                                                    "unread": {
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "row": {
+                                                            "type": "integer",
+                                                            "minimum": 1,
+                                                            "maximum": 9223372036854775807
+                                                          },
+                                                          "text": {
+                                                            "type": "string",
+                                                            "minLength": 1
+                                                          },
+                                                          "reason": {
+                                                            "type": "string",
+                                                            "minLength": 1
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "row",
+                                                          "text",
+                                                          "reason"
+                                                        ],
+                                                        "additionalProperties": false
+                                                      },
+                                                      "maxItems": 100
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "file",
+                                                    "read",
+                                                    "unread"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "ref",
+                                            "title",
+                                            "at",
+                                            "by",
+                                            "reading"
+                                          ],
+                                          "additionalProperties": false
+                                        }
                                       }
                                     },
                                     "required": [
                                       "accept",
                                       "added",
-                                      "source"
+                                      "source",
+                                      "choices"
                                     ],
                                     "additionalProperties": false
                                   },
@@ -2440,12 +2527,99 @@
                                             "type": "null"
                                           }
                                         ]
+                                      },
+                                      "choices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "ref": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "title": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "at": {
+                                              "type": "string",
+                                              "format": "date-time"
+                                            },
+                                            "by": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            "reading": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "file": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "read": {
+                                                      "type": "integer",
+                                                      "minimum": 0
+                                                    },
+                                                    "unread": {
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "row": {
+                                                            "type": "integer",
+                                                            "minimum": 1,
+                                                            "maximum": 9223372036854775807
+                                                          },
+                                                          "text": {
+                                                            "type": "string",
+                                                            "minLength": 1
+                                                          },
+                                                          "reason": {
+                                                            "type": "string",
+                                                            "minLength": 1
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "row",
+                                                          "text",
+                                                          "reason"
+                                                        ],
+                                                        "additionalProperties": false
+                                                      },
+                                                      "maxItems": 100
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "file",
+                                                    "read",
+                                                    "unread"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "ref",
+                                            "title",
+                                            "at",
+                                            "by",
+                                            "reading"
+                                          ],
+                                          "additionalProperties": false
+                                        }
                                       }
                                     },
                                     "required": [
                                       "accept",
                                       "added",
-                                      "source"
+                                      "source",
+                                      "choices"
                                     ],
                                     "additionalProperties": false
                                   },
@@ -4453,6 +4627,17 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -5024,6 +5209,17 @@
                             ]
                           },
                           "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line": {
                             "anyOf": [
                               {
                                 "type": "string",
@@ -5675,6 +5871,17 @@
                             ]
                           },
                           "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line": {
                             "anyOf": [
                               {
                                 "type": "string",
@@ -63139,6 +63346,17 @@
                                   "added": {
                                     "type": "boolean"
                                   },
+                                  "book_key": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "kind": {
                                     "type": "string",
                                     "minLength": 1
@@ -63239,6 +63457,7 @@
                                   "key",
                                   "label",
                                   "added",
+                                  "book_key",
                                   "kind",
                                   "owner",
                                   "amount",
@@ -63955,7 +64174,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 20
+                      "maxItems": 32
                     },
                     "hold": {
                       "anyOf": [
@@ -63979,6 +64198,44 @@
                         }
                       ]
                     },
+                    "approval_current": {
+                      "type": "boolean"
+                    },
+                    "decisions": {
+                      "type": "object",
+                      "properties": {
+                        "approve": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 20
+                        },
+                        "return": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 20
+                        },
+                        "reject": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "maxItems": 20
+                        }
+                      },
+                      "required": [
+                        "approve",
+                        "return",
+                        "reject"
+                      ],
+                      "additionalProperties": false
+                    },
                     "in_books": {
                       "type": "array",
                       "items": {
@@ -63995,6 +64252,13 @@
                           "balance": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "remaining": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "excess": {
+                            "type": "boolean"
                           },
                           "direction": {
                             "anyOf": [
@@ -64036,6 +64300,8 @@
                           "key",
                           "account",
                           "balance",
+                          "remaining",
+                          "excess",
                           "direction",
                           "group",
                           "note",
@@ -64043,7 +64309,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "maxItems": 200
+                      "maxItems": 1000
                     }
                   },
                   "required": [
@@ -64080,6 +64346,8 @@
                     "not_in",
                     "hold",
                     "internal_waits",
+                    "approval_current",
+                    "decisions",
                     "in_books"
                   ],
                   "additionalProperties": false
@@ -64350,6 +64618,10 @@
                               "type": "object",
                               "properties": {
                                 "key": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "book_key": {
                                   "type": "string",
                                   "minLength": 1
                                 },
@@ -71636,6 +71908,110 @@
                         ]
                       }
                     },
+                    "decisions": {
+                      "type": "object",
+                      "properties": {
+                        "approve": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          }
+                        },
+                        "return": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          }
+                        },
+                        "reject": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "HR",
+                              "PM",
+                              "Head of PMO",
+                              "CEO",
+                              "PMO Lead",
+                              "Product",
+                              "Product Owner",
+                              "Engineering",
+                              "Engineering Lead",
+                              "Security Manager",
+                              "Client",
+                              "QA",
+                              "PMO",
+                              "CTO",
+                              "Security Lead",
+                              "Finance",
+                              "BaaS",
+                              "Data",
+                              "Legal",
+                              "Support",
+                              "Reconciliation",
+                              "Process User",
+                              "Automation Team"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "approve",
+                        "return",
+                        "reject"
+                      ],
+                      "additionalProperties": false
+                    },
                     "audience": {
                       "type": "string",
                       "enum": [
@@ -72198,6 +72574,7 @@
                     "stage",
                     "finding",
                     "review_roles",
+                    "decisions",
                     "audience",
                     "result",
                     "jobs",

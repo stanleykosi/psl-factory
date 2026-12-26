@@ -1,5 +1,13 @@
 # PSL Operations Factory build state
 
+## 26 December 2026 - Finance audit remediation
+
+Round 2 changes cover all nine findings. Asset freshness follows the company's consent history. Approval checks compare current receivables and queues to the signed run. Empty accounts, known-zero assets and group disclosure waits have distinct handling. The editor requires a valid remainder and tracks invoice warnings and draft direction independently. The API stays at 1.167.0.
+
+Branch `fix/dec26-once-and-for-all` starts at `51a8e8aef`. API 1.167.0 includes review permissions by verdict, current approval status, linked account balances and remaining amounts, a full quarter of weeks, asset layout restrictions and reading details for individual register choices. No database migration. Forecast edits create new source revisions. Release and roll-forward require a current approval of the exact run. Forecast documents recheck the signed gaps. Historical asset reviews survive disconnection and token expiry. The month ledger distinguishes unknown balances from zero. Asset checks use company-specific reviews, confirmed classifications and the latest complete read.
+
+The 26 December audits exclude the management-approved Finance Lead self-review rule. No live policies, recipients, grants or connections were changed. See BUILD-TESTS.md for verification limits.
+
 ## 24 December 2026 - Cash forecast to approval
 
 On `fix/cash-forecast-to-approval` the Finance Lead can approve a month's cash forecast. Sending the internal version still needs settings PSL has not decided. See HANDOFF.md.

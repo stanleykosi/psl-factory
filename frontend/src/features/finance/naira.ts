@@ -5,10 +5,11 @@ import { groupDigits } from '@/components';
 
 export const NOT_AVAILABLE = 'Not available';
 
-export function naira(value: string | null | undefined, unknown: string = NOT_AVAILABLE): string {
-  if (value === null || value === undefined) return unknown;
-  const raw = value.replace(/,/g, '').trim();
-  if (!/^-?\d+(\.\d+)?$/.test(raw)) return unknown;
+export function naira(value: unknown, unknown: string = NOT_AVAILABLE): string {
+  if (typeof value !== 'string') return unknown;
+  const text = value.trim();
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)) return unknown;
+  const raw = text.replace(/,/g, '');
   const negative = raw.startsWith('-');
   const [whole, frac = ''] = (negative ? raw.slice(1) : raw).split('.');
   const kobo = /^0*$/.test(frac) ? '' : `.${frac.replace(/0+$/, '').padEnd(2, '0')}`;
