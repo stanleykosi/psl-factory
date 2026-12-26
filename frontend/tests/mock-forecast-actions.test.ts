@@ -54,8 +54,8 @@ describe('the forecast writes mock', () => {
     const forecastBody = request('/api/v1/work/{work_id}/forecast');
     const bodies = [
       by(f, IDS.review).body(reviewInputs({ role: 'Finance', verdict: 'approve', evidence: '88', note: 'ok' }, false)),
-      by(f, IDS.actual).body(actualInputs({ evidence: '88' })),
-      by(f, IDS.match).body(matchInputs({ itemKey: 'kola-receipt', actual: '5', amount: '1000000.00', evidence: '88' }, 'm-1')),
+      by(f, IDS.actual).body(actualInputs({ evidence: '188' })),
+      by(f, IDS.match).body(matchInputs({ itemKey: 'kola-receipt', actual: '5', amount: '1000000.00', evidence: '189' }, 'm-1')),
       by(get('/api/v1/work/8204/forecast')[1] as LiveForecast, IDS.groupReview).body(reviewInputs({ role: 'Finance', verdict: 'return', evidence: '', note: 'n' }, true)),
     ];
     for (const b of bodies) expect(forecastBody(b), JSON.stringify([b, forecastBody.errors])).toBe(true);
@@ -74,13 +74,14 @@ describe('the forecast writes mock', () => {
 
   it('a write changes the state only when accepted, and a stale one is a 409', () => {
     resetForecastActionsLive();
-    const body = { action: 'match', expected_revision: 7, case_revision: 12, scenario_id: 3, item_key: 'kola-receipt', actual_id: 5, amount: '1000000.00', operation_key: 'k', evidence_id: 88 };
+    const body = { action: 'match', expected_revision: 7, case_revision: 12, scenario_id: 3, item_key: 'kola-receipt', actual_id: 5, amount: '1000000.00', operation_key: 'k', evidence_id: 189 };
     expect(post('/api/v1/work/8201/forecast', { ...body, expected_revision: 6 })[0]).toBe(409);
+    expect(post('/api/v1/work/8201/forecast', { ...body, evidence_id: 188 })[0]).toBe(400);
     expect(post('/api/v1/work/8201/forecast', { ...body, amount: 'abc' })[0]).toBe(400);
     expect((get('/api/v1/work/8201/forecast/actuals/2026-11')[1] as { rows: { status: string }[] }).rows[0].status).toBe('open');
     expect(post('/api/v1/work/8201/forecast', body)[0]).toBe(201);
     const month = get('/api/v1/work/8201/forecast/actuals/2026-11')[1] as { rows: { status: string }[] };
-    expect(month.rows[0].status).toBe('matched');
+    expect(month.rows[0].status).toBe('Matched');
     expect((get('/api/v1/work/8201/forecast')[1] as LiveForecast).expected_revision).toBe(8);
     resetForecastActionsLive();
   });

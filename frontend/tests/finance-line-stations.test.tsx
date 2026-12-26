@@ -232,6 +232,40 @@ const open = async (which: keyof typeof LINES, wait: RegExp | string, patch: Rec
 };
 const body = async (i = 0) => JSON.parse(await writes()[i][0].clone().text()) as Record<string, unknown>;
 
+it('shows only the published BU totals and confirms the exact report without work revisions', async () => {
+  current = { ...LINES.forecast, line: 'finance-bu/v1' };
+  const report = { report_id: 72, period: '2026-11', currency: 'NGN', values: { 'BU-A': '220.00', 'BU-B': 30 }, receipt_id: null as number | null };
+  const url = `/api/v1/work/${ID}`;
+  fetchStub.mockImplementation(async request => {
+    const path = new URL(request.url).pathname;
+    if (path === url && request.method === 'GET') return json(200, {
+      ...item(), title: 'Received aggregate report', revision: null, case_revision: null, tracking_url: null, proofs_url: null,
+      state: report.receipt_id === null ? 'waiting' : 'verified', actions: [], panels: [], output_url: null, aggregate: report,
+      tasks: [], screens: [], information: [], progress: null, available_control: [],
+    });
+    if (path === `${url}/aggregate-receipt` && request.method === 'POST') {
+      report.receipt_id = 83;
+      return json(200, { publication_id: 72, receipt_id: 83 });
+    }
+    return json(404, {});
+  });
+  render(<LiveWorkItemView id={String(ID)} tab="overview" />);
+  const confirm = await screen.findByRole('button', { name: 'Confirm receipt' });
+  expect(screen.getByRole('heading', { name: /Business unit totals for 2026-11/ })).toBeTruthy();
+  expect(screen.getByText('Amount (NGN)')).toBeTruthy();
+  expect(screen.getByRole('row', { name: /BU-A.*220.00/ })).toBeTruthy();
+  expect(screen.getByRole('row', { name: /BU-B.*30.00/ })).toBeTruthy();
+  expect(screen.getByText('Awaiting your receipt')).toBeTruthy();
+  fireEvent.click(confirm);
+  expect(await screen.findByText('Receipt confirmed (#83)')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Confirm receipt' })).toBeNull();
+  expect(writes()[0][0].headers.get('X-CSRFToken')).toBe('t');
+  expect(await body()).toEqual({ publication_id: 72 });
+  expect(fetchStub.mock.calls.map(([r]) => [r.method, new URL(r.url).pathname])).toEqual([
+    ['GET', url], ['POST', `${url}/aggregate-receipt`], ['GET', url],
+  ]);
+});
+
 describe('the words the Finance pages use', () => {
   it('a summary figure is cut from the exact string and unknown is never 0', () => {
     expect(millions('96300000.00')).toBe('₦96.3M');
@@ -497,6 +531,87 @@ describe('FL8 Cash forecast', () => {
   const ctx = { workId: ID, caseId: CASE, revision: 5, caseRevision: 40 };
   const ref = { key: 'forecast-stations', url: '' };
   const detail = { ...tokens, scenario_id: 1, run_id: 2, review_roles: ['Finance'], jobs: [], disclosure: null, result: { periods: [] } };
+  const delivery = async (status: string) => {
+    const serve = fetchStub.getMockImplementation()!;
+    const jobs = [{ id: 41, status, receipt_ids: [], can_retry: true, can_operate: true }];
+    fetchStub.mockImplementation(async req => req.url.endsWith('/forecast')
+      ? json(200, { ...detail, jobs, observation: null, review_roles: [] }) : serve(req));
+    await open('forecast', 'Delivery job 41', {}, 'versions');
+    return within(screen.getByRole('region', { name: 'Delivery job 41' }));
+  };
+
+  it.each([['Retry', 'retry'], ['Cancel delivery', 'cancel']])('lets an operator use %s for a held delivery without an observation', async (label, operation) => {
+    const job = await delivery('held');
+    expect(job.queryByText('Record what happened')).toBeNull();
+    fireEvent.click(job.getByRole('button', { name: label }));
+    expect(writes()).toHaveLength(0);
+    fireEvent.change(job.getByLabelText('Reason (needed)'), { target: { value: 'Checked the original delivery' } });
+    fireEvent.click(job.getByRole('button', { name: `Confirm: ${label.toLowerCase()}` }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(new URL(writes()[0][0].url).pathname).toBe(`/api/v1/work/${ID}/forecast/lifecycle`);
+    expect(await body()).toEqual({ ...tokens, action: 'operate', job_id: 41, operation, reason: 'Checked the original delivery' });
+  });
+
+  it('requires a recorded observation before operating an uncertain delivery', async () => {
+    const job = await delivery('uncertain');
+    for (const name of ['Retry', 'Cancel delivery']) {
+      expect((job.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(job.getByRole('radio', { name: /tell yet/ }));
+    fireEvent.click(job.getByRole('button', { name: 'Record' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const request = writes()[0][0];
+    expect(new URL(request.url).pathname).toBe(`/api/v1/work/${ID}/forecast/observations`);
+    expect(Object.fromEntries(await request.clone().formData())).toEqual({ expected_revision: '5', case_revision: '40', job_id: '41', outcome: 'unknown' });
+  });
+
+  it('uses distinct forecast evidence for each actuals action and closes a Matched row after reload', async () => {
+    const serve = fetchStub.getMockImplementation()!;
+    const choices = { actual: [{ id: 188, label: 'Actual statement' }], match: [{ id: 189, label: 'Match evidence' }] };
+    let matched = false;
+    fetchStub.mockImplementation(async req => {
+      if (req.url.endsWith('/forecast')) {
+        if (req.method === 'POST') {
+          matched = (await req.clone().json()).action === 'match';
+          return json(201, { record_id: 81 });
+        }
+        return json(200, { ...detail, evidence_choices: choices, review_roles: [], result: { currency: 'NGN', periods: [{ month: '2026-12' }] } });
+      }
+      if (req.url.endsWith('/forecast/actuals/2026-12')) return json(200, {
+        ...tokens, scenario_id: 1, month: '2026-12', history: [], more_history: false, more_actuals: false, more_notes: false,
+        actuals: [{ id: 5, verified: true, amount: '15', direction: 'inflow' }],
+        rows: [{ key: 'INV-42', expected: '15', actual: matched ? '15' : null, status: matched ? 'Matched' : 'Awaiting match', notes: [] }],
+      });
+      return serve(req);
+    });
+    await open('forecast', 'Actuals by month', { can_actuals: true }, 'actuals');
+    fireEvent.click(screen.getByRole('combobox', { name: 'Month' }));
+    fireEvent.click(screen.getByRole('option', { name: '2026-12' }));
+    const record = within(await screen.findByRole('region', { name: 'Record an actual' }));
+    fireEvent.click(record.getByRole('combobox', { name: 'Evidence' }));
+    expect(screen.queryByRole('option', { name: 'Match evidence' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'Actual statement' }));
+    fireEvent.click(record.getByRole('button', { name: 'Record actual' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(await body()).toMatchObject({ action: 'actual', evidence_id: 188, lot_id: null });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Match' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Match' }));
+    const form = within(screen.getByRole('group', { name: 'Match INV-42' }));
+    fireEvent.click(form.getByRole('combobox', { name: 'Actual' }));
+    fireEvent.click(screen.getByRole('option', { name: /Actual 5/ }));
+    fireEvent.change(form.getByLabelText('Amount'), { target: { value: '15' } });
+    fireEvent.click(form.getByRole('combobox', { name: 'Evidence' }));
+    expect(screen.queryByRole('option', { name: 'Actual statement' })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: 'Match evidence' }));
+    fireEvent.click(form.getByRole('button', { name: 'Match actual' }));
+    await screen.findByText('Matched');
+    expect(await body(1)).toMatchObject({ action: 'match', evidence_id: 189, item_key: 'INV-42', actual_id: 5, amount: '15' });
+    expect(screen.queryByRole('group', { name: 'Match INV-42' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Match' })).toBeNull();
+    expect(fetchStub.mock.calls.some(([r]) => r.url.includes('/history'))).toBe(false);
+  });
+
   it.each(['expected_revision', 'case_revision'] as const)('discards and reloads both reads on a different %s', async field => {
     const stale = { ...detail, [field]: 99 };
     const pair = { st: LINES.forecast.read, forecast: stale } as unknown as Readback;

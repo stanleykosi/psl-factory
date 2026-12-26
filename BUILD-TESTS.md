@@ -1,5 +1,14 @@
 # Actual test execution ledger
 
+## 26 December 2026 - Final five High findings
+
+- 79 distinct Django tests passed using synthetic data and local PostgreSQL 16.15 where required. The isolated copy of the stopped test cluster had 537 migration records and used the fast Django test hasher. The fresh cluster setup was stopped in favour of that migrated copy. No live delivery or accounting integration was used.
+- The 70-test run passed in 191.547 s across tests.test_forecast, tests.test_forecast_workbook and the new scoped-choice API regression. Compact 20261226 is rejected on input. Stored compact expected and actual dates count in December, including the double-count hold, match history and reconciled closing balance. The verified 2026-12-01T00:30:00+02:00 receipt was accepted on 30 November in Lagos and rejected on 1 December.
+- The nine-test API rerun passed in 156.906 s, including all six tests.test_factory_api.ContractTests, the forecast approval and match workflow, the stopped-delivery retry guard and the scoped-choice test. That last test initially expected 403. Revoking finance.read conceals work with 404. The initial selection also passed the BU recipient's idempotent receipt and readback test.
+- Offline Vitest 5.1.2 passed 170/170 in 77.37 s across finance-line-stations, forecast-commands, forecast-live, mock-forecast-actions, mock-forecast-live, business-units-model and finance-bu-business-units. The harness used cached dependencies, jsdom 27.3.0, CSS.escape and local Next substitutes. The first mock run resolved an older contract in the cache. The final harness used the current snapshot and byte-identical copies of all 14 changed frontend files.
+- The full offline TypeScript check could not pass with the available packages. Missing declarations included Next, Three.js and Ajv. It also caught two receipt card issues with the CSRF parameter and badge tone, both corrected. TypeScript 5.9.3 no-emit diagnostics passed for all 12 changed TypeScript files with local Next declarations and cached Redocly Ajv types. Locked project typecheck and Playwright remain unverified.
+- OpenAPI 1.168.0 (404 paths, 6,386,161 bytes) and live-schema.d.ts (1,999,156 bytes) matched independent regeneration byte for byte. Generation used Django export_factory_api and cached openapi-typescript 7.13.0 with local reference handling. Backlog JSON and git diff --check passed.
+
 ## 26 December 2026 - Option A pre-push follow-up
 
 - PostgreSQL 16.15 passed 77 distinct tests with 537 migrations on an isolated local cluster, the fast Django password hasher and synthetic inputs. The targeted run passed 22/22 across workbook and forecast (12 in 32.627 s), Finance stations (6 in 96.516 s) and release, chat and group delivery (4 in 162.405 s). The complete tests.test_forecast and tests.test_forecast_workbook modules passed 67/67 in 100.969 s, including the first 12.

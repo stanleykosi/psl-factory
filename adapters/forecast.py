@@ -34,7 +34,10 @@ def parsed(body,schema):
     validate(schema,v);return v
 
 def day(value):
-    try:return date.fromisoformat(value)
+    try:
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+            raise ValueError
+        return date.fromisoformat(value)
     except (ValueError,TypeError):raise ValidationError('Use an exact actual calendar date YYYY-MM-DD')
 
 def scenario(body):

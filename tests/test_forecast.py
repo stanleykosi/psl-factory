@@ -19,6 +19,43 @@ from .helpers import rev
 
 class ForecastTests(TestCase):
     def setUp(self):self.a,self.c,self.m=fixture()
+    def test_compact_dates_rejected_but_legacy_rows_still_reconcile(self):
+        from apps.finance import forecast_actuals, forecast_gaps
+        from apps.finance.models import ForecastActual
+        a, c = self.a, self.c
+        data = dict(entity='synthetic-company', account='account-1', currency='NGN', basis='gross_cash',
+                    source='statement', transaction='legacy', amount='15', direction='inflow', occurred_on='20261226')
+        statement = evidence(a, c, 'forecast_actual', json.dumps(data))
+        v = payload(a, c, today=date(2026, 12, 26))
+        v['items'][0]['expected_on'] = '20261226'
+        error = 'Use an exact actual calendar date YYYY-MM-DD'
+        with self.assertRaisesMessage(ValidationError, error):
+            forecast.capture_actual(a, c.pk, statement.pk, rev(c))
+        with self.assertRaisesMessage(ValidationError, error):
+            scenario(a, c, v)
+
+        # Recreate the append-only records accepted before strict ingestion.
+        source = evidence(a, c, 'forecast_input', json.dumps(v))
+        s = ForecastScenario.objects.create(case=c, reference='LEGACY', number=1, actor=a, payload=v,
+                                            evidence=source, reason='Existing dated forecast')
+        row = ForecastActual.objects.create(case=c, actor=a, source=data['source'], transaction=data['transaction'],
+                                            payload=data, evidence=statement)
+        proof = evidence(a, c, 'forecast_actual_verification', json.dumps(data))
+        ForecastActualVerification.objects.create(actual=row, evidence=proof, actor=a, authority={})
+        prepared = forecast.prepare(a, c.pk, s.pk, rev(c))
+        december, january = prepared.result['periods']
+        self.assertEqual((december['expected_inflow'], december['actual_inflow'], december['closing']), ('50', '15', '165'))
+        self.assertEqual(january['actual_inflow'], '0')
+        self.assertTrue(forecast_gaps._twice(prepared))
+        match(a, c, s, row)
+        comparison = forecast_actuals.monthly(a, c, s, '2026-12')
+        self.assertEqual(comparison['actuals'], [row])
+        self.assertEqual(comparison['rows'][0]['actual'], 15)
+        self.assertEqual(comparison['history'][0].actual_id, row.pk)
+        self.assertFalse(forecast_actuals.actuals_for(c, s, '2027-01').exists())
+        reconciled = forecast.prepare(a, c.pk, s.pk, rev(c))
+        self.assertEqual(forecast.decimal(reconciled.result['periods'][0]['closing']), 150)
+
     def test_other_scenario_cannot_hide_unmatched_actual_or_spend_capacity_twice(self):
         from apps.finance import forecast_actuals, forecast_gaps
         a, c = self.a, self.c
@@ -335,6 +372,29 @@ class ForecastTests(TestCase):
         review(self.a,self.c,r);self.assertEqual(forecast.approved(r).verdict,'approve')
 
 class ForecastSettlementIntegrationTests(TestCase):
+    def test_verified_receipt_uses_month_end_lagos_day(self):
+        from apps.finance import month_end
+        from .helpers import setup_case
+        from .settlement_helpers import configured, receipt
+        a, c = setup_case()
+        configured(a, c)
+        reported, lot = receipt(a, c, received_at='2026-12-01T00:30:00+02:00')
+        self.assertEqual(month_end.cash_received(a, c, '2026-11'), [('NGN', 'gross_including_tax', lot.amount)])
+        self.assertEqual(month_end.cash_received(a, c, '2026-12'), [])
+
+        def capture(day):
+            data = dict(entity='synthetic-company', account='account-1', currency='NGN', basis='gross_cash',
+                        source=reported.source, transaction=reported.transaction_ref, direction='inflow',
+                        amount='50.00', occurred_on=day)
+            proof = evidence(a, c, 'forecast_actual', json.dumps(data))
+            return forecast.capture_actual(a, c.pk, proof.pk, rev(c), lot.pk)
+
+        with self.assertRaisesMessage(ValidationError, 'differs from exact verified cash lot'):
+            capture('2026-12-01')
+        recorded = capture('2026-11-30')
+        self.assertEqual(recorded.lot_id, lot.pk)
+        self.assertEqual(recorded.payload['occurred_on'], '2026-11-30')
+
     def test_stored_accepted_correction_is_current_until_another_correction(self):
         from . import correction_helpers as fixes
         from .forecast_helpers import configure

@@ -1,7 +1,6 @@
 'use client';
 
-// F-103B: the evidence the work already holds (GET /work/{id}/history?kind=evidence, rows that carry an evidence id), read for the verdict,
-// the record-actual and the match forms. It reads on mount and when a new forecast read lands, never on a timer; nothing is chosen for the person.
+// Only optional review evidence comes from public history. Actual and match choices belong to the forecast read.
 import { useEffect, useState } from 'react';
 
 import { call, liveApi } from '@/api/client';

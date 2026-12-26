@@ -116,7 +116,7 @@ function RecordForm({ send, command, evidence }: { send: Send; command: CommandD
   );
 }
 
-export function ActualsForms({ forecast, workId, readback, send, commands, evidence }: { forecast: LiveForecast; workId: number; readback: unknown; send: Send; commands: CommandDescriptor[]; evidence: ForecastEvidence }) {
+export function ActualsForms({ forecast, workId, readback, send, commands }: { forecast: LiveForecast; workId: number; readback: unknown; send: Send; commands: CommandDescriptor[] }) {
   const months = forecast.result!.periods.map((p) => p.month);
   const currency = forecast.result!.currency;
   const [month, setMonth] = useState(() => {
@@ -132,7 +132,7 @@ export function ActualsForms({ forecast, workId, readback, send, commands, evide
   if (months.length === 0 || !match || !actual) return null;
   const ready = read.status === 'ready' ? read.read : null;
   // a form closes once the re-read shows its row matched
-  const open = asked && ready?.rows.find((r) => r.key === asked.key)?.status !== 'matched' ? asked : null;
+  const open = asked && ready?.rows.find((r) => r.key === asked.key)?.status.toLowerCase() !== 'matched' ? asked : null;
   const toggle = (key: string, kind: 'match' | 'unmatched') => setOpen(open?.key === key && open.kind === kind ? null : { key, kind });
 
   return (
@@ -159,7 +159,7 @@ export function ActualsForms({ forecast, workId, readback, send, commands, evide
               header: 'Actions',
               hideHeader: true,
               cell: (r) =>
-                r.status === 'matched' ? null : (
+                r.status.toLowerCase() === 'matched' ? null : (
                   <span className="wr-buttons">
                     <Button kind="secondary" size="sm" aria-expanded={open?.key === r.key && open.kind === 'match'} disabled={send.busy} onClick={() => toggle(r.key, 'match')}>
                       Match
@@ -174,7 +174,7 @@ export function ActualsForms({ forecast, workId, readback, send, commands, evide
           expanded={(r) => {
             if (!ready || open?.key !== r.key) return null;
             return open.kind === 'match' ? (
-              <MatchForm send={send} command={match} row={r} actuals={ready.actuals} evidence={evidence} currency={currency} revision={forecast.expected_revision} />
+              <MatchForm send={send} command={match} row={r} actuals={ready.actuals} evidence={{ status: 'ready', choices: forecast.evidence_choices.match }} currency={currency} revision={forecast.expected_revision} />
             ) : unmatched ? (
               <UnmatchedForm send={send} command={unmatched} row={r} actuals={ready.actuals} currency={currency} />
             ) : null;
@@ -182,7 +182,7 @@ export function ActualsForms({ forecast, workId, readback, send, commands, evide
         />
       )}
       {ready?.more_actuals && <p className="wr-line">More actuals exist than are listed here.</p>}
-      {ready && <RecordForm send={send} command={actual} evidence={evidence} />}
+      {ready && <RecordForm send={send} command={actual} evidence={{ status: 'ready', choices: forecast.evidence_choices.actual }} />}
     </section>
   );
 }

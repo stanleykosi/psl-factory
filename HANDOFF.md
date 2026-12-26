@@ -1,3 +1,9 @@
+## 26 December 2026 - Final five High findings
+
+Branch `fix/final-5-high-root-causes` starts at `3d2dce6a7`. Keep the forecast detail schema and frontend together at API 1.168.0. No migration or evidence rewrite is needed. Recalculate older forecasts affected by compact dates before relying on the totals. Preserve signed history and use the existing review flow for changed results.
+
+For a held delivery, use the permitted retry or cancellation with a reason. For an uncertain delivery, record the observation first. Business unit recipients confirm their own published totals from the work page. No change to Finance Lead approval of own and team work. See BUILD-TESTS.md for local coverage and offline limitations. Run locked frontend checks in CI before release.
+
 ## 26 December 2026 - Option A post-merge fixes
 
 Merged PR #493 (`3b3cea0a7`, 25/25 green CI) covering all 22 High and Medium hardening changes. Finance Lead approval authority (approving own work and Finance team work) is the permanent PSL operating standard — not a waiver or open item. Low findings are separate.

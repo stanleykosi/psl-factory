@@ -1,6 +1,6 @@
 'use client';
 
-// F-103B: an uncertain delivery, in the order it must be handled: say what happened (delivered, not delivered, or can't tell, with proof), and only then
+// Held jobs use the available operator actions directly. For uncertain delivery, record the outcome first, then
 // retry or cancel what the read says can be retried or operated. The recorded state is shown first; nothing is ever resent from this page by recording.
 // Retry and cancel each open a confirm step that names the action and the job and needs the typed reason; only the confirm sends. No attempt count or
 // remaining retries is shown because the read carries none.
@@ -79,7 +79,7 @@ function Confirm({ send, command, job, operation, onClose }: { send: Send; comma
 
 function JobBlock({ forecast, job, send, observe, operate }: { forecast: LiveForecast; job: Job; send: Send; observe: CommandDescriptor | undefined; operate: CommandDescriptor | undefined }) {
   const [confirming, setConfirming] = useState<'retry' | 'cancel' | null>(null);
-  const o = forecast.observation;
+  const o = job.status === 'held' ? null : forecast.observation;
   const button = (operation: 'retry' | 'cancel', label: string) => {
     const reason = operate ? pressReason(send, operate, operateHeld(forecast, job, operation)) : TEXT.loading;
     return (
@@ -103,13 +103,14 @@ function JobBlock({ forecast, job, send, observe, operate }: { forecast: LiveFor
           {button('cancel', 'Cancel delivery')}
         </div>
       )}
-      {operate && confirming && <Confirm send={send} command={operate} job={job} operation={confirming} onClose={() => setConfirming(null)} />}
+      {operate && confirming && operateHeld(forecast, job, confirming) === null && <Confirm send={send} command={operate} job={job} operation={confirming} onClose={() => setConfirming(null)} />}
     </section>
   );
 }
 
 export function RecoveryForms({ forecast, send, commands }: { forecast: LiveForecast; send: Send; commands: CommandDescriptor[] }) {
-  const jobs = observableJobs(forecast);
+  const observable = observableJobs(forecast);
+  const jobs = forecast.jobs.filter((job) => job.status === 'held' || job.can_retry || job.can_operate || observable.includes(job));
   const observe = commands.find((c) => c.id === IDS.observe);
   const operate = commands.find((c) => c.id === IDS.operate);
   if (jobs.length === 0) return null;
@@ -117,7 +118,7 @@ export function RecoveryForms({ forecast, send, commands }: { forecast: LiveFore
     <section className="wr-block" aria-label="Record what happened">
       <h3 className="wr-head">What happened to the delivery</h3>
       {jobs.map((job) => (
-        <JobBlock key={job.id} forecast={forecast} job={job} send={send} observe={observe} operate={operate} />
+        <JobBlock key={job.id} forecast={forecast} job={job} send={send} observe={observable.includes(job) ? observe : undefined} operate={operate} />
       ))}
     </section>
   );

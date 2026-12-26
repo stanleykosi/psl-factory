@@ -1,5 +1,9 @@
 # PSL Operations Factory build state
 
+## 26 December 2026 - Final five High findings
+
+On `fix/final-5-high-root-causes` from `3d2dce6a7`, forecast intake enforces calendar dates. Legacy ISO dates stay in monthly calculations and reconciliation. Verified receipts follow Month End in Lagos. API 1.168.0 supplies separate case-scoped actual and match choices. The work page handles held and uncertain deliveries and lets business unit recipients acknowledge the published totals. Finance Leads retain authority to approve their own and their team's work. No migration or live settings change.
+
 ## 26 December 2026 - Option A post-merge hardening
 
 The follow-up covers five backend and four frontend Medium findings from the pre-push gate. Release access, effective schedule ownership, forecast account scope and opening eligibility now drive the station reads. Group publication distinguishes document preparation from reviewed delivery. The existing workbook guard remains in force.

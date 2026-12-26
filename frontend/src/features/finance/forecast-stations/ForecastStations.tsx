@@ -12,7 +12,8 @@ import { positiveId } from '@/api/validate';
 import { Tag, useIsPhone, useToastWhen } from '@/components';
 import { ActualsForms } from '@/features/forecast/ActualsForms';
 import { DisclosureForm } from '@/features/forecast/DisclosureForm';
-import { IDS as FC, reviewHeld, reviewInputs, showsActuals } from '@/features/forecast/forecastCommands';
+import { IDS as FC, observableJobs, reviewHeld, reviewInputs, showsActuals } from '@/features/forecast/forecastCommands';
+import { RecoveryForms } from '@/features/forecast/RecoveryForms';
 import { ReviewForm } from '@/features/forecast/ReviewForm';
 import { useForecastEvidence } from '@/features/forecast/useForecastEvidence';
 import { ColHead, FieldRow, MoneyBox, RowDate, RowInput, RowText } from '@/features/stations/rows';
@@ -87,7 +88,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);
-  const evidence = useForecastEvidence(ctx.workId, !!f && (!!byId(FC.review) || showsActuals(f)), r);
+  const evidence = useForecastEvidence(ctx.workId, !!f && !!byId(FC.review), r);
   const ids = [SAVE_INPUTS, SAVE_OPENING, RELEASE, ROLL, ...Object.values(FC)];
   const act = (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void): PrimaryAction | undefined => {
     const c = byId(id);
@@ -429,7 +430,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
               f && showsActuals(f) ? (
                 <>
                   <Handover lead="Match what happened to what was forecast.">Record the month’s actuals from evidence, then match each to its forecast item.</Handover>
-                  <ActualsForms forecast={f} workId={ctx.workId} readback={r} send={send} commands={commands} evidence={evidence} />
+                  <ActualsForms forecast={f} workId={ctx.workId} readback={r} send={send} commands={commands} />
                 </>
               ) : (
                 <Fact lead={<strong>No month is open for actuals</strong>}>
@@ -503,6 +504,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
               />
             }
           />
+        )}
+        {f && f.jobs.length > 0 && (f.jobs.some((job) => job.status === 'held' || job.can_retry || job.can_operate) || observableJobs(f).length > 0) && (
+          <RecoveryForms forecast={f} send={send} commands={commands} />
         )}
         {records.drawer}
     </div>

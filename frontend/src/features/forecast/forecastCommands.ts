@@ -56,12 +56,12 @@ const tokensOf = (f: LiveForecast) => ({ expected_revision: f.expected_revision,
 const tokensMissing = (f: LiveForecast) => !present(f.expected_revision) || !present(f.case_revision);
 const heldOn = (f: LiveForecast) => (tokensMissing(f) ? { disabledReason: TEXT.loading } : {});
 
-const FINISHED_JOB = new Set(['delivered', 'cancelled', 'canceled', 'failed', 'completed']);
+const FINISHED_JOB = new Set(['delivered', 'confirmed', 'cancelled', 'canceled', 'failed', 'completed']);
 export const jobFinished = (status: string) => FINISHED_JOB.has(status.toLowerCase());
 
 /** The jobs a person may record what happened for: those not finished, or all of them while the recorded outcome is unknown. */
 export function observableJobs(f: LiveForecast): LiveForecast['jobs'] {
-  return f.observation?.outcome === 'unknown' ? f.jobs : f.jobs.filter((j) => !jobFinished(j.status));
+  return f.jobs.filter((j) => j.status !== 'held' && (f.observation?.outcome === 'unknown' || !jobFinished(j.status)));
 }
 
 export const groupReview = (f: LiveForecast) => f.audience === 'group' && f.stage === 'group_review';
@@ -224,16 +224,16 @@ export function disclosureHeld(v: DisclosureState): string | null {
 export const PROOF_NEEDED = 'Add the proof file for this outcome.';
 export function observeHeld(v: { outcome: string; proof: File | null }): string | null {
   if (v.outcome === '') return 'Choose what happened.';
-  return v.outcome !== 'unknown' && v.proof === null ? PROOF_NEEDED : null;
+  return v.outcome === 'delivered' && v.proof === null ? PROOF_NEEDED : null;
 }
 
-/** Why retry or cancel is off for a job, or null: the recorded order first (record, then retry or cancel), then what the read allows. */
+/** Only uncertain deliveries need an observation before the operator can act. */
 export function operateHeld(f: LiveForecast, job: LiveForecast['jobs'][number], operation: 'retry' | 'cancel'): string | null {
-  if (f.observation === null) return TEXT.recordFirst;
-  if (operation === 'retry') {
-    if (f.observation.outcome === 'delivered') return TEXT.alreadyDone;
-    return job.can_retry ? null : TEXT.noRetry;
+  if (job.status !== 'held') {
+    if (f.observation === null) return TEXT.recordFirst;
+    if (operation === 'retry' && f.observation.outcome === 'delivered') return TEXT.alreadyDone;
   }
+  if (operation === 'retry') return job.can_retry ? null : TEXT.noRetry;
   return job.can_operate ? null : TEXT.noCancel;
 }
 

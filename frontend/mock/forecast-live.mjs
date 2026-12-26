@@ -56,6 +56,7 @@ const FORECAST = (patch) => ({
   decisions: { approve: [], return: [], reject: [] },
   audience: 'management',
   result: RESULT(),
+  evidence_choices: { actual: [], match: [] },
   jobs: [],
   disclosure: null,
   can_restart: false,

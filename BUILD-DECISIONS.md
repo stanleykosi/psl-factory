@@ -1,5 +1,12 @@
 # Build decisions
 
+## 26 December 2026 - Final five High findings
+
+- Validate incoming dates strictly. Parse historical ISO dates when reading them and preserve the original evidence. Apply the forecast cutoff after calendar conversion for legacy rows. Use the same local day as Month End for verified cash.
+- Keep forecast evidence out of public history. Forecast detail lists up to 100 latest IDs and generated labels per kind, limited to the work case, Finance read access and the matching action grant. The service still checks every submission.
+- The recipient's own published report ID is the input to aggregate acknowledgement. Recipient-only work has no preparer revisions. Show the receipt from the refreshed work item.
+- A held delivery follows its retry and cancel permissions. An uncertain delivery still needs an observation before operation. Finance Lead authority over own and Finance team work is unchanged.
+
 ## 26 December 2026 - Option A post-merge hardening
 
 - Keep the case-wide reversed-match hold used by PostgreSQL `psl_workbook_native_inputs`. The forecast root determines settlement offsets. Account, entity, basis, currency and date determine which current actuals enter the forecast and its disclosure. No migration is needed.

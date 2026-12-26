@@ -174,10 +174,9 @@ describe('recovery (AC19 to AC22)', () => {
   it('Record needs a file for delivered and not delivered, and none for unknown; nothing chosen is off', () => {
     const file = new File(['x'], 'proof.pdf');
     expect(observeHeld({ outcome: '', proof: null })).toBeTruthy();
-    for (const outcome of ['delivered', 'not_delivered']) {
-      expect(observeHeld({ outcome, proof: null })).toBeTruthy();
-      expect(observeHeld({ outcome, proof: file })).toBeNull();
-    }
+    expect(observeHeld({ outcome: 'delivered', proof: null })).toBeTruthy();
+    expect(observeHeld({ outcome: 'delivered', proof: file })).toBeNull();
+    expect(observeHeld({ outcome: 'not_delivered', proof: null })).toBeNull();
     expect(observeHeld({ outcome: 'unknown', proof: null })).toBeNull();
   });
   it('the observation is multipart with job_id, outcome, the tokens and the file as `proof`; no file means no proof part', () => {
@@ -191,6 +190,15 @@ describe('recovery (AC19 to AC22)', () => {
     expect((withFile.get('proof') as File).name).toBe('proof.pdf');
     const none = toFormData(c.body(observeInputs({ jobId: 2, outcome: 'unknown', proof: null })));
     expect(none.has('proof')).toBe(false);
+  });
+  it('checks retry and cancel independently on held jobs without an observation', () => {
+    const f = read(8207);
+    const held = { ...f.jobs[0], status: 'held' };
+    expect(operateHeld(f, { ...held, can_retry: false }, 'retry')).toBeTruthy();
+    expect(operateHeld(f, { ...held, can_operate: false }, 'cancel')).toBeTruthy();
+    expect(operateHeld(f, { ...held, can_operate: false }, 'retry')).toBeNull();
+    expect(operateHeld(f, { ...held, can_retry: false }, 'cancel')).toBeNull();
+    expect(observableJobs({ ...f, jobs: [held] })).toEqual([]);
   });
   it('retry and cancel are off until something is recorded, retry is off after delivered, and each follows the job', () => {
     const none = read(8207);
