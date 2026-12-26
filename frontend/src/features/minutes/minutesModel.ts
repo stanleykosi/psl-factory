@@ -19,7 +19,7 @@ export const IDS = {
 export const ALL_IDS: string[] = Object.values(IDS);
 
 /** What the page says when the notes on file are too old for Tola to draft from (finding 67). */
-export const NOTES_TOO_OLD = 'These notes are more than 31 days old, so Tola can’t draft from them. Upload them again to continue.';
+export const NOTES_TOO_OLD = 'These notes exceed the age limit for this work, so Tola can’t draft from them. Upload them again to continue.';
 
 export const KINDS: { value: string; label: string }[] = [
   { value: 'status', label: 'Status meeting' },

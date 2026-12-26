@@ -42,6 +42,20 @@ it('asks for a place where the name made none clear, and confirms the list in on
   const button = screen.getByRole('button', { name: 'Confirm the account list' }) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   expect(screen.getByText('Choose a place for 1 account first.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('combobox', { name: 'What Computer Kit holds' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Cost' }));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Type of asset for Computer Kit' }));
+  expect(screen.queryByRole('option', { name: 'All tangible assets' })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'Office equipment' }));
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button);
+  await screen.findByRole('table', { name: 'Property, plant and equipment' });
+  const posts = fetcher.mock.calls.map(([request]) => request).filter(request => request.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(new URL(posts[0].url).pathname).toBe(`/api/v1/finance/reports/${CASE}/month/2026-11/assets/accounts`);
+  expect(await posts[0].json()).toEqual({ shown: 'a', choices: [
+    { id: '1', asset: 'motor', part: 'cost' }, { id: '2', asset: 'office', part: 'cost' },
+  ] });
 });
 
 it('shows what is not in yet as words, keeps a difference in view, and approves what was shown', async () => {
@@ -80,4 +94,44 @@ it('shows a section with no account as one line, and labels a nought that stands
   expect(within(shown).getAllByText('QuickBooks has no account for this').length).toBe(1);
   expect(within(shown).queryByText('Opening balance')).toBeNull();
   expect(within(shown).getByText('No postings in QuickBooks this month')).toBeTruthy();
+});
+
+it('blocks obsolete controls after a failed write and failed re-read, then recovers', async () => {
+  let requests = 0;
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    requests += 1;
+    if (requests === 1) return reply(page());
+    if (requests < 4) throw new Error('Unavailable');
+    return reply(page({ reviewed: { by: 'Lead', at: '2026-12-03T10:00:00Z', through: '2026-11-30', changed: false } }));
+  }));
+  render(<AssetBooks />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve the schedule' }));
+  const retry = await screen.findByRole('button', { name: 'Reload the schedule' });
+  expect(screen.queryByRole('button', { name: 'Approve the schedule' })).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText('The reviewed schedule');
+});
+
+it.each([false, true])('keeps valid equipment choices after refusal (reload failure %s)', async (failReload) => {
+  const listed = page({ accounts: [account({ line: 'equipment' })] });
+  listed.choices.types.push({ value: 'software', label: 'Software' });
+  let reads = 0;
+  const fetcher = vi.fn(async (r: Request) => {
+    if (r.method !== 'GET') return reply({}, 422);
+    if (++reads === 2 && failReload) throw new Error('Unavailable');
+    return reply(listed);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(<AssetBooks />);
+  fireEvent.click(await screen.findByRole('combobox', { name: 'What Motor Vehicles holds' }));
+  expect(screen.queryByRole('option', { name: 'Not part of this schedule' })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'Cost' }));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Type of asset for Motor Vehicles' }));
+  expect(screen.queryByRole('option', { name: 'Software' })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'Office equipment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm the account list' }));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+  if (failReload) fireEvent.click(await screen.findByRole('button', { name: 'Reload the schedule' }));
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Confirm the account list' }) as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.getByText('Office equipment')).toBeTruthy();
 });

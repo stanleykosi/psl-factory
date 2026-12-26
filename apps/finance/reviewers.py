@@ -50,7 +50,7 @@ def missing(case, key):
     if key == 'schedules':
         return bool(_missing_purposes(value))
     if key in MATRIX_PURPOSES:
-        named = {e['purpose'] for e in value.get('finance', []) if e['role'] == 'Finance'}
+        named = {e['purpose'] for e in value.get('finance', []) if e['role'] == 'Finance' and 'approve' in e['actions']}
         return not named.issuperset(MATRIX_PURPOSES[key])
     return False
 
@@ -149,6 +149,10 @@ def _draft_matrix(actor, case, decision, purposes):
     needed = 'schema:psl/decision-actions/v7' if 'forecast' in purposes else 'schema:psl/decision-actions/v4'
     if MATRIX_SCHEMAS.index(schema) < MATRIX_SCHEMAS.index(needed):
         schema = needed
+    content['finance'] = [dict(entry) for entry in content.get('finance', [])]
+    for entry in content['finance']:
+        if entry['role'] == 'Finance' and entry['purpose'] in purposes and 'approve' not in entry['actions']:
+            entry['actions'] = [*entry['actions'], 'approve']
     named = {e['purpose'] for e in content.get('finance', []) if e['role'] == 'Finance'}
     content['finance'] = [*content.get('finance', []), *(
         {'purpose': p, 'role': 'Finance', 'actions': ['approve', 'return', 'reject'], 'allow_preparer_review': False}

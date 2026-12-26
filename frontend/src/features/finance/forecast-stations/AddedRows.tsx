@@ -39,7 +39,7 @@ export function addedHeld(rows: AddedRow[], months: string[], limit: number): st
 
 /** The rows as the save sends them. */
 export const addedPayload = (rows: AddedRow[]) =>
-  rows.map((row) => ({ ...(row.key ? { key: row.key } : {}), direction: row.direction, what: row.what.trim(), amount: row.unknown ? null : row.amount, expected_on: row.expected_on, why: row.why.trim() }));
+  rows.map((row) => ({ ...(row.key ? { key: row.key } : {}), ...(row.book_key ? { book_key: row.book_key } : {}), direction: row.direction, what: row.what.trim(), amount: row.unknown ? null : row.amount, expected_on: row.expected_on, why: row.why.trim() }));
 
 export function AddedRows({ rows, months, currency, limit, readOnly, onChange }: { currency: string; limit: number; rows: AddedRow[]; months: string[]; readOnly: boolean; onChange: (rows: AddedRow[]) => void }) {
   const put = (id: string, patch: Partial<AddedRow>) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));

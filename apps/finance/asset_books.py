@@ -25,7 +25,7 @@ from apps.identity.factory_access import finance_lead_membership
 
 from . import ledger_layout, ledger_schedules, month_books, report_ledger
 from .report_models import ReportLedgerReading
-from .rules import number, total
+from .rules import amount_text, number, total
 
 PLACEMENTS = 'asset_account_types'
 PLACEMENTS_SOURCE = 'psl:finance-asset-accounts/v1'
@@ -109,7 +109,7 @@ def suggest(account, line=None):
             both = 'depreciat' in name and re.search(r'amorti[sz]', name)
             asset = 'both' if both else 'tangible' if 'depreciat' in name else 'intangible'
         return asset, 'charge'
-    if not matched and OUTSIDE.search(name):
+    if line not in ASSET_LINES and not matched and OUTSIDE.search(name):
         return None, 'outside'
     if 'disposal' in name:  # what is held there depends on how it is posted
         return None, None
@@ -117,7 +117,17 @@ def suggest(account, line=None):
     if part == 'accumulated' and not matched:  # one account for the whole group
         depreciation, amortisation = 'depreciat' in name, bool(re.search(r'amorti[sz]|intangible', name))
         asset = None if depreciation == amortisation else 'tangible' if depreciation else 'intangible'
+    if line in ASSET_LINES and asset and not _fits(line, asset, part):
+        return None, part
     return asset, part
+
+
+def _fits(line, asset, part):
+    if not line:
+        return True
+    if line not in ASSET_LINES:
+        return part == 'outside'
+    return part != 'outside' and GROUP_OF.get(asset, asset) == ('tangible' if line == 'equipment' else 'intangible')
 
 
 def _trusted(case, kind, source, action):
@@ -149,8 +159,10 @@ def accounts(read, saved, layout=None):
         kept = saved.get(account['id'])
         if not kept and empty(account, openings):
             continue
-        fresh = not kept or (kept['name'], kept['type']) != (account['name'], account['type'])
-        asset, part = suggest(account, _report_line(layout, account, read.period)) if fresh else (kept['asset'], kept['part'])
+        line = _report_line(layout, account, read.period) if account['type'] in ASSET_TYPES else None
+        fresh = (not kept or (kept['name'], kept['type']) != (account['name'], account['type'])
+                 or ('line' in kept and kept['line'] != line) or not _fits(line, kept['asset'], kept['part']))
+        asset, part = suggest(account, line) if fresh else (kept['asset'], kept['part'])
         rows.append({'id': account['id'], 'name': account['name'], 'number': account['number'], 'type': account['type'],
                      'asset': asset, 'part': part, 'confirmed': not fresh, 'placed': part == 'outside' or bool(asset and part),
                      'balance': _closing(read.payload, account, part),
@@ -187,8 +199,10 @@ def confirm(actor, case, period, choices, shown):
     if read is None:
         raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
     saved = confirmed(case, cfg)
-    rows = accounts(read, saved, report_ledger.layout_for(case, cfg))
-    if shown != pin_of_accounts(rows):
+    layout = report_ledger.layout_for(case, cfg)
+    rows = accounts(read, saved, layout)
+    lines = {a['id']: _report_line(layout, a, period) for a in read.payload['accounts'] if a['type'] in ASSET_TYPES}
+    if shown != pin_of_accounts(rows, read, layout):
         raise ValidationError('The account list changed. Check it again before confirming.')
     chosen = {c['id']: c for c in choices}
     if set(chosen) - {r['id'] for r in rows}:
@@ -201,7 +215,10 @@ def confirm(actor, case, period, choices, shown):
             waiting.append(row['name'])
             continue
         asset, part = _choice(row['type'], asset, part)
-        kept[row['id']] = {'name': row['name'], 'type': row['type'], 'asset': asset, 'part': part}
+        line = lines.get(row['id'])
+        if not _fits(line, asset, part):
+            raise ValidationError(f'Choose a classification consistent with the balance sheet line for {row["name"]}.')
+        kept[row['id']] = {'line': line, 'name': row['name'], 'type': row['type'], 'asset': asset, 'part': part}
     if waiting:
         raise ValidationError(f'Choose a place for {", ".join(waiting[:5])}{" and others" if len(waiting) > 5 else ""} first.')
     if kept == saved:
@@ -211,8 +228,8 @@ def confirm(actor, case, period, choices, shown):
     event(actor, case, CONFIRMED, evidence_id=row.pk, sha256=row.sha256, period=period)
 
 
-def pin_of_accounts(rows):
-    return digest([[r['id'], r['name'], r['type'], r['asset'], r['part'], r['confirmed']] for r in rows])
+def pin_of_accounts(rows, read, layout):
+    return digest(['asset-confirm/v2', read.pk, read.fingerprint, layout.pk if layout else None, rows])
 
 
 # --- the schedule ---------------------------------------------------------------------------------------------------------------------------
@@ -399,7 +416,7 @@ def money(amount):
     return ('−₦' if value < 0 else '₦') + f'{abs(value):,.2f}'
 
 
-def checks(data, openings, placed, unplaced):
+def checks(data, openings, placed, unplaced, tables):
     """The checks shown to the person. `blocks` is only for what does not add up to the books; a difference to explain never blocks."""
     month = month_books.month_label(data['period'])
     result = []
@@ -407,9 +424,23 @@ def checks(data, openings, placed, unplaced):
     books = data.get('controls') or {}
     statement = (books.get('values') or {}).get('fixed_assets')
     assets_agree = (books.get('checks') or {}).get('assets')
-    held = _sum([a['closing'] for a in fixed]) if fixed else None
-    outside = [a for a, p in placed if a['type'] == 'Fixed Asset' and p['part'] == 'outside']
-    left_out = _sum([a['closing'] for a in outside]) if outside else '0'
+    # QuickBooks groups by account type, while the schedule groups by
+    # classification. Remove only the included Other Asset contributions
+    # from the combined net before checking the Fixed Asset subtotal.
+    nets = [table['columns'][-1]['cells']['net_closing'] for table in tables]
+    other = [a['closing'] for a, p in placed if a['type'] == 'Other Asset' and p['part'] in BALANCE_PARTS]
+    amounts = [cell['amount'] for cell in nets if cell['state'] != 'none']
+    subtotal = _sum([a['closing'] for a in fixed]) if fixed else '0'
+    control = statement if statement is not None else subtotal
+    # Empty accounts are omitted from the table. A charge can still be
+    # present, with no balance cells to sum. Require positive evidence of zero.
+    if (not amounts and fixed and control is not None and Decimal(control) == 0
+            and subtotal is not None and Decimal(subtotal) == 0
+            and all(empty(a, openings) for a in fixed)):
+        amounts = ['0']
+    held = _minus(_sum(amounts), *other)
+    outside = [a for a, p in placed if a['type'] == 'Fixed Asset' and p['part'] == 'outside'
+               and (a['closing'] is None or Decimal(a['closing']) != 0)]
     title = 'Fixed assets agree with the balance sheet'
     if any(a['type'] == 'Fixed Asset' for a in unplaced):
         state, text = 'differs', 'Some fixed asset accounts are not placed yet.'
@@ -417,12 +448,15 @@ def checks(data, openings, placed, unplaced):
         state, text = 'differs', 'QuickBooks has no fixed asset accounts in this read.'
     elif assets_agree is not True:
         state, text = 'differs', 'The balance sheet of this read does not agree with its own accounts. Read the books again.'
-    elif fixed and held is None:
+    elif outside:
+        state, text = 'differs', 'Fixed assets left out of the schedule: ' + ', '.join(a['name'] for a in outside) + '.'
+    elif held is None or subtotal is None:
         state, text = 'differs', f'QuickBooks gave no balance at the end of {month} for a fixed asset account.'
-    elif statement is not None and held is not None and Decimal(statement) != Decimal(held):
+    elif Decimal(control) != Decimal(held) or Decimal(subtotal) != Decimal(held):
         state = 'differs'
-        text = (f'The accounts add up to {money(held)}. The balance sheet shows {money(statement)}, a difference of '
-                f'{money(_minus(statement, held))}.')
+        comparison = control if Decimal(control) != Decimal(held) else subtotal
+        text = (f'The schedule shows {money(held)}. The books show {money(comparison)}, a difference of '
+                f'{money(_minus(comparison, held))}.')
     else:
         state = 'agrees'
         if statement is None:
@@ -430,9 +464,6 @@ def checks(data, openings, placed, unplaced):
                     f'the fixed asset accounts add up to {money(held or "0")}.')
         else:
             text = f'Both show {money(statement)}.'
-        if outside:
-            text += f' Left out of the schedule: {", ".join(a["name"] for a in outside)}' + (
-                f' ({money(left_out)}).' if left_out is not None else '.')
     result.append({'key': 'books', 'title': title, 'state': state, 'blocks': state != 'agrees', 'text': text})
 
     charged = [a for a, p in placed if p['part'] == 'charge']
@@ -472,37 +503,82 @@ def schedule(read, rows):
         if part['part'] in BALANCE_PARTS and amount is None:
             unknown.setdefault(words or 'QuickBooks lists neither an opening nor a closing balance for it.', []).append(account['name'])
     missing = [f'Opening balance for {", ".join(sorted(names))}: {NOT_IN.lower()}. {words}' for words, names in sorted(unknown.items())]
-    return {'tables': tables, 'checks': checks(data, openings, placed, unplaced), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
+    return {'tables': tables, 'checks': checks(data, openings, placed, unplaced, tables), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
 
 
-def figures_digest(result):
-    return digest([result['tables'], [[c['key'], c['state'], c['text']] for c in result['checks']]])
+def figures_digest(result, rows, read, company):
+    by_id = {a['id']: a for a in read.payload['accounts']}
+    balances = []
+    for row in sorted(rows, key=lambda r: r['id']):
+        account = by_id[row['id']]
+        details = {key: value for key, value in row.items() if key != 'line'}
+        balances.append([dict(details, balance=amount_text(row['balance'])),
+                         amount_text(account['opening']), amount_text(account['closing'])])
+    # The original schedule remains byte-for-byte as reviewed.
+    def canonical(value):
+        if isinstance(value, list):
+            return [canonical(v) for v in value]
+        if isinstance(value, dict):
+            return {k: amount_text(v) if k == 'amount' else canonical(v) for k, v in value.items()}
+        return value
+    return digest(['asset-figures/v3', company, read.period, read.payload['through'], balances, canonical(result)])
 
 
-# --- review ---------------------------------------------------------------------------------------------------------------------------------
+def _company(case):
+    # A stored read belongs to a company even after token expiry or revocation.
+    # Disconnect clears configuration but retains the consent generation.
+    from . import intuit_connection as conn
+    cfg = conn.options()
+    if not cfg['realm'] or not cfg['environment'] or (case.tenant, case.synthetic) != (cfg['tenant'], cfg['synthetic']):
+        return None
+    return cfg
+
 
 def review_record(case, period):
-    return _trusted(case, REVIEW, f'{REVIEW_SOURCE}:{period}', REVIEWED)
+    cfg = _company(case)
+    if not cfg:
+        return None, None
+    company = report_ledger.company_key(cfg)
+    row, record = _trusted(case, REVIEW, f'{REVIEW_SOURCE}:{company}:{period}', REVIEWED)
+    if record:
+        return (row, record) if record.get('company') == company else (None, None)
+    # Legacy reviews carry a reading id. Never infer a realm from the case alone.
+    row, record = _trusted(case, REVIEW, f'{REVIEW_SOURCE}:{period}', REVIEWED)
+    if record and ReportLedgerReading.objects.filter(case=case, pk=record['read_id'], period=period,
+                                                      lane='company', grant__in=report_ledger.company_grants(case, cfg)).exists():
+        return row, record
+    return None, None
 
 
 def _changed(case, period, record):
-    """Whether the newest complete company read now gives other figures than the ones reviewed. No reader is needed: for reports and the hub."""
-    read = ReportLedgerReading.objects.filter(case=case, period=period, lane='company').order_by('-pk').first()
-    if not read or 'error' in read.payload or not read.payload.get('complete'):
-        return False
-    rows = accounts(read, _latest_placements(case))
-    return any(not r['confirmed'] for r in rows) or figures_digest(schedule(read, rows)) != record['figures']
-
-
-def _latest_placements(case):
-    for row in Evidence.objects.filter(case=case, kind=PLACEMENTS).order_by('-pk'):
-        if Audit.objects.filter(case=case, action=CONFIRMED, data__evidence_id=row.pk, data__sha256=row.sha256).exists():
-            return json.loads(row.body)['accounts']
-    return {}
+    cfg = _company(case)
+    if not cfg:
+        return True
+    company = report_ledger.company_key(cfg)
+    if record.get('company', company) != company:
+        return True
+    reads = ReportLedgerReading.objects.filter(case=case, period=period, lane='company',
+                                                payload__complete=True).exclude(payload__has_key='error')
+    original = reads.filter(pk=record['read_id']).first()
+    if not original or not report_ledger.usable(original, original.grant):
+        return True
+    tags = report_ledger.company_grants(case, cfg)
+    if 'company' not in record and original.grant not in tags:
+        return True
+    read = reads.filter(grant__in=tags | {original.grant}).order_by('-pk').first()
+    if not read or not report_ledger.usable(read, read.grant):
+        return True
+    rows = accounts(read, confirmed(case, cfg), report_ledger.layout_for(case, cfg))
+    result = schedule(read, rows)
+    if hold(rows, result):
+        return True
+    expected = record['figures']
+    if record.get('figures_version') != 3:
+        expected = figures_digest(record['schedule'], record['accounts'], original, company)
+    return figures_digest(result, rows, read, company) != expected
 
 
 def reviewed(case, period):
-    """(the reviewed record, whether the books have changed since, when it was reviewed) for the month, or None."""
     row, record = review_record(case, period)
     return (record, _changed(case, period, record), row.created_at) if record else None
 
@@ -531,18 +607,19 @@ def approve(actor, case, period, pin):
     waiting = hold(rows, result)
     if waiting:
         raise ValidationError(waiting)
-    figures = figures_digest(result)
+    company = report_ledger.company_key(cfg)
+    figures = figures_digest(result, rows, read, company)
     if pin != figures:
         raise ValidationError('The figures changed. Check them again before approving.')
     _, last = review_record(case, period)
     if last and last['figures'] == figures:
         return
-    body = json.dumps({'protocol': PROTOCOL, 'period': period, 'read_id': read.pk, 'checked_at': read.created_at.isoformat(),
-                       'through': read.payload['through'], 'figures': figures, 'reviewed_by': actor.get_full_name() or actor.username,
+    body = json.dumps({'protocol': PROTOCOL, 'company': company, 'period': period, 'read_id': read.pk, 'checked_at': read.created_at.isoformat(),
+                       'through': read.payload['through'], 'figures': figures, 'figures_version': 3, 'reviewed_by': actor.get_full_name() or actor.username,
                        'accounts': rows, 'schedule': result}, sort_keys=True)
     if len(body) > 100000:
         raise ValidationError('This schedule is too large to keep as one record.')
-    row = add_evidence(actor, case.pk, REVIEW, body, f'{REVIEW_SOURCE}:{period}')
+    row = add_evidence(actor, case.pk, REVIEW, body, f'{REVIEW_SOURCE}:{company}:{period}')
     event(actor, case, REVIEWED, evidence_id=row.pk, sha256=row.sha256, period=period)
 
 
@@ -557,14 +634,21 @@ def read(actor, case, period):
                           'whole': [{'value': k, 'label': v} for k, v in WHOLE.items()],
                           'parts': [{'value': k, 'label': v} for k, v in PARTS.items()]}}
     if current is not None:
-        rows = accounts(current, confirmed(case, cfg), report_ledger.layout_for(case, cfg))
+        layout = report_ledger.layout_for(case, cfg)
+        rows = accounts(current, confirmed(case, cfg), layout)
         figures = schedule(current, rows)
-        result.update(accounts=rows, accounts_pin=pin_of_accounts(rows), schedule=figures, pin=figures_digest(figures),
+        # Send layout constraints only on the editable projection, outside
+        # historical evidence and the figures digest.
+        by_id = {a['id']: a for a in current.payload['accounts']}
+        editable = [dict(row, line=_report_line(layout, by_id[row['id']], period) if row['type'] in ASSET_TYPES else None)
+                    for row in rows]
+        result.update(accounts=editable, accounts_pin=pin_of_accounts(rows, current, layout), schedule=figures, pin=figures_digest(figures, rows, current, report_ledger.company_key(cfg)),
                       hold=hold(rows, figures), through=current.payload['through'], checked_at=current.created_at)
     if record:
-        changed = bool(result['pin'] and result['pin'] != record['figures'])
+        changed = _changed(case, period, record)
         result['reviewed'] = {'by': record['reviewed_by'], 'at': row.created_at, 'through': record['through'], 'changed': changed}
         if current is None:
+            result['hold'] = 'Read the books again before approving changes.' if changed else None
             result.update(accounts=record['accounts'], schedule=record['schedule'], pin=record['figures'],
                           through=record['through'], checked_at=record['checked_at'])
     if current is None and not record:

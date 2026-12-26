@@ -482,7 +482,8 @@ def inputs_summary(payload, labels=None, accounts=None, added=()):
         'as_of': payload['as_of'], 'months': payload['months'], 'currency': payload['currency'], 'entity': payload['entity'],
         'receivable': groups['receivable'], 'other_inflow': groups['other_inflow'], 'outflow': groups['outflow'], 'commitments': commitments,
         'money_in_known': dec_sum(money_in), 'money_out_known': dec_sum(money_out), 'net_known': net,
-        'items': [{'key': i['key'], 'label': labels.get(i['key'], i['key']), 'added': i['key'] in added, 'kind': i['kind'],
+        'items': [{'key': i['key'], 'label': labels.get(i['key'], i['key']), 'added': i['key'] in added,
+                   'book_key': added[i['key']].get('book_key') if i['key'] in added else None, 'kind': i['kind'],
                    'owner': i['owner'], 'amount': i['amount'], 'expected_on': i['expected_on'], 'original_due': i['original_due'],
                    'commitment': i['commitment'], 'uncertainty': i.get('uncertainty'), 'changed': sorted(i.get('was', {})),
                    'was_amount': i.get('was', {}).get('amount'), 'was_expected_on': i.get('was', {}).get('expected_on'), 'why': added[i['key']]['why'] if i['key'] in added else i.get('why')} for i in items[:100]],
@@ -498,7 +499,7 @@ GROUP = obj({'count': {'type': 'integer'}, 'known': {'type': 'integer'}, 'unknow
 INPUTS = obj({
     'as_of': TEXT, 'months': array(TEXT, limit=24), 'currency': TEXT, 'entity': TEXT, 'receivable': GROUP, 'other_inflow': GROUP, 'outflow': GROUP,
     'commitments': obj({'reported_commitment': GROUP, 'forecast_only': GROUP}), 'money_in_known': AMOUNT, 'money_out_known': AMOUNT, 'net_known': AMOUNT,
-    'items': array(obj({'key': TEXT, 'label': TEXT, 'added': BOOLEAN, 'kind': TEXT, 'owner': TEXT, 'amount': AMOUNT, 'expected_on': nullable(TEXT), 'original_due': nullable(TEXT),
+    'items': array(obj({'key': TEXT, 'label': TEXT, 'added': BOOLEAN, 'book_key': nullable(TEXT), 'kind': TEXT, 'owner': TEXT, 'amount': AMOUNT, 'expected_on': nullable(TEXT), 'original_due': nullable(TEXT),
                         'commitment': TEXT, 'uncertainty': nullable(TEXT), 'changed': array(TEXT, limit=2), 'was_amount': AMOUNT,
                         'was_expected_on': nullable(TEXT), 'why': nullable(TEXT)}), limit=100),
     'openings': array(obj({'account': TEXT, 'label': TEXT, 'amount': AMOUNT, 'observed_on': TEXT, 'changed': BOOLEAN, 'was_amount': AMOUNT, 'why': nullable(TEXT)}), limit=100),
@@ -531,10 +532,11 @@ ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'i
     'basis': nullable(TEXT), 'asks': array(TEXT, limit=200), 'unsettled': array(obj({'key': TEXT, 'label': TEXT, 'kind': TEXT, 'residual': AMOUNT, 'expected_on': nullable(TEXT), 'owner': TEXT, 'rolled': {'type': 'integer'},
                             'carry': nullable(CARRY)}), limit=200),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
-    'recipients': array(TEXT, limit=100), 'provisional': BOOLEAN, 'not_in': array(FORECAST_GAP, limit=20), 'hold': nullable(TEXT),
+    'recipients': array(TEXT, limit=100), 'provisional': BOOLEAN, 'not_in': array(FORECAST_GAP, limit=32), 'hold': nullable(TEXT),
     'internal_waits': nullable(TEXT),
-    'in_books': array(obj({'key': TEXT, 'account': TEXT, 'balance': TEXT, 'direction': nullable(choice('in', 'out')),
-                           'group': choice('owed', 'check'), 'note': nullable(TEXT), 'added': BOOLEAN}), limit=200)}),
+    'approval_current': BOOLEAN, 'decisions': obj({v: array(TEXT, limit=20) for v in ('approve', 'return', 'reject')}),
+    'in_books': array(obj({'key': TEXT, 'account': TEXT, 'balance': TEXT, 'remaining': TEXT, 'excess': BOOLEAN, 'direction': nullable(choice('in', 'out')),
+                           'group': choice('owed', 'check'), 'note': nullable(TEXT), 'added': BOOLEAN}), limit=1000)}),
     summary='Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after')
 def forecast_read(request, work_id):
     from apps.finance.forecast import METHOD
@@ -549,14 +551,22 @@ def forecast_read(request, work_id):
     stage = status['stage']
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
     saved_inputs, saved_opening = records.latest(work, 'inputs'), records.latest(work, 'opening')
-    laid = forecast_records.overlaid(scenario.payload, saved_inputs and saved_inputs.data.get('payload'), saved_opening and saved_opening.data.get('payload'))
+    laid = forecast_records.overlaid(forecast_records.original(work, scenario), saved_inputs and saved_inputs.data.get('payload'), saved_opening and saved_opening.data.get('payload'))
     # a forecast Chidi drafted shows the books' account names, invoice numbers and its start; a row Finance added shows Finance's words
     drafted = month_forecast.drafted(scenario)
+    from apps.workflows.factory_ledger import readable
+    try:
+        readable(actor, work.case)
+        private = True
+    except PermissionDenied:
+        private = False
     labels = month_forecast.item_labels(actor, scenario) if permitted else {}
-    added = month_forecast.added_rows(scenario)
-    inputs = inputs_summary(laid, labels, month_forecast.account_labels(scenario) if permitted else {}, added) if permitted and panel['intake_current'] else None
+    added = month_forecast.added_rows(scenario) if permitted else {}
+    if not private:
+        added = {key: {'why': body['why']} for key, body in added.items()}
+    inputs = inputs_summary(laid, labels, month_forecast.account_labels(scenario) if private else {}, added) if permitted and panel['intake_current'] else None
     result = run.result if permitted and run is not None and stage not in ('source', 'rework') else None
-    review = ForecastReview.objects.filter(run=run).select_related('actor').order_by('-pk').first() if result else None
+    review = ForecastReview.objects.filter(run=run).select_related('actor').order_by('-pk').first() if permitted and run and stage != 'source' else None
     periods = result['periods'] if result else []
     closings = [(p['month'], p['closing']) for p in periods if p['closing'] is not None]
     low = min(closings, key=lambda c: Decimal(c[1])) if closings else None
@@ -565,31 +575,36 @@ def forecast_read(request, work_id):
     docs = row.get('jobs') or []
     recipients = [u['username'] for u in (panel['group_disclosure'] or {}).get('recipients', [])]
     audience = status.get('audience') or (panel.get('selection') or {}).get('audience') or 'internal'
-    weekly = forecast_records.weeks(result) if result else []
+    weekly = forecast_records.weeks(result, forecast_records.weekly_actuals(run)) if result else []
     known_weeks = [(w['week'], w['closing']) for w in weekly if w['closing'] is not None]
     low_week = min(known_weeks, key=lambda w: Decimal(w[1])) if known_weeks else None
     roles = forecast_records.release_roles(work.case, audience) if audience != 'group' else []
     approvers = forecast_records.approvers(work.case, roles)
     released = records.latest(work, 'release')
-    approved = review is not None and review.verdict == 'approve'
+    state = gaps_state(actor, work, run if result else None, review)
+    stands = state.pop('stands')
+    if review and review.verdict == 'approve' and not stands:
+        review = None
+    if stage == 'rework':
+        state['hold'] = status.get('finding') or 'Recalculate before approving.'
+    exact_release = bool(released and run and forecast_records.released(work, run))
     rolled = records.latest(work, 'roll')
     carried = {i['key']: {'new_date': i['new_date'], 'why': i['why']} for i in ((rolled.data.get('payload') or {}).get('items', []) if rolled else [])}
     release = {'configured': bool(roles), 'roles': roles, 'approvers': [name(u) for u in approvers], 'done': records.said(released) and {k: v for k, v in records.said(released).items() if k != 'payload'},
-               'for_this_forecast': bool(released and run is not None and forecast_records.released(work, run)),
-               'can_release': approved and bool(roles) and records.holds(actor, work.case, 'finance.publish', 'finance.read') and forecast_records.holds_release(actor, work.case, roles),
+               'for_this_forecast': exact_release and stands,
+               'can_release': stands and bool(roles) and records.holds(actor, work.case, 'finance.publish', 'finance.read') and forecast_records.holds_release(actor, work.case, roles),
                'hold': None if roles or audience == 'group' else forecast_records.NOT_SET}
     roll = {'done': records.said(rolled) and {k: v for k, v in records.said(rolled).items() if k != 'payload'},
             'start': (rolled.data.get('payload') or {}).get('start') if rolled else None, 'weeks': (rolled.data.get('payload') or {}).get('weeks') if rolled else None,
-            'can_roll': released is not None and records.may_record(actor, work, 'roll') and audience != 'group',
+            'can_roll': stands and exact_release and records.may_record(actor, work, 'roll') and audience != 'group',
             'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
-    state = gaps_state(actor, work, run if result else None, review)
     waits = factory_forecast.internal_waits(work, panel['selection']) if month_forecast.drafted(scenario) and audience != 'group' else None
-    stands = state.pop('stands')
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
             'investigated': investigated, 'texts': texts, **state,
-            'in_books': month_forecast.in_the_books(scenario)[:200] if inputs is not None else [], 'internal_waits': waits if stands else None,
+            'approval_current': stands, 'decisions': panel['decisions'],
+            'in_books': month_forecast.in_the_books(scenario) if private and inputs is not None else [], 'internal_waits': waits if stands else None,
             'basis': month_forecast.basis_line(date.fromisoformat(scenario.payload['as_of'])) if drafted else None,
-            'asks': month_forecast.asks(scenario.payload, labels) if drafted and inputs is not None else [],
+            'asks': month_forecast.asks(laid, labels) if drafted and inputs is not None else [],
             'header': header(work, work.case.title if drafted else scenario.payload['entity'], scenario.payload['as_of'][:7] and month_name(scenario.payload['as_of'])),
             'inputs': inputs, 'inputs_saved': records.said(saved_inputs) and {k: v for k, v in records.said(saved_inputs).items() if k != 'payload'},
             'opening_saved': records.said(saved_opening) and {k: v for k, v in records.said(saved_opening).items() if k != 'payload'},
@@ -617,6 +632,10 @@ def gaps_state(actor, work, run, review):
             return {**none, 'hold': 'The forecast can’t be approved: the calculation method is not set up. Ask the set-up account to put it '
                                     'in force.' if 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']) else
                     'The forecast can’t be approved while the calculation is held.'}
+        try:
+            forecast.check_sources(run)
+        except ValidationError as exc:
+            return {**none, 'hold': ' '.join(exc.messages)}
         missing = forecast_gaps.missing(run)
         return {'provisional': bool(missing), 'not_in': missing, 'hold': forecast_gaps.hold(run), 'stands': False}
     except (ValidationError, PermissionDenied):
@@ -632,8 +651,8 @@ INPUT_CHANGE = {'anyOf': [
     obj({'key': TEXT, 'why': INPUT_WHY, 'amount': INPUT_AMOUNT, 'expected_on': INPUT_DATE}, optional=(optional,))
     for optional in ('amount', 'expected_on')
 ]}
-INPUT_ADDITION = obj({'key': TEXT, 'direction': choice('in', 'out'), 'what': {**TEXT, 'maxLength': forecast_records.WHAT_LIMIT},
-                      'amount': nullable(INPUT_AMOUNT), 'expected_on': INPUT_DATE, 'why': INPUT_WHY}, optional=('key',))
+INPUT_ADDITION = obj({'key': TEXT, 'book_key': TEXT, 'direction': choice('in', 'out'), 'what': {**TEXT, 'maxLength': forecast_records.WHAT_LIMIT},
+                      'amount': nullable(INPUT_AMOUNT), 'expected_on': INPUT_DATE, 'why': INPUT_WHY}, optional=('key', 'book_key'))
 INPUT_PAYLOAD = obj({'changes': array(INPUT_CHANGE, limit=month_forecast.LIMIT),
                      'added': array(INPUT_ADDITION, limit=forecast_records.ADDED_LIMIT)}, optional=('added',))
 STATION_FIELDS = {**VERSIONS, 'note': {'type': 'string', 'maxLength': 2000}}

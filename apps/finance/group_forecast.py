@@ -113,17 +113,41 @@ def recipient_requirements(binding,recipients):
     return {'D10.audience_projection_rules':binding.snapshot['projection_config'],roles.component:roles.pk,matrix.component:matrix.pk,method.component:method.pk}
 
 
-def review_context(version,actor,role,verdict):
-    binding=ForecastBinding.objects.get(version=version)
+def _review_basis(binding, actor):
+    version = binding.version
     if binding.snapshot!=inputs(binding.run):raise ValidationError('Group source, policy or forecast review changed')
     check_content(binding)
     policy=binding.snapshot['projection']
-    if role not in policy['reviewer_roles']:raise PermissionDenied('Select explicitly configured group disclosure reviewer role')
     if actor.pk==version.created_by_id and not policy['allow_preparer_review']:raise PermissionDenied('Separate group disclosure reviewer required')
     from apps.documents.controlled import publication_requirements
     policies,recipients,retention=publication_requirements(binding.run.case,version)
-    return {'group':IMPLEMENTATION,'role':role,'authority':decision_authority(actor,binding.run.case,role,verdict),
-            'policies':policies,'recipients':recipients,'retention_days':retention,'binding_hash':digest(binding.snapshot)}
+    return {'group': IMPLEMENTATION, 'policies': policies, 'recipients': recipients,
+            'retention_days': retention, 'binding_hash': digest(binding.snapshot)}
+
+
+def review_context(version, actor, role, verdict):
+    binding = ForecastBinding.objects.get(version=version)
+    if role not in binding.snapshot['projection']['reviewer_roles']:
+        raise PermissionDenied('Select explicitly configured group disclosure reviewer role')
+    basis = _review_basis(binding, actor)
+    return dict(basis, role=role, authority=decision_authority(actor, binding.run.case, role, verdict))
+
+
+def review_options(binding, actor):
+    '''Check the common source and distribution once, then each configured role and verdict.'''
+    require(actor, binding.run.case, 'document.review_controlled')
+    require(actor, binding.run.case, 'finance.read')
+    require_reviewable(binding.version)
+    _review_basis(binding, actor)
+    options = {v: [] for v in ('approve', 'return', 'reject')}
+    for role in binding.snapshot['projection']['reviewer_roles']:
+        for verdict in options:
+            try:
+                decision_authority(actor, binding.run.case, role, verdict)
+            except (ValidationError, PermissionDenied):
+                continue
+            options[verdict].append(role)
+    return options
 
 
 @transaction.atomic
@@ -134,15 +158,19 @@ def review(actor,case_id,version_id,role,verdict,note,expected):
     if not binding or verdict not in ['approve','return','reject'] or not note.strip() or len(note)>4000:
         raise ValidationError('Select exact group projection, decision and rationale')
     version=binding.version
+    require_reviewable(version)
+    context=review_context(version,actor,role,verdict)
+    r=ControlledReview.objects.create(version=version,actor=actor,verdict=verdict,note=note,authority=context,delegated=False,payload_sha256=version.payload_sha256)
+    event(actor,case,'forecast.group_reviewed',version=version.pk,review=r.pk,verdict=verdict);bump(case)
+    return r
+
+
+def require_reviewable(version):
     if version.document.current_id!=version.pk:raise ValidationError('A newer group document exists')
     previous=version.reviews.order_by('-pk').first()
     if previous and previous.verdict in ['return','reject']:
         raise ValidationError('Prepare a fresh group artifact after return or rejection')
     if Publication.objects.filter(version=version).exists():raise ValidationError('Reserved output cannot be re-reviewed; reconcile original delivery first')
-    context=review_context(version,actor,role,verdict)
-    r=ControlledReview.objects.create(version=version,actor=actor,verdict=verdict,note=note,authority=context,delegated=False,payload_sha256=version.payload_sha256)
-    event(actor,case,'forecast.group_reviewed',version=version.pk,review=r.pk,verdict=verdict);bump(case)
-    return r
 
 
 def approved(version):

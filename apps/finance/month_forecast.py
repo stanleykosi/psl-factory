@@ -20,7 +20,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core.models import Evidence
-from apps.core.services import add_evidence
+from apps.core.services import add_evidence, event
 from apps.identity.services import require
 
 from . import cash, month_books, report_register, revenue, signed_billing
@@ -260,6 +260,27 @@ def added_rows(scenario):
     return out
 
 
+def opening_changed(scenario):
+    # Preserve the signed hash. A newer complete reading is independent evidence
+    # that the opening source was corrected, even when no scenario was recaptured.
+    if not drafted(scenario):
+        return False
+    pk = scenario.evidence.source[len(month_books.ORIGIN):].split(':', 1)[0]
+    source = ReportLedgerReading.objects.filter(case=scenario.case, pk=int(pk), lane='company').first() if pk.isdigit() else None
+    if not source:
+        return True
+    latest = ReportLedgerReading.objects.filter(case=scenario.case, period=source.period, lane='company', pk__gt=source.pk,
+                                                  payload__complete=True).exclude(payload__has_key='error').order_by('-pk').first()
+    if not latest:
+        return False
+
+    def balances(read):
+        return {a['id']: (a.get('currency'), None if a['closing'] is None else Decimal(a['closing']))
+                for a in read.payload['accounts'] if a['type'] == 'Bank'}
+
+    return latest.grant != source.grant or balances(latest) != balances(source)
+
+
 def _accounts(scenario):
     """The accounts in the read Chidi drafted from; none for a supplied forecast."""
     if not drafted(scenario):
@@ -286,7 +307,14 @@ def in_the_books(scenario):
     such; other accounts whose name says receivable or payable are listed to be checked. A nil balance is not listed.
     """
     invoices = sum(i['source_ref'].startswith('invoice:') for i in scenario.payload['items'])
-    placed = {body['what'].strip().casefold() for body in added_rows(scenario).values()}
+    from .forecast import amount_sum
+    added = added_rows(scenario)
+    placed = {}
+    for item in scenario.payload['items']:
+        key = added.get(item['key'], {}).get('book_key')
+        if key and item['amount'] is not None and (item['expected_on'] or '')[:7] in scenario.payload['months']:
+            direction = 'out' if item['kind'] == 'outflow' else 'in'
+            placed.setdefault((key, direction), []).append(Decimal(item['amount']))
     out = []
     for account in _accounts(scenario):
         name = account.get('name') or account.get('number') or month_books.account_key(account)
@@ -308,8 +336,15 @@ def in_the_books(scenario):
             direction = None
         if side == 'in' and invoices:
             notes.append(f'It may include the {invoices} invoice{"" if invoices == 1 else "s"} already in this forecast. Check before you add it.')
-        out.append({'key': month_books.account_key(account), 'account': name, 'balance': number(abs(balance)), 'direction': direction,
-                    'group': 'owed' if side else 'check', 'note': ' '.join(notes) or None, 'added': name.strip().casefold() in placed})
+        key = str(account['id'])
+        allocated = amount_sum(placed.get((key, direction), ()))
+        remaining = amount_sum([balance.copy_abs(), allocated.copy_negate()])
+        excess = remaining < 0
+        if excess:
+            notes.append(f'The amount placed exceeds the book balance by ₦{number(remaining.copy_abs())}. Correct the linked rows.')
+        out.append({'key': key, 'account': name, 'balance': number(balance.copy_abs()), 'direction': direction,
+                    'remaining': number(max(remaining, Decimal(0))), 'excess': excess,
+                    'group': 'owed' if side else 'check', 'note': ' '.join(notes) or None, 'added': remaining == 0})
     return out
 
 
@@ -338,10 +373,10 @@ def item_labels(actor, scenario):
 # --- the rows Finance adds ----------------------------------------------------------------------------------------------------------------
 
 def _row_body(row):
-    return {k: row[k] for k in ('direction', 'what', 'amount', 'expected_on', 'why')}
+    return {k: row[k] for k in ('direction', 'what', 'amount', 'expected_on', 'why', 'book_key') if k in row}
 
 
-def apply_inputs(actor, work, scenario, rows, scheduled):
+def apply_inputs(actor, work, scenario, inputs, opening):
     """A new version of the work's forecast with Finance's added rows, and the dates she gave items that had none inside it.
 
     The calculation reads only the scenario (the database checks a calculation's items against it), so these go into a new version of the
@@ -351,14 +386,37 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
     from . import forecast
 
     case = work.case
+    from apps.workflows.finance_forecast_records import original, overlaid
+    from .forecast_documents import template_for
     current = added_rows(scenario)
-    payload = scenario.payload
+    rows = inputs.get('added')
+    scheduled = {r['key']: r['expected_on'] for r in inputs.get('scheduled', [])}
+    payload = overlaid(original(work, scenario), inputs, opening)
+    for body, field, key in ((inputs, 'items', 'key'), (opening, 'openings', 'account')):
+        before = {}
+        for row in payload[field]:
+            if 'was' in row:
+                before[row[key]] = row.pop('was')
+                row.pop('why')
+                if field == 'openings':
+                    before[row[key]]['evidence_id'] = row['evidence_id']
+        body['original'] = before
     base = [i for i in payload['items'] if i['key'] not in current]
     kept = [i for i in payload['items'] if i['key'] in current]
     wanted = [_row_body(current[i['key']]) | {'key': i['key']} for i in kept] if rows is None else rows
     unchanged = [i['key'] for i in kept] == [r.get('key') for r in wanted] and all(
         _row_body(current[r['key']]) == _row_body(r) for r in wanted if r.get('key') in current)
-    if unchanged and not scheduled:
+    _, selected = flow.source(work, actor, False)
+    template = selected['template_id']
+    if template is None and selected['audience'] != 'group':
+        template = template_for(case)
+    old_openings = {o['account']: o for o in scenario.payload['openings']}
+    for o in payload['openings']:
+        old = old_openings[o['account']]
+        if old['amount'] == o['amount']:
+            o['evidence_id'] = old['evidence_id']
+    unchanged = unchanged and not scheduled and payload == scenario.payload
+    if unchanged and template == selected['template_id']:
         return False
     if work.status == 'verified' or (work.lease_until and work.lease_until > timezone.now()):
         raise ValidationError('This forecast can’t take new rows now. Refresh and try again when Chidi has finished.')
@@ -366,10 +424,27 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
     if PublicationJob.objects.filter(publication__factory_work=work, status__in=['pending', 'unknown', 'leased', 'held']).exists():
         raise ValidationError('Finish the delivery of this forecast before changing its rows.')
     flow.require_settled_planning(work)
+    if unchanged:
+        # Only the report selection changed. Keep the root, matches and
+        # support, but pin a new calculation for the new report selection.
+        work.source_head = flow.capture(actor, case, dict(selected, template_id=template), 'factory.forecast_source')
+        event(actor, case, forecast.TEMPLATE_SELECTED, scenario=scenario.pk, template=template, source=work.source_head_id)
+        work.status, work.finding = 'ready', ''
+        case.refresh_from_db(fields=['revision'])
+        work.case = case
+        return True
     root = forecast.root_of(scenario)
     if (scenario.parent_id or payload.get('workbook_chain') or ForecastMatch.objects.filter(root=root).exists()
             or ForecastItemSupport.objects.filter(root=root).exists()):
         raise ValidationError('This forecast already has recorded history on its rows, so new rows go in the next forecast.')
+    for o in payload['openings']:
+        if o['amount'] == old_openings[o['account']]['amount'] or o['account'] not in opening['original']:
+            continue
+        if 'evidence_id' in o.get('boundary', {}):
+            raise ValidationError('Supply a corrected opening snapshot and its boundary declaration together.')
+        snapshot = {k: v for k, v in o.items() if k != 'evidence_id'}
+        o['evidence_id'] = add_evidence(actor, case.pk, 'forecast_opening', json.dumps(snapshot, sort_keys=True),
+                                        'psl:forecast-opening-adjustment').pk
     items = [dict(i, expected_on=scheduled[i['key']]) if i['key'] in scheduled else i for i in base]
     taken = max([int(k.rsplit('-', 1)[1]) for k in current if k.startswith('added-')], default=0)
     for row in wanted:
@@ -390,10 +465,9 @@ def apply_inputs(actor, work, scenario, rows, scheduled):
     made = forecast.capture(actor, case.pk, scenario.reference, proof.pk, 'Rows changed by Finance on the forecast page.', case.revision,
                             month_opening=drafted(scenario))
     case.refresh_from_db(fields=['revision'])
-    _, selected = flow.source(work, actor, False)
     fresh = selection_of(made)['value']
     chosen = dict(selected, scenario_id=made.pk, source_ids=fresh['source_ids'],
-                  template_id=selected['template_id'] or fresh['template_id'])
+                  template_id=template)
     work.source_head = flow.capture(actor, case, chosen, 'factory.forecast_source')
     work.status, work.finding = 'ready', ''
     case.refresh_from_db(fields=['revision'])

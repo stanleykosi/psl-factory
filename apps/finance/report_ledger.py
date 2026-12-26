@@ -66,7 +66,32 @@ def grant(actor, case, *, lock=False):
             conn.home_for(cfg).pk != case.pk):
         raise PermissionDenied
     cfg, row = conn.managed_row(case, cfg, lock=lock)
-    return cfg, row, digest(['finance-ledger/1',str(case.pk),row.configuration,str(row.generation)])
+    return cfg, row, grant_tag(case, row)
+
+
+def grant_tag(case, row):
+    return _tag(case, row.configuration, row.generation)
+
+
+def _tag(case, configuration, generation):
+    return digest(['finance-ledger/1', str(case.pk), configuration, str(generation)])
+
+
+def company_grants(case, cfg):
+    """Reading identities only. These never authorise a new provider request."""
+    company = company_key(cfg)
+    configuration = conn.fingerprint(cfg)
+    current = conn.IntuitConnection.objects.filter(home=case).values_list('generation', flat=True).first()
+    tags = {_tag(case, configuration, current)} if current else set()
+    actions = ('finance.intuit_connected', 'finance.intuit_disconnected')
+    for consent in case.audit.filter(action__in=actions).values_list('data', flat=True):
+        if consent.get('company') == company:
+            tags.add(consent['grant'])
+        elif 'company' not in consent and consent.get('generation'):
+            # Older events only logged the generation. Rebuild the exact
+            # configuration-bound tag, never assume the case identifies a realm.
+            tags.add(_tag(case, configuration, consent['generation']))
+    return tags
 
 
 def latest(case, period, kind):

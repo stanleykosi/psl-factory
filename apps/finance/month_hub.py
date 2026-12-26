@@ -580,7 +580,7 @@ def _assets(actor, case, period, item):
         if read is None:
             _set(item, 'not_started', text=f'Chidi works this out from the books, once {month_label(period)} has a complete read from {PROVIDER}.')
         else:
-            waiting = sum(not row['confirmed'] for row in asset_books.accounts(read, asset_books.confirmed(case, cfg)))
+            waiting = sum(not row['confirmed'] for row in asset_books.accounts(read, asset_books.confirmed(case, cfg), report_ledger.layout_for(case, cfg)))
             if waiting:
                 _set(item, 'ready_to_start', text=f'Chidi can prepare it from the books read {_stamp(read.created_at)}. '
                      f'Check {waiting} account{"s" if waiting != 1 else ""} first.')
@@ -601,7 +601,17 @@ def _register_offer(actor, case, period):
     if not may_start(actor, LINE['ppe']):
         return None
     found = candidates(case, period, 'ppe')
-    return {'accept': ACCEPT['ppe'], 'added': found[0]['title'] if found else None, 'source': found[0]['ref'] if found else None}
+    single = found[0] if len(found) == 1 else None
+    choices = []
+    if len(found) > 1:
+        registers = ScheduleWork.objects.filter(case=case, kind='ppe_register',
+                                                pk__in=[row['inputs']['register_id'] for row in found]).select_related('evidence')
+        readings = register_file.readings_for(case, registers)
+        for row in found:
+            choice = {k: v for k, v in row.items() if k != 'inputs'}
+            choices.append(dict(choice, reading=readings.get(row['inputs']['register_id'])))
+    return {'accept': ACCEPT['ppe'], 'added': single['title'] if single else None, 'source': single['ref'] if single else None,
+            'choices': choices}
 
 
 def _needing(case, item, need):
@@ -1017,12 +1027,14 @@ def _check_again(actor, case, period, line, work):
     from apps.workflows import factory_ledger
     require_line(actor, line)
     try:
-        month_books.prepare(actor, case, period, 'ledger')
+        prepared = month_books.prepare(actor, case, period, 'ledger')
     except month_books.Held as held:
         raise ValidationError(' '.join(text for _, text in held.items)) from None
-    source, _ = source_for(case, period, 'ledger')
+    source = prepared.get('ledger_source') if prepared else None
+    if source is None:
+        raise ValidationError('Read the current month’s ledger again before reopening the check.')
     case.refresh_from_db(fields=['revision'])
-    work = factory_ledger.correct(actor, work.pk, work.revision, case.revision, source['evidence_id'], factory_ledger.lineage(work).pk,
+    work = factory_ledger.correct(actor, work.pk, work.revision, case.revision, source.pk, factory_ledger.lineage(work).pk,
                                   f'QuickBooks’ figures for {month_label(period)} changed after the approval.', reopened=True)
     intake.progress_result(actor, work, False)
     return work

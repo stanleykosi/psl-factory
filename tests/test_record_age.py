@@ -157,6 +157,23 @@ class RaiseRecordAgeTests(TestCase):
         self.assertEqual((Configuration.objects.count(), Evidence.objects.count(), Audit.objects.count()), before)
         self.assertIn('Projects behind: 0.', self.run_command())
 
+    def test_bulk_assessment_refuses_an_unrelated_execution_change(self):
+        self.old_settings()
+        work = self.started()
+        rules = settings_.organisation_rules.current_set('acme', False)
+        sources = {s.configuration.component: s for s in settings_.organisation_rules.active_sources('acme', False)}
+        target = sources[HANDOFF].configuration
+        original = record_age.reference_values
+
+        def values(config):
+            if config.pk == target.pk:
+                return [dict(original(config)[0], max_steps=999)]
+            return original(config)
+
+        with mock.patch.object(record_age, 'reference_values', side_effect=values):
+            self.assertEqual(record_age._assess(rules, sources, work, False), record_age.OTHER_CHANGES)
+        self.assertEqual(FactoryWork.objects.get(pk=work.pk).policy_id, work.policy_id)
+
     def test_a_project_with_its_own_setting_keeps_it_and_so_does_its_work(self):
         self.old_settings()
         applier = settings_.organisation_rules.current_set('acme', False).applier
@@ -219,6 +236,11 @@ class RaiseRecordAgeTests(TestCase):
         self.assertEqual((config.pk, value['max_age_seconds']), (work.policy_id, MONTH))
         with self.assertRaisesMessage(Exception, 'policy_changed'):
             factory.profile(work)
+
+    def test_empty_refusal_still_fails_the_rollout(self):
+        with mock.patch.object(record_age, 'apply', return_value=([], [(self.project, [], [], '')], {})):
+            with self.assertRaisesMessage(CommandError, 'Projects refused: 1'):
+                self.run_command('--apply')
 
     def test_an_organisation_without_a_home_is_refused(self):
         with self.assertRaisesMessage(CommandError, 'nothing was changed'):
@@ -292,10 +314,15 @@ class Organisation:
         Audit.objects.create(case=case, actor=applier, action=settings_.IN_FORCE,
                              data={'configuration': current.pk, 'component': component})
 
-    def raise_(self, *flags):
+    def raise_(self, *flags, refused_project=None):
         out = StringIO()
         with the_fixture_is_the_organisation():
-            call_command('raise_record_age', '--tenant', self.tenant, *flags, stdout=out)
+            if refused_project is None:
+                call_command('raise_record_age', '--tenant', self.tenant, *flags, stdout=out)
+            else:
+                with self.assertRaisesMessage(CommandError, 'Projects refused: 1'):
+                    call_command('raise_record_age', '--tenant', self.tenant, *flags, stdout=out)
+                self.assertIn(f'{refused_project}: not applied (', out.getvalue())
         return out.getvalue()
 
     def age(self, component, case):
@@ -305,10 +332,10 @@ class Organisation:
     def row(work):
         return FactoryWork.objects.filter(pk=work.pk).values().get()
 
-    def assert_stays(self, work, component, why):
+    def assert_stays(self, work, component, why, *, refused_project=None):
         """Skipped with its reason; the work is untouched and the project keeps that line's old setting."""
         before = self.row(work)
-        out = self.raise_('--apply')
+        out = self.raise_('--apply', refused_project=refused_project)
         self.assertIn(f'Skipped work {work.pk} ', out)
         self.assertIn(why, out)
         self.assertEqual(self.row(work), before)
@@ -435,7 +462,8 @@ class InvoiceStaysTests(Organisation, TestCase):
                     case.tenant = work.case.tenant
                     case.as_the_organisations(work.actor, work.case, 'OPS.factory_execution')
                     case.assertFalse(InvoiceReview.objects.exists())
-                    case.assert_stays(work, 'OPS.factory_execution', 'milestone proof was accepted')
+                    # The proof fixture also creates a same-tenant project without rollout grants.
+                    case.assert_stays(work, 'OPS.factory_execution', 'milestone proof was accepted', refused_project='Separate sample')
                     kept['work'] = work.pk
             return done
 
@@ -444,7 +472,7 @@ class InvoiceStaysTests(Organisation, TestCase):
         work = FactoryWork.objects.select_related('case', 'actor').get(pk=kept['work'])
 
         self.assertEqual(InvoiceReview.objects.filter(invoice=work.invoice).count(), 1)
-        self.assert_stays(work, 'OPS.factory_execution', 'Finance has already reviewed its invoice')
+        self.assert_stays(work, 'OPS.factory_execution', 'Finance has already reviewed its invoice', refused_project='Separate sample')
 
 
 
@@ -627,7 +655,10 @@ class RefusedByTheDatabaseTests(TestCase):
                 'END IF; RETURN NEW; END $$')
             cursor.execute(f'CREATE TRIGGER test_refuse_move BEFORE UPDATE ON {FactoryWork._meta.db_table} '
                            'FOR EACH ROW EXECUTE FUNCTION test_refuse_move()')
-        out = self.run_command('--apply')
+        output = StringIO()
+        with self.assertRaisesMessage(CommandError, 'Projects refused: 1'):
+            call_command('raise_record_age', '--tenant', 'acme', '--apply', stdout=output)
+        out = output.getvalue()
         self.assertIn(f'{self.project.title}: not applied (The record check refused a started work (', out)
         self.assertIn('refused for the test', out)
         self.assertIn('refused: 1', out)

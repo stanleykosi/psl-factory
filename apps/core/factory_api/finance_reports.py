@@ -206,7 +206,8 @@ def finance_scopes(cases):
     def name(c):
         if c.title not in shared:
             return c.title
-        return f'{c.title} · {bids.get(c.pk) or "opened " + c.created_at.strftime("%-d %b %Y")}'
+        detail = bids.get(c.pk) or f'opened {c.created_at.day} {c.created_at:%b %Y}'
+        return f'{c.title} · {detail}'
     named = [dict(id=str(c.pk),name=name(c),sample=c.synthetic) for c in rows]
     counts = Counter(r['name'] for r in named)
     seen = Counter()
@@ -248,13 +249,15 @@ HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=cho
                              optional=('mapping',)))
 HUB_REVIEW = nullable(obj(dict(preparer=nullable(TEXT),prepared_at=DATETIME,you_prepared=BOOLEAN,reviewers=array(TEXT),
                                can_review=BOOLEAN,message=TEXT,reviewer_names=array(TEXT))))
+HUB_READING = nullable(obj(dict(file=TEXT,read=COUNT,unread=array(obj(dict(row=ID,text=TEXT,reason=TEXT)),limit=100))))
 HUB_ITEM = obj(dict(key=HUB_KEY,kind=choice('input','report'),title=TEXT,state=HUB_STATE,state_label=TEXT,tone=HUB_TONE,text=STR,
                     work_id=nullable(ID),station=nullable(obj(dict(index=ID,count=ID,name=TEXT))),finished=HUB_PERSON,
                     ask=nullable(obj(dict(name=nullable(TEXT),role=TEXT,also=array(TEXT),asked=nullable(obj(dict(by=nullable(TEXT),at=DATETIME)))))),
                     needs=HUB_NEED,review=HUB_REVIEW,progress=nullable(obj(dict(ready=COUNT,total=COUNT))),why=nullable(TEXT),
                     action=HUB_ACTION,holds=array(TEXT),start=nullable(obj(dict(where=TEXT))),edition=nullable(ID),
-                    reading=nullable(obj(dict(file=TEXT,read=COUNT,unread=array(obj(dict(row=ID,text=TEXT,reason=TEXT)),limit=100)))),
-                    register=nullable(obj(dict(accept=array(TEXT),added=nullable(TEXT),source=nullable(TEXT)))),
+                    reading=HUB_READING,
+                    register=nullable(obj(dict(accept=array(TEXT),added=nullable(TEXT),source=nullable(TEXT),
+                                               choices=array(obj(dict(ref=TEXT,title=TEXT,at=DATETIME,by=TEXT,reading=HUB_READING)))))),
                     also=nullable(obj(dict(label=TEXT,url=TEXT))),
                     missing=array(MISSING_INPUT),from_books=array(TEXT),pin=nullable(TEXT)),
               optional=('missing','from_books','pin','register','also'))

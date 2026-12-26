@@ -87,7 +87,8 @@ def disclosure_options(actor, work, run):
 
 
 @endpoint(response=obj({**VERSIONS, 'scenario_id': ID, 'run_id': nullable(ID), 'version_id': nullable(ID),
-    'stage': TEXT, 'finding': {'type': 'string'}, 'review_roles': array(ROLE), 'audience': choice('internal', 'management', 'group'),
+    'stage': TEXT, 'finding': {'type': 'string'}, 'review_roles': array(ROLE),
+    'decisions': obj({v: array(ROLE) for v in ('approve', 'return', 'reject')}), 'audience': choice('internal', 'management', 'group'),
     'result': nullable(RESULT), 'jobs': array(JOB, limit=30), 'disclosure': nullable(DISCLOSURE),
     'can_restart': BOOLEAN, 'restart_policy_id': nullable(ID),
     'observation': nullable(obj({'id': ID, 'outcome': choice(*recovery.OUTCOMES), 'has_proof': BOOLEAN})),
@@ -106,7 +107,7 @@ def detail(request, work_id):
         observation = recovery.observations(work).filter(actor=actor, data__source=work.source_head_id).order_by('-pk').first()
         return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'scenario_id': scenario.pk,
                 'run_id': run.pk if run else None, 'stage': stage, 'finding': row['finding'] or row['status']['finding'],
-                'audience': row['selection']['audience'], 'result': result, 'review_roles': row['review_roles'],
+                'audience': row['selection']['audience'], 'result': result, 'review_roles': row['review_roles'], 'decisions': row['decisions'],
                 'disclosure': disclosure_options(actor, work, run) if result and row['selection']['audience'] == 'group' else None,
                 'can_restart': row['can_restart'], 'restart_policy_id': row['restart_policy'] if row['can_restart'] else None,
                 'observation': {'id': observation.pk, 'outcome': observation.data['outcome'],

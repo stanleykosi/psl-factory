@@ -13,7 +13,7 @@ TABLE = obj(dict(key=choice('tangible', 'intangible'), title=TEXT,
                  columns=array(obj(dict(key=TEXT, label=TEXT, cells={'type': 'object', 'additionalProperties': CELL}))),
                  lines=array(obj(dict(heading=nullable(TEXT), key=nullable(TEXT), label=nullable(TEXT)))), empty=TEXT))
 ACCOUNT = obj(dict(id=TEXT, name=TEXT, number={'type': 'string'}, type=TEXT, asset=nullable(TEXT), part=nullable(TEXT),
-                   confirmed=BOOLEAN, placed=BOOLEAN, balance=nullable(TEXT), note=nullable(TEXT)))
+                   confirmed=BOOLEAN, placed=BOOLEAN, balance=nullable(TEXT), note=nullable(TEXT), line=nullable(TEXT)), optional=('line',))
 OPTION = array(obj(dict(value=TEXT, label=TEXT)))
 PAGE = obj(dict(
     period=TEXT, month=TEXT, company=TEXT, accounts=array(ACCOUNT), accounts_pin=nullable(TEXT),

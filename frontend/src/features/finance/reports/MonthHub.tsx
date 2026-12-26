@@ -26,6 +26,7 @@ type Tone = HubItem['tone'];
 const TONES: Record<Tone, TagTone> = { positive: 'done', danger: 'person', warning: 'waiting', info: 'agent', neutral: 'neutral' };
 
 function when(value: string) {
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return 'time unavailable';
   const d = new Date(value);
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d).replace(',', '');
 }
@@ -63,10 +64,11 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       const added = await hubSource(scope, period, item.key, file);
       if (added.unread) {
         setNotice({ text: `Chidi read the file. ${added.unread} row${added.unread === 1 ? '' : 's'} could not be read; see the card.`, problem: false });
-        setBusy(''); reload(); return;
+        setBusy(''); reload(); return true;
       }
       await begin(item, added.source);
-    } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); }
+      return true;
+    } catch (e) { setNotice({ text: errorText(e), problem: true }); setBusy(''); return false; }
   }
   // The optional asset register is only added here; checking it asset by asset is its own press.
   async function addRegister(item: HubItem, file: File) {
@@ -75,7 +77,8 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       const added = await hubSource(scope, period, item.key, file);
       setNotice({ text: added.unread ? `Chidi read the file. ${added.unread} row${added.unread === 1 ? '' : 's'} could not be read.` : 'The asset register is added.', problem: false });
       reload();
-    } catch (e) { setNotice({ text: errorText(e), problem: true }); } finally { setBusy(''); }
+      return true;
+    } catch (e) { setNotice({ text: errorText(e), problem: true }); return false; } finally { setBusy(''); }
   }
   async function read(kind: Kind) {
     const run = await coordinate(scope, period, kind, true);
@@ -153,7 +156,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
       <div className="mh-grid">{hub.inputs.map(item => <Card key={item.key} item={item} fresh={fresh.has(item.key)} busy={busy === item.key} onAct={() => void act(item)}
-        onRegister={file => void addRegister(item, file)} onCheckRegister={source => void act({ ...item, action: { kind: 'start', label: '', url: null, enabled: true, why: null, report: null } }, source)} />)}</div>
+        onRegister={file => addRegister(item, file)} onCheckRegister={source => void act({ ...item, action: { kind: 'start', label: '', url: null, enabled: true, why: null, report: null } }, source)} />)}</div>
       <p className="mh-note">Each input opens its own work area. When it finishes, it comes back here and this page updates.</p>
     </Panel>
     <Panel head={<span className="mh-head">Reports this month<Tag tone="agent">{hub.ready.reports} of {hub.reports.length} ready</Tag></span>}
@@ -175,7 +178,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     </Panel>}
     </div>
     {needingAll.map(need => <Needs key={JSON.stringify([scope, period, need.key, need.needs?.choices, mappingReview(need.needs?.mapping), need.needs?.mapping?.total, need.action?.enabled])} scope={scope} period={period} item={need} hub={hub} monthName={monthName} busy={busy === need.key}
-      onPick={ref => void act({ ...need, action: { ...need.action!, kind: 'start' } }, ref)} onFile={file => void add(need, file)}
+      onPick={ref => void act({ ...need, action: { ...need.action!, kind: 'start' } }, ref)} onFile={file => add(need, file)}
       onConfirm={snapshot => void act(need, undefined, snapshot)} you={you} />)}
     {reviewing?.review && <Review item={reviewing} hub={hub} built={BUILT_FROM[reviewing.key]} monthName={monthName} you={you} busy={busy === reviewing.key} onAct={() => void act(reviewing)} />}
   </div>;
@@ -245,7 +248,7 @@ function OpenSaved({ item, onOpen }: { item: HubItem; onOpen: () => void }) {
   return <Button kind="link" onClick={onOpen}>Open the saved version</Button>;
 }
 
-function Card({ item, fresh, busy, onAct, onOpen, onRegister, onCheckRegister }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void; onOpen?: () => void; onRegister?: (file: File) => void; onCheckRegister?: (source: string) => void }) {
+function Card({ item, fresh, busy, onAct, onOpen, onRegister, onCheckRegister }: { item: HubItem; fresh: boolean; busy: boolean; onAct: () => void; onOpen?: () => void; onRegister?: (file: File) => Promise<boolean>; onCheckRegister?: (source: string) => void }) {
   return <article className="mh-cell" aria-label={item.title} id={item.kind === 'input' && item.key === 'ledger' ? 'mh-inputs' : undefined}>
     <span className="mh-tags"><Tag tone={TONES[item.tone]}>{item.state_label}</Tag>{fresh && <Tag tone="agent">Just now</Tag>}</span>
     <h3>{item.title}</h3>
@@ -263,24 +266,42 @@ function Card({ item, fresh, busy, onAct, onOpen, onRegister, onCheckRegister }:
 }
 
 /** The asset register is optional (24 Dec 2026): the schedule comes from the books, and a register adds a check of each asset. */
-function Register({ offer, busy, onFile, onCheck }: { offer: NonNullable<HubItem['register']>; busy: boolean; onFile: (file: File) => void; onCheck: (source: string) => void }) {
+function Register({ offer, busy, onFile, onCheck }: { offer: NonNullable<HubItem['register']>; busy: boolean; onFile: (file: File) => Promise<boolean>; onCheck: (source: string) => void }) {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<FileState>({ status: 'empty' });
-  if (offer.source) return <div className="mh-register"><p className="mh-small">Asset register (optional): {offer.added}</p>
-    <Button kind="link" disabled={busy} onClick={() => onCheck(offer.source!)}>Check it asset by asset</Button></div>;
+  const [picked, setPicked] = useState('');
+  const choices = Array.isArray(offer.choices) ? offer.choices.filter(c =>
+    typeof c?.ref === 'string' && /^r[1-9]\d*$/.test(c.ref) && typeof c.title === 'string' && typeof c.by === 'string') : [];
+  const selected = choices.find(c => c.ref === picked);
+  const single = typeof offer.source === 'string' && /^r[1-9]\d*$/.test(offer.source) ? offer.source : undefined;
+  const source = single ?? selected?.ref;
   return <div className="mh-register">
+    {single && typeof offer.added === 'string' && <p className="mh-small">Asset register (optional): {offer.added}</p>}
+    {choices.length > 0 && <RadioGroup legend="Which register should Chidi check?" cards disabled={busy}
+      value={source} onChange={setPicked} options={choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` +
+        (Array.isArray(c.reading?.unread) && c.reading.unread.length ? ` · ${c.reading.unread.length} unread` : '') }))} />}
+    {selected?.reading && <Reading reading={selected.reading} />}
+    {source && <Button kind="link" disabled={busy} onClick={() => onCheck(source)}>Check it asset by asset</Button>}
     {open ? <FileUpload label="Asset register (optional)" accept={offer.accept} maxBytes={1_000_000} state={file} pending={busy}
-      onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} />
-      : <Button kind="link" onClick={() => setOpen(true)}>Add an asset register (optional)</Button>}
+      onFile={async f => {
+        setFile({ status: 'empty' });
+        if (await onFile(f)) {
+          setPicked('');
+          setFile({ status: 'uploaded', name: f.name, size: f.size });
+        }
+      }} onRemove={() => setFile({ status: 'empty' })} />
+      : <Button kind="link" disabled={busy} onClick={() => setOpen(true)}>{offer.source || choices.length ? 'Add another asset register' : 'Add an asset register (optional)'}</Button>}
   </div>;
 }
 
 /** What Chidi read from a register file, and each row it could not read with the reason (never a guessed row). */
 function Reading({ reading }: { reading: NonNullable<HubItem['reading']> }) {
+  if (typeof reading.file !== 'string' || !Number.isInteger(reading.read) || !Array.isArray(reading.unread)) return null;
+  const unread = reading.unread.filter(row => Number.isInteger(row?.row) && typeof row.text === 'string' && typeof row.reason === 'string');
   return <div className="mh-reading">
     <p className="mh-small">Read from {reading.file}: {reading.read} row{reading.read === 1 ? '' : 's'}.</p>
-    {reading.unread.length > 0 && <><p className="mh-label">Couldn’t read</p>
-      <ul className="mh-needs">{reading.unread.map(row => <li key={row.row}><Tag tone="waiting">Couldn’t read</Tag>
+    {unread.length > 0 && <><p className="mh-label">Couldn’t read</p>
+      <ul className="mh-needs">{unread.map(row => <li key={row.row}><Tag tone="waiting">Couldn’t read</Tag>
         <span><strong>Row {row.row} · {row.text}</strong><small>{row.reason}</small></span></li>)}</ul></>}
   </div>;
 }
@@ -288,7 +309,7 @@ function Reading({ reading }: { reading: NonNullable<HubItem['reading']> }) {
 const NEED_TAGS = { have: ['done', 'Have it'], confirm: ['waiting', 'PSL to confirm'], finance: ['waiting', 'Finance to confirm'], missing: ['person', 'Missing'] } as const;
 
 function Needs({ scope, period, item, hub, monthName, busy, onPick, onFile, onConfirm, you }: {
-  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => void; scope: string; period: string; onConfirm: (review: MappingReview) => void; you?: string;
+  item: HubItem; hub: Hub; monthName: string; busy: boolean; onPick: (ref: string) => void; onFile: (file: File) => Promise<boolean>; scope: string; period: string; onConfirm: (review: MappingReview) => void; you?: string;
 }) {
   const needs = item.needs!;
   const [reviewed, setReviewed] = useState<MappingReview>();
@@ -305,7 +326,10 @@ function Needs({ scope, period, item, hub, monthName, busy, onPick, onFile, onCo
       {needs.choices.length > 0 && <RadioGroup legend="Which one should Chidi use?" cards disabled={busy} value={picked || undefined} onChange={setPicked}
         options={needs.choices.map(c => ({ value: c.ref, label: c.title, detail: `Added by ${c.by}, ${when(c.at)}` }))} />}
       {needs.upload && <div className="mh-upload"><FileUpload label={needs.upload.label} accept={needs.upload.accept} maxBytes={1_000_000} state={file} pending={busy}
-        onFile={f => { setFile({ status: 'uploaded', name: f.name, size: f.size }); onFile(f); }} onRemove={() => setFile({ status: 'empty' })} /></div>}
+        onFile={async f => {
+          setFile({ status: 'empty' });
+          if (await onFile(f)) setFile({ status: 'uploaded', name: f.name, size: f.size });
+        }} onRemove={() => setFile({ status: 'empty' })} /></div>}
       {needs.mapping && <MappingView scope={scope} period={period} onReviewed={setReviewed} mapping={needs.mapping} />}
       <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
         <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>

@@ -715,7 +715,9 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
         row['forecast_can_recheck'] = row['can_manage'] and not any(
             job.status in UNSETTLED and job.publication.factory_source_id == work.source_head_id
             for job in panel['jobs'])
-        if panel['review_roles']:row.update(needs_me=True,department_wait=True,owner=actor.get_full_name() or actor.username,state='Awaiting native forecast review')
+        if panel['review_roles']:
+            state = 'Awaiting group disclosure review' if panel['status']['stage'] == 'group_review' else 'Awaiting native forecast review'
+            row.update(needs_me=True, department_wait=True, owner=actor.get_full_name() or actor.username, state=state)
         if panel['readiness_changed']:row['state']='Recorded forecast evidence changed'
         if uncertain:
             row.update(state='Delivery uncertain',next_action='Check the original forecast delivery',can_advance=False)

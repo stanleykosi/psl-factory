@@ -519,13 +519,13 @@ describe('FL8 Cash forecast', () => {
     expect(screen.getAllByText('₦41,000,000').length).toBeGreaterThan(0);
   });
   it('holds the release and says PSL to confirm who approves when Setup names no approver', async () => {
-    await open('forecast', /Internal and group versions/, { stage: 'publication', review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
+    await open('forecast', /Internal and group versions/, { stage: 'publication', approval_current: true, review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
     expect(screen.getAllByText(/PSL to confirm who approves the release of the forecast/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Approved by/)).toBeNull();
   });
   it('the approver of the release records it as their own step', async () => {
     const release = { configured: true, roles: ['Finance'], approvers: ['Ada Okafor'], done: null, for_this_forecast: false, can_release: true, hold: null };
-    await open('forecast', /Internal and group versions/, { stage: 'publication', release, review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
+    await open('forecast', /Internal and group versions/, { stage: 'publication', approval_current: true, release, review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
     fireEvent.click(screen.getByRole('button', { name: 'Approve the internal release' }));
     await waitFor(() => expect(writes().length).toBe(1));
     expect(await body()).toMatchObject({ station: 'release' });
@@ -559,8 +559,52 @@ describe('FL8 Cash forecast', () => {
 });
 
 describe('FL8 Cash forecast, the books and a forecast with gaps (24 Dec 2026)', () => {
-  const owed = { key: '1200', account: 'Sample customers', balance: '7000', direction: 'in', group: 'owed', note: null, added: false };
-  const other = { key: '2300', account: 'Sample tax payable', balance: '900', direction: 'out', group: 'check', note: null, added: false };
+  const owed = { key: '1200', account: 'Sample customers', balance: '7000', remaining: '7000', excess: false, direction: 'in', group: 'owed', note: null, added: false };
+  const other = { key: '2300', account: 'Sample tax payable', balance: '900', remaining: '900', excess: false, direction: 'out', group: 'check', note: null, added: false };
+  const linkedInputs = (amount: string) => ({ ...(LINES.forecast.read.inputs as Record<string, unknown>), items: [
+    { added: true, key: 'added-1', book_key: owed.key, label: 'First part', kind: 'other_inflow', amount, expected_on: '2026-12-10', why: 'Part' },
+  ] });
+
+  it.each([4000, '4oops', '4,00', '-3', '7001', null, undefined])('blocks placement for an invalid or missing remainder (%j) even after another edit', async remaining => {
+    await open('forecast', /Chidi’s read of money in and out/, { inputs: linkedInputs('3000'), in_books: [{ ...owed, remaining }] });
+    const add = screen.getByRole('button', { name: 'Add Sample customers to the forecast' }) as HTMLButtonElement;
+    expect(screen.getByText('Remaining amount unknown')).toBeTruthy();
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('First part, why'), { target: { value: 'Other edit' } });
+    fireEvent.click(add);
+    expect(add.disabled).toBe(true);
+    expect(screen.queryByLabelText('Sample customers, amount')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('retains the independent invoice warning while correcting and recreating an excess', async () => {
+    const warning = 'It may include the 1 invoice already in this forecast. Check before you add it.';
+    const note = warning + ' The amount placed exceeds the book balance by ₦1000. Correct the linked rows.';
+    await open('forecast', /Chidi’s read of money in and out/, { inputs: linkedInputs('8000'), in_books: [{ ...owed, remaining: '0', excess: true, note }] });
+    const amount = screen.getByLabelText('First part, amount');
+    fireEvent.change(amount, { target: { value: '3000' } });
+    expect(screen.getByText(warning)).toBeTruthy();
+    expect(screen.queryByText(/exceeds the book balance/)).toBeNull();
+    expect(screen.getByText(/4,000.* remaining/)).toBeTruthy();
+    fireEvent.change(amount, { target: { value: '9000' } });
+    expect(screen.getByText(/invoice already in this forecast/)).toBeTruthy();
+    expect(screen.getAllByText(/exceeds the book balance/)).toHaveLength(1);
+  });
+
+  it('restores the outstanding account and add action when a draft reverses direction', async () => {
+    const inputs = { ...(LINES.forecast.read.inputs as Record<string, unknown>), items: [], receivable: group(0, 0, '0') };
+    await open('forecast', /Chidi’s read of money in and out/, { inputs, in_books: [owed] });
+    const add = () => screen.getByRole('button', { name: 'Add Sample customers to the forecast' }) as HTMLButtonElement;
+    fireEvent.click(add());
+    expect(screen.getByText('Added to this draft')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Money out' }));
+    expect(screen.queryByText('Added to this draft')).toBeNull();
+    expect(screen.getByText('In the books, not placed yet')).toBeTruthy();
+    expect(screen.getByText('None placed')).toBeTruthy();
+    expect(add().disabled).toBe(false);
+    fireEvent.click(screen.getByRole('radio', { name: 'Money in' }));
+    expect(add().disabled).toBe(true);
+  });
 
   it('lists what the books show as owed, not as nothing owed, and fills the add-a-row form without a date', async () => {
     const inputs = { ...(LINES.forecast.read.inputs as Record<string, unknown>), items: [], receivable: group(0, 0, '0') };
@@ -573,7 +617,46 @@ describe('FL8 Cash forecast, the books and a forecast with gaps (24 Dec 2026)', 
     expect((screen.getByLabelText('Sample customers, expected date') as HTMLInputElement).value).toBe('');
     expect((screen.getByRole('button', { name: 'Add Sample customers to the forecast' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Already added as a row.')).toBeTruthy();
+    expect(screen.queryByText('In the books, not placed yet')).toBeNull();
+    expect(screen.getByText('Placed in draft')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Sample customers, amount'), { target: { value: '3000' } });
+    expect(screen.getByText(/4,000.* remaining/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Sample customers, what it is'), { target: { value: 'Renamed' } });
+    expect((screen.getByRole('button', { name: 'Add Sample customers to the forecast' }) as HTMLButtonElement).disabled).toBe(true);
     expect(writes()).toHaveLength(0);
+  });
+  it('prefills just the outstanding book amount and warns on excess', async () => {
+    const inputs = linkedInputs('3000');
+    await open('forecast', /Chidi’s read of money in and out/, { inputs, in_books: [{ ...owed, remaining: '4000', excess: false }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sample customers to the forecast' }));
+    const amount = screen.getByLabelText('Sample customers, amount') as HTMLInputElement;
+    expect(amount.value.replaceAll(',', '')).toBe('4000');
+    fireEvent.change(amount, { target: { value: '7000' } });
+    expect(screen.getByText(/exceeds the book balance/)).toBeTruthy();
+  });
+
+  it.each([{}, { return: 'Finance', reject: null, approve: [null] }])('limits group calculation actions for malformed decisions %j', async decisions => {
+    const forecast = { scenario_id: 1, run_id: 2, version_id: null, stage: 'review', review_roles: ['Finance'], audience: 'group',
+      result: { periods: [] }, jobs: [], disclosure: null };
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request));
+    await open('forecast', /Reason, needed for every decision/, { decisions, stage: 'review', audience: 'group', can_review: true }, 'review');
+    expect(screen.queryByRole('button', { name: 'Reject the forecast' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve the forecast' })).toBeNull();
+  });
+
+  it('omits reconciled amounts from outstanding balances and avoids None placed', async () => {
+    const inputs = { ...(LINES.forecast.read.inputs as Record<string, unknown>), items: [] };
+    await open('forecast', /Chidi’s read of money in and out/, { inputs, in_books: [{ ...owed, added: true }] });
+    expect(screen.queryByText('None placed')).toBeNull();
+    expect(screen.queryByText('In the books, not placed yet')).toBeNull();
+  });
+  it('does not present a stale approval or offer release', async () => {
+    const review = { verdict: 'approve', role: 'Finance', by: 'Ada', at: '2026-12-08T09:45:00Z', note: '' };
+    const release = { configured: true, roles: ['Finance'], approvers: ['Ada'], done: null, for_this_forecast: false, can_release: true, hold: null };
+    await open('forecast', /Internal and group versions/, { stage: 'review', approval_current: false, release, review }, 'versions');
+    expect(screen.queryByText('APPROVED')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve the internal release' })).toBeNull();
   });
   it('calls the approval provisional and lists what is not in', async () => {
     const not_in = [{ key: 'opening', what: 'Opening balance of a bank account', instead: 'Opening and closing cash are not in.', who: 'Finance Lead' }];

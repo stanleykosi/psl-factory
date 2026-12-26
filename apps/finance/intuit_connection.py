@@ -281,8 +281,15 @@ def complete(request):
         return 'failed'
     row.status = 'connected'
     row.save()
-    event(request.user, home, 'finance.intuit_connected', generation=str(row.generation))
+    event(request.user, home, 'finance.intuit_connected', **_consent_identity(home, cfg, row))
     return 'connected'
+
+
+def _consent_identity(home, cfg, row):
+    """Retain the reading identity across client changes without storing provider credentials."""
+    from . import report_ledger
+    return dict(generation=str(row.generation), company=report_ledger.company_key(cfg),
+                grant=report_ledger.grant_tag(home, row))
 
 
 def disconnect(actor):
@@ -310,11 +317,12 @@ def disconnect(actor):
             provider.revoke(cfg['client'], cfg['secret'], unseal(row)[1])
         except provider.ProviderError:
             raise ValidationError('Reads are paused. Retry disconnect to confirm revocation with Intuit.') from None
+        identity = _consent_identity(home, cfg, row)
         row.sealed_tokens = row.configuration = row.company_name = ''
         row.access_until = row.refresh_until = None
         row.status = 'disconnected'
         row.save()
-        event(actor, home, 'finance.intuit_disconnected', generation=str(generation))
+        event(actor, home, 'finance.intuit_disconnected', **identity)
 
 
 def managed_row(case, binding, *, lock=False):

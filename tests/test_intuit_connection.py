@@ -181,8 +181,10 @@ class ConsentTests(GrantFixture, TestCase):
             self.assertEqual(self.client.post(BASE+'/disconnect', {}, content_type='application/json').json()['status'], 'disconnected')
 
     def test_replay_storage_and_revoke_retry(self):
+        from apps.finance import report_ledger
         query = self.connect()
         row = IntuitConnection.objects.get()
+        first = report_ledger.grant_tag(row.home, row)
         self.assertNotIn('sample-access', row.sealed_tokens)
         self.assertNotIn('sample-refresh', self.client.get(BASE).content.decode())
         with patch.object(provider, 'fetch') as send:
@@ -199,6 +201,12 @@ class ConsentTests(GrantFixture, TestCase):
         self.assertEqual(row.sealed_tokens, '')
         self.connect()
         self.assertNotEqual(IntuitConnection.objects.get().generation, row.generation)
+        current = IntuitConnection.objects.get()
+        tags = report_ledger.company_grants(row.home, oauth.options())
+        self.assertEqual(tags, {first, report_ledger.grant_tag(row.home, current)})
+        # Both connection events retain the company even across a client change.
+        self.assertTrue(tags <= report_ledger.company_grants(row.home, dict(oauth.options(), client='replacement')))
+        self.assertTrue(tags.isdisjoint(report_ledger.company_grants(row.home, dict(oauth.options(), realm='456'))))
 
 
 class ManagedInvoiceReadTests(GrantFixture, TransactionTestCase):

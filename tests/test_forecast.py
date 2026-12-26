@@ -19,6 +19,85 @@ from .helpers import rev
 
 class ForecastTests(TestCase):
     def setUp(self):self.a,self.c,self.m=fixture()
+    def test_unmatched_notes_are_per_scenario_row_and_actual(self):
+        from apps.finance import forecast_actuals, forecast_gaps
+        a, c = self.a, self.c
+        cash = actual(a, c)
+        v = payload(a, c)
+        v['items'].append(dict(v['items'][0], key='receipt-2', source_ref='second'))
+        first = scenario(a, c, v, reference='first')
+        second = scenario(a, c, v, reference='second')
+        calculation = forecast.prepare(a, c.pk, second.pk, rev(c))
+        for plan, key, blocked in [(first, 'receipt-1', True), (second, 'receipt-1', True), (second, 'receipt-2', False)]:
+            forecast_actuals.leave_unmatched(a, c.pk, plan.pk, month(), key, cash.pk, 'A different payment.', rev(c))
+            self.assertEqual(forecast_gaps._twice(calculation), blocked)
+
+    def test_legacy_signature_cannot_hide_double_counting_or_queues(self):
+        from apps.core.services import event
+        from apps.finance import forecast_gaps
+        from apps.finance.models import ForecastReview
+        a, c = self.a, self.c
+        actual(a, c)
+        r = run(a, c)
+        # Store a historical review with the original understated classification.
+        proof = evidence(a, c, 'forecast_review', 'Synthetic historical review')
+        old = ForecastReview.objects.create(run=r, snapshot=forecast.review_snapshot(r), role='Finance', verdict='approve',
+            authority=forecast.review_authority(a, c, 'forecast', 'Finance', 'approve', r.actor_id),
+            evidence=proof, reason='Historical', actor=a)
+        event(a, c, forecast.SIGNED, review=old.pk, inputs=forecast.approval_inputs(r.scenario), provisional=False, not_in=[])
+        self.assertEqual(forecast.approved(r, current=False), old)
+        with self.assertRaisesMessage(ValidationError, 'counted twice'):
+            forecast_documents.report_inputs(r, 'internal')
+        from apps.finance import forecast_actuals
+        forecast_actuals.leave_unmatched(a, c.pk, r.scenario_id, month(), 'receipt-1', r.result['actuals'][0]['id'], 'Other receipt', rev(c))
+        self.assertFalse(forecast_gaps._twice(r))
+        with self.assertRaisesMessage(ValidationError, 'new review'):
+            forecast_documents.report_inputs(r, 'internal')
+
+    def test_weekly_chain_uses_the_same_actuals_as_the_month(self):
+        from apps.workflows.finance_forecast_records import weeks, weekly_actuals
+        actual(self.a, self.c)
+        r = run(self.a, self.c)
+        preview = weeks(r.result, weekly_actuals(r))
+        self.assertEqual(preview[0]['inflow'], '65')
+        self.assertEqual(preview[-1]['closing'], r.result['periods'][-1]['closing'])
+
+    def test_new_unverified_receipts_invalidate_even_an_already_provisional_approval(self):
+        from .settlement_helpers import receipt
+        a, c = self.a, self.c
+        r = run(a, c)
+        for ref in ('new-receipt', 'another-receipt'):
+            decision = review(a, c, r)
+            self.assertEqual(forecast.approved(r), decision)
+            captured, _ = receipt(a, c, ref=ref, verify=False)
+            r.refresh_from_db()
+            manifest, fresh = forecast.calculate(r.scenario)
+            self.assertIn(captured.pk, manifest['receivables']['reported_receipts'])
+            self.assertIn(captured.pk, [row['receipt'] for row in fresh['queues']['reported_unverified']])
+            for key in ('items', 'periods', 'actuals'):
+                self.assertEqual(fresh[key], r.result[key])
+            self.assertFalse(forecast.approval_stands(r))
+            with self.assertRaisesMessage(ValidationError, 'new review'):
+                forecast_documents.report_inputs(r, 'internal')
+            self.assertEqual(forecast.approved(r, current=False), decision)
+            r = forecast.prepare(a, c.pk, r.scenario_id, rev(c))
+
+    def test_revoked_reviewer_and_outstanding_queues(self):
+        from apps.finance import forecast_gaps
+        r = run(self.a, self.c)
+        review(self.a, self.c, r)
+        self.assertTrue(forecast.approval_stands(r))
+        for key in ('unbilled_drafts', 'uncertain_issuance', 'pending_cash_successors', 'pending_corrections',
+                    'uncertain_corrections', 'reported_unverified', 'unmatched_cash', 'verified_unallocated_cash'):
+            r.result['queues'][key] = [1]
+            self.assertIn(key, [gap['key'] for gap in forecast_gaps.missing(r)])
+            with self.assertRaisesMessage(ValidationError, 'new review'):
+                forecast_documents.report_inputs(r, 'internal')
+            r.result['queues'][key] = []
+        self.assertTrue(forecast.approval_stands(r))
+        Grant.objects.filter(case=self.c, user=self.a, action='finance.forecast.review').update(active=False)
+        self.assertFalse(forecast.approval_stands(r))
+
     def test_month_chain_and_negative_balance_are_exact(self):
         r=run(self.a,self.c);self.assertEqual([x['closing'] for x in r.result['periods']],['150','130']);self.assertEqual(r.result['status'],'ready');self.assertFalse(r.result['full_business_cash_forecast'])
         v=payload(self.a,self.c,amount='0');v['items'][1]['amount']='200';r=run(self.a,self.c,v);self.assertEqual(r.result['periods'][1]['closing'],'-100')
@@ -28,6 +107,8 @@ class ForecastTests(TestCase):
         v=payload(self.a,self.c);v['items'][0]['expected_on']=None;r=run(self.a,self.c,v);self.assertIsNone(r.result['periods'][0]['closing']);self.assertIn('timing',' '.join(r.result['findings']))
     def test_capture_and_held_calculation_without_policy(self):
         transition(self.a,active_component(forecast.METHOD,self.c).pk,'revoked');r=run(self.a,self.c);self.assertEqual(r.result['status'],'held')
+        from apps.workflows.finance_forecast_records import weeks
+        self.assertTrue(all(w['closing'] is None for w in weeks(r.result)))
         with self.assertRaises(ValidationError):review(self.a,self.c,r)
     def test_opening_missing_account_is_not_zero(self):
         v=payload(self.a,self.c);v['coverage']['accounts'].append('missing-account');r=run(self.a,self.c,v);self.assertIsNone(r.result['periods'][0]['opening'])

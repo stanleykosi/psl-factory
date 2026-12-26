@@ -42,11 +42,21 @@ def latest(work, station):
     return records(work, station).first()
 
 
+def _original(row):
+    original = row
+    while original.data.get('carried_from'):
+        original = Audit.objects.select_related('actor').get(
+            case_id=row.case_id, action=ACTION, pk=original.data['carried_from'], pk__lt=original.pk,
+            data__work=row.data['work'], data__station=row.data['station'])
+    return original
+
+
 def said(row):
     """Who recorded it and when, for a station's receipt."""
     if row is None:
         return None
-    return {'by': row.actor.get_full_name() or row.actor.username, 'at': row.created_at, 'note': row.data.get('note', ''),
+    original = _original(row)
+    return {'by': original.actor.get_full_name() or original.actor.username, 'at': original.created_at, 'note': row.data.get('note', ''),
             'payload': row.data.get('payload') or {}}
 
 
@@ -143,12 +153,21 @@ def record(actor, work_id, expected, case_expected, station, note='', payload=No
     if not isinstance(note, str) or len(note) > 2000:
         raise ValidationError('Keep the note under 2,000 characters.')
     body = payload_for(actor, work, station, payload)
-    if work.definition == FORECAST and station == 'inputs':
-        # added rows and first dates are calculated, so they make a new version of the forecast; this record names the new intake
+    if work.definition == FORECAST and station in ('inputs', 'opening'):
         from apps.finance.month_forecast import apply_inputs
-        scheduled = {row['key']: row['expected_on'] for row in body.get('scheduled', [])}
-        if apply_inputs(actor, work, forecast_records.scenario_of(work, actor), body.get('added'), scheduled):
+        other = 'opening' if station == 'inputs' else 'inputs'
+        prior = latest(work, other)
+        carried = dict(prior.data.get('payload') or {}) if prior else {}
+        carried.pop('added', None)
+        carried.pop('scheduled', None)
+        inputs, opening = (body, carried) if station == 'inputs' else (carried, body)
+        if apply_inputs(actor, work, forecast_records.scenario_of(work, actor), inputs, opening):
             case = work.case
+            if prior:
+                original = _original(prior)
+                event(original.actor, case, ACTION, work=work.pk, station=other, source=work.source_head_id,
+                      revision=work.revision, note=prior.data.get('note', ''), payload=carried,
+                      carried_from=original.pk, carried_by=actor.pk)
     event(actor, case, ACTION, work=work.pk, station=station, source=work.source_head_id, revision=work.revision, note=note.strip(), payload=body)
     if work.definition == SCHEDULES and station == 'requests':
         # delivered, not just recorded: each owner's alert is read from these rows (request_alerts), and the receipt shows when

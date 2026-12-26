@@ -44,7 +44,7 @@ def with_evidence(actor, case, content):
 
 
 def _source(tenant, synthetic):
-    found = organisation_rules.active_sources(tenant, synthetic, components=[COMPONENT])
+    found = organisation_rules.active_sources(tenant, synthetic, components=[COMPONENT], require_healthy=True)
     return next((s for s in found if s.configuration.component == COMPONENT), None)
 
 
@@ -55,9 +55,18 @@ def _home(tenant, synthetic):
     return rule_set
 
 
+def _method(home):
+    from .services import NO_ACTIVATED_VERSION, resolve
+    current = resolve(COMPONENT, home)
+    if current.status != 'ACTIVE' and not (current.status == 'MISSING' and current.reason == NO_ACTIVATED_VERSION):
+        raise ValidationError(f'The home forecast method is unavailable ({current.status}). Review it before installing a replacement.')
+    return current
+
+
 def plan(tenant, synthetic=False):
     """(the organisation already has a method, [(project, 'would get it' | 'has its own' | 'has it')]); changes nothing."""
     rule_set, source = _home(tenant, synthetic), _source(tenant, synthetic)
+    _method(rule_set.home)
     rows = []
     for case in Case.objects.filter(tenant=tenant, synthetic=synthetic, kind='project').exclude(pk=rule_set.home_id).order_by('created_at', 'pk'):
         if source is not None and organisation_rules._holds(case, source):
@@ -71,12 +80,16 @@ def plan(tenant, synthetic=False):
 def put_in_force(tenant, synthetic=False):
     """True when the organisation's method was set; False when it already had one. A method the home workspace has is kept and shared."""
     from .finance_drafts import draft_finance_policy
-    from .services import reference_values, resolve, transition
+    from .services import reference_values, transition
 
+    rule_set = _home(tenant, synthetic)
+    home = Case.objects.select_for_update().get(pk=rule_set.home_id)
+    if _home(tenant, synthetic).pk != rule_set.pk:
+        raise ValidationError('The organisation home changed. Run setup again.')
+    current = _method(home)
     if _source(tenant, synthetic) is not None:
         return False
-    rule_set = _home(tenant, synthetic)
-    home, applier = rule_set.home, rule_set.applier
+    applier = rule_set.applier
     organisation_rules._grant(applier, home)
     home.refresh_from_db(fields=['revision'])
     decision = add_evidence(applier, home.pk, 'policy_decision',
@@ -84,7 +97,6 @@ def put_in_force(tenant, synthetic=False):
                             'is closing cash, with engineering defaults, not PSL business policy. A forecast with gaps may be approved '
                             'as provisional with the gaps listed (design engineer, 24 Dec 2026; PSL to confirm).',
                             f'forecast-method:{tenant}')
-    current = resolve(COMPONENT, home)
     content = (dict(reference_values(current.configuration)[0]) if current.status == 'ACTIVE' else standard())
     content.pop('oracle_evidence_id', None)
     home.refresh_from_db(fields=['revision'])
@@ -106,4 +118,7 @@ def put_in_force(tenant, synthetic=False):
 
 def apply_to_existing_projects(tenant, synthetic=False):
     """The organisation's method on every project that never had one of its own."""
-    return organisation_rules.apply_to_existing_projects(tenant, synthetic, components={COMPONENT})
+    source = _source(tenant, synthetic)
+    if not source:
+        raise ValidationError('The organisation forecast method is unavailable.')
+    return organisation_rules.apply_to_existing_projects(tenant, synthetic, components={COMPONENT}, expected_source=source.pk)

@@ -90,12 +90,11 @@ POLICY_INVALID = '*'
 
 
 def _rule(case, component):
-    from .month_books import _rule as active_rule
-    rows = active_rule(case, component)
-    if rows is not None:
-        return rows
-    from apps.policy.services import resolve
-    return None if resolve(component, case).status == 'INVALID' else []
+    from apps.policy.services import NO_ACTIVATED_VERSION, reference_values, resolve
+    result = resolve(component, case)
+    if result.status == 'ACTIVE':
+        return reference_values(result.configuration)
+    return [] if result.status == 'MISSING' and result.reason == NO_ACTIVATED_VERSION else None
 
 
 def _scoped_status(case, component):

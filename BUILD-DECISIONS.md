@@ -1,5 +1,23 @@
 # Build decisions
 
+## 26 December 2026 - Round 2 approval checks
+
+- Preserve signed runs. Compare the entire receivables manifest, omitted invoices and all eight queues against current records aged at the reviewed cutoff. A second receipt in an already disclosed queue also needs a new review.
+- Retain company and ledger grant identifiers in connection and disconnection events. For older events, reconstruct the grant using the recorded generation and exact configuration fingerprint. Historical identities only select stored readings.
+- Disable placement when the book remainder cannot be validated. The editor removes only the generated excess warning from a combined note before recalculating it.
+
+## 26 December 2026 - Preserve evidence through Finance changes
+
+Engineering decisions for the 26 December audit follow-up
+
+- Keep old runs, approvals and signed report inputs. Capture edited values as a new, evidence-backed forecast. A legacy overlay that differs from its calculation needs a new save before current approval.
+- Count dated additions towards a book balance only when the recorded account identifier and direction match. Sum known amounts across the horizon. A name alone cannot establish the link. Show the remaining balance and hold approval for amounts placed in excess.
+- A release identifies the run, its hash and the human decision. Legacy releases without the decision identifier need a new release for further action. Roll-forward also requires the approval to stand now. A later actual, match or change of authority can invalidate it even when the release identifiers are unchanged.
+- Compare older asset reviews using their original company reading and confirmed rows. Preserve stored signatures and use versioned digests for new reviews. Later partial or failed reads cannot undo a known change. Verify stored company evidence independently of live consent. Normalize monetary scale and account ordering without rewriting signed evidence.
+- Recheck unmatched actuals and all eight queues before using a signed forecast. A changed disclosure needs a new approval. Review permissions are specific to each verdict and to the calculation or group document being reviewed.
+- When only a newly available template changes, keep the scenario root and its support and matches. Record the selected source in the new calculation and require fresh review.
+- Rollout only supplies a default for a genuinely absent rule. A withdrawn or unavailable rule needs policy review. Started work follows an age increase only when every other execution value matches.
+
 ## 24 December 2026 - Cash forecast approval
 
 Design engineer decision (PSL to confirm): the Finance Lead may approve a cash forecast with gaps, marked Provisional with the gaps listed. Only missing items are let through. Figures that disagree or a changed source hold approval.

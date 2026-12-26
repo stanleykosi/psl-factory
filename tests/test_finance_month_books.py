@@ -334,9 +334,9 @@ class MonthBooksTests(TestCase):
         # 24 Dec 2026 (P73): a later read with the same figures leaves the month finished
         self.assertTrue(ledger_checked(self.lead, self.case, PERIOD, self.read()))
 
-    def finished_month(self):
+    def finished_month(self, data=None):
         self.review_rules(self.lead)
-        work = self.month_line()
+        work = self.month_line(data)
         self.assertEqual(self.command(work, {'action': 'confirm_month'}, self.lead).status_code, 201)
         factory.run_until_wait(work.pk)
         check = factory_ledger.lineage(work).checks.get()
@@ -396,14 +396,33 @@ class MonthBooksTests(TestCase):
         self.assertEqual(self.state()[0], 'ready')
         self.assertTrue(factory_ledger.verify(work, self.lead)['verified'])
 
+    def test_removing_an_empty_account_keeps_the_month_approved(self):
+        data = books()
+        data['accounts'].append(account('6', 'unused', 'Bank', '0.00', '0'))
+        self.finished_month(data)
+        later = self.read(books())
+        self.assertEqual(self.state()[0], 'ready')
+        self.assertTrue(month_hub.ledger_checked(self.lead, self.case, PERIOD, later))
+        data['accounts'][-1]['closing'] = '1'
+        self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, self.read(data)))
+
+    def test_unknown_and_zero_bank_closings_reopen_in_both_directions(self):
+        from apps.finance.month_finished import changed_since
+        unknown = self.read(books())
+        explicit = books()
+        explicit['accounts'][4]['closing'] = '0.00'
+        zero = self.read(explicit)
+        self.assertEqual(changed_since(unknown), zero)
+        self.assertEqual(self.read(books()), changed_since(zero))
+
     def test_a_later_read_reopens_the_month_only_when_the_figures_differ(self):
         self.finished_month()
         first = ReportLedgerReading.objects.get()
-        # a rename, a new account with nothing in the month, 0.00 for one that was left out, and more journal entries: the same money
+        # a rename, a new account with nothing in the month, and more journal entries: the same money
         same = books(changed=True)
         same['accounts'][0]['name'] = 'Sales, renamed'
-        same['accounts'][4]['closing'] = '0.00'
         same['accounts'].append(account('6', 'new', 'Expense', None))
+        same['accounts'].append(account('7', 'new bank', 'Bank', '0.00', '0'))
         second = self.read(same)
         self.assertEqual(self.state()[0], 'ready')
         self.assertTrue(month_hub.ledger_checked(self.lead, self.case, PERIOD, second))
@@ -437,7 +456,11 @@ class MonthBooksTests(TestCase):
             factory_ledger.correct(self.lead, work.pk, work.revision, self.case.revision, before.evidence_id, before.pk, 'Again', reopened=True)
         moved = books()
         moved['accounts'][0]['closing'], moved['accounts'][1]['closing'] = '-1100.00', '300.00'
-        self.read(moved)
+        corrected = self.read(moved)
+        # A second, supplied candidate prevents the generic selector from auto-picking.
+        from apps.core.services import add_evidence
+        add_evidence(self.lead, self.case.pk, 'ledger_source', before.evidence.body, 'synthetic:supplied-ledger')
+        self.assertIsNone(month_hub.source_for(self.case, PERIOD, 'ledger')[0])
         started = self.post('ledger/start')
         self.assertIn(started.status_code, (200, 201), started.content[:400])
         work.refresh_from_db()
@@ -445,6 +468,7 @@ class MonthBooksTests(TestCase):
         work.refresh_from_db()
         again = factory_ledger.lineage(work)
         self.assertEqual((again.predecessor_id, again.checks.count()), (before.pk, 0))
+        self.assertEqual(again.evidence.source, month_books.origin(corrected))
         self.assertEqual(before.checks.get().decisions.get().verdict, 'approve')
         self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, ReportLedgerReading.objects.latest('pk')))
         self.assertEqual(self.command(work, {'action': 'confirm_month'}, self.lead).status_code, 201)

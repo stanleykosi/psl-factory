@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 // F-103: the cash forecast read mapping (periods, items, matches, disclosure, delivery) and its error words.
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { ReviewForm } from '@/features/forecast/ReviewForm';
+import type { Send } from '@/features/forecast/Press';
+import { forecastCommands } from '@/features/forecast/forecastCommands';
 import { ApiError } from '@/api/errors';
 import type { LiveForecast } from '@/api/types';
 import { forecastAdapter, forecastReadSections } from '@/features/forecast/forecastAdapter';
@@ -19,6 +22,18 @@ const forecast = (id: number) => get(`/api/v1/work/${id}/forecast`)[1] as LiveFo
 const draw = (sections: Section[]) => render(<>{sections.map((s) => <SectionView key={s.key} section={s} level={2} />)}</>);
 const base = forecast(4301);
 const withPeriods = (periods: unknown[]) => ({ ...base.result!, periods } as NonNullable<LiveForecast['result']>);
+
+it('shows only the verdicts available to the selected role', () => {
+  const command = forecastCommands(forecast(4302), { workId: 4302 })[0];
+  const send = { lockedReason: () => null, busy: false } as unknown as Send;
+  render(<ReviewForm send={send} command={command} roles={['Finance', 'CEO']} group={false} evidence={{ status: 'failed' }}
+    decisions={{ approve: ['CEO'], return: ['Finance'], reject: [] }} />);
+  fireEvent.click(screen.getByRole('combobox', { name: 'Role' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Finance' }));
+  expect(screen.getByRole('button', { name: 'Return with a note' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Approve forecast' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+});
 
 describe('periods (AC3)', () => {
   it('a missing, null and "0.00" amount read Unknown, Unknown and the zero amount', () => {

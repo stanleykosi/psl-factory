@@ -1,11 +1,11 @@
 """FL8 Cash forecast: what the person changes, who releases it, what is rolled and the weeks (15 Dec 2026).
 
 The native scenario is evidence-backed and append-only, so a person's change of an input or an opening balance is recorded beside it
-(finance_line_records, 'factory.station_recorded') with the value it replaced and the person's reason. The station pages read the scenario with
-those changes laid over it; the native calculation and the reviewer's approval keep reading the scenario itself. The release approver is whoever
+(finance_line_records, 'factory.station_recorded') with the value it replaced and the person's reason. A new evidence-backed revision carries the changes into native calculation, matching and approval. The release approver is whoever
 Setup names for the audience (D10.audience_projection_rules, publisher_roles); with none named nothing is released and the page says so.
 Unknown stays None, never 0.
 """
+import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -19,7 +19,7 @@ from apps.identity.services import can
 WHY_LIMIT = 500
 NOT_SET = 'PSL to confirm who approves the release of the forecast.'
 ITEM_KEYS = {'key', 'amount', 'expected_on', 'why'}
-ADDED_KEYS = {'key', 'direction', 'what', 'amount', 'expected_on', 'why'}
+ADDED_KEYS = {'book_key', 'key', 'direction', 'what', 'amount', 'expected_on', 'why'}
 ADDED_LIMIT, WHAT_LIMIT = 50, 160
 OPENING_KEYS = {'account', 'amount', 'why'}
 ROLL_KEYS = {'start', 'weeks', 'items'}
@@ -71,7 +71,7 @@ def inputs_payload(actor, work, given):
     scenario = scenario_of(work, actor)
     months = scenario.payload['months']
     added = month_forecast.added_rows(scenario)
-    items = {i['key']: i for i in scenario.payload['items'] if i['key'] not in added}
+    items = {i['key']: i for i in original(work, scenario)['items'] if i['key'] not in added}
     if not isinstance(given, dict) or set(given) - {'changes', 'added'}:
         raise ValidationError('Send the changes you made.')
     out, seen, scheduled = [], set(), []
@@ -103,6 +103,12 @@ def inputs_payload(actor, work, given):
         saved['scheduled'] = scheduled
     if 'added' in given:
         saved['added'] = _added(given['added'], added, months)
+        if any('book_key' in r for r in saved['added']):
+            from .factory_ledger import readable
+            readable(actor, work.case)
+            available = {b['key'] for b in month_forecast.in_the_books(scenario)}
+            if any(r['book_key'] not in available for r in saved['added'] if 'book_key' in r):
+                raise ValidationError('Choose an account from the books for this forecast.')
     return saved
 
 
@@ -127,6 +133,11 @@ def _added(rows, current, months):
         if on.isoformat()[:7] not in months:
             raise ValidationError(f'Choose an expected date inside the forecast, from {_month(months[0])} to {_month(months[-1])}.')
         kept = {'key': key} if key else {}
+        book = row.get('book_key', current.get(key, {}).get('book_key'))
+        if book is not None:
+            if not isinstance(book, str) or not book:
+                raise ValidationError('Choose an account from the books.')
+            kept['book_key'] = book
         out.append({**kept, 'direction': row['direction'], 'what': what.strip(), 'amount': amount, 'expected_on': on.isoformat(),
                     'why': _why(row)})
     return out
@@ -137,7 +148,7 @@ def _month(value):
 
 
 def opening_payload(actor, work, given):
-    openings = {o['account']: o for o in scenario_of(work, actor).payload['openings']}
+    openings = {o['account']: o for o in original(work, scenario_of(work, actor))['openings']}
     out, seen = [], set()
     for row in _rows(given, 'changes', OPENING_KEYS):
         account = row.get('account')
@@ -149,6 +160,17 @@ def opening_payload(actor, work, given):
             raise ValidationError('Each listed account must change its amount.')
         out.append({'account': account, 'amount': amount, 'why': _why(row)})
     return {'changes': out}
+
+
+def original(work, scenario):
+    # Restore only the fields this intake changed, including original opening evidence.
+    from .finance_line_records import latest
+    value = dict(scenario.payload)
+    for station, field, key in (('inputs', 'items', 'key'), ('opening', 'openings', 'account')):
+        record = latest(work, station)
+        before = (record.data.get('payload') or {}).get('original', {}) if record else {}
+        value[field] = [dict(row, **before.get(row[key], {})) for row in value[field]]
+    return value
 
 
 def overlaid(payload, inputs, opening):
@@ -178,7 +200,9 @@ def saved_changes(scenario):
     from .models import FactoryWork
     out = []
     for work in FactoryWork.objects.filter(case=scenario.case, definition=DEFINITION,
-                                           request__scenario_reference=scenario.reference).order_by('pk'):
+                                           request__scenario_reference=scenario.reference).select_related('source_head').order_by('pk'):
+        if not work.source_head or json.loads(work.source_head.body)['scenario_id'] != scenario.pk:
+            continue
         for station in ('inputs', 'opening'):
             row = records.latest(work, station)
             out += ((row.data.get('payload') or {}).get('changes') or []) if row else []
@@ -234,15 +258,24 @@ def release_payload(actor, work, given):
     run = native.calculation(work, actor)
     if run is None:
         raise ValidationError('The forecast has not been calculated yet.')
-    forecast.approved(run)
-    return {'run': run.pk, 'run_hash': run.sha256, 'audience': audience}
+    review = forecast.approved(run)
+    return {'review': review.pk, 'run': run.pk, 'run_hash': run.sha256, 'audience': audience}
 
 
 def released(work, run):
     """True when the latest release was approved for this exact calculation."""
     from . import finance_line_records as records
     row = records.latest(work, 'release')
-    return row is not None and run is not None and row.data.get('payload', {}).get('run_hash') == run.sha256
+    if row is None or run is None:
+        return False
+    from apps.finance import forecast
+    try:
+        review = forecast.approved(run)
+    except (ValidationError, PermissionDenied):
+        return False
+    payload = row.data.get('payload') or {}
+    return bool(review and review.verdict == 'approve' and payload.get('run') == run.pk
+                and payload.get('run_hash') == run.sha256 and payload.get('review') == review.pk)
 
 
 # --- the roll forward ----------------------------------------------------------------------------------------------------------
@@ -253,10 +286,9 @@ def unsettled(run):
 
 def roll_payload(actor, work, given):
     from . import factory_forecast as native
-    from . import finance_line_records as records
-    if records.latest(work, 'release') is None:
-        raise ValidationError('Release the forecast before you roll it forward.')
     run = native.calculation(work, actor)
+    if not released(work, run):
+        raise ValidationError('Release the forecast before you roll it forward.')
     left = unsettled(run)
     if not isinstance(given, dict) or set(given) != ROLL_KEYS:
         raise ValidationError('Send the new start, the number of weeks and the items you carry.')
@@ -290,12 +322,23 @@ def rolled_times(work, key):
 
 # --- the weeks -------------------------------------------------------------------------------------------------------------------
 
-def weeks(result):
+def weekly_actuals(run):
+    # Use the calculation's verified ids, never the latest verification status.
+    from apps.finance.models import ForecastActual
+    v = run.scenario.payload
+    ids = [a['id'] for a in run.result['actuals'] if a['verified']]
+    return [dict(kind=a['direction'], expected_on=a['occurred_on'], residual=a['amount'])
+            for a in ForecastActual.objects.filter(case=run.case, pk__in=ids).values_list('payload', flat=True)
+            if all(a[k] == v[k] for k in ('entity', 'currency', 'basis')) and a['account'] in v['coverage']['accounts']
+            and a['occurred_on'] >= v['as_of'] and a['amount'] is not None]
+
+
+def weeks(result, actuals=()):
     """Weekly money in, out and closing cash from the calculation's items; a week that cannot be known stays None, never 0.
 
     Weeks start on the later of the as-of day and the first forecast month. An item counts in the week of its expected date (an earlier one in the first week). An item with an
     unknown amount makes its direction unknown from its week on, and an item with no date in the horizon makes every week unknown. Recorded
-    actuals are in the monthly figures, not here.
+    actuals are counted on the day they occurred, alongside the remaining expected amounts.
     """
     if not result or not result['periods']:
         return []
@@ -308,17 +351,28 @@ def weeks(result):
     months = {p['month'] for p in result['periods']}
     undated = any(not i['expected_on'] or i['expected_on'][:7] not in months for i in result['items'])
     out, closing = [], result['periods'][0]['opening']
-    closing = None if undated or closing is None else Decimal(closing)
+    # A missing amount with a known date affects its own week first. Only
+    # unexplained monthly gaps and unrecorded directions affect the whole month.
+    unknown_months = {}
+    for direction in ('inflow', 'outflow'):
+        dated_gaps = {i['expected_on'][:7] for i in result['items'] if i['expected_on'] and i['residual'] is None
+                      and (i['kind'] == 'outflow') == (direction == 'outflow')}
+        unknown_months[direction] = {p['month'] for p in result['periods']
+                                     if direction in p and p[direction] is None and p['month'] not in dated_gaps}
+    from apps.finance.forecast import REVERSED
+    held = result.get('status') == 'held' or REVERSED in result.get('findings', ())
+    closing = None if held or undated or closing is None else Decimal(closing)
     for n in range(count):
         first = start + timedelta(days=7 * n)
         last = first + timedelta(days=6)
         flow = {}
         for direction in ('inflow', 'outflow'):
-            rows = [i for i in result['items'] if i['expected_on'] and i['expected_on'][:7] in months
+            rows = [i for i in [*result['items'], *actuals] if i['expected_on'] and i['expected_on'][:7] in months
                     and (i['kind'] == 'outflow') == (direction == 'outflow')
                     and (first <= _day(i['expected_on']) <= last or (n == 0 and _day(i['expected_on']) < first))]
             # a week touching a month nothing is recorded for in this direction is unknown (only drafted forecasts carry the list)
-            silent = {first.isoformat()[:7], min(last, end).isoformat()[:7]} & set((result.get('unrecorded') or {}).get(direction, ()))
+            unknown = unknown_months[direction] | set((result.get('unrecorded') or {}).get(direction, ()))
+            silent = {first.isoformat()[:7], min(last, end).isoformat()[:7]} & unknown
             flow[direction] = None if silent else Decimal(0) if not rows else total([i['residual'] for i in rows])
         # once a week is unknown every later closing stands on it and stays unknown
         closing = None if closing is None or None in flow.values() else total([closing, flow['inflow'], flow['outflow'].copy_negate()])

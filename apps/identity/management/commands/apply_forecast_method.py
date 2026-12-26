@@ -7,12 +7,14 @@ existing project that never had a method of its own. New projects get it when th
     manage.py apply_forecast_method --tenant psl [--apply]
 """
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
+
+from ._rollout import RolloutCommand
 
 from apps.policy import forecast_method
 
 
-class Command(BaseCommand):
+class Command(RolloutCommand):
     help = 'Put the standard cash forecast calculation method in force for the organisation and its projects.'
 
     def add_arguments(self, parser):
@@ -25,20 +27,25 @@ class Command(BaseCommand):
             present, rows = forecast_method.plan(tenant)
         except ValidationError as exc:
             raise CommandError('; '.join(exc.messages)) from None
-        self.stdout.write('Organisation: ' + ('a calculation method is already in force.' if present
+        self.report('Organisation: ' + ('a calculation method is already in force.' if present
                                               else 'no calculation method; the standard one would be put in force.'))
         for case, outcome in rows:
-            self.stdout.write(f'  {case.title}: {outcome}')
+            self.report(f'  {case.title}: {outcome}')
         if not o['apply']:
-            self.stdout.write('Nothing was changed. Run again with --apply to make these changes.')
+            self.report('Nothing was changed. Run again with --apply to make these changes.')
             return
         try:
             created = forecast_method.put_in_force(tenant)
             results = forecast_method.apply_to_existing_projects(tenant)
         except (ValidationError, PermissionDenied) as exc:
             raise CommandError('; '.join(getattr(exc, 'messages', [str(exc)]))) from None
-        changed = 0
+        changed = refused = 0
         for case, applied, _, refusal in results:
+            if refusal is not None:
+                refused += 1
+                self.report(f'{case.title}: not applied ({refusal or "no reason given"}).')
+                continue
             changed += bool(applied)
-            self.stdout.write(f'{case.title}: ' + (f'not applied ({refusal}).' if refusal else 'method put in force.'))
-        self.stdout.write(f'Organisation method {"put in force" if created else "was already in force"}. Projects changed: {changed}.')
+            self.report(f'{case.title}: method put in force.')
+        self.report(f'Organisation method {"put in force" if created else "was already in force"}. Projects changed: {changed}.')
+        self.check_refusals(refused)

@@ -3,6 +3,9 @@ the words and shape of `report_gaps`. Only what is missing is let through: where
 stays held with the reason. Nothing here works out a missing figure.
 """
 from datetime import date
+import json
+
+from django.core.exceptions import ValidationError
 
 from adapters.forecast import opening_eligible
 
@@ -38,6 +41,27 @@ def _actuals(run):
     return [a for a in rows if all(a.payload[k] == v[k] for k in ('entity', 'currency', 'basis'))
             and a.payload['account'] in v['coverage']['accounts'] and a.payload['occurred_on'] >= v['as_of']
             and a.payload['occurred_on'][:7] in v['months']]
+
+
+def require_current_activity(run, manifest, result):
+    """The run hash already binds these records. Check them without replacing the signed disclosure."""
+    def canonical(value):
+        if isinstance(value, dict):
+            return {k: canonical(v) for k, v in sorted(value.items())}
+        if isinstance(value, list):
+            items = [canonical(v) for v in value]
+            return sorted(items, key=lambda item: json.dumps(item, sort_keys=True, separators=(',', ':'), default=str))
+        return value
+
+    def activity(inputs, output):
+        return forecast.digest([
+            canonical(inputs['receivables']),
+            canonical(output['queues']),
+            canonical(output['omitted_receivables']),
+        ])
+
+    if activity(run.manifest, run.result) != activity(manifest, result):
+        raise ValidationError('Receivables or outstanding activity changed. Calculate the forecast again for a new review.')
 
 
 def missing(run):
@@ -76,6 +100,14 @@ def missing(run):
             out.append(_item('invoices', 'Some open invoices', 'They are not counted.'))
     if left:
         out.append(_item('left_out', _count(len(left), 'One record on file', 'records on file'), 'Not counted in the forecast.'))
+    for key, label in (
+        ('unbilled_drafts', 'Unbilled drafts'), ('uncertain_issuance', 'Invoices awaiting confirmation'),
+        ('pending_corrections', 'Pending corrections'), ('uncertain_corrections', 'Corrections awaiting confirmation'),
+        ('pending_cash_successors', 'Pending replacement receipts'), ('reported_unverified', 'Unverified receipts'),
+        ('unmatched_cash', 'Unmatched cash'), ('verified_unallocated_cash', 'Unallocated cash'),
+    ):
+        if result.get('queues', {}).get(key):
+            out.append(_item(key, label, 'Outstanding activity is outside the selected cash assumptions.'))
     unchecked = [a for a in result['actuals'] if not a['verified']]
     if unchecked:
         out.append(_item('unchecked', 'The check of ' + _count(len(unchecked), 'one recorded actual', 'recorded actuals'),
@@ -84,7 +116,10 @@ def missing(run):
     if loose:
         out.append(_item('unmatched', 'The row for ' + _count(len(loose), 'one recorded actual', 'recorded actuals'),
                          'Counted on its own, beside the rows.'))
-    owed = [b for b in month_forecast.in_the_books(run.scenario) if b['group'] == 'owed' and not b['added']]
+    books = month_forecast.in_the_books(run.scenario)
+    if any(b['excess'] for b in books):
+        out.append(_item('books_excess', 'More placed than the books show', 'Correct the excess before approval.'))
+    owed = [b for b in books if b['group'] == 'owed' and not b['added'] and not b['excess']]
     if owed:
         out.append(_item('books', 'Money the books show as owed in ' + _count(len(owed), 'one account', 'accounts'), 'Not counted in the forecast.'))
     return out
@@ -93,12 +128,15 @@ def missing(run):
 def _twice(run):
     """An actual still to be matched, in a month and direction where a row is still open, would be counted twice. A person's note that it is
     left unmatched settles it."""
-    from .forecast_actuals import NOTE
+    from .forecast_actuals import NOTE, NOTE_SCHEMA
     for actual in _actuals(run):
         month, direction = actual.payload['occurred_on'][:7], actual.payload['direction']
-        open_row = any(forecast.direction(i) == direction and i['expected_on'] and i['expected_on'][:7] == month
-                       and (i['residual'] is None or decimal(i['residual']) > 0) for i in run.result['items'])
-        if open_row and not run.case.audit.filter(action=NOTE, data__actual=actual.pk).exists():
+        open_keys = {i['key'] for i in run.result['items'] if forecast.direction(i) == direction
+                     and i['expected_on'] and i['expected_on'][:7] == month
+                     and (i['residual'] is None or decimal(i['residual']) > 0)}
+        decisions = run.case.audit.filter(action=NOTE, data__schema=NOTE_SCHEMA, data__scenario=run.scenario_id,
+                                          data__month=month, data__actual=actual.pk)
+        if open_keys and open_keys.difference(decisions.values_list('data__item', flat=True)):
             return True
     return False
 
@@ -119,6 +157,8 @@ def hold(run):
         reasons.append('A row is more than its invoice still has open, so the figures disagree. Correct the row or the payment record.')
     if forecast.REVERSED in findings:
         reasons.append('A matched actual was reversed. Undo the match first.')
+    if any(b['excess'] for b in month_forecast.in_the_books(run.scenario)):
+        reasons.append('The amount placed exceeds the book balance. Correct the linked rows before approval.')
     if _twice(run):
         reasons.append('A recorded actual is not matched to its row yet, so it would be counted twice. Match it, or leave it unmatched '
                        'with a reason, under Record the actuals.')

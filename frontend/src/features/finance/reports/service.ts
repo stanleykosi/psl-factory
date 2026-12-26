@@ -197,7 +197,7 @@ export function useData<T>(load: () => Promise<T>, updateAfter?: (value:T) => nu
     return () => { active = false; clearTimeout(timer); };
   }, [load,updateAfter,revision]);
   const reload = useCallback(() => refresh(old=>old+1), []);
-  return { data, error, reload };
+  return { data, error, reload, setData };
 }
 
 export function errorText(e: unknown) {

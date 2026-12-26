@@ -20,6 +20,7 @@ import './asset-books.css';
 const NOT_PLACED = 'Not placed yet';
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
 type Account = Page['accounts'][number];
+type Picks = Record<string, Pick<Choice, 'asset' | 'part'>>;
 type TableData = NonNullable<Page['schedule']>['tables'][number];
 type Cell = TableData['columns'][number]['cells'][string];
 const WHY: Record<Cell['state'], string> = { amount: '', unknown: 'Not in yet', none: 'No account', unsplit: 'Not split' };
@@ -38,31 +39,49 @@ export function AssetBooks() {
 
 function Schedule({ scope, period }: { scope: string; period: string }) {
   const load = useCallback(() => readPage(scope, period), [scope, period]);
-  const { data: loaded, error, reload } = useData(load);
-  const [written, setWritten] = useState<Page>();
+  const { data, error, setData } = useData(load);
+  const [recovery, setRecovery] = useState('');
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const [done, setDone] = useState('');
   const [editing, setEditing] = useState(false);
+  const [picks, setPicks] = useState<Picks>({});
+  function endEditing() {
+    setEditing(false);
+    setPicks({});
+  }
   useToastWhen(done || null);
-  const data = written ?? loaded;
   const back = `/finance/reports?case=${scope}&period=${period}`;
+
+  async function recover() {
+    setBusy('reload');
+    try {
+      const latest = await load();
+      setData(latest);
+      if (latest.accounts_pin !== data?.accounts_pin) endEditing();
+      setRecovery('');
+    } catch (e) {
+      setRecovery(errorText(e));
+    } finally { setBusy(''); }
+  }
 
   async function run(name: string, work: () => Promise<Page | void>, said: string) {
     setBusy(name); setProblem(''); setDone('');
     try {
       const next = await work();
-      if (next) setWritten(next);
+      if (next) setData(next);
       setDone(said);
       return true;
     } catch (e) {
       setProblem(errorText(e));
-      setWritten(undefined);
-      reload();
+      if (name !== 'download') await recover();
       return false;
     } finally { setBusy(''); }
   }
 
+  if (recovery) return <Callout kind="problem">{problem} The latest schedule could not be loaded. {recovery}
+    <Button kind="link" disabled={!!busy} onClick={() => void recover()}>Reload the schedule</Button>
+    <Link href={back}>Back to monthly reports</Link></Callout>;
   if (!data) return error ? <Callout kind="problem">{error} <Link href={back}>Back to monthly reports</Link></Callout> : <Loading>Opening the schedule</Loading>;
 
   const waiting = data.accounts.filter(a => !a.confirmed).length;
@@ -86,8 +105,8 @@ function Schedule({ scope, period }: { scope: string; period: string }) {
       <StationTrack stations={stations} />
       {data.reviewed?.changed && <Callout kind="warning">The books changed after {data.reviewed.by} reviewed this schedule. Check it and approve it again.</Callout>}
       {station === 0 ? (
-        <Accounts key={data.accounts_pin} data={data} busy={busy === 'accounts'} onCancel={editing && !waiting ? () => setEditing(false) : undefined}
-          onConfirm={choices => void run('accounts', () => confirmAccounts(scope, period, data.accounts_pin!, choices), 'Account list confirmed.').then(ok => ok && setEditing(false))} />
+        <Accounts data={data} picks={picks} onChange={setPicks} busy={!!busy} onCancel={editing && !waiting ? endEditing : undefined}
+          onConfirm={choices => void run('accounts', () => confirmAccounts(scope, period, data.accounts_pin!, choices), 'Account list confirmed.').then(ok => ok && endEditing())} />
       ) : (
         <Movement data={data} station={station} busy={busy}
           onApprove={() => void run('approve', () => approve(scope, period, data.pin!), 'Schedule approved.')}
@@ -100,19 +119,31 @@ function Schedule({ scope, period }: { scope: string; period: string }) {
 }
 
 /** Station 1: every asset and depreciation account, with Chidi's suggestion where its name makes it clear. */
-function Accounts({ data, busy, onConfirm, onCancel }: { data: Page; busy: boolean; onConfirm: (choices: Choice[]) => void; onCancel?: () => void }) {
-  const [picks, setPicks] = useState<Record<string, { asset: string | null; part: string | null }>>({});
+function Accounts({ data, picks, onChange, busy, onConfirm, onCancel }: {
+  data: Page; picks: Picks; onChange: (next: Picks) => void; busy: boolean; onConfirm: (choices: Choice[]) => void; onCancel?: () => void;
+}) {
   const current = (a: Account) => picks[a.id] ?? { asset: a.asset, part: a.part };
-  const placed = (a: Account) => { const p = current(a); return p.part === 'outside' || !!(p.asset && p.part); };
+  const options = (a: Account) => {
+    const expense = a.type !== 'Fixed Asset' && a.type !== 'Other Asset';
+    const mapped = a.line === 'equipment' || a.line === 'intangibles';
+    const outside = !!a.line && !mapped;
+    const assets = [...data.choices.types, ...data.choices.whole.filter(o => expense || (current(a).part !== 'cost' && o.value !== 'both'))]
+      .filter(o => !a.line || (mapped && (['software', 'brand', 'goodwill', 'intangible'].includes(o.value) === (a.line === 'intangibles'))));
+    const parts = data.choices.parts.filter(o => o.value === 'outside' ? !mapped : !outside && (expense ? o.value === 'charge' : o.value !== 'charge'));
+    return { assets, parts };
+  };
+  const placed = (a: Account) => {
+    const pick = current(a);
+    const { assets, parts } = options(a);
+    return parts.some(o => o.value === pick.part) && (pick.part === 'outside' || assets.some(o => o.value === pick.asset));
+  };
   const open = data.accounts.filter(a => !a.confirmed);
   const kept = data.accounts.filter(a => a.confirmed);
   const missing = data.accounts.filter(a => !placed(a)).length;
   const row = (a: Account) => {
     const pick = current(a);
-    const expense = a.type !== 'Fixed Asset' && a.type !== 'Other Asset';
-    const assets = [...data.choices.types, ...data.choices.whole.filter(o => expense || o.value !== 'both')];
-    const parts = data.choices.parts.filter(o => o.value === 'outside' || (expense ? o.value === 'charge' : o.value !== 'charge'));
-    const set = (next: Partial<typeof pick>) => setPicks(all => ({ ...all, [a.id]: { ...pick, ...next } }));
+    const { assets, parts } = options(a);
+    const set = (next: Partial<typeof pick>) => onChange({ ...picks, [a.id]: { ...pick, ...next } });
     return (
       <li key={a.id} className="ab-account" aria-label={a.name}>
         <div className="ab-account__name">
@@ -123,7 +154,7 @@ function Accounts({ data, busy, onConfirm, onCancel }: { data: Page; busy: boole
         <Select label={`Type of asset for ${a.name}`} hideLabel placeholder="Choose the type of asset" options={assets} disabled={busy || pick.part === 'outside'}
           value={pick.part === 'outside' ? undefined : pick.asset ?? undefined} onChange={asset => set({ asset })} />
         <Select label={`What ${a.name} holds`} hideLabel placeholder="Choose what it holds" options={parts} disabled={busy}
-          value={pick.part ?? undefined} onChange={part => set({ part })} />
+          value={pick.part ?? undefined} onChange={part => set({ part, asset: part === 'outside' || (part === 'cost' && !data.choices.types.some(t => t.value === pick.asset)) ? null : pick.asset })} />
       </li>
     );
   };

@@ -2,13 +2,17 @@
 
 Real services and PostgreSQL over a stored company read, as the report preparation stores it. Every account and figure is made up.
 """
+from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
+from uuid import uuid4
 
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Evidence
-from apps.core.services import add_evidence
+from apps.core.services import add_evidence, event
 from apps.finance import asset_books, intuit_connection as oauth, ledger_layout, report_gaps, report_ledger
 from apps.finance.report_models import ReportLedgerLayout
 
@@ -178,6 +182,145 @@ class AssetBooksTests(GapCase):
         self.assertTrue(self.page()['reviewed']['changed'])
         self.assertEqual(self.card()['state'], 'attention')
         self.assertNotIn('register', report_gaps.lines_in(self.case, PERIOD))
+
+        self.read_books(dict(books(), complete=False))
+        self.assertTrue(self.page()['reviewed']['changed'])
+        self.read_books({'period': PERIOD, 'error': 'unavailable'})
+        self.assertTrue(asset_books.reviewed(self.case, PERIOD)[1])
+        self.assertNotIn('register', report_gaps.lines_in(self.case, PERIOD))
+
+    def test_confirmation_binds_reading_and_review_binds_offsetting_balances(self):
+        self.read_books(books())
+        shown = self.page()['accounts_pin']
+        self.read_books(books())
+        self.assertEqual(self.post(self.url('/accounts'), shown=shown, choices=CHOICES).status_code, 422)
+        data = books(extra=[account('607', 'Motor Vehicles II', 'Fixed Asset', '100.00', '100.00')], fixed='1300.00')
+        self.read_books(data)
+        page = self.confirm()
+        for row in data['accounts']:
+            if row['id'] in ('601', '607'):
+                row['closing'] = '850.00' if row['id'] == '601' else '150.00'
+        self.read_books(data)
+        self.assertNotEqual(self.page()['pin'], page['pin'])
+        self.approve(page['pin'], status=422)
+
+    def test_reconnecting_without_a_read_keeps_an_intermediate_correction_open(self):
+        def reconnect():
+            self.consent.generation = uuid4()
+            self.consent.configuration = oauth.fingerprint(oauth.options())
+            self.consent.save()
+            self.tag = report_ledger.grant(self.lead, self.case)[2]
+            # Historical connection events predate explicit company keys.
+            event(self.admin, self.case, 'finance.intuit_connected', generation=str(self.consent.generation))
+
+        self.read_books(books())
+        self.approve(self.confirm()['pin'])
+        reconnect()
+        correction = books(fixed='1250.00')
+        next(a for a in correction['accounts'] if a['id'] == '601')['closing'] = '950.00'
+        self.read_books(correction)
+        self.assertTrue(asset_books.reviewed(self.case, PERIOD)[1])
+        with patch.dict('os.environ', PSL_QBO_REALM_ID='456'):
+            reconnect()
+            self.read_books(books())  # another company cannot supersede the correction
+        reconnect()
+        self.assertTrue(self.page()['reviewed']['changed'])
+        self.read_books(dict(books(), complete=False))
+        self.assertNotIn(report_gaps.BOOKS_ASSETS, report_gaps.lines_in(self.case, PERIOD))
+        self.assertNotIn('register', report_gaps.lines_in(self.case, PERIOD))
+        self.read_books(books())
+        self.assertFalse(asset_books.reviewed(self.case, PERIOD)[1])
+
+    def test_zero_fixed_asset_control_and_empty_accounts_with_depreciation_can_be_approved(self):
+        data = made_up_books()
+        fixed = account('601', 'Motor Vehicles', 'Fixed Asset', '0.00', '0')
+        data['accounts'] += [fixed, asset_accounts()[-1]]
+        data['controls'] = {'values': {'fixed_assets': '0.00'}, 'checks': {'assets': True}}
+        self.read_books(data)
+        page = self.confirm([])
+        self.assertEqual([row['id'] for row in page['accounts']], ['701'])
+        self.assertIsNone(page['hold'])
+        self.assertFalse(self.approve(page['pin'])['reviewed']['changed'])
+        fixed['closing'] = None
+        self.read_books(data)
+        page = self.confirm([])
+        self.assertIn('no balance', page['hold'])
+        self.approve(page['pin'], status=422)
+
+    def test_disconnected_and_expired_consents_keep_history_but_cannot_approve(self):
+        self.read_books(books())
+        page = self.confirm()
+        self.approve(page['pin'])
+        for status in ('connected', 'disconnected'):
+            oauth.IntuitConnection.objects.filter(pk=self.consent.pk).update(
+                status=status, refresh_until=timezone.now() - timedelta(days=1), configuration=oauth.fingerprint(oauth.options()) if status == 'connected' else '')
+            historical = self.page()
+            self.assertIsNone(historical['accounts_pin'])
+            self.assertFalse(historical['reviewed']['changed'])
+            self.assertEqual(historical['schedule'], page['schedule'])
+            self.assertFalse(asset_books.reviewed(self.case, PERIOD)[1])
+            self.approve(page['pin'], status=422)
+
+    def test_fixed_assets_include_software_and_amortisation_and_digest_ignores_scale_and_order(self):
+        data = books(fixed='1250.00', extra=[account('611', 'Software', 'Fixed Asset', '70.00', '70.00'),
+                                            account('612', 'Accumulated Amortisation of Software', 'Fixed Asset', '-20.00', '-20.00')])
+        self.read_books(data)
+        page = self.confirm()
+        self.assertIsNone(page['hold'])
+        self.approve(page['pin'])
+        data['accounts'].reverse()
+        for row in data['accounts']:
+            for key in ('opening', 'closing'):
+                if row[key] is not None:
+                    row[key] = row[key].removesuffix('.00')
+        self.read_books(data)
+        updated = self.page()
+        self.assertEqual(page['pin'], updated['pin'])
+        self.assertFalse(updated['reviewed']['changed'])
+
+    def test_excluded_fixed_asset_does_not_reconcile(self):
+        self.read_books(books())
+        page = self.confirm([*CHOICES, {'id': '601', 'part': 'outside', 'asset': None}])
+        self.assertIn('left out', page['hold'])
+        self.approve(page['pin'], status=422)
+
+    def test_legacy_review_compares_original_evidence_without_rehashing_the_signed_value(self):
+        read = self.read_books(books())
+        page = self.confirm()
+        record = {'read_id': read.pk, 'accounts': page['accounts'], 'schedule': page['schedule'], 'figures': 'legacy-digest'}
+        self.assertFalse(asset_books._changed(self.case, PERIOD, record))
+        self.assertEqual(record['figures'], 'legacy-digest')
+        changed = books(fixed='1250.00')
+        next(a for a in changed['accounts'] if a['id'] == '601')['closing'] = '950.00'
+        self.read_books(changed)
+        self.assertTrue(asset_books._changed(self.case, PERIOD, record))
+
+    def test_another_realm_cannot_reuse_a_review_or_placements(self):
+        self.read_books(books())
+        self.approve(self.confirm()['pin'])
+        self.assertTrue(asset_books.reviewed(self.case, PERIOD))
+        with patch.dict('os.environ', PSL_QBO_REALM_ID='456'):
+            cfg = oauth.options()
+            oauth.IntuitConnection.objects.filter(pk=self.consent.pk).update(configuration=oauth.fingerprint(cfg))
+            self.tag = report_ledger.grant(self.lead, self.case)[2]
+            self.read_books(books())
+            self.assertEqual(asset_books.review_record(self.case, PERIOD), (None, None))
+            self.assertFalse(asset_books.confirmed(self.case, cfg))
+            self.assertFalse(asset_books.reviewed(self.case, PERIOD))
+
+    def test_layout_change_reopens_confirmed_software(self):
+        self.read_books(books())
+        self.approve(self.confirm()['pin'])
+        salt = 'd' * 40
+        equipment = next(row for row, line in ledger_layout.POSITION_ROWS.items() if line == 'equipment')
+        ReportLedgerLayout.objects.create(case=self.case, company=report_ledger.company_key(oauth.options()), sha256='7' * 64,
+                                          rows={'salt': salt, 'rows': {ledger_layout.tag(salt, '605'): [equipment, '']}})
+        page = self.page()
+        row = next(a for a in page['accounts'] if a['id'] == '605')
+        self.assertFalse(row['confirmed'])
+        self.assertIsNone(row['asset'])
+        self.assertEqual(row['line'], 'equipment')
+        self.assertTrue(page['reviewed']['changed'])
 
     def test_the_confirmed_list_is_kept_and_only_new_or_renamed_accounts_are_asked_again(self):
         self.read_books(books())

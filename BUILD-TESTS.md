@@ -1,5 +1,68 @@
 # Actual test execution ledger
 
+## 26 December 2026 - Pre-push gate Round 2
+
+- 167 PostgreSQL tests passed with no skips on a private PostgreSQL 16.15 cluster after 537 migrations, using the fast Django password hasher. Books and consent passed 68/68 (900.437 s), forecast and approval passed 58/58 (754.354 s), and native and group forecast workflows passed 41/41 (833.049 s). These runs used synthetic records and provider replies.
+- R2-01 follows an intermediate correction through a different realm, another reconnect and a partial read. M-07 captures two unverified receipts through the cash service, reapproving between them, and verifies that both invalidate the prior approval without changing items, periods or actuals. R2-02 removes a zero account after month approval. R2-03 approves a zero control with depreciation and rejects a missing closing balance. R2-04 checks both work-list labels.
+- Six tests passed in `tests.test_factory_api.ContractTests`. The Django export matched API 1.167.0 byte for byte (404 paths, 6,383,894 bytes). The cached openapi-typescript 7.13.0 transform and TypeScript 5.9.3 reproduced all 1,998,762 bytes of `live-schema.d.ts` with local reference resolution. The complete Redocly CLI was unavailable.
+- Offline Vitest passed 332 tests in 13 suites. R1 and R2 cover invalid, missing and null remainders before and after editing a partially allocated account. R3 preserves invoice overlap through correction and renewed excess. R4 checks both directions, the outstanding list, the summary and the add action. Focused TypeScript diagnostics were clean in the six edited frontend files.
+- The offline runner used Vitest 5.1.2, jsdom 27.3.0, cached dependencies and Next component substitutes. An early run used the old fixture without a remainder. The broader run needed local Ajv and a CSS.escape polyfill for the minutes form. The affected case and the full selection passed after those harness fixes. This does not cover the locked Next build or full frontend CI.
+
+## 26 December 2026 - Local pre-push gate follow-up
+
+- 46 focused regression tests passed on a private PostgreSQL 16 cluster with 537 migrations and a fast test password hasher. The temporary Django runner selected individual tests by name. The three runs covered assets, month checks and register choices (14), forecast stations, approvals and rollout commands (21), and forecast, group and chat paths (11). Six API contract tests also passed. A separate 34-test month-book run started during editing and is excluded from the focused total.
+- The checks include expired and disconnected consent, equivalent monetary values and reordered accounts, mixed asset controls, extra empty accounts and unknown versus zero. They cover double counting, all eight signed queues, remaining and excess balances, weekly gaps, editor attribution, invalidated releases, verdict permissions, empty refusals and template discovery with both an existing support record and a partial match. Stored QuickBooks readings and synthetic providers were used.
+- The final combined offline Vitest run passed 269 tests across ten suites, including malformed responses and preserving asset choices through a failed refresh. A worker startup timeout in an earlier run cleared on the isolated and combined reruns. The offline environment used cached dependencies, Vitest 5.1.2 and Next component substitutes.
+- A fresh API 1.167.0 export matched the tracked JSON byte for byte. The cached openapi-typescript 7.13.0 transform with local reference resolution reproduced the prior declarations before generating and byte-checking the new ones. The package registry denied installation and the elevated retry was unavailable. The official generator CLI and locked frontend checks remain unverified. The offline type check lacked Next declarations. Git whitespace checks passed.
+
+## 26 December 2026 - Finance audit verification
+
+On `fix/dec26-once-and-for-all` from `51a8e8aef`. Synthetic data on a private PostgreSQL 16 cluster with 537 migrations. Django used the fast test password hasher. Stored QuickBooks reads, synthetic providers and test receipts do not establish live integration results.
+
+### Audit checklist
+
+The F prefix identifies the frontend and CI report. H-01 is outside the audit scope.
+
+| Finding | Change under test |
+| --- | --- |
+| H-02, F-H4 | Preserve unknown versus zero in both directions on subsequent readings. |
+| H-03 | Save amount, date and opening edits as a new calculation source. Verify monthly results and approval against that revision. |
+| H-04 | Require unmatched decisions for the exact scenario, item and actual. |
+| H-05, F-H1 | Reconcile scheduled amounts by account ID and direction. Keep shortfalls and same-name accounts outstanding. |
+| H-06, F-H2 | Retain changes found in complete readings across partial and failed refreshes. |
+| H-07 | Scope asset approvals and placements to the company. Check original read ownership for legacy reviews. |
+| H-08 | Compare all other execution values before moving started work. |
+| H-09, M-12 | Distinguish genuinely absent rules from unavailable forecast and allocation policy. |
+| M-01, M-02 | Bind confirmation to the reading, layout and displayed rows. Bind review to account balances, schedule and missing items. |
+| M-03, M-04 | Recheck placements against the matched layout and reconcile classified PPE to book controls. |
+| M-05 | Reopen against the exact newly prepared ledger evidence even when several candidates exist. |
+| M-06, M-07 | Recheck bank openings and include outstanding activity queues in provisional approvals. |
+| M-08, M-09 | Require the exact calculation and human review for release and roll-forward. |
+| M-10, F-H3 | Recheck reviewer authority and suppress stale approval and release controls. |
+| M-11 | Resolve newly installed templates even when a save does not change the inputs. |
+| M-13 | Serialize method installation before checking current configuration and source. |
+| M-14 | Apply private-ledger authorization to ledger balances and account links. |
+| L-01, L-02 | Surface individual rollout refusals as command failure and print safely on legacy Windows streams. |
+| L-03 | Require the approve action for each configured review purpose. |
+| L-04, F-M2 | Return the full supported ledger inventory, including records past 200. |
+| F-M1, F-L1 | Keep independent draft IDs and stable account links. Remove covered balances from the outstanding list. |
+| F-M3, F-M4 | Expose return and reject separately from approval. Include verified actuals alongside residuals in weekly cash. |
+| F-M5, F-M8 | Block invalid whole-group costs and require a successful refresh after failed asset updates. |
+| F-M6, F-M7 | Confirm uploads only after success. Support register selection and replacement. |
+| F-L2 | Remove a fixed minutes age and show exact execution limits. |
+| F-L3 | Require case and period on asset links. |
+| F-L4 | Select an asset classification and assert the single confirmation request. |
+
+### Checks run
+
+337 distinct Django tests passed across 20 modules, counting focused reruns once. The totals combine separate runs and focused corrections. The counts include 55 forecast factory, receipt, actuals and chat tests, 57 generation, edition and ledger tests, 36 approval and asset tests, 80 station and forecast tests, 38 report-gap tests, 46 month-book and hub tests, 19 record-age tests and six API contract tests.
+
+The initial migration run loaded the earlier record-age tests. Updated tests now assert unsuccessful command exit on both the deliberately rejected move and the invoice fixture's separate unauthorized project while retaining the original work and policy assertions. The private-balance test now uses a direct-grant reader because the Finance Lead retains role access. The duplicate workspace-name test uncovered an unsupported Windows date format. All affected cases passed on focused reruns. The reopened ledger test also passed with a competing supplied source, retaining its original approval history.
+
+The API 1.166.0 export matched the tracked JSON byte for byte. An offline run of the locked openapi-typescript 7.13.0 transform with local reference resolution reproduced the prior declarations before generating the new ones, then reproduced the updated declarations byte for byte. The official drift suite passed the contract-path check but could not run the CLI without @redocly/openapi-core.
+
+Nine offline Vitest suites passed 251/251, covering asset books, Finance lines and month hub, setup execution settings, minutes, staff links, forecast commands, live forecast and work commands. The isolated environment used cached packages, Vitest 5.1.2 and local Next component substitutes. The registry denied installation, so the locked install, Next server boundary suite and full type check remain unverified.
+
 ## 24 December 2026 - Finance verification round 4
 
 128 distinct Django tests passed on `fix/codex-final-3-clean`. PostgreSQL 16.15 applied 537 migrations. The process started before the edits mixed old and new imports and failed once. Fresh runs passed 15 focused tests and all 122 tests across `test_finance_report_gaps`, `test_finance_report_ledger`, `test_finance_generation`, `test_finance_month_hub` and `test_finance_analysis` (303.286 seconds, including the focused tests). These used synthetic fixtures and the CI password hasher. Six more API contract tests passed. The OpenAPI export matched 1.162.0 byte for byte.

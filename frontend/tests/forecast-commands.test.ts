@@ -70,6 +70,10 @@ describe('review (AC1, AC3, AC5, AC6)', () => {
     expect(showsReview({ ...read(8201), result: null })).toBe(false);
     const group = read(8204);
     expect(showsReview(group)).toBe(true);
+    const calculation = { ...group, stage: 'review', version_id: null };
+    expect(byId(calculation, IDS.review).body(reviewInputs({ role: 'Finance', verdict: 'reject', evidence: '', note: 'n' }, false)))
+      .toMatchObject({ action: 'review', run_id: group.run_id, verdict: 'reject' });
+    expect(byId(calculation, IDS.groupReview)).toBeUndefined();
     expect(showsReview({ ...group, version_id: null })).toBe(false);
     expect(byId(group, IDS.groupReview).body(reviewInputs({ role: 'Finance', verdict: 'return', evidence: '88', note: 'n' }, true))).toEqual({ action: 'group_review', expected_revision: 7, case_revision: 12, scenario_id: 3, version_id: 51, role: 'Finance', verdict: 'return', reason: 'n' });
   });

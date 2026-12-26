@@ -32,6 +32,7 @@ class GroupForecastFactoryTests(TestCase):
         self.assertEqual(page.status_code, 200, page.content)
         current = page.json()
         self.assertEqual(current['stage'], 'group_review')
+        self.assertIn('Finance', current['decisions']['approve'])
         base = active_component('D10.audience_projection_rules', self.c)
         draft = {'run_id': self.run.pk, 'expected_revision': current['expected_revision'],
                  'case_revision': current['case_revision'], 'base_configuration': base.pk,
@@ -140,6 +141,16 @@ class GroupForecastFactoryTests(TestCase):
         result=service.verify(self.w,self.a);self.assertTrue(result['verified'])
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=self.w).count(),1)
         self.assertEqual(group_forecast.verified(service.document(self.w).version)['recipient_count'],1)
+
+    def test_work_list_names_the_pending_group_disclosure_decision(self):
+        from apps.workflows.factory_views import presentation
+        self.start()
+        self.advance()
+        row = presentation(self.a, self.w, queue=True)
+        self.assertEqual(row['forecast']['status']['stage'], 'group_review')
+        self.assertIn('Finance', row['forecast']['review_roles'])
+        self.assertTrue(row['needs_me'])
+        self.assertEqual(row['state'], 'Awaiting group disclosure review')
 
     def test_group_queue_presentation_reuses_verified_report_and_rechecks_revocation(self):
         from django.db import connection
