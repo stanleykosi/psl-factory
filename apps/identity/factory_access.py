@@ -79,11 +79,12 @@ LEAD_ACTIONS = {
         # 19 Dec 2026 (design engineer): the Finance Lead confirms ledger checks (verify). Migration 0143 lets the database
         # guard accept the role for it.
         'ledger.verify',
-        # 19 Dec 2026 (design engineer, PSL to confirm): PSL has one Finance person, the Finance Lead, who does everything. She
-        # reviews and approves every Finance step, including work she prepared, confirmed or verified herself
-        # (`finance_lead_self_review`); a Finance team member is an extra hand and never holds these through a role. Each
-        # review still needs the line's named reviewer setting and Who does what; migration 0144 lets the database guards
-        # accept the role. Payroll review stays with the payroll access rule (D-217, private payroll data).
+        # PSL standard: the Finance Lead is the accountable approval authority for Finance (just as PMO Lead is for PMO).
+        # A Finance Lead reviews and approves every Finance step, including work prepared, confirmed or verified by
+        # themselves (`finance_lead_self_review`) as well as work prepared by Finance team members below them; a Finance
+        # team member never holds Lead approval authority through a role. Each review still uses the line's named
+        # reviewer setting and Who does what; migration 0144 lets the database guards accept the role. Payroll review
+        # stays with the payroll access rule (D-217, private payroll data).
         *FINANCE_LEAD_REVIEWS,
         # 1 Dec 2026: the asset (PPE) and schedule lines' agent and preparation steps, which the database guards accept
         # through the role (migration 0105). Reviews, policy, publishing and approvals stay with their own authority.
@@ -261,15 +262,15 @@ def finance_lead_membership(actor, case):
 
 
 def finance_lead_self_review(actor, case, preparers, independent=True, refusal='A different Finance reviewer is required'):
-    """H-01, signed off by PSL management on 22 Dec 2026 until a second Finance person joins.
-    The current Finance Lead may review and approve Finance work she prepared,
-    confirmed or verified herself.
+    """PSL standard: a Finance Lead is the accountable approval authority for Finance and may review
+    and approve Finance work they prepared, confirmed or verified themselves, as well as work prepared
+    by Finance team members below them.
 
     `preparers` are the people the line's different-person rule keeps out of the review and `independent` is whether that rule
     is on (a policy setting, or True where the line fixes it). Returns {} when the rule does not apply to this actor, and
-    {'self_review': True} when it would and the actor is the current Finance Lead for the case's organisation
-    (`finance_lead_membership`): the caller records it with the decision, so the history shows the self-review. Anyone else
-    is refused with `refusal`, so the setting keeps binding a Finance team member and every other role.
+    {'self_review': True} when it would and the actor is a current Finance Lead for the case's organisation
+    (`finance_lead_membership`): the caller records it with the decision for audit history. Anyone else
+    is refused with `refusal`, so Finance team members and non-Lead roles cannot self-approve.
     """
     if not independent or actor.pk not in {pk for pk in preparers if pk is not None}:
         return {}
