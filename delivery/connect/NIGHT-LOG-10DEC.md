@@ -297,3 +297,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - P86: the forecast card on the monthly page shows internal words ("Await native readiness and exact human forecast review...").
   - P81 measured: Schedules makes 430 database queries, 303 of them repeats; about 13 ms each on Railway, same region. Read-only investigation of the slowness and of other effects of the 26 Dec changes is running.
   - Schedules (work 51): the reviewer hold is gone. Left: count 8 accounts with no postings as 0 (needs the design engineer's OK), and the source-total check.
+- 29 Dec 22:57 PR 498 merged on green (25 of 25): fixed asset approval no longer reopens by itself. Deploy follows main's checks.
