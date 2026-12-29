@@ -298,3 +298,7 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - P81 measured: Schedules makes 430 database queries, 303 of them repeats; about 13 ms each on Railway, same region. Read-only investigation of the slowness and of other effects of the 26 Dec changes is running.
   - Schedules (work 51): the reviewer hold is gone. Left: count 8 accounts with no postings as 0 (needs the design engineer's OK), and the source-total check.
 - 29 Dec 22:57 PR 498 merged on green (25 of 25): fixed asset approval no longer reopens by itself. Deploy follows main's checks.
+- 29 Dec 23:05 Investigation done (read only, 9 agents): 50 findings on slowness and on the 26 Dec changes; nearly all held up when a second agent tried to disprove them. Three builds started on separate branches, each with its own reviewer: approved months stay approved; faster Finance pages; Finance rules tab and plain words. PR 498 deploy still waiting for main's checks.
+  - P87 (needs the design engineer): a forecast can only be approved until the end of its first month. We set that on 24 Dec (#485). The December draft on work 52 can't be approved from 1 January. Recommended: allow 31 days after the month ends.
+  - Next after that answer: forecast approval fixes (staff or rule changes, our own wording, unrelated invoices, reconnecting QuickBooks, redraft keeps typed rows).
+  - Left for later: letting the Finance Lead leave out real equipment, and a missing closing balance counting as 0. Both are business questions.
