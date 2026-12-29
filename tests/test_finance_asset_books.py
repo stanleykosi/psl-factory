@@ -284,6 +284,48 @@ class AssetBooksTests(GapCase):
         self.assertIn('left out', page['hold'])
         self.approve(page['pin'], status=422)
 
+    def elsewhere_books(self, app='70.00', fixed='1310.00'):
+        """QuickBooks files both under fixed assets; the balance sheet keeps the app on its other assets line, and the last has no line."""
+        salt = 'e' * 40
+        ReportLedgerLayout.objects.get_or_create(
+            case=self.case, company=report_ledger.company_key(oauth.options()), sha256='8' * 64,
+            defaults={'rows': {'salt': salt, 'rows': {ledger_layout.tag(salt, '621'): [37, '']}}})
+        return self.read_books(books(fixed=fixed, extra=[account('621', 'Client App', 'Fixed Asset', app, '70.00'),
+                                                         account('631', 'Impairment on receivables', 'Fixed Asset', '40.00', '40.00')]))
+
+    def test_what_the_balance_sheet_keeps_on_another_line_is_named_and_never_blocks(self):
+        self.elsewhere_books()
+        page = self.confirm()
+        placed = {row['id']: row['part'] for row in page['accounts']}
+        self.assertEqual((placed['621'], placed['631'], page['hold']), ('outside', 'outside', None))
+        check = next(c for c in page['schedule']['checks'] if c['key'] == 'books')
+        self.assertEqual((check['state'], check['blocks']), ('agrees', False))
+        for words in ('Both show ₦1,310.00.', '₦110.00', 'Client App', 'Impairment on receivables'):
+            self.assertIn(words, check['text'])
+        self.approve(page['pin'])
+        self.assertFalse(self.page()['reviewed']['changed'])
+        self.assertEqual(self.card()['state'], 'ready')
+        self.elsewhere_books(app='75.00', fixed='1315.00')   # its amount is still one of the books' figures
+        self.assertTrue(self.page()['reviewed']['changed'])
+
+    def test_the_amount_on_other_lines_still_has_to_add_up(self):
+        self.elsewhere_books(fixed='1400.00')
+        page = self.confirm()
+        self.assertIn('a difference of ₦90.00', page['hold'])
+        self.approve(page['pin'], status=422)
+
+    def test_new_words_or_rules_in_the_code_do_not_reopen_an_approved_month(self):
+        read = self.read_books(books())
+        page = self.confirm()
+        self.approve(page['pin'])
+        older = {'read_id': read.pk, 'accounts': page['accounts'], 'figures': 'older-digest', 'figures_version': 3,
+                 'schedule': dict(page['schedule'], notes=['Older words.'], checks=[])}
+        stricter = [{'key': 'books', 'title': 'New words', 'state': 'differs', 'blocks': True, 'text': 'A newer rule.'}]
+        with patch.object(asset_books, 'checks', return_value=stricter):
+            self.assertFalse(self.page()['reviewed']['changed'])
+            self.assertFalse(asset_books._changed(self.case, PERIOD, older))
+        self.assertFalse(asset_books._changed(self.case, PERIOD, older))
+
     def test_legacy_review_compares_original_evidence_without_rehashing_the_signed_value(self):
         read = self.read_books(books())
         page = self.confirm()

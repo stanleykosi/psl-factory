@@ -130,6 +130,19 @@ def _fits(line, asset, part):
     return part != 'outside' and GROUP_OF.get(asset, asset) == ('tangible' if line == 'equipment' else 'intangible')
 
 
+def on_another_line(read, rows, layout):
+    """The ids of the accounts left out of this schedule that the balance sheet itself keeps elsewhere: its matched workbook line is not
+    equipment or intangibles or, with no line, the name says so (a receivable, a placement). QuickBooks may still file them under fixed assets."""
+    by_id = {a['id']: a for a in read.payload['accounts']}
+    found = set()
+    for row in rows:
+        if row['part'] == 'outside':
+            line = _report_line(layout, by_id[row['id']], read.period)
+            if (line not in ASSET_LINES) if line else suggest(by_id[row['id']])[1] == 'outside':
+                found.add(row['id'])
+    return found
+
+
 def _trusted(case, kind, source, action):
     """This service's latest record of one kind: the evidence and the audit event written beside it, never evidence alone."""
     for row in Evidence.objects.filter(case=case, kind=kind, source=source).order_by('-version'):
@@ -416,7 +429,7 @@ def money(amount):
     return ('−₦' if value < 0 else '₦') + f'{abs(value):,.2f}'
 
 
-def checks(data, openings, placed, unplaced, tables):
+def checks(data, openings, placed, unplaced, tables, elsewhere):
     """The checks shown to the person. `blocks` is only for what does not add up to the books; a difference to explain never blocks."""
     month = month_books.month_label(data['period'])
     result = []
@@ -432,15 +445,19 @@ def checks(data, openings, placed, unplaced, tables):
     amounts = [cell['amount'] for cell in nets if cell['state'] != 'none']
     subtotal = _sum([a['closing'] for a in fixed]) if fixed else '0'
     control = statement if statement is not None else subtotal
-    # Empty accounts are omitted from the table. A charge can still be
-    # present, with no balance cells to sum. Require positive evidence of zero.
-    if (not amounts and fixed and control is not None and Decimal(control) == 0
-            and subtotal is not None and Decimal(subtotal) == 0
-            and all(empty(a, openings) for a in fixed)):
-        amounts = ['0']
-    held = _minus(_sum(amounts), *other)
     outside = [a for a, p in placed if a['type'] == 'Fixed Asset' and p['part'] == 'outside'
                and (a['closing'] is None or Decimal(a['closing']) != 0)]
+    left_out = [a for a in outside if a['id'] not in elsewhere]
+    other_lines = [a for a in outside if a['id'] in elsewhere]
+    # Empty accounts are omitted from the table. A charge can still be
+    # present, with no balance cells to sum. Require positive evidence of zero.
+    if (not amounts and fixed and control is not None and subtotal is not None
+            and all(empty(a, openings) or a['id'] in elsewhere for a in fixed)):
+        amounts = ['0']
+    held = _minus(_sum(amounts), *other)
+    # What the balance sheet keeps on another line is part of QuickBooks' fixed asset total and not of this schedule.
+    apart = _sum([a['closing'] for a in other_lines]) if other_lines else '0'
+    accounted = None if held is None or apart is None else number(total([held, apart]))
     title = 'Fixed assets agree with the balance sheet'
     if any(a['type'] == 'Fixed Asset' for a in unplaced):
         state, text = 'differs', 'Some fixed asset accounts are not placed yet.'
@@ -448,22 +465,25 @@ def checks(data, openings, placed, unplaced, tables):
         state, text = 'differs', 'QuickBooks has no fixed asset accounts in this read.'
     elif assets_agree is not True:
         state, text = 'differs', 'The balance sheet of this read does not agree with its own accounts. Read the books again.'
-    elif outside:
-        state, text = 'differs', 'Fixed assets left out of the schedule: ' + ', '.join(a['name'] for a in outside) + '.'
-    elif held is None or subtotal is None:
+    elif left_out:
+        state, text = 'differs', 'Fixed assets left out of the schedule: ' + ', '.join(a['name'] for a in left_out) + '.'
+    elif accounted is None or subtotal is None:
         state, text = 'differs', f'QuickBooks gave no balance at the end of {month} for a fixed asset account.'
-    elif Decimal(control) != Decimal(held) or Decimal(subtotal) != Decimal(held):
+    elif Decimal(control) != Decimal(accounted) or Decimal(subtotal) != Decimal(accounted):
         state = 'differs'
-        comparison = control if Decimal(control) != Decimal(held) else subtotal
-        text = (f'The schedule shows {money(held)}. The books show {money(comparison)}, a difference of '
-                f'{money(_minus(comparison, held))}.')
+        comparison = control if Decimal(control) != Decimal(accounted) else subtotal
+        text = (f'The schedule shows {money(held)}' + (f' and {money(apart)} is on other balance sheet lines' if other_lines else '')
+                + f'. The books show {money(comparison)}, a difference of {money(_minus(comparison, accounted))}.')
     else:
         state = 'agrees'
         if statement is None:
             text = ('The balance sheet of this read agrees with its accounts. It has no separate fixed asset total; '
-                    f'the fixed asset accounts add up to {money(held or "0")}.')
+                    f'the fixed asset accounts add up to {money(accounted)}.')
         else:
             text = f'Both show {money(statement)}.'
+        if other_lines:
+            text += (f' That includes {money(apart)} the balance sheet shows on other lines, so it is not in this schedule: '
+                     f'{", ".join(a["name"] for a in other_lines)}.')
     result.append({'key': 'books', 'title': title, 'state': state, 'blocks': state != 'agrees', 'text': text})
 
     charged = [a for a, p in placed if p['part'] == 'charge']
@@ -489,7 +509,7 @@ def checks(data, openings, placed, unplaced, tables):
     return result
 
 
-def schedule(read, rows):
+def schedule(read, rows, layout):
     """The movement schedule from one read and the account list: PSL's two tables, the checks and what is not in yet."""
     data = read.payload
     by_id = {a['id']: a for a in data['accounts']}
@@ -503,10 +523,15 @@ def schedule(read, rows):
         if part['part'] in BALANCE_PARTS and amount is None:
             unknown.setdefault(words or 'QuickBooks lists neither an opening nor a closing balance for it.', []).append(account['name'])
     missing = [f'Opening balance for {", ".join(sorted(names))}: {NOT_IN.lower()}. {words}' for words, names in sorted(unknown.items())]
-    return {'tables': tables, 'checks': checks(data, openings, placed, unplaced, tables), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
+    return {'tables': tables, 'checks': checks(data, openings, placed, unplaced, tables, on_another_line(read, rows, layout)), 'missing': missing, 'notes': [SPLIT_NOTE, BASIS]}
+
+
+FIGURES_VERSION = 4
 
 
 def figures_digest(result, rows, read, company):
+    """What an approval stands on: the books' amounts, where each account goes and the figures of the tables. Never our own words or checks, so
+    a change to those in the code cannot reopen a month QuickBooks has not changed (design engineer, 24 Dec 2026)."""
     by_id = {a['id']: a for a in read.payload['accounts']}
     balances = []
     for row in sorted(rows, key=lambda r: r['id']):
@@ -514,14 +539,11 @@ def figures_digest(result, rows, read, company):
         details = {key: value for key, value in row.items() if key != 'line'}
         balances.append([dict(details, balance=amount_text(row['balance'])),
                          amount_text(account['opening']), amount_text(account['closing'])])
-    # The original schedule remains byte-for-byte as reviewed.
-    def canonical(value):
-        if isinstance(value, list):
-            return [canonical(v) for v in value]
-        if isinstance(value, dict):
-            return {k: amount_text(v) if k == 'amount' else canonical(v) for k, v in value.items()}
-        return value
-    return digest(['asset-figures/v3', company, read.period, read.payload['through'], balances, canonical(result)])
+    tables = [[t['key'], [[c['key'], {k: [cell['state'], amount_text(cell['amount'])] for k, cell in c['cells'].items()}] for c in t['columns']]]
+              for t in result['tables']]
+    books = read.payload.get('controls') or {}
+    control = [amount_text((books.get('values') or {}).get('fixed_assets')), (books.get('checks') or {}).get('assets')]
+    return digest([f'asset-figures/v{FIGURES_VERSION}', company, read.period, read.payload['through'], balances, tables, control])
 
 
 def _company(case):
@@ -568,12 +590,13 @@ def _changed(case, period, record):
     read = reads.filter(grant__in=tags | {original.grant}).order_by('-pk').first()
     if not read or not report_ledger.usable(read, read.grant):
         return True
-    rows = accounts(read, confirmed(case, cfg), report_ledger.layout_for(case, cfg))
-    result = schedule(read, rows)
-    if hold(rows, result):
+    layout = report_ledger.layout_for(case, cfg)
+    rows = accounts(read, confirmed(case, cfg), layout)
+    if any(not row['confirmed'] for row in rows):
         return True
+    result = schedule(read, rows, layout)
     expected = record['figures']
-    if record.get('figures_version') != 3:
+    if record.get('figures_version') != FIGURES_VERSION:
         expected = figures_digest(record['schedule'], record['accounts'], original, company)
     return figures_digest(result, rows, read, company) != expected
 
@@ -602,8 +625,9 @@ def approve(actor, case, period, pin):
     cfg, read = usable_read(actor, case, period)
     if read is None:
         raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
-    rows = accounts(read, confirmed(case, cfg), report_ledger.layout_for(case, cfg))
-    result = schedule(read, rows)
+    layout = report_ledger.layout_for(case, cfg)
+    rows = accounts(read, confirmed(case, cfg), layout)
+    result = schedule(read, rows, layout)
     waiting = hold(rows, result)
     if waiting:
         raise ValidationError(waiting)
@@ -615,7 +639,7 @@ def approve(actor, case, period, pin):
     if last and last['figures'] == figures:
         return
     body = json.dumps({'protocol': PROTOCOL, 'company': company, 'period': period, 'read_id': read.pk, 'checked_at': read.created_at.isoformat(),
-                       'through': read.payload['through'], 'figures': figures, 'figures_version': 3, 'reviewed_by': actor.get_full_name() or actor.username,
+                       'through': read.payload['through'], 'figures': figures, 'figures_version': FIGURES_VERSION, 'reviewed_by': actor.get_full_name() or actor.username,
                        'accounts': rows, 'schedule': result}, sort_keys=True)
     if len(body) > 100000:
         raise ValidationError('This schedule is too large to keep as one record.')
@@ -636,7 +660,7 @@ def read(actor, case, period):
     if current is not None:
         layout = report_ledger.layout_for(case, cfg)
         rows = accounts(current, confirmed(case, cfg), layout)
-        figures = schedule(current, rows)
+        figures = schedule(current, rows, layout)
         # Send layout constraints only on the editable projection, outside
         # historical evidence and the figures digest.
         by_id = {a['id']: a for a in current.payload['accounts']}
