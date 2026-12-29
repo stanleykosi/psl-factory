@@ -5,7 +5,7 @@ amount is made up.
 """
 import io
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -27,6 +27,8 @@ from .billing_helpers import evidence, policy
 from .forecast_helpers import publication
 from .helpers import activate, rev
 from .test_finance_month_forecast import PERIOD, START, MonthForecastBase, account, books
+
+LAST = forecast.approve_by(START.isoformat())
 
 
 class ForecastApprovalTests(MonthForecastBase):
@@ -398,11 +400,31 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertIn('exceeds', forecast_gaps.hold(run))
         self.assertIn('books_excess', [gap['key'] for gap in forecast_gaps.missing(run)])
 
-    def test_after_its_first_month_an_unapproved_forecast_is_held_with_the_reason(self):
+    def test_the_last_day_to_approve_is_31_days_after_the_first_month_ends(self):
+        for starts, last in (('2026-12-01', date(2027, 1, 31)), ('2027-01-01', date(2027, 3, 3)), ('2027-02-01', date(2027, 3, 31)),
+                             ('2028-02-01', date(2028, 3, 31)), ('2026-12-15', date(2026, 12, 15))):
+            self.assertEqual(forecast.approve_by(starts), last)
+            for today, allowed in ((date.fromisoformat(starts) - timedelta(days=1), False), (date.fromisoformat(starts), True),
+                                   (last, True), (last + timedelta(days=1), False)):
+                with self.subTest(starts=starts, today=today), patch('django.utils.timezone.localdate', return_value=today):
+                    self.assertIs(forecast.current_start(starts), allowed)
+
+    def test_a_forecast_is_approved_on_the_last_day_and_the_approval_stays(self):
         self.name_reviewer()
         work, run = self.drafted()
-        with patch('django.utils.timezone.localdate', return_value=START + timedelta(days=40)):
-            self.assertIn('can no longer be approved', forecast_gaps.hold(forecast.prepare(self.lead, self.case.pk, run.scenario_id, rev(self.case))))
+        with patch('django.utils.timezone.localdate', return_value=LAST):
+            self.assertIsNone(self.stations(work)['hold'])
+            self.approve(work, run)
+            self.assertEqual(self.run_of(work).pk, run.pk)   # approved as it was calculated, not calculated again
+        with patch('django.utils.timezone.localdate', return_value=LAST + timedelta(days=1)):
+            forecast.approved(run)
+
+    def test_after_the_last_day_an_unapproved_forecast_is_held_with_the_reason(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        with patch('django.utils.timezone.localdate', return_value=LAST + timedelta(days=1)):
+            held = forecast_gaps.hold(forecast.prepare(self.lead, self.case.pk, run.scenario_id, rev(self.case)))
+            self.assertIn(f'can no longer be approved: the last day was {LAST.day} {LAST:%B %Y}.', held)
 
     def test_a_forecast_with_gaps_is_approved_as_provisional_and_lists_them(self):
         self.name_reviewer()
@@ -419,10 +441,10 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertEqual(card['state_label'], 'Provisional')
         self.assertIn('Opening balance', card['text'])
 
-    def test_after_its_first_month_the_forecast_can_still_be_returned_or_rejected(self):
+    def test_after_the_last_day_the_forecast_can_still_be_returned_or_rejected(self):
         self.name_reviewer()
         work, run = self.drafted()
-        with patch('django.utils.timezone.localdate', return_value=START + timedelta(days=40)):
+        with patch('django.utils.timezone.localdate', return_value=LAST + timedelta(days=1)):
             for verdict in ('return', 'reject'):
                 self.case.refresh_from_db()
                 recorded = forecast.review(self.lead, self.case.pk, run.pk, 'Finance', verdict, None, 'Out of date', rev(self.case))

@@ -1,6 +1,7 @@
 """Versioned forecast assumptions and actual reconciliation; never money execution."""
 import hashlib,json,re
-from datetime import date
+from calendar import monthrange
+from datetime import date,timedelta
 from decimal import Decimal,localcontext
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
@@ -39,10 +40,18 @@ def month_opening(as_of):
     """A forecast that starts on the 1st (design engineer, 24 Dec 2026, P77): its date does not move with the calendar."""
     return day(as_of).day==1
 
+APPROVAL_DAYS=31
+
+def approve_by(as_of):
+    """The last day a forecast from this date may be reviewed: the day itself, or for one from the 1st, 31 days after that month ends
+    (design engineer, 29 Dec 2026, P87)."""
+    start=day(as_of)
+    if not month_opening(as_of):return start
+    return start.replace(day=monthrange(start.year,start.month)[1])+timedelta(days=APPROVAL_DAYS)
+
 def current_start(as_of):
-    """Whether a forecast from this date may still be reviewed: from today, or from the 1st of this month."""
-    start,today=day(as_of),timezone.localdate()
-    return start==today or start.day==1 and (start.year,start.month)==(today.year,today.month)
+    """Whether a forecast from this date may still be reviewed."""
+    return day(as_of)<=timezone.localdate()<=approve_by(as_of)
 
 def exact(case,model,pk):
     r=model.objects.filter(case=case,pk=pk).first()

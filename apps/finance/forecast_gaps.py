@@ -143,8 +143,9 @@ def hold(run):
     starts = date.fromisoformat(run.result['as_of'])
     reasons = []
     if forecast.HISTORICAL in findings:
-        reasons.append(f'This forecast starts on {starts.day} {starts:%B %Y} and can no longer be approved: that time has passed. '
-                       'Start the forecast from the latest month.')
+        last = forecast.approve_by(run.result['as_of'])
+        reasons.append(f'This forecast starts on {starts.day} {starts:%B %Y} and can no longer be approved: the last day was '
+                       f'{last.day} {last:%B %Y}. Start the forecast from the latest month.')
     if any(f.startswith(forecast.OLD_OPENING) for f in findings):
         reasons.append('An opening balance is older than the forecast method allows. Start again from the latest balances.')
     if any(f.startswith(forecast.CORRECTION) for f in findings):
