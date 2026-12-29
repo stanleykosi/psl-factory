@@ -306,3 +306,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 29 Dec 23:13 P81, monthly page measured (read only): 705 database queries, 473 repeats, about 19s for the user; the Ledger check is worked out several times (factory_ledger.py, ledger.py, month_finished.py). Queued after the three running builds, with the forecast approval fixes.
 - 29 Dec 23:18 Design engineer decided (P87): a cash forecast that starts on the 1st can still be approved up to 31 days after its first month ends (a 1 December forecast until 31 January). Replaces the end-of-month limit from 24 Dec (P77).
 - 29 Dec 23:22 P87 built: PR 499 (draft), approval allowed until 31 days after the first month ends; tests running here and on GitHub.
+- 29 Dec 23:40 Merged PR 499 (P87, forecast approval until 31 days after the first month) as 75d1651a2; 25 of 25 checks green on GitHub. Waiting for main's checks and the deploy.
