@@ -292,3 +292,8 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 29 Dec 22:22 Design engineer signed in as Admin and could not find Who reviews Finance work. Gave the direct link (/setup/rules/finance?company=psl#finance-reviewers), checked on production.
   - P83: Finance rules has no tab in Setup. The only way in is the word "Finance" in the Area column on the Rules tab, while the app's own messages say "Setup › Finance rules". Needs its own tab.
   - P84: Accounting connection says "Access runs until 19 Dec 2026", which has passed, so it reads as expired. The sign-in itself lasts until 30 Mar 2027 and renews on the next read. The page should show that date.
+- 29 Dec 22:43 The Admin named the Finance Lead for the two missing reviews (read back: all six reviews are named).
+  - P85: Fixed assets reopened by itself ("The books changed") although QuickBooks was last read on 17 Dec. Cause: two rules added on 26 Dec (#493) contradict each other. PR 498 fixes it and stops our own wording or rules reopening an approved month. 76 tests pass; tried read-only on November's record: the approval stands and the tables equal the approved ones.
+  - P86: the forecast card on the monthly page shows internal words ("Await native readiness and exact human forecast review...").
+  - P81 measured: Schedules makes 430 database queries, 303 of them repeats; about 13 ms each on Railway, same region. Read-only investigation of the slowness and of other effects of the 26 Dec changes is running.
+  - Schedules (work 51): the reviewer hold is gone. Left: count 8 accounts with no postings as 0 (needs the design engineer's OK), and the source-total check.
