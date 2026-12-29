@@ -17,10 +17,13 @@ export const FINANCE_LINES: Record<string, { panel: string; title: string; what:
 
 export const isFinanceLine = (line: string) => Object.hasOwn(FINANCE_LINES, line);
 
+/** 'Finance Lead Ada Obi'; an account whose own name already starts with the role is not given it twice. */
+export const financeLead = (name: string | null | undefined) => (!name ? null : /^finance lead\b/i.test(name) ? name : `Finance Lead ${name}`);
+
 export function financeHeading(line: string, r: Read, turn: boolean | null, finished: boolean): InvoiceHeading {
   const own = FINANCE_LINES[line];
   const h = r.header;
-  const lead = line === 'finance-forecast/v1' ? null : h.finance_lead ? `Finance Lead ${h.finance_lead}` : null;
+  const lead = line === 'finance-forecast/v1' ? null : financeLead(h.finance_lead);
   const subtitle = [h.entity, own.what, h.period, lead].filter(Boolean).join(' · ');
   const badge = !r.investigated ? (
     <Tag tone="agent" pulse className="work-state">

@@ -92,6 +92,17 @@ export function stationOf(st: ForecastRead): FcStation {
   return 'versions';
 }
 
+/** Holds the server words for developers, said for people. The stored text is never changed. */
+const HOLDS: Record<string, string> = {
+  'Forecast sources, actuals, matches, date or policy changed; calculate and review current evidence': 'The figures or rules behind this forecast changed. Work it out again, then review it.',
+  'Configured policy holds this incomplete forecast': 'PSL’s rules hold this forecast until what is missing is in.',
+  'Supplied support declaration authority changed; record a current authorized correction': 'Who may confirm some of the support has changed. Record a correction.',
+};
+export function plainHold(hold: string | null): string | null {
+  if (!hold) return null;
+  return HOLDS[hold] ?? (/\b(native|exact|configured|digest|evidence|binding|readiness)\b/i.test(hold) ? 'Something here has to be checked before this can be approved.' : hold);
+}
+
 export function approvalCurrent(st: ForecastRead) {
   return st.review?.verdict === 'approve' && st.approval_current === true;
 }

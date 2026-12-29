@@ -111,4 +111,11 @@ describe('the Setup tabs', () => {
     // a member who is not an Admin still sees the Accounting connection tab, read only
     expect(tabsFor({ positions: [pos('finance-lead', 'member')] as never }).map((t) => t.key)).toContain('accounting-connection');
   });
+
+  it('puts Finance rules straight after Rules, for an administrator and the Finance Lead and no other lead unless they are on it', () => {
+    const keys = (role: string, mode: string, current?: 'finance-rules') => tabsFor({ positions: [pos(role, mode)] as never }, current).map((t) => t.key);
+    for (const list of [keys('admin', 'administrator'), keys('finance-lead', 'lead')]) expect(list[list.indexOf('rules') + 1]).toBe('finance-rules');
+    expect(keys('pmo-lead', 'lead')).not.toContain('finance-rules');
+    expect(keys('pmo-lead', 'lead', 'finance-rules')).toContain('finance-rules');
+  });
 });

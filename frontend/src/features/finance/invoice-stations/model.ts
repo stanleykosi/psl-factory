@@ -4,6 +4,7 @@
 // Money is the read's decimal string, written as the boards write it ("₦11,440,000"); an unknown amount is "Unknown", never 0.
 import type { paths } from '@/api/live-schema';
 import { formatDayMonth, UNKNOWN } from '@/components';
+import { financeLead } from '@/features/finance/line-stations/heading';
 import { money } from '@/features/finance/naira';
 import { weekdayDate } from '@/features/projects/moneyModel';
 import { makeCommand, type CommandDescriptor, type LineContext } from '@/features/workspace/adapter';
@@ -64,7 +65,7 @@ export function headerOf(r: Readback, correcting: boolean) {
   const inv = r.invoice;
   const number = inv?.number ?? 'Draft';
   const stage = inv?.stage ? `${inv.stage.name}, ${inv.stage.percent}%` : null;
-  const subtitle = [inv?.project, inv?.client, stage, number, r.finance_lead ? `Finance Lead ${r.finance_lead}` : null].filter(Boolean).join(' · ');
+  const subtitle = [inv?.project, inv?.client, stage, number, financeLead(r.finance_lead)].filter(Boolean).join(' · ');
   const crumb = [number, inv?.project?.toUpperCase(), (correcting ? 'Correct' : inv?.stage?.name)?.toUpperCase()].filter(Boolean).join(' · ');
   return { title: correcting ? 'Correct an invoice' : 'Invoice', subtitle, crumb };
 }

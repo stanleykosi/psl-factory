@@ -29,7 +29,7 @@ import { money } from '../naira';
 import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
-import { approvalCurrent, bookPlacement, known, monthsOf, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
+import { approvalCurrent, bookPlacement, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -340,12 +340,12 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       form: (
                         <section className="fls-decide" aria-label="Your decision">
                           {f.review_roles.length > 1 && <Select label="Role" placeholder="Choose your role" options={f.review_roles.map((x) => ({ value: x, label: x }))} value={role || undefined} onChange={setRole} />}
-                          {evidence.status === 'ready' && evidence.choices.length > 0 ? <Select label="More evidence (optional)" placeholder="Choose the evidence" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={chosen || undefined} onChange={setChosen} /> : null}
+                          {evidence.status === 'ready' && evidence.choices.length > 0 ? <Select label="Another record (optional)" placeholder="Choose a record" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={chosen || undefined} onChange={setChosen} /> : null}
                           <p className="st-foot">The forecast’s own calculation is kept as the record for this decision.</p>
                           <TextArea label="Reason, needed for every decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
                         </section>
                       ),
-                      approve: allowed('approve') && st.stage !== 'rework' ? act(FC.review, provisional ? 'Approve as provisional' : 'Approve the forecast', 'primary', st.hold ?? held, () => go('approve')) : undefined,
+                      approve: allowed('approve') && st.stage !== 'rework' ? act(FC.review, provisional ? 'Approve as provisional' : 'Approve the forecast', 'primary', plainHold(st.hold) ?? held, () => go('approve')) : undefined,
                       back: allowed('return') ? act(FC.review, `Return to ${prep}`, 'secondary', held, () => go('return')) : undefined,
                       reject: allowed('reject') ? act(FC.review, 'Reject the forecast', 'secondary', held, () => go('reject')) : undefined,
                     };
@@ -429,7 +429,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             work={
               f && showsActuals(f) ? (
                 <>
-                  <Handover lead="Match what happened to what was forecast.">Record the month’s actuals from evidence, then match each to its forecast item.</Handover>
+                  <Handover lead="Match what happened to what was forecast.">Record the month’s actuals from the records, then match each to its forecast item.</Handover>
                   <ActualsForms forecast={f} workId={ctx.workId} readback={r} send={send} commands={commands} />
                 </>
               ) : (
@@ -521,7 +521,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
   const approved = approvalCurrent(st);
   const peakWeek = Math.max(0, ...st.weeks.map((w) => Math.abs(Number(w.closing ?? 0))));
   const chain: ChainRow[] = [
-    { key: 'prep', mark: 'done', who: <>Prepared by · {prep}</>, what: st.opening_saved ? `Inputs saved · ${when(st.opening_saved.at)}` : '' },
+    { key: 'prep', mark: st.inputs_saved ? 'done' : 'next', who: <>Prepared by · {prep}</>, what: st.inputs_saved ? `Inputs saved · ${when(st.inputs_saved.at)}` : 'Not checked yet' },
     { key: 'rev', mark: approved ? 'done' : decide ? 'you' : 'next', who: <>Reviewer of the forecast{decide ? ' · you' : ''}</>, what: approved ? `Approved · ${st.review?.by}, ${dayOf(st.review!.at)}` : decide ? 'Your review is needed' : 'Waiting for the reviewer' },
     { key: 'rel', mark: 'next', who: 'Release approval', what: st.release.configured ? `${st.release.approvers.length > 0 ? st.release.approvers.join(', ') : 'The approver'} releases the internal version` : st.release.hold ?? '' },
   ];
@@ -539,9 +539,9 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           </>
         ) : (
           <>
-            <Handover lead={`${prep} saved the inputs and Chidi worked out the forecast.`}>
+            <Handover lead={st.inputs_saved ? `${prep} saved the inputs and Chidi worked out the forecast.` : 'Not checked yet: the inputs have not been saved. Chidi worked out the forecast.'}>
               {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
-            {st.hold && <Fact tone="held" lead={<strong>{st.hold}</strong>} mark="!" />}
+            {st.hold && <Fact tone="held" lead={<strong>{plainHold(st.hold)}</strong>} mark="!" />}
             {st.provisional && !approved && !st.hold && (
               <Fact tone="held" lead={<strong>Some things are not in yet</strong>} mark="!"><span className="fls-aside">Approving signs this forecast as provisional, with the list below.</span></Fact>
             )}

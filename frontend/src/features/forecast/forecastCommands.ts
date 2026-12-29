@@ -26,10 +26,10 @@ export const ALL_IDS: string[] = Object.values(IDS);
 export const TEXT = {
   loading: 'This page can’t be changed until it has finished loading.',
   locked: 'Check the page before trying again.',
-  noEvidence: 'No evidence is on file for this work yet.',
+  noEvidence: 'No record is on file for this work yet.',
   ownRecord: 'The forecast’s own calculation is kept as the record for this decision.',
-  evidenceFailed: 'We couldn’t load the evidence on file.',
-  evidenceLoading: 'Loading the evidence on file…',
+  evidenceFailed: 'We couldn’t load the records on file.',
+  evidenceLoading: 'Loading the records on file…',
   groupNotSent: 'Sending this for review does not send anything to the group.',
   notResent: 'Nothing has been resent from this page.',
   recordFirst: 'Record what happened first.',
@@ -205,9 +205,9 @@ export function matchHeld(v: { actual: string; amount: string; evidence: string 
   if (v.actual === '') return 'Choose the actual to match.';
   const amount = amountHeld(v.amount);
   if (amount) return amount;
-  return v.evidence === '' ? 'Choose the evidence this rests on.' : null;
+  return v.evidence === '' ? 'Choose the record this rests on.' : null;
 }
-export const actualHeld = (v: { evidence: string }) => (v.evidence === '' ? 'Choose the evidence this rests on.' : null);
+export const actualHeld = (v: { evidence: string }) => (v.evidence === '' ? 'Choose the record this rests on.' : null);
 export const unmatchedHeld = (v: { actual: string; reason: string }) => (v.actual === '' ? 'Choose the actual.' : reasonHeld(v.reason));
 
 export function disclosureHeld(v: DisclosureState): string | null {

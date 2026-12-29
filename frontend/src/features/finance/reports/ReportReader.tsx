@@ -69,11 +69,13 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
       : row.state==='returned' ? 'Returned for changes. Check the review note below before correcting the records.'
       : 'Check the figures and send this version for Finance Lead review.'}</p>
     <p>Private copy · {row.sheets.length} source sheets with saved values and a review tab. Check access before sharing.</p>
-    {(!row.current || row.stale) && <Callout kind="warning">There is a newer version or newer evidence. Check the current report before relying on these figures.</Callout>}
+    {(!row.current || row.stale) && (row.state==='approved'
+      ? <Callout kind="info" announce={false}>{row.current ? 'This report stays as approved. There are newer figures or records, and a new version can be prepared.' : 'This report stays as approved. A newer version of it has been prepared.'}</Callout>
+      : <Callout kind="warning">There is a newer version or newer records. Check the current report before relying on these figures.</Callout>)}
     <Table caption="Report totals" rows={[
         ['Report figures', String(row.figures.length)],
         [row.kind==='receivables' && row.sheets.includes('Book comparison') ? 'Balance checks passed' : 'Checks passed', `${row.checks.length-fails.length} / ${row.checks.length}`],
-        [row.not_in?.length ? 'Figures not in yet or needing evidence' : 'Evidence needed', String(row.pending)],
+        [row.not_in?.length ? 'Figures not in yet or needing records' : 'Records needed', String(row.pending)],
         ...(row.activity!==null ? [['Accepted service fees', naira(row.activity)]] : []),
       ]} rowKey={r=>r[0]} empty="No totals."
       columns={[{key:'name',header:'Measure',cell:r=>r[0]},{key:'value',header:'Value',num:true,cell:r=>r[1]}]} />
@@ -98,11 +100,11 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
     <div className="fr-reader">
       <div className="fr-stack">
         <Select label="Figures in naira" placeholder="All sections" value={filter || 'all'} onChange={s=>{ setFilter(s==='all'?'':s);setSelected('');setAnswer(''); }}
-          options={[{value:'all',label:'All sections'},{value:'gaps',label:'Missing evidence'},...[...new Set(row.figures.map(f=>f.section))].map(s=>({value:s,label:s}))]} />
+          options={[{value:'all',label:'All sections'},{value:'gaps',label:'Missing records'},...[...new Set(row.figures.map(f=>f.section))].map(s=>({value:s,label:s}))]} />
         <Table caption="Figures in naira" rows={lines} rowKey={f=>f.key} empty="No outstanding figures in this selection."
           rowState={f=>selected===f.key ? 'current' : undefined}
           columns={[
-            {key:'figure',header:'Figure',cell:f=><>{f.label}{f.gap && !f.support && <><br />{f.amount===null ? <small>{f.gap}</small> : <Tag tone="person">Check evidence</Tag>}</>}
+            {key:'figure',header:'Figure',cell:f=><>{f.label}{f.gap && !f.support && <><br />{f.amount===null ? <small>{f.gap}</small> : <Tag tone="person">Check the records</Tag>}</>}
               {f.note && <><br /><small>{f.note}</small></>}</>},
             {key:'section',header:'Section',cell:f=>f.section},
             {key:'amount',header:'Amount',num:true,cell:f=>amountWords(f)},

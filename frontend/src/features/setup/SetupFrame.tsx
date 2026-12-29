@@ -14,7 +14,7 @@ import { NotOpenState } from '@/shell/FrameStates';
 
 import './setup.css';
 
-export type SetupTab = 'roles' | 'rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team' | 'accounting-connection' | 'business-units';
+export type SetupTab = 'roles' | 'rules' | 'finance-rules' | 'costing-rule' | 'pre-sale' | 'delegation' | 'who-does-what' | 'payroll-visibility' | 'staff' | 'templates' | 'execution-settings' | 'your-team' | 'accounting-connection' | 'business-units';
 
 export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }[] = [
   { key: 'roles', label: 'Roles', href: '/setup/roles' },
@@ -22,6 +22,8 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
   // 15 Dec 2026: PSL Group's business units, fixed and set by an administrator (SaaS is connected to the PM line).
   { key: 'business-units', label: 'Business units', href: '/setup/business-units' },
   { key: 'rules', label: 'Rules', href: '/setup/rules' },
+  // 29 Dec 2026: the page messages send people to ('Setup › Finance rules').
+  { key: 'finance-rules', label: 'Finance rules', href: '/setup/rules/finance' },
   { key: 'costing-rule', label: 'Costing rule', href: '/setup/costing-rule' },
   // 4 Dec 2026: who assigns received bids and who records bid outcomes, set once for the organisation.
   { key: 'pre-sale', label: 'Pre-sale decisions', href: '/setup/pre-sale' },
@@ -39,12 +41,14 @@ export const SETUP_TABS: readonly { key: SetupTab; label: string; href: string }
 /** Tabs a team lead who is not an administrator may open: the server still refuses any edit the lead has no authority for. */
 const LEAD_TABS: readonly SetupTab[] = ['your-team', 'accounting-connection', 'rules', 'who-does-what', 'costing-rule', 'pre-sale'];
 
-/** The tabs for this person: an administrator sees the eight; a team lead without that role sees their own team and the read tabs. */
-export function tabsFor(me: Pick<Me, 'positions'>): readonly (typeof SETUP_TABS)[number][] {
+/** The tabs for this person: an administrator sees the eight; a team lead without that role sees their own team and the read tabs, and Finance rules
+ * when they are the Finance Lead. Another lead who follows a link to that page (`current`) still sees which page it is. */
+export function tabsFor(me: Pick<Me, 'positions'>, current?: SetupTab): readonly (typeof SETUP_TABS)[number][] {
   const admin = me.positions.some((p) => p.role === 'admin');
   const lead = me.positions.some((p) => p.mode === 'lead');
   if (admin || !lead) return SETUP_TABS.filter((t) => t.key !== 'your-team');
-  return SETUP_TABS.filter((t) => LEAD_TABS.includes(t.key));
+  const finance = current === 'finance-rules' || me.positions.some((p) => p.role === 'finance-lead' && p.mode === 'lead');
+  return SETUP_TABS.filter((t) => LEAD_TABS.includes(t.key) || (finance && t.key === 'finance-rules'));
 }
 
 /** "?company=…" or "?workspace=…" as the address holds them, so a tab link keeps the choice (F-74); empty when neither is there. */
@@ -75,7 +79,7 @@ type SetupRead = { status: 'loading' | 'ready' | 'error'; counts?: { rolesMissin
 const SetupReadContext = createContext<(read: SetupRead) => void>(() => {});
 
 /** Tabs without a screen yet draw the frame on a phone too, as their page does; the other tabs draw it on desktop only. */
-const PHONE_FRAME: SetupTab[] = ['roles', 'business-units', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team', 'accounting-connection'];
+const PHONE_FRAME: SetupTab[] = ['roles', 'business-units', 'costing-rule', 'pre-sale', 'payroll-visibility', 'staff', 'your-team', 'accounting-connection', 'finance-rules'];
 
 /**
  * The layout of the Setup tabs: the frame stays across a tab change and only the tab's body loads. The frame shows only
@@ -85,8 +89,9 @@ export function SetupLayoutFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? '';
   const query = useKeptQuery();
   const me = useMe();
-  const tabs = tabsFor(me);
-  const tab = SETUP_TABS.find((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))?.key ?? 'rules';
+  // the longest matching address: the Rules tab's own path is the start of the Finance rules one
+  const tab = SETUP_TABS.filter((t) => pathname === t.href || pathname.startsWith(`${t.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.key ?? 'rules';
+  const tabs = tabsFor(me, tab);
   const [frame, setFrame] = useState<{ open: boolean; rolesMissing?: number; notSet?: number }>({ open: false });
   const report = useCallback((read: SetupRead) => {
     setFrame((prev) => {

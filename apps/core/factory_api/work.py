@@ -27,7 +27,7 @@ from apps.workflows.models import FactoryAttempt, HumanTask
 from apps.workflows.native_station_contracts import DEFINITION as DEPARTMENT_HANDOFF
 from apps.workflows.screen_focus import SCREENS
 
-from . import invoice_dispatch
+from . import invoice_dispatch, plain_words
 from .http import BOOLEAN, DATETIME, ID, REVISION, TEXT, UUID, Problem, array, choice, endpoint, nullable, obj
 
 
@@ -156,7 +156,7 @@ def summary(row):
         reference = None
     return {
         'id': work.pk, 'case_id': work.case_id, 'title': row.get('title') or titled(work),
-        'line': work.definition, 'state': state(work, row), 'status_label': row['state'], 'owner': row.get('owner') or None,
+        'line': work.definition, 'state': state(work, row), 'status_label': plain_words.plain(work.definition, row['state'], plain_words.UNKNOWN_STATUS), 'owner': row.get('owner') or None,
         'reference': reference if isinstance(reference, str) and reference else None,
         'sample': work.case.synthetic, 'updated_at': work.updated_at, 'started_at': work.created_at,
         'verified_at': getattr(work, 'last_verification_at', None)
@@ -187,7 +187,7 @@ def queue_summary(row, queue_key):
                  'execution_owner_needed', 'source_instruction_needed', 'source_followup_needed',
                  'operation_followup_needed', 'outcome_selection_needed', 'held_publication_needs_operator', 'adoption')
         item['exception_code'] = next((hold for hold in holds if row.get(hold)), item['state'])
-        item['exception_next_step'] = row.get('next_action') or None
+        item['exception_next_step'] = plain_words.plain(work.definition, row.get('next_action')) or None
         missing = factory.permission_gap(work)
         if missing:
             item['exception_code'] = 'permission_missing'
@@ -541,7 +541,7 @@ def detail(request, work_id):
         url = request.path.rstrip('/') + '/department-handoff'
         return {
             **summary(row), 'revision': None, 'case_revision': None,
-            'next_step': 'Open the department handoff to check its evidence and available decisions.',
+            'next_step': 'Open the department handoff to check what it holds and the decisions open to you.',
             'department_handoff_url': url, 'panels': [panel_link('department-handoff', url)], 'tracking_url': None,
             'proofs_url': None,
             'output_url': url if work.status == 'verified' else None, 'information': [], 'available_control': [],
@@ -562,7 +562,7 @@ def detail(request, work_id):
             **summary(row), 'title': 'Received aggregate report', 'revision': None, 'case_revision': None,
             'reference': None, 'tracking_url': None, 'proofs_url': None,
             'state': 'waiting' if not aggregate or not aggregate['receipt_id'] else 'verified',
-            'next_step': row['next_action'], 'blocker': '',
+            'next_step': plain_words.plain(work.definition, row['next_action']), 'blocker': '',
             'tasks': [], 'screens': [], 'actions': [], 'progress': None, 'aggregate': aggregate,
             'panels': [panel_link('aggregate', url)] if url else [], 'output_url': url, 'information': [], 'available_control': [],
         }
@@ -618,7 +618,7 @@ def detail(request, work_id):
     from apps.workflows.line_stations import invoice_check
     check = invoice_check(work)
     if check == 'checking':
-        activity = {'label': 'Checking billing evidence', 'watching': bool(progress and progress.status in factory_progress.ACTIVE)}
+        activity = {'label': 'Checking the billing records', 'watching': bool(progress and progress.status in factory_progress.ACTIVE)}
     elif not check and row.get('invoice_sending') and not row.get('review_needs_update'):
         activity = {'label': 'Confirming the invoice number', 'watching': True}
     release = None
@@ -638,7 +638,8 @@ def detail(request, work_id):
         'tracking_url': f'/api/v1/work/{work.pk}/tracking',
         'proofs_url': f'/api/v1/work/{work.pk}/proofs',
         'project': project_context(request.user, work.case),
-        'next_step': row.get('next_action') or 'Review the current work.', 'blocker': row.get('blocker') or '',
+        'next_step': plain_words.plain(work.definition, row.get('next_action')) or 'Review the current work.',
+        'blocker': plain_words.plain(work.definition, row.get('blocker')) or '',
         'tasks': tasks, 'actions': actions, 'aggregate': aggregate, 'panels': panels, 'output_url': output,
         'available_control': control,
         **({'profile_adoption': {'configuration_id': adoption['id'], 'version': adoption['revision']}} if adoption else {}),
@@ -648,7 +649,7 @@ def detail(request, work_id):
         'screens': [{'key': key, 'django_url': f'/work/{work.pk}{FOCUS_ROUTES[key]}'}
                     for key in SCREENS.get(work.definition, {})],
         'progress': {'status': progress.status, 'updated_at': progress.updated_at} if progress else None,
-        **({'current_activity': activity} if activity else {}),
+        **({'current_activity': {**activity, 'label': plain_words.plain(work.definition, activity['label'])}} if activity else {}),
         **({'invoice_check': check} if check else {}),
         **({'invoice_release': release} if release else {}),
         **staff_record_steps(request.user, work),

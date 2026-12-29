@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
 import { postedBy } from '@/features/ledger-source/labels';
 import { FinancePageView } from '@/features/setup/FinanceRulesView';
+import { SetupLayoutFrame } from '@/features/setup/SetupFrame';
 import { SetupScopeProvider } from '@/features/setup/SetupScope';
 import { AppShell } from '@/shell/AppShell';
 
@@ -279,6 +280,27 @@ describe('Setup › Finance rules', () => {
     expect(field().value).toBe('2');
     fireEvent.click(screen.getByRole('button', { name: 'Save the report checks' }));
     await waitFor(() => expect(sent[1]).toMatchObject({ version: 4, tolerance: '2' }));
+  });
+
+  it('takes the new values without a warning when nothing was typed in a section her own save changed', async () => {
+    const controls = { version: 3, require_source_total: true, tolerance: '1', bu_tolerance: null };
+    current = { ...set, maps: { ...set.maps, controls } };
+    afterSave = { ...set, maps: { ...set.maps, controls: { ...controls, version: 4, tolerance: '2' } } };
+    open();
+    await screen.findByRole('textbox', { name: 'Allowed difference' });
+    fireEvent.click(screen.getByRole('button', { name: 'Use these maps for December 2026' }));
+    await screen.findByText('Account maps in use for December 2026.');
+    const field = screen.getByRole('textbox', { name: 'Allowed difference' }) as HTMLInputElement;
+    expect(field.value).toBe('2');
+    expect(field.matches(':disabled')).toBe(false);
+    expect(screen.queryByText(/changed while you were editing/)).toBeNull();
+  });
+
+  it('is its own Setup tab, marked as current although the Rules address is the start of its own', async () => {
+    render(<AppShell><SetupScopeProvider><SetupLayoutFrame><FinancePageView /></SetupLayoutFrame></SetupScopeProvider></AppShell>);
+    await screen.findByRole('heading', { name: /^Ledger sources/ });
+    const current_ = within(screen.getByRole('tablist', { name: 'Setup' })).getAllByRole('tab', { selected: true });
+    expect(current_.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Finance rules', '/setup/rules/finance']]);
   });
 
   it('shows the report checks as not set and saves what Finance enters, nothing filled in for them', async () => {

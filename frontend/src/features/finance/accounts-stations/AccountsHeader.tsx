@@ -4,6 +4,7 @@
 // workspace); when there is none it is left out.
 import { Tag } from '@/components';
 import type { InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
+import { financeLead } from '@/features/finance/line-stations/heading';
 
 import type { Back } from './model';
 
@@ -28,5 +29,5 @@ export function accountsHeading(r: Back | undefined, turn: boolean | null, finis
       {turn ? 'YOUR TURN' : 'WAITING'}
     </Tag>
   );
-  return { title: 'Management accounts', subtitle: [`${mapping.entity}`, `${month} accounts`, r?.stations?.finance_lead ? `Finance Lead ${r.stations.finance_lead}` : null].filter(Boolean).join(' · '), crumbs: [{ label: 'Finance', href: '/finance/reports' }], current: `Management accounts · ${month}`, badge, tabs: true };
+  return { title: 'Management accounts', subtitle: [`${mapping.entity}`, `${month} accounts`, financeLead(r?.stations?.finance_lead)].filter(Boolean).join(' · '), crumbs: [{ label: 'Finance', href: '/finance/reports' }], current: `Management accounts · ${month}`, badge, tabs: true };
 }

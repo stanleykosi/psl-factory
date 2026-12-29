@@ -5,6 +5,7 @@
 // when they hold that role (the read's `finance_lead`), else it is left out rather than guessed.
 import { Tag } from '@/components';
 import type { InvoiceHeading } from '@/features/finance/invoice-stations/InvoiceHeader';
+import { financeLead } from '@/features/finance/line-stations/heading';
 import type { Readback } from '@/features/ledger-source/labels';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -21,7 +22,7 @@ export function ledgerHeading(r: Readback | undefined, turn: boolean | null, fin
   const entity = r?.month_reading ? r.month_reading.company : r?.source.entity?.trim() ? r.source.entity : null;
   return {
     title: 'Ledger',
-    subtitle: [entity, month, 'Ledger checks and trial balance', r?.finance_lead ? `Finance Lead ${r.finance_lead}` : null].filter(Boolean).join(' · '),
+    subtitle: [entity, month, 'Ledger checks and trial balance', financeLead(r?.finance_lead)].filter(Boolean).join(' · '),
     crumbs: [{ label: 'Finance', href: '/finance/payments' }],
     current: month ? `Ledger · ${month}` : 'Ledger',
     badge: finished ? <Tag tone="done" className="work-state">DONE</Tag> : turn === null ? null : <Tag tone={turn ? 'person' : 'waiting'} className="work-state">{turn ? 'YOUR TURN' : 'WAITING'}</Tag>,
