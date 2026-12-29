@@ -304,3 +304,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - Left for later: letting the Finance Lead leave out real equipment, and a missing closing balance counting as 0. Both are business questions.
 - 29 Dec 23:12 PR 498 live on production (727e02677, all three services). Checked: November's Fixed assets reads Ready again under the approval of 25 Dec 12:30; no new approval was needed.
 - 29 Dec 23:13 P81, monthly page measured (read only): 705 database queries, 473 repeats, about 19s for the user; the Ledger check is worked out several times (factory_ledger.py, ledger.py, month_finished.py). Queued after the three running builds, with the forecast approval fixes.
+- 29 Dec 23:18 Design engineer decided (P87): a cash forecast that starts on the 1st can still be approved up to 31 days after its first month ends (a 1 December forecast until 31 January). Replaces the end-of-month limit from 24 Dec (P77).
