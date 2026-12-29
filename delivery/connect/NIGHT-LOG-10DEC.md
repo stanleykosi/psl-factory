@@ -303,3 +303,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - Next after that answer: forecast approval fixes (staff or rule changes, our own wording, unrelated invoices, reconnecting QuickBooks, redraft keeps typed rows).
   - Left for later: letting the Finance Lead leave out real equipment, and a missing closing balance counting as 0. Both are business questions.
 - 29 Dec 23:12 PR 498 live on production (727e02677, all three services). Checked: November's Fixed assets reads Ready again under the approval of 25 Dec 12:30; no new approval was needed.
+- 29 Dec 23:13 P81, monthly page measured (read only): 705 database queries, 473 repeats, about 19s for the user; the Ledger check is worked out several times (factory_ledger.py, ledger.py, month_finished.py). Queued after the three running builds, with the forecast approval fixes.
