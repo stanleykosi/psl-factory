@@ -307,3 +307,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 29 Dec 23:18 Design engineer decided (P87): a cash forecast that starts on the 1st can still be approved up to 31 days after its first month ends (a 1 December forecast until 31 January). Replaces the end-of-month limit from 24 Dec (P77).
 - 29 Dec 23:22 P87 built: PR 499 (draft), approval allowed until 31 days after the first month ends; tests running here and on GitHub.
 - 29 Dec 23:40 Merged PR 499 (P87, forecast approval until 31 days after the first month) as 75d1651a2; 25 of 25 checks green on GitHub. Waiting for main's checks and the deploy.
+- 29 Dec 23:54 PR 499 live on production (75d1651a2, all three services; main's checks green). Work 52: stage review, no hold, starts 1 December. Local forecast run stopped at 18 passed, 0 failed: laptop load was 190 from three builders plus two other projects, and GitHub had already passed the full set on the same commit.
