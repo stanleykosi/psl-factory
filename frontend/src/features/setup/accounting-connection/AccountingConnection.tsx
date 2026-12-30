@@ -24,6 +24,9 @@ type Status = Awaited<ReturnType<typeof read>>;
 const NOT_RECORDED = 'Not recorded yet';
 const PSL_TO_CONFIRM = 'PSL to confirm';
 const at = (value: string | null | undefined) => (value ? `${formatDate(value)}, ${formatClock(value)}` : NOT_RECORDED);
+const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' });
+/** How long the sign-in itself lasts. The server renews the short pass under it, so that pass's own date is never shown. */
+const signedIn = (until: string | null | undefined) => `${until ? `Signed in until ${longDate.format(new Date(until))}. ` : ''}PSL Factory renews its short pass by itself.`;
 const books = (environment: string | null) => (environment === 'production' ? 'Live books (not a test company)' : environment === 'sandbox' ? 'Test books (sandbox)' : NOT_RECORDED);
 
 const TAGS: Record<Status['status'], { tone: TagTone; label: string }> = {
@@ -377,7 +380,7 @@ function Connection() {
               ['Company', company],
               ['Books', books(data.environment)],
               ['Connected by', data.connected_by ? `${data.connected_by} · ${at(data.connected_at)}` : NOT_RECORDED],
-              ['Access runs until', data.access_until ? `${formatDate(data.access_until)}, renews each time PSL Factory reads` : NOT_RECORDED],
+              ['Sign-in', signedIn(data.refresh_until)],
               ['Last checked', NOT_RECORDED],
             ]} />
             <div className="qb-actions">

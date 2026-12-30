@@ -72,7 +72,7 @@ class FactorySchedulesTests(TestCase):
                     self.assertFalse(schedule.result['complete_inventory'])
     def test_income_native_chain_and_read_only_metadata(self):
         f=self.f;self.start()
-        check_investigation_progress(self, f['actor'], self.work, 'Investigating the selected income and schedule evidence.')
+        check_investigation_progress(self, f['actor'], self.work, 'Chidi is checking the income and schedule records.')
         self.advance();s=flow.schedule(self.work);self.assertIsNotNone(s,self.work.finding);self.assertEqual(s.result['adjusted_total'],'-1000');self.assertNotEqual(self.work.status,'verified')
         review(f,s);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding);self.assertFalse(flow.verify(self.work,f['actor'])['ledger_posted'])
         self.client.force_login(f['reviewer']);Grant.objects.filter(case=f['case'],user=f['reviewer'],action='schedules.report').update(active=False)

@@ -162,3 +162,14 @@ it.each([[true,'Provisional'],[false,'Approved']])('calls an approved version pr
   expect(screen.queryAllByText('Approved as provisional').length).toBe(gaps?1:0);
   expect(screen.queryByText('What’s not in yet') !== null).toBe(gaps);
 });
+
+it.each([
+  ['approved',true,'This report stays as approved. There are newer figures or records, and a new version can be prepared.'],
+  ['approved',false,'This report stays as approved. A newer version of it has been prepared.'],
+  ['draft',true,'There is a newer version or newer records. Check the current report before relying on these figures.'],
+])('says what newer figures mean for a %s report (current: %s)',async(state,current,words)=>{
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state,stale:true,current,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,not_in:[],figures:[]}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect(await screen.findByText(words)).toBeTruthy();
+});

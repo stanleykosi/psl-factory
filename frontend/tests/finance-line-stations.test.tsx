@@ -9,8 +9,9 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { AddedRows, addedHeld, additionLimit } from '@/features/finance/forecast-stations/AddedRows';
 import { forecastStationsAdapter } from '@/features/finance/forecast-stations/forecastStationsAdapter';
-import { forecastStationCommands, type Readback } from '@/features/finance/forecast-stations/model';
+import { forecastStationCommands, plainHold, type Readback } from '@/features/finance/forecast-stations/model';
 import { millions } from '@/features/finance/line-stations/common';
+import { financeHeading } from '@/features/finance/line-stations/heading';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
@@ -267,6 +268,21 @@ it('shows only the published BU totals and confirms the exact report without wor
 });
 
 describe('the words the Finance pages use', () => {
+  it('names the Finance Lead once, whatever the account is called', () => {
+    const subtitle = (finance_lead: string) => financeHeading('finance-ppe/v1', { header: { ...HEADER, finance_lead }, investigated: true, texts: {} }, null, false).subtitle;
+    expect(subtitle('Ada Okafor')).toContain('Finance Lead Ada Okafor');
+    expect(subtitle('Finance Lead')).toMatch(/· Finance Lead$/);
+    expect(subtitle('finance lead NG')).toMatch(/· finance lead NG$/);
+  });
+
+  it('says a hold in plain words and leaves a sentence that is already plain as it is', () => {
+    expect(plainHold('Forecast sources, actuals, matches, date or policy changed; calculate and review current evidence'))
+      .toBe('The figures or rules behind this forecast changed. Work it out again, then review it.');
+    expect(plainHold('Some native binding is missing')).toBe('Something here has to be checked before this can be approved.');
+    expect(plainHold('A matched actual was reversed. Undo the match first.')).toBe('A matched actual was reversed. Undo the match first.');
+    expect(plainHold(null)).toBeNull();
+  });
+
   it('a summary figure is cut from the exact string and unknown is never 0', () => {
     expect(millions('96300000.00')).toBe('₦96.3M');
     expect(millions('-12500000.00')).toBe('−₦12.5M');
@@ -669,6 +685,15 @@ describe('FL8 Cash forecast', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(await body()).toMatchObject({ payload: { changes: [{ amount: '-75.12345678' }] } });
+  });
+
+  it('says the inputs were saved only when they were', async () => {
+    await open('forecast', /Not checked yet/, { stage: 'review' }, 'review');
+    expect(screen.queryByText(/saved the inputs and Chidi/)).toBeNull();
+    cleanup();
+    await open('forecast', /saved the inputs and Chidi/, { stage: 'review', inputs_saved: { by: 'Bisi Ade', at: '2026-12-09T09:00:00Z', note: '' } }, 'review');
+    expect(screen.queryByText(/Not checked yet/)).toBeNull();
+    expect(screen.getAllByText(/Inputs saved · /).length).toBeGreaterThan(0);
   });
 
   it('accepts eight decimal places on a forecast item without accepting a negative item', async () => {

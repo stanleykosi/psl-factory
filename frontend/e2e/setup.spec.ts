@@ -77,11 +77,12 @@ test.describe('desktop 1440', () => {
     await page.goto('/setup/rules');
     await expect(main(page).getByRole('combobox', { name: 'Company' })).toBeVisible();
     for (const [name, path] of [['Delegation', '/setup/delegation'], ['Rules', '/setup/rules'], ['Templates', '/setup/templates']] as const) {
-      await page.getByRole('tab', { name }).click();
+      // 'Rules' also names the start of 'Finance rules'; the Rules tab may carry its count
+      await page.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
       await expect(page).toHaveURL(new RegExp(`${path}\\?company=PSL(\\+|%20)Nigeria`));
     }
     await page.goto('/setup/rules/finance?company=PSL+Nigeria');
-    await expect(main(page).getByRole('heading', { name: 'Finance rules' })).toBeVisible();
+    await expect(main(page).getByRole('tab', { name: 'Finance rules' })).toHaveAttribute('aria-selected', 'true');
     const finance = main(page).locator('.setup-desktop table tbody tr');
     await expect(finance).toHaveCount(3);
     await expect(main(page).locator('.setup-desktop table')).not.toContainText('Hypercare criteria');

@@ -6,7 +6,7 @@
 // Every value, every choice and every permission is the server's (apps/finance/books_rules.py); nothing here fills in a business value.
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
-import { Breadcrumb, Button, Callout, Disclosure, formatDayTime, PageGate, PageTitle, Panel, Segmented, Select, Table, Tag, TextArea, TextField, usePagedRows, usePageSize, useToastWhen, type TagTone } from '@/components';
+import { Button, Callout, Disclosure, formatDayTime, Panel, Segmented, Select, Table, Tag, TextArea, TextField, useGateOpen, usePagedRows, usePageSize, useToastWhen, type TagTone } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
@@ -14,7 +14,7 @@ import { SetupReadState } from '../ReadStates';
 import { RuleValue, versionLabel } from '../RulesView';
 import { inArea } from '../rules';
 import { ScopedPage } from '../SetupScope';
-import { SetupGate, useKeptQuery, useSetupPhoneBack, useSetupRead } from '../SetupFrame';
+import { useSetupPhoneBack, useSetupRead } from '../SetupFrame';
 import { useSetupRules } from '../useSetupRules';
 import { failureNotice, useSetupWrite } from '../writes';
 import { draftMaps, readFinanceRules, saveFinanceRule, type DraftRow, type FinanceRuleSave, type FinanceRulesRead, type Treatment } from './api';
@@ -32,15 +32,12 @@ export const NOT_SET = 'Not set · PSL to confirm';
 export const monthName = (period: string) =>
   new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${period}-01T00:00:00Z`));
 
+/** The body of the Finance rules tab: the Setup frame around the tabs draws the gate, the title and the tab row. */
 export function FinanceRulesPageView() {
   return (
-    <SetupGate>
-      <PageGate>
-        <Suspense>
-          <ScopedPage home>{({ caseId }) => <Body caseId={caseId} />}</ScopedPage>
-        </Suspense>
-      </PageGate>
-    </SetupGate>
+    <Suspense>
+      <ScopedPage home>{({ caseId }) => <Body caseId={caseId} />}</ScopedPage>
+    </Suspense>
   );
 }
 
@@ -51,13 +48,14 @@ function Body({ caseId }: { caseId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   useToastWhen(message);
   useSetupPhoneBack('RULES');
-  useSetupRead(state.status === 'error' ? 'ready' : state.status);
-  const ready = state.status === 'ready';
-  // A link from the monthly hub names the section (#ledger-sources): open on it once the read has drawn it.
+  // a failed read closes the Setup frame too: title and tabs never sit over a read this person lost (INV-ACCESS)
+  useSetupRead(state.status);
+  const shown = useGateOpen() && state.status === 'ready';
+  // A link from the monthly hub names the section (#ledger-sources): open on it once it is on screen, as a hidden page can't scroll.
   useEffect(() => {
-    if (!ready || !window.location.hash) return;
+    if (!shown || !window.location.hash) return;
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  }, [ready]);
+  }, [shown]);
   if (state.status !== 'ready') return <SetupReadState state={state} retry={() => void retry()} what="the Finance rules" />;
   const done: Done = (read, text) => {
     set({ status: 'ready', data: read });
@@ -68,11 +66,8 @@ function Body({ caseId }: { caseId: string }) {
 }
 
 function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; done: Done; otherRules: ReturnType<typeof useSetupRules> }) {
-  const query = useKeptQuery();
   return (
     <div className="setup-page fr-page">
-      <Breadcrumb items={[{ label: 'SETUP', href: `/setup${query}` }, { label: 'RULES', href: `/setup/rules${query}` }]} current="FINANCE" />
-      <PageTitle size={32} phoneSize={20}>Finance rules</PageTitle>
       <p className="psl-hint setup-lead">
         Every value the Finance lines need before Chidi can start them from the books. Each is PSL’s decision; Chidi never guesses one. Saving makes a new version and keeps the earlier ones.
       </p>
@@ -87,26 +82,34 @@ function Page({ caseId, read, done, otherRules }: { caseId: string; read: Read; 
   );
 }
 
-type EditorProps = { caseId: string; read: Read; done: Done };
+/** `typed`: the editor says it holds something entered and not saved yet. */
+type EditorProps = { caseId: string; read: Read; done: Done; typed?: () => void };
 
-// A write returns all sections. Only the editor that saved may adopt a new
-// version automatically. Keep other drafts visible until explicitly reset.
+// A write returns all sections. The editor that saved, and any editor with nothing
+// entered, takes the new version. Entries not saved stay visible until explicitly reset.
 function Draft({ editor: Editor, version, caseId, read, done }: EditorProps & {
   editor: React.ComponentType<EditorProps>; version: (read: Read) => number | null;
 }) {
   const [origin, setOrigin] = useState(read);
-  const changed = version(origin) !== version(read);
-  const saved: Done = (next, message) => {
+  const [entered, setEntered] = useState(false);
+  const newer = version(origin) !== version(read);
+  if (newer && !entered) setOrigin(read);
+  const changed = newer && entered;
+  const load = (next: Read) => {
+    setEntered(false);
     setOrigin(next);
+  };
+  const saved: Done = (next, message) => {
+    load(next);
     done(next, message);
   };
   return <>
     {changed && <Callout kind="warning">
       This setting changed while you were editing. Check your draft against the latest values before saving.
-      <Button kind="link" onClick={() => setOrigin(read)}>Discard this draft and load the latest values</Button>
+      <Button kind="link" onClick={() => load(read)}>Discard this draft and load the latest values</Button>
     </Callout>}
     <fieldset disabled={changed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <Editor key={String(version(origin))} caseId={caseId} read={changed ? origin : read} done={saved} />
+      <Editor key={String(version(origin))} caseId={caseId} read={changed ? origin : read} done={saved} typed={() => setEntered(true)} />
     </fieldset>
   </>;
 }
@@ -214,7 +217,7 @@ function LedgerSection({ caseId, read, done }: { caseId: string; read: Read; don
   );
 }
 
-function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function LedgerForm({ caseId, read, done, typed }: EditorProps) {
   const ledger = read.ledger;
   const [treatment, setTreatment] = useState(ledger.treatment ? String(ledger.treatment.id) : '');
   const [text, setText] = useState('');
@@ -234,9 +237,9 @@ function LedgerForm({ caseId, read, done }: { caseId: string; read: Read; done: 
   }, 'Ledger check rules saved.');
   return (
     <form className="fr-form" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) submit(); }}>
-      <Select label="The Finance treatment" hint="PSL’s booking guide: how Finance books these postings. Chosen once, it is kept for every month." placeholder="Not set" options={options} value={treatment || undefined} onChange={setTreatment} disabled={busy} />
-      {describing && <TextArea label="Describe the Finance treatment" hint="Saved as a Finance record on the organisation’s workspace, with your name and the time." value={text} limit={4000} disabled={busy} onChange={(e) => setText(e.target.value)} />}
-      <Select label="How old a reading may be when you approve it" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={setAge} disabled={busy}
+      <Select label="The Finance treatment" hint="PSL’s booking guide: how Finance books these postings. Chosen once, it is kept for every month." placeholder="Not set" options={options} value={treatment || undefined} onChange={(v) => { typed?.(); setTreatment(v); }} disabled={busy} />
+      {describing && <TextArea label="Describe the Finance treatment" hint="Saved as a Finance record on the organisation’s workspace, with your name and the time." value={text} limit={4000} disabled={busy} onChange={(e) => { typed?.(); setText(e.target.value); }} />}
+      <Select label="How old a reading may be when you approve it" placeholder="Not set" options={ledger.ages.map((a) => ({ value: String(a.seconds), label: a.label }))} value={age || undefined} onChange={(v) => { typed?.(); setAge(v); }} disabled={busy}
         hint={ledger.max_age_seconds === null && age === String(ledger.suggested_max_age_seconds) ? AGE_SUGGESTION : undefined} />
       {notice && <OutcomeNotice notice={notice} />}
       <div className="fr-actions"><Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save the ledger check rules</Button></div>
@@ -332,7 +335,7 @@ function MapsSection({ caseId, read, done }: { caseId: string; read: Read; done:
 }
 
 /** PSL's check on the month's source total: whether one is required and how big a difference is allowed. Shown as not set until Finance enters it. */
-function ReportChecks({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function ReportChecks({ caseId, read, done, typed }: EditorProps) {
   const controls = read.maps.controls;
   const [required, setRequired] = useState<string>(controls.require_source_total === null ? '' : controls.require_source_total ? 'yes' : 'no');
   const [tolerance, setTolerance] = useState(controls.tolerance ?? '');
@@ -351,9 +354,9 @@ function ReportChecks({ caseId, read, done }: { caseId: string; read: Read; done
       ]} />
       {read.can_set && (
         <form className="fr-form fr-inline" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) void send({ rule: 'controls', version: controls.version, require_source_total: required === 'yes', tolerance: tolerance.trim(), bu_tolerance: buTolerance.trim() || null }, 'Report checks saved.'); }}>
-          <Segmented label="A source total is required" options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} value={required || undefined} onChange={setRequired} />
-          <TextField label="Allowed difference" value={tolerance} onChange={(e) => setTolerance(e.target.value)} inputMode="decimal" disabled={busy} />
-          <TextField label="Allowed business unit difference (optional)" value={buTolerance} onChange={(e) => setBuTolerance(e.target.value)} inputMode="decimal" disabled={busy} />
+          <Segmented label="A source total is required" options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} value={required || undefined} onChange={(v) => { typed?.(); setRequired(v); }} />
+          <TextField label="Allowed difference" value={tolerance} onChange={(e) => { typed?.(); setTolerance(e.target.value); }} inputMode="decimal" disabled={busy} />
+          <TextField label="Allowed business unit difference (optional)" value={buTolerance} onChange={(e) => { typed?.(); setBuTolerance(e.target.value); }} inputMode="decimal" disabled={busy} />
           <Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save the report checks</Button>
           {notice && <OutcomeNotice notice={notice} />}
         </form>
@@ -362,7 +365,7 @@ function ReportChecks({ caseId, read, done }: { caseId: string; read: Read; done
   );
 }
 
-function CarryForward({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function CarryForward({ caseId, read, done, typed }: EditorProps) {
   const maps = read.maps;
   const [period, setPeriod] = useState(maps.carry_to[0] ?? '');
   const { busy, notice, send } = useSave(caseId, done);
@@ -370,7 +373,7 @@ function CarryForward({ caseId, read, done }: { caseId: string; read: Read; done
   const month = period ? monthName(period) : '';
   return (
     <div className="fr-carry">
-      <Select label="Use the confirmed maps for" placeholder="Choose a month" options={maps.carry_to.map((p) => ({ value: p, label: monthName(p) }))} value={period || undefined} onChange={setPeriod} disabled={busy} />
+      <Select label="Use the confirmed maps for" placeholder="Choose a month" options={maps.carry_to.map((p) => ({ value: p, label: monthName(p) }))} value={period || undefined} onChange={(v) => { typed?.(); setPeriod(v); }} disabled={busy} />
       <Button kind="secondary" busy={busy} disabled={!period} reason={!period ? 'Choose a month first.' : undefined}
         onClick={() => void send({ rule: 'carry', version: maps.version, period }, `Account maps in use for ${month}.`)}>
         {period ? `Use these maps for ${month}` : 'Use these maps'}
@@ -381,7 +384,7 @@ function CarryForward({ caseId, read, done }: { caseId: string; read: Read; done
   );
 }
 
-function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function MapsEditor({ caseId, read, done, typed }: EditorProps) {
   const maps = read.maps;
   const needs = needsUnit(read);
   // The latest month Chidi has read from the books (the server lists them newest first), else the month of the maps in force.
@@ -406,17 +409,18 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
   const count = rows.filter((r) => mapped(r, needs)).length;
   const unset = rows.filter((r) => waiting(r, needs)).length;
   const pending = rows.filter((r) => waiting(r, needs) && r.suggested).length;
-  const fillUnits = (value: string) => setRows((current) => current.map((r) => (waiting(r, needs) ? { ...r, unit: value } : r)));
+  const change = (next: (current: Row[]) => Row[]) => { typed?.(); setRows(next); };
+  const fillUnits = (value: string) => change((current) => current.map((r) => (waiting(r, needs) ? { ...r, unit: value } : r)));
   // Fills only the rows Chidi has a clear suggestion for and Finance has not chosen yet; nothing is saved until Finance saves.
-  const accept = () => setRows((current) => current.map((r) => (waiting(r, needs) && r.suggested ? { ...r, unit: r.suggested } : r)));
-  const edit = (account: string, patch: Partial<Row>) => setRows((current) => current.map((r) => (r.account === account ? { ...r, ...patch } : r)));
+  const accept = () => change((current) => current.map((r) => (waiting(r, needs) && r.suggested ? { ...r, unit: r.suggested } : r)));
+  const edit = (account: string, patch: Partial<Row>) => change((current) => current.map((r) => (r.account === account ? { ...r, ...patch } : r)));
 
   const draft = async () => {
     setDraftNotice(null);
     const result = await drafting.run(() => draftMaps(caseId, period));
     if (!result) return;
     if (!result.ok) return setDraftNotice(failureNotice(result.error));
-    setRows(result.value.rows.map((r) => fromDraft(r, needs)));
+    change(() => result.value.rows.map((r) => fromDraft(r, needs)));
     setOpen(new Set());
   };
   const reason = !period ? 'Choose the month first.'
@@ -431,7 +435,7 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
     <div className="fr-form">
       <div className="fr-draftbar">
         {months.length > 0 ? (
-          <Select label="Month" placeholder="Choose a month" options={months.map((p) => ({ value: p, label: monthName(p) }))} value={period || undefined} onChange={setPeriod} disabled={busy || drafting.busy} />
+          <Select label="Month" placeholder="Choose a month" options={months.map((p) => ({ value: p, label: monthName(p) }))} value={period || undefined} onChange={(v) => { typed?.(); setPeriod(v); }} disabled={busy || drafting.busy} />
         ) : <p className="setup-help">{maps.period ? `Month: ${monthName(maps.period)}` : 'Chidi has not read the books for any month yet. Prepare a report on the monthly reports page first.'}</p>}
         <Button kind="secondary" busy={drafting.busy} busyLabel="Drafting…" onClick={() => void draft()}
           disabled={!maps.can_draft || !period} reason={!maps.can_draft ? 'Only the Finance Lead reads the books.' : !period ? 'Choose the month first.' : undefined}>
@@ -479,7 +483,7 @@ function MapsEditor({ caseId, read, done }: { caseId: string; read: Read; done: 
 
 // --- Income schedules -------------------------------------------------------------------------------------------------------------------
 
-function IncomeSection({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function IncomeSection({ caseId, read, done, typed }: EditorProps) {
   const income = read.income;
   const [line, setLine] = useState(income.report_line ?? '');
   const { busy, notice, send } = useSave(caseId, done);
@@ -495,7 +499,7 @@ function IncomeSection({ caseId, read, done }: { caseId: string; read: Read; don
       ]} />
       {read.can_set && (
         <form className="fr-form fr-inline" noValidate onSubmit={(e) => { e.preventDefault(); if (!reason) void send({ rule: 'income', version: income.version, report_line: line }, 'Income detail rules saved.'); }}>
-          <Select label="The report line the income detail explains" placeholder="Not set" options={income.lines.map((l) => ({ value: l.key, label: l.label }))} value={line || undefined} onChange={setLine} disabled={busy || income.lines.length === 0} />
+          <Select label="The report line the income detail explains" placeholder="Not set" options={income.lines.map((l) => ({ value: l.key, label: l.label }))} value={line || undefined} onChange={(v) => { typed?.(); setLine(v); }} disabled={busy || income.lines.length === 0} />
           <Button type="submit" busy={busy} disabled={!!reason} reason={reason}>Save the income detail rules</Button>
           {notice && <OutcomeNotice notice={notice} />}
         </form>
@@ -529,7 +533,7 @@ function PoolsSection({ caseId, read, done }: { caseId: string; read: Read; done
   );
 }
 
-function PoolsForm({ caseId, read, done }: { caseId: string; read: Read; done: Done }) {
+function PoolsForm({ caseId, read, done, typed }: EditorProps) {
   const pools = read.pools;
   const [weights, setWeights] = useState<Record<string, string>>(() =>
     Object.fromEntries(pools.shared_weights.map((w) => [w.unit, w.weight ?? ''])),
@@ -564,7 +568,7 @@ function PoolsForm({ caseId, read, done }: { caseId: string; read: Read; done: D
     }}>
       <div className="fr-weights">
         {units.map((u) => (
-          <TextField key={u} label={`${u} (%)`} value={weights[u] ?? ''} onChange={(e) => setWeights((prev) => ({ ...prev, [u]: e.target.value }))}
+          <TextField key={u} label={`${u} (%)`} value={weights[u] ?? ''} onChange={(e) => { typed?.(); setWeights((prev) => ({ ...prev, [u]: e.target.value })); }}
             inputMode="decimal" placeholder="0" disabled={busy} />
         ))}
       </div>
@@ -577,7 +581,7 @@ function PoolsForm({ caseId, read, done }: { caseId: string; read: Read; done: D
           labelledBy="fr-staff-method-label"
           options={pools.staff_methods.map((m) => ({ value: m.key as StaffMethod, label: m.label }))}
           value={staffMethod}
-          onChange={setStaffMethod}
+          onChange={(v) => { typed?.(); setStaffMethod(v); }}
         />
         <p className="setup-help">
           {staffMethod === 'headcount_weighted'

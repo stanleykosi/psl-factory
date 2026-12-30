@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams()
 const status = { configured: true, status: 'connected', can_manage: true, sample: false, organisation: 'sample', environment: 'sandbox',
   company_ending: '0123', redirect_uri: 'https://factory.example/api/v1/integrations/quickbooks/callback',
   missing: [], invoice_read_binding: 'psl-oauth', company_name: 'Sample Ltd', connected_by: 'Ada Admin', connected_at: '2026-12-11T13:20:00Z',
-  access_until: '2027-03-22T09:00:00Z', waiting_at_intuit: false, disconnected_by: null, disconnected_at: null,
+  access_until: '2026-12-01T09:00:00Z', refresh_until: '2027-03-30T09:00:00Z', waiting_at_intuit: false, disconnected_by: null, disconnected_at: null,
   reads: { invoices: { at: '2026-12-14T08:12:00Z', through: null }, company: { at: '2026-12-12T15:40:00Z', through: '2026-11-30' }, receivables: null } };
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const answer = (more: object) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, ...more })));
@@ -38,7 +38,9 @@ describe('the accounting connection tab', () => {
     render(<AccountingConnection />);
     expect(await screen.findByText('Ada Admin · 11 Dec 2026, 14:20')).toBeTruthy();
     expect(screen.getByText('Test books (sandbox)')).toBeTruthy();
-    expect(screen.getByText('22 Mar 2027, renews each time PSL Factory reads')).toBeTruthy();
+    // the sign-in's own date; the short pass the server renews by itself (here already past) is never shown
+    expect(screen.getByText('Signed in until 30 March 2027. PSL Factory renews its short pass by itself.')).toBeTruthy();
+    expect(screen.queryByText(/\b1 Dec 2026/)).toBeNull();
     expect(screen.getAllByText('Not recorded yet').length).toBeGreaterThanOrEqual(2);           // company name and last checked
     expect(screen.getByText('14 Dec 2026, 09:12')).toBeTruthy();                                 // invoices last read
     expect(screen.getAllByText('To 30 Nov 2026').length).toBeGreaterThan(0);
