@@ -311,3 +311,11 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 30 Dec 20:36 The three Finance fixes are built and reviewed: #500 (Finance rules tab, plain words), #501 (approved months stay approved), #502 (faster Finance work pages). I read all three diffs and fixed the reviewers' last small points myself: links to a Finance rules section now open on that section; the reason work is stuck stays on screen when tracking fails; an account with money added to a signed fixed asset month asks for approval again; a held approved forecast says why it has not been sent. Each has a test. Merging on green, one at a time (standing yes, 20 Dec).
 - Next, once they land: an approved forecast stays approved unless its figures change, a redraft keeps what Finance typed, "Approve by" date, and a faster monthly page.
 - 30 Dec 20:51 Merged: #500 as 370c07d83, #502 as 11f280977, #501 as df6216453 (API 1.169.0). Started the next two builds (forecast approval stays; faster monthly page), run wf_34bc61e8-703. Live check follows.
+- 30 Dec 21:15 #500, #501 and #502 are live (deploy finished 21:04) and checked as Finance Lead, pages opened only, nothing pressed:
+  - Approved months: November's Ledger check and Fixed assets are still Ready; fixed assets show no change since the 25 Dec approval.
+  - Finance rules: own tab after Rules, marked as current; a link to Management accounts opens on that section.
+  - Plain words: the forecast card now says "Check Chidi's cash in and out, then save the inputs."
+  - QuickBooks page opens for the Finance Lead. The new sign-in date is not shown to this role, so the Admin's view of it is not checked live.
+  - Speed, on the server: Schedules 141 database calls, 2.4 s; tracking 102, 1.8 s; cash forecast 192, 3.1 s. In the browser the same reads took 3 to 12 s and vary a lot from one try to the next. Monthly page not covered by #502: 695 calls, 12.8 s on the server, 19.1 s in the browser; its fix is being built.
+  - Each database call takes about 7 ms (60 tries, median) although the API and the database are in the same region. Cause not known; worth asking Railway or the backend developer about once the call counts are down.
+- P88 (small, queued behind the monthly page build): the Schedules card on the monthly page says only "Waiting"; it should say it is held for two reasons.
