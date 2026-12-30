@@ -14,6 +14,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 
 from adapters.forecast import opening_eligible
+from apps.core.read_observation import read_observation
 from apps.finance import finding_words, month_books, month_forecast, ppe, register_file, reviewers
 from apps.finance import schedules as finance_schedules
 from apps.finance.models import ForecastReview, ScheduleWork
@@ -180,6 +181,7 @@ def ppe_correction(actor, work, panel):
     'rules': CONFIRMED, 'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN,
     'attached': nullable(TEXT), 'hold': nullable(TEXT), 'correction': nullable(PPE_CORRECTION)}),
     summary='Read the fixed asset line as its stations: the register check, the schedule and what was reviewed')
+@read_observation
 def ppe_read(request, work_id):
     from apps.policy.ppe_validators import CALC, SOURCE
     actor = request.user
@@ -348,6 +350,7 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
     'mine': array(MINE, limit=100), 'replies': {'type': 'integer'}}),
     summary='Read the schedule inventory as its stations: what each schedule feeds, owns and still needs, the requests and what came back')
+@read_observation
 def schedules_read(request, work_id):
     from apps.finance.schedules import INVENTORY
     actor = request.user
@@ -543,6 +546,7 @@ ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'i
     'in_books': array(obj({'key': TEXT, 'account': TEXT, 'balance': TEXT, 'remaining': TEXT, 'excess': BOOLEAN, 'direction': nullable(choice('in', 'out')),
                            'group': choice('owed', 'check'), 'note': nullable(TEXT), 'added': BOOLEAN}), limit=1000)}),
     summary='Read the cash forecast as its stations: the inputs, the opening cash, the calculation and what happened after')
+@read_observation
 def forecast_read(request, work_id):
     from apps.finance.forecast import METHOD
     actor = request.user

@@ -3,6 +3,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef, Q
 
 from apps.core.models import Case
+from apps.core.read_observation import observed_value
 
 from .team_models import StaffMembership
 
@@ -256,9 +257,9 @@ def finance_lead_membership(actor, case):
     """Pin an active Finance Lead to its organisation and data boundary for financial decisions."""
     if case.kind != 'project' or not actor.is_active:
         return None
-    return department_memberships(actor, 'finance-lead').filter(
-        mode='lead', case__tenant=case.tenant, case__synthetic=case.synthetic,
-    ).order_by('pk').values_list('pk', flat=True).first()
+    return observed_value(('finance-lead', actor.pk, case.tenant, bool(case.synthetic)), lambda: department_memberships(
+        actor, 'finance-lead').filter(mode='lead', case__tenant=case.tenant, case__synthetic=case.synthetic,
+                                      ).order_by('pk').values_list('pk', flat=True).first())
 
 
 def finance_lead_self_review(actor, case, preparers, independent=True, refusal='A different Finance reviewer is required'):

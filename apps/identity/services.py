@@ -35,6 +35,11 @@ def subject_actions(actor, case, actions):
         _subject_actions.reset(token)
 
 
+def subject_scope():
+    """The one-decision scope in force, for a memo key: an answer found inside it is not an answer outside it."""
+    return _subject_actions.get()
+
+
 def require(actor, case, action):
     scope = _subject_actions.get()
     return observed_check(('require', actor.pk, case.pk, action, scope), lambda: _require(actor, case, action))

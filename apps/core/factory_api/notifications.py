@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from apps.core import account_delivery, alerts
 from apps.core.alert_models import AccountDelivery, AlertPreference, AlertRead
-from apps.core.read_observation import read_observation
+from apps.core.read_observation import observation_scope, read_observation
 
 from .http import BOOLEAN, DATETIME, REVISION, TEXT, array, choice, endpoint, nullable, obj
 from .work import PAGE, page_number
@@ -55,7 +55,10 @@ def inbox(request):
           path_parameters={'notification_id': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}},
           summary='Acknowledge an alert for the signed-in user')
 def mark_read(request, notification_id, *, body):
-    if len(notification_id) != 64 or not any(row['key'] == notification_id for row in alerts.items(request.user)):
+    # The lookup is a read, remembered like the inbox's; the write comes after the memo has closed.
+    with observation_scope():
+        mine = len(notification_id) == 64 and any(row['key'] == notification_id for row in alerts.items(request.user))
+    if not mine:
         raise Http404
     AlertRead.objects.get_or_create(actor=request.user, key=notification_id)
     return {'id': notification_id, 'read': True}

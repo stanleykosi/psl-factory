@@ -17,6 +17,7 @@ from . import test_finance_schedules_holds as holds
 from . import test_intuit_connection as grants
 from .test_finance_month_books import PERIOD, item
 from .test_finance_rules_setup import chart
+from .read_memo_helpers import same_read
 
 Base = holds.SchedulesLineTests
 
@@ -80,6 +81,17 @@ class SchedulesFinishTests(TestCase):
         self.assertIsNotNone(drawn, (work.finding, [(r['account'], r.get('line'), r.get('amount'), r.get('treatment')) for r in self.parent(work).result['rows']],
                                      self.parent(work).result.get('status')))
         return drawn
+
+    def test_an_income_schedule_with_a_confirmation_on_offer_reads_the_same_and_takes_no_locks(self):
+        _, api = self.started(self.quiet_books())
+        self.client.force_login(self.lead)
+        _, schedule_queries = same_read(self, api + '/finance-schedule')
+        self.set_check('1')
+        self.client.force_login(self.lead)
+        station, stations_queries = same_read(self, api + '/schedules-stations')
+        self.assertTrue(station['confirm']['can'])
+        self.assertLessEqual(stations_queries, 180)   # 443 before, 133 after
+        self.assertLessEqual(schedule_queries, 130)   # 257 before, 90 after
 
     def test_the_month_is_compared_with_the_month_after_counting_accounts_as_nothing(self):
         with patch.object(month_books, 'counted_as_nothing', return_value=set()):

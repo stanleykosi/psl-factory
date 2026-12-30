@@ -4,7 +4,9 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.core.models import Audit, Evidence
@@ -27,6 +29,7 @@ from .forecast_helpers import fixture as forecast_fixture, publication as foreca
 from .helpers import rev
 from .schedule_helpers import evidence as schedule_evidence, fixture as schedule_fixture
 from .ppe_helpers import fixture as ppe_fixture, review as ppe_review
+from .read_memo_helpers import refused_once_removed, same_read
 
 
 def stations(client, work):
@@ -52,6 +55,16 @@ class PPEStationsTests(TestCase):
 
     def url(self, tail=''):
         return f'/api/v1/work/{self.work.pk}/{tail}'
+
+    def test_the_fixed_asset_reads_are_unchanged_take_no_locks_and_ask_access_again(self):
+        actor = self.f['actor']
+        self.client.force_login(actor)
+        self.advance()
+        _, stations_queries = same_read(self, self.url('ppe-stations'))
+        _, assets_queries = same_read(self, self.url('assets'))
+        self.assertLessEqual(stations_queries, 140)   # 150 before, 125 after
+        self.assertLessEqual(assets_queries, 68)      # 72 before, 62 after
+        refused_once_removed(self, actor, self.f['case'], self.url('ppe-stations'), self.url('assets'))
 
     def test_the_five_stations_walk_from_the_register_check_to_reviewed(self):
         f, client = self.f, self.client
@@ -146,6 +159,21 @@ class ScheduleStationsTests(TestCase):
         if payload is not None:
             body['payload'] = payload
         return self.client.post(self.url('station-record'), body, content_type='application/json')
+
+    def test_the_schedule_reads_are_unchanged_take_no_locks_and_ask_access_again(self):
+        _, stations_queries = same_read(self, self.url('schedules-stations'))
+        _, schedule_queries = same_read(self, self.url('finance-schedule'))
+        _, tracking_queries = same_read(self, self.url('tracking'))
+        self.assertLessEqual(stations_queries, 85)    # 124 before, 64 after
+        self.assertLessEqual(schedule_queries, 60)    # 121 before, 41 after
+        self.assertLessEqual(tracking_queries, 70)    # 76 before, 62 after
+        refused_once_removed(self, self.f['actor'], self.f['case'], self.url('schedules-stations'), self.url('finance-schedule'), self.url('tracking'))
+
+    def test_one_schedules_page_reads_its_intake_once_for_each_way_of_asking(self):
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.client.get(self.url('schedules-stations')).status_code, 200)
+        intake = [q['sql'] for q in queries if 'factory.schedules_intake' in q['sql']]
+        self.assertLessEqual(len(intake), 2)
 
     def test_the_three_stations_follow_the_inventory_the_requests_and_the_wait(self):
         walk, current, step = stations(self.client, self.work)
@@ -398,6 +426,11 @@ class ForecastStationsTests(TestCase):
         self.assertEqual(post().status_code, 403)
         self.assertFalse(records.records(self.work, 'inputs').exists())
 
+    def test_the_forecast_read_is_unchanged_takes_no_locks_and_asks_access_again(self):
+        _, queries = same_read(self, self.url('forecast-stations'))
+        self.assertLessEqual(queries, 200)   # 215 before, 180 after
+        refused_once_removed(self, self.actor, self.case, self.url('forecast-stations'))
+
     def test_a_reader_without_finance_read_gets_no_figures(self):
         Grant.objects.filter(case=self.case, user=self.actor, action='finance.read').update(active=False)
         read = self.client.get(self.url('forecast-stations'))
@@ -594,6 +627,13 @@ class ForecastEditsReleaseAndRollTests(TestCase):
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         self.assertEqual(PublicationReceipt.objects.filter(publication__factory_work=self.work).count(), 1)
         self.assertEqual(self.read()['receipts'], 1)
+
+    def test_an_approved_and_released_forecast_reads_the_same_without_locks(self):
+        self.approve()
+        self.assertEqual(self.record('release').status_code, 200)
+        read, queries = same_read(self, self.url('forecast-stations'))
+        self.assertTrue(read['release']['for_this_forecast'])
+        self.assertLessEqual(queries, 600)   # 735 before, 528 after
 
     def test_with_no_approver_configured_the_release_says_so_and_holds_only_that_step(self):
         from unittest import mock
