@@ -1062,6 +1062,14 @@ describe('the work page stays put while it is read again (29 Dec 2026)', () => {
     expect(screen.queryByText('CHIDI IS WORKING')).toBeNull();
   });
 
+  it.each(['ppe', 'schedules', 'forecast'] as const)('keeps the %s item’s own title and turn tag on History, which never reads the panel', async (which) => {
+    current = { ...LINES[which] };
+    const view = render(<ToastProvider><LiveWorkItemView id={String(ID)} tab="history" /></ToastProvider>);
+    expect(await screen.findByText('YOUR TURN')).toBeTruthy();
+    expect(view.container.querySelector('h1')?.textContent).toBe(item().title);
+    expect(gets(`/${current.panel}`)).toBe(0);
+  });
+
   it('keeps typed rows, the stations and the title when a new revision arrives and tracking fails', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     patched = watched;

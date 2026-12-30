@@ -11,6 +11,7 @@ from apps.identity.services import subject_actions
 from apps.identity.team_models import StaffMembership
 
 from .helpers import admit_department, setup_case
+from .test_finance_report_ledger import LedgerReportCase
 
 
 class FinanceLookupMemoTests(TestCase):
@@ -40,7 +41,6 @@ class FinanceLookupMemoTests(TestCase):
         with observation_scope():
             self.assertEqual(finance_lead_membership(self.actor, self.case), self.membership.pk)
             self.assertIsNone(finance_lead_membership(other, self.case))
-            self.assertIsNone(report_ledger.inspect_current(other, self.case, '2026-10', 'schedules'))
 
     def test_a_recorded_review_is_read_once_for_each_scope_and_each_caller_gets_its_own_copy(self):
         ask = lambda: analysis.current_review(self.case, 'source', source_id=999999)
@@ -53,8 +53,17 @@ class FinanceLookupMemoTests(TestCase):
                 self.assertEqual(self.queries(ask)[1], 1)
         self.assertEqual(self.queries(ask)[1], 1)
 
-    def test_the_books_are_looked_up_once_in_a_read(self):
-        ask = lambda: report_ledger.inspect_current(self.actor, self.case, '2026-10', 'schedules')
+
+class ConnectedBooksMemoTests(LedgerReportCase):
+    def test_the_books_are_looked_up_once_in_a_read_and_never_answered_for_another_person(self):
+        read = self.reading('company')
+        ask = lambda: report_ledger.inspect_current(self.lead, self.case, read.period, 'accounts')
         with observation_scope():
-            first = self.queries(ask)
-            self.assertEqual(self.queries(ask), (first[0], 0))
+            with CaptureQueriesContext(connection) as looked_up:
+                first = ask()
+            self.assertEqual((first[1], first[2]), (self.tag, read))
+            self.assertGreater(len(looked_up), 0)
+            with CaptureQueriesContext(connection) as remembered:
+                self.assertEqual(ask(), first)
+            self.assertEqual(len(remembered), 0)
+            self.assertIsNone(report_ledger.inspect_current(self.member, self.case, read.period, 'accounts'))
