@@ -182,6 +182,17 @@ class MonthForecastTests(MonthForecastBase):
         self.assertIsNone(read['inputs']['money_out_known'])
         self.assertTrue(all(week['outflow'] is None for week in read['weeks']))
 
+    def test_the_open_forecasts_card_speaks_plainly_and_names_what_to_do(self):
+        self.read()
+        work = self.started()
+        self.run_of(work)
+        card = self.card()
+        self.assertEqual((card['state'], card['text']), ('needs_you', 'Check Chidi’s cash in and out, then save the inputs.'))
+        with patch('apps.finance.month_hub._row', lambda actor, w: (w, {'state': 'Await native readiness', 'needs_me': False, 'owner': '',
+                                                                        'next_action': 'Exact configured human forecast approval is required'})), \
+                patch('apps.workflows.line_stations.progress', side_effect=ValidationError('native binding')):
+            self.assertEqual(self.card()['text'], 'Open the forecast to see where it is.')
+
     def test_pressing_twice_opens_the_same_work(self):
         self.read()
         first = self.start().json()

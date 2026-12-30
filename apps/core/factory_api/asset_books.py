@@ -16,13 +16,13 @@ ACCOUNT = obj(dict(id=TEXT, name=TEXT, number={'type': 'string'}, type=TEXT, ass
                    confirmed=BOOLEAN, placed=BOOLEAN, balance=nullable(TEXT), note=nullable(TEXT), line=nullable(TEXT)), optional=('line',))
 OPTION = array(obj(dict(value=TEXT, label=TEXT)))
 PAGE = obj(dict(
-    period=TEXT, month=TEXT, company=TEXT, accounts=array(ACCOUNT), accounts_pin=nullable(TEXT),
+    period=TEXT, month=TEXT, company=TEXT, accounts=array(ACCOUNT), current_accounts=array(ACCOUNT), accounts_pin=nullable(TEXT),
     schedule=nullable(obj(dict(tables=array(TABLE, limit=2),
                                checks=array(obj(dict(key=TEXT, title=TEXT, state=choice('agrees', 'differs', 'not_checked'),
                                                      blocks=BOOLEAN, text=TEXT))),
                                missing=array(TEXT), notes=array(TEXT)))),
     pin=nullable(TEXT), hold=nullable(TEXT), through=nullable(TEXT), checked_at=nullable(DATETIME),
-    reviewed=nullable(obj(dict(by=TEXT, at=DATETIME, through=TEXT, changed=BOOLEAN))),
+    reviewed=nullable(obj(dict(by=TEXT, at=DATETIME, through=TEXT, changed=BOOLEAN, list_changed=BOOLEAN))),
     choices=obj(dict(types=OPTION, whole=OPTION, parts=OPTION))))
 CHOICE = obj(dict(id=TEXT, asset=nullable(TEXT), part=nullable(TEXT)))
 PATH = dict(period=MONTH)

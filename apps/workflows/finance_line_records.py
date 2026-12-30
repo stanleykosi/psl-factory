@@ -189,7 +189,12 @@ def record(actor, work_id, expected, case_expected, station, note='', payload=No
     event(actor, case, ACTION, work=work.pk, station=station, source=work.source_head_id, revision=work.revision, note=note.strip(), payload=body)
     if work.definition == SCHEDULES and station == 'requests':
         # delivered, not just recorded: each owner's alert is read from these rows (request_alerts), and the receipt shows when
+        sent = deliveries(work, actor)
         for item in body['requests']:
+            old = sent.get(item['schedule'])
+            # The same words already sit with the same owner, so their answer still counts: nothing is sent to them again.
+            if old and (old.data['to'], old.data['text']) == (item['owner_id'], item['text']):
+                continue
             event(actor, case, DELIVERY, work=work.pk, schedule=item['schedule'], to=item['owner_id'], text=item['text'], source=work.source_head_id)
     if work.definition == SCHEDULES and station == 'reminder':
         sent = deliveries(work, actor)

@@ -17,7 +17,7 @@ const account = (over: Partial<Page['accounts'][number]>): Page['accounts'][numb
   asset: 'motor', part: 'cost', confirmed: false, placed: true, balance: '900.00', note: null, ...over });
 const cell = (amount: string | null, state: 'amount' | 'unknown' | 'none' | 'unsplit' = amount === null ? 'unknown' : 'amount') => ({ state, amount, note: null as string | null });
 const page = (over: Partial<Page> = {}): Page => ({
-  period: '2026-11', month: 'November 2026', company: 'Sample company', accounts: [], accounts_pin: 'a', pin: 'p', hold: null, through: '2026-11-30',
+  period: '2026-11', month: 'November 2026', company: 'Sample company', accounts: [], current_accounts: [], accounts_pin: 'a', pin: 'p', hold: null, through: '2026-11-30',
   checked_at: '2026-12-02T09:00:00Z', reviewed: null,
   choices: { types: [{ value: 'motor', label: 'Motor vehicle' }, { value: 'office', label: 'Office equipment' }], whole: [{ value: 'tangible', label: 'All tangible assets' }],
     parts: [{ value: 'cost', label: 'Cost' }, { value: 'outside', label: 'Not part of this schedule' }] },
@@ -59,7 +59,7 @@ it('asks for a place where the name made none clear, and confirms the list in on
 });
 
 it('shows what is not in yet as words, keeps a difference in view, and approves what was shown', async () => {
-  const fetcher = vi.fn(async (r: Request) => reply(r.method === 'GET' ? page() : page({ reviewed: { by: 'Sample Lead', at: '2026-12-03T10:00:00Z', through: '2026-11-30', changed: false } })));
+  const fetcher = vi.fn(async (r: Request) => reply(r.method === 'GET' ? page() : page({ reviewed: { by: 'Sample Lead', at: '2026-12-03T10:00:00Z', through: '2026-11-30', changed: false, list_changed: false } })));
   vi.stubGlobal('fetch', fetcher);
   render(<AssetBooks />);
   const table = await screen.findByRole('table', { name: 'Property, plant and equipment' });
@@ -129,7 +129,7 @@ it('blocks obsolete controls after a failed write and failed re-read, then recov
     requests += 1;
     if (requests === 1) return reply(page());
     if (requests < 4) throw new Error('Unavailable');
-    return reply(page({ reviewed: { by: 'Lead', at: '2026-12-03T10:00:00Z', through: '2026-11-30', changed: false } }));
+    return reply(page({ reviewed: { by: 'Lead', at: '2026-12-03T10:00:00Z', through: '2026-11-30', changed: false, list_changed: false } }));
   }));
   render(<AssetBooks />);
   fireEvent.click(await screen.findByRole('button', { name: 'Approve the schedule' }));
@@ -162,3 +162,19 @@ it.each([false, true])('keeps valid equipment choices after refusal (reload fail
   await waitFor(() => expect((screen.getByRole('button', { name: 'Confirm the account list' }) as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByText('Office equipment')).toBeTruthy();
 });
+
+it('changes an approved month from today’s list, and says when it was the list that changed', async () => {
+  const signed = page({ accounts: [account({ confirmed: true })], current_accounts: [account({ confirmed: true, name: 'Motor Vehicles pool' })],
+    reviewed: { by: 'Sample Lead', at: '2026-12-03T10:00:00Z', through: '2026-11-30', changed: false, list_changed: false } });
+  const after = page({ accounts: [account({ confirmed: true })], reviewed: { ...signed.reviewed!, changed: true, list_changed: true } });
+  vi.stubGlobal('fetch', vi.fn(async (r: Request) => reply(r.method === 'GET' ? signed : after)));
+  render(<AssetBooks />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Change the account list' }));
+  expect(screen.getByRole('listitem', { name: 'Motor Vehicles pool' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('combobox', { name: 'Type of asset for Motor Vehicles pool' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Office equipment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm the account list' }));
+  expect(await screen.findByText(/The account list changed after Sample Lead reviewed this schedule/)).toBeTruthy();
+  expect(screen.queryByText(/The books changed after/)).toBeNull();
+});
+

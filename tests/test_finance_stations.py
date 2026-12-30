@@ -267,6 +267,20 @@ class ScheduleStationsTests(TestCase):
         other = get_user_model().objects.create_user('someone-else', password='x')
         self.assertEqual([r for r in alerts.items(other) if r['label'].startswith('Evidence asked')], [])
 
+    def test_sending_again_reaches_only_owners_not_yet_asked_and_keeps_the_answers(self):
+        keys = self.send_requests()
+        first = records.deliveries(self.work)[keys[0]]
+        self.assertEqual(self.client.post(self.url('schedule-reply'), {'schedule': keys[0], 'note': 'Here it is.'},
+                                          content_type='application/json').status_code, 200)
+        asked = [{'schedule': key, 'text': f'Please send the evidence for {key}.'} for key in keys[:2]]
+        self.assertEqual(self.post('requests', {'requests': asked}).status_code, 200)
+        sent = records.deliveries(self.work)
+        self.assertEqual((sent[keys[0]].pk, set(sent)), (first.pk, set(keys[:2])))
+        self.assertEqual(set(records.replies(self.work)), {keys[0]})
+        asked[0]['text'] = 'Please send the signed copy too.'   # new words are a new request
+        self.assertEqual(self.post('requests', {'requests': asked}).status_code, 200)
+        self.assertNotEqual(records.deliveries(self.work)[keys[0]].pk, first.pk)
+
     def test_request_alert_follows_latest_delivery_and_current_access(self):
         key = self.send_requests()[0]
         actor, case = self.f['actor'], self.f['case']
