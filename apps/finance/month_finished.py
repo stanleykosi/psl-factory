@@ -14,42 +14,31 @@ from .report_models import ReportLedgerReading
 
 
 def _amount(value):
-    """Canonical amount, preserving the difference between an unknown and a known zero."""
-    amount = None if value is None else Decimal(value)
-    if amount is None:
-        return None
+    """An amount as two reads are compared: unknown is zero here, because an account QuickBooks leaves out and one it lists at 0.00 hold the
+    same money. Wherever an amount is shown, unknown stays unknown."""
+    amount = Decimal(value or '0')
     if amount == 0:
         return '0'
     text = format(amount, 'f')
     return text.rstrip('0').rstrip('.') if '.' in text else text
 
 
-def figures(payload, *, include_empty=False):
-    """What the month's read says in money: each account's type, opening, closing and months. Names, numbers and empty accounts are not in it,
-    so a renamed account, or one opened later with nothing in this month, is not a change."""
+def figures(payload):
+    """What the month's read says in money: each account's type, opening, closing and months, by account id. Names, numbers and accounts
+    holding nothing are not in it, so a renamed account, or an empty one QuickBooks starts or stops listing, is not a change."""
     rows = {}
     for a in payload['accounts']:
         months = [_amount(v) for v in a.get('monthly') or []]
-        while months and months[-1] is None:
+        while months and months[-1] == '0':
             months.pop()
         row = (a['type'], _amount(a['opening']), _amount(a['closing']), tuple(months))
-        if include_empty or not _empty(row):
+        if row[1:] != ('0', '0', ()):
             rows[a['id']] = row
     return rows
 
 
-def _empty(row):
-    _, opening, closing, months = row
-    return (opening is None and closing is None and not months
-            or opening == closing == '0' and all(value == '0' for value in months))
-
-
 def _same(before, after):
-    old = figures(before, include_empty=True)
-    new = figures(after, include_empty=True)
-    return (all(old[key] == new[key] for key in old.keys() & new.keys())
-            and all(_empty(old[key]) for key in old.keys() - new.keys())
-            and all(_empty(new[key]) for key in new.keys() - old.keys()))
+    return figures(before) == figures(after)
 
 
 def reviewed(lineage):

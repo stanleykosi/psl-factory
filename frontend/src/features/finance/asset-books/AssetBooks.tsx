@@ -118,9 +118,10 @@ function Schedule({ scope, period }: { scope: string; period: string }) {
       </header>
       {problem && <Callout kind="problem">{problem}</Callout>}
       <StationTrack stations={stations} />
-      {data.reviewed?.changed && <Callout kind="warning">The books changed after {data.reviewed.by} reviewed this schedule. Check it and approve it again.</Callout>}
+      {data.reviewed?.changed && <Callout kind="warning">{data.reviewed.list_changed ? 'The account list' : 'The books'} changed after {data.reviewed.by} reviewed this schedule. Check it and approve it again.</Callout>}
       {station === 0 ? (
-        <Accounts data={data} picks={picks} onChange={setPicks} busy={!!busy} onCancel={editing && !waiting ? endEditing : undefined}
+        // an approved month shows what was signed; changing it starts from today's list, which is what confirming saves
+        <Accounts data={data.current_accounts?.length ? { ...data, accounts: data.current_accounts } : data} picks={picks} onChange={setPicks} busy={!!busy} onCancel={editing && !waiting ? endEditing : undefined}
           onConfirm={choices => void run('accounts', () => confirmAccounts(scope, period, data.accounts_pin!, choices), 'Account list confirmed.').then(ok => ok && endEditing())} />
       ) : (
         <Movement data={data} station={station} busy={busy}

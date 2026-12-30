@@ -243,7 +243,15 @@ class AssetBooksTests(GapCase):
         self.assertFalse(self.approve(page['pin'])['reviewed']['changed'])
         fixed['closing'] = None
         self.read_books(data)
-        page = self.confirm([])
+        page = self.page()   # unknown and zero are the same money to a signed month
+        self.assertEqual((page['reviewed']['changed'], page['hold']), (False, None))
+
+    def test_an_unsigned_month_with_no_closing_balance_cannot_be_approved(self):
+        data = made_up_books()
+        data['accounts'] += [account('601', 'Motor Vehicles', 'Fixed Asset', None, '0'), asset_accounts()[-1]]
+        data['controls'] = {'values': {'fixed_assets': '0.00'}, 'checks': {'assets': True}}
+        self.read_books(data)
+        page = self.confirm([{'id': '601', 'asset': 'motor', 'part': 'cost'}])
         self.assertIn('no balance', page['hold'])
         self.approve(page['pin'], status=422)
 
@@ -350,19 +358,91 @@ class AssetBooksTests(GapCase):
             self.assertFalse(asset_books.confirmed(self.case, cfg))
             self.assertFalse(asset_books.reviewed(self.case, PERIOD))
 
-    def test_layout_change_reopens_confirmed_software(self):
-        self.read_books(books())
-        self.approve(self.confirm()['pin'])
+    def software_on_the_equipment_line(self):
         salt = 'd' * 40
         equipment = next(row for row, line in ledger_layout.POSITION_ROWS.items() if line == 'equipment')
         ReportLedgerLayout.objects.create(case=self.case, company=report_ledger.company_key(oauth.options()), sha256='7' * 64,
                                           rows={'salt': salt, 'rows': {ledger_layout.tag(salt, '605'): [equipment, '']}})
-        page = self.page()
+
+    def test_a_new_workbook_layout_asks_about_the_account_without_reopening_a_signed_month(self):
+        self.read_books(books())
+        self.confirm()
+        self.software_on_the_equipment_line()
+        page = self.page()   # not signed yet: asked again
         row = next(a for a in page['accounts'] if a['id'] == '605')
-        self.assertFalse(row['confirmed'])
-        self.assertIsNone(row['asset'])
-        self.assertEqual(row['line'], 'equipment')
+        self.assertEqual((row['confirmed'], row['asset'], row['line']), (False, None, 'equipment'))
+        self.confirm([*CHOICES, {'id': '605', 'asset': 'office', 'part': 'cost'}])
+        signed = self.page()
+        self.approve(signed['pin'])
+        ReportLedgerLayout.objects.all().delete()
+        page = self.page()
+        self.assertFalse(page['reviewed']['changed'])
+        self.assertEqual(page['schedule'], signed['schedule'])
+        self.assertEqual(self.card()['state'], 'ready')
+
+    def assert_stands(self, signed):
+        page = self.page()
+        self.assertEqual((page['reviewed']['changed'], page['reviewed']['list_changed']), (False, False))
+        self.assertEqual((page['schedule'], page['pin'], page['hold']), (signed['schedule'], signed['pin'], None))
+        self.assertTrue(all(row['confirmed'] for row in page['accounts']))
+        self.assertEqual({r['id']: (r['name'], r['asset'], r['part']) for r in page['accounts']},
+                         {r['id']: (r['name'], r['asset'], r['part']) for r in signed['accounts']})
+        return page
+
+    def signed_month(self, data):
+        self.read_books(data)
+        signed = self.confirm()
+        self.approve(signed['pin'])
+        return signed
+
+    def test_renaming_renumbering_or_an_empty_account_does_not_reopen_a_signed_month(self):
+        dormant = account('640', 'Land', 'Fixed Asset', None, None)
+        signed = self.signed_month(books(extra=[dict(dormant, closing='0.00', opening='0.00')]))
+        later = books(extra=[dormant, account('641', 'Spare Vehicle', 'Fixed Asset', '0.00', None)])
+        for row in later['accounts']:
+            if row['id'] == '601':
+                row.update(name='Motor Vehicles pool', number='9601')
+            if row['id'] == '701':
+                row['name'] = 'Wear and tear'   # no longer named like depreciation: the same money all the same
+        self.read_books(later)
+        page = self.assert_stands(signed)
+        self.assertIn('601', [r['id'] for r in page['current_accounts'] if not r['confirmed']])
+        self.client.force_login(self.lead)
+        from apps.finance.report_books import Book
+        book = Book(self.client.get(self.url('/export')).content)
+        self.assertNotIn('before', str(book.value('PPE movement', 'A2')))
+
+    def test_a_dormant_account_placed_in_a_later_month_does_not_reopen_the_earlier_one(self):
+        signed = self.signed_month(books(extra=[account('640', 'Land', 'Fixed Asset', '0.00', '0.00')]))
+        cfg = oauth.options()
+        saved = dict(asset_books.confirmed(self.case, cfg),
+                     **{'640': {'line': None, 'name': 'Land', 'type': 'Fixed Asset', 'asset': 'land', 'part': 'cost'}})
+        import json
+        row = add_evidence(self.lead, self.case.pk, asset_books.PLACEMENTS, json.dumps({'accounts': saved}),
+                           f'{asset_books.PLACEMENTS_SOURCE}:{report_ledger.company_key(cfg)}')
+        event(self.lead, self.case, asset_books.CONFIRMED, evidence_id=row.pk, sha256=row.sha256, period='2026-12')
+        self.assert_stands(signed)
+
+    def test_new_money_in_an_account_reopens_a_signed_month(self):
+        self.signed_month(books())
+        self.read_books(books(fixed='1300.00', extra=[account('650', 'Buildings', 'Fixed Asset', '100.00', None)]))
+        self.assertEqual((self.page()['reviewed']['changed'], self.page()['reviewed']['list_changed']), (True, False))
+
+    def test_changing_the_list_on_a_signed_months_own_page_asks_for_approval_again(self):
+        signed = self.signed_month(books())
+        change = [{'id': '605', 'asset': 'brand', 'part': 'cost'}]
+        self.confirm(change)
+        page = self.page()
+        self.assertEqual((page['reviewed']['changed'], page['reviewed']['list_changed']), (True, True))
+        self.assertNotEqual(page['pin'], signed['pin'])
+        self.assertEqual(self.card()['text'].split(' changed after')[0], 'The account list')
+        # changed back: she still approves it again, though the figures are the signed ones
+        self.confirm([{'id': '605', 'asset': 'software', 'part': 'cost'}])
+        page = self.page()
         self.assertTrue(page['reviewed']['changed'])
+        again = self.approve(page['pin'])
+        self.assertEqual((again['reviewed']['changed'], again['reviewed']['list_changed']), (False, False))
+        self.assertEqual(Evidence.objects.filter(case=self.case, kind=asset_books.REVIEW).count(), 2)
 
     def test_the_confirmed_list_is_kept_and_only_new_or_renamed_accounts_are_asked_again(self):
         self.read_books(books())

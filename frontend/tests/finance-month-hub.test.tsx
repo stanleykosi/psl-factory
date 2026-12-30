@@ -558,3 +558,17 @@ it.each([{}, [null, {}, { ref: 3 }]])('ignores malformed register choices %j', c
   expect(within(card).queryByRole('radio')).toBeNull();
   expect(within(card).queryByText('Check it asset by asset')).toBeNull();
 });
+
+it('offers a new read once the stored one is too old, and reads for an approved report without touching it', async () => {
+  const sent: unknown[] = [];
+  const fetcher = vi.fn(async (request: Request) => {
+    sent.push(await request.json());
+    return sent.length === 1 ? reply({ state: 'approved', edition: 4, revision: 2, message: 'Finance approved this version.', priority: [] })
+      : reply({ state: 'queued', edition: null, revision: 3, message: 'Queued.', priority: [], refresh_books: true }, 202);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(<MonthHub {...props(hub({ books: { ...hub().books!, can_read: true } }))} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Read the books again' }));
+  expect(await screen.findByText('Chidi is reading the books.')).toBeTruthy();
+  expect(sent).toEqual([{ refresh_books: true }, { refresh_books: true, corrects: '4' }]);
+});

@@ -8335,6 +8335,19 @@ export interface operations {
                             note: string | null;
                             line?: string | null;
                         }[];
+                        current_accounts: {
+                            id: string;
+                            name: string;
+                            number: string;
+                            type: string;
+                            asset: string | null;
+                            part: string | null;
+                            confirmed: boolean;
+                            placed: boolean;
+                            balance: string | null;
+                            note: string | null;
+                            line?: string | null;
+                        }[];
                         accounts_pin: string | null;
                         schedule: {
                             tables: {
@@ -8381,6 +8394,7 @@ export interface operations {
                             at: string;
                             through: string;
                             changed: boolean;
+                            list_changed: boolean;
                         } | null;
                         choices: {
                             types: {
@@ -8467,6 +8481,19 @@ export interface operations {
                             note: string | null;
                             line?: string | null;
                         }[];
+                        current_accounts: {
+                            id: string;
+                            name: string;
+                            number: string;
+                            type: string;
+                            asset: string | null;
+                            part: string | null;
+                            confirmed: boolean;
+                            placed: boolean;
+                            balance: string | null;
+                            note: string | null;
+                            line?: string | null;
+                        }[];
                         accounts_pin: string | null;
                         schedule: {
                             tables: {
@@ -8513,6 +8540,7 @@ export interface operations {
                             at: string;
                             through: string;
                             changed: boolean;
+                            list_changed: boolean;
                         } | null;
                         choices: {
                             types: {
@@ -8597,6 +8625,19 @@ export interface operations {
                             note: string | null;
                             line?: string | null;
                         }[];
+                        current_accounts: {
+                            id: string;
+                            name: string;
+                            number: string;
+                            type: string;
+                            asset: string | null;
+                            part: string | null;
+                            confirmed: boolean;
+                            placed: boolean;
+                            balance: string | null;
+                            note: string | null;
+                            line?: string | null;
+                        }[];
                         accounts_pin: string | null;
                         schedule: {
                             tables: {
@@ -8643,6 +8684,7 @@ export interface operations {
                             at: string;
                             through: string;
                             changed: boolean;
+                            list_changed: boolean;
                         } | null;
                         choices: {
                             types: {

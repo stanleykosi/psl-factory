@@ -195,6 +195,16 @@ class HubTests(TestCase):
         self.assertEqual(self.post('ppe/remind').status_code, 422)
         self.assertEqual(work.definition, 'finance-ppe/v1')
 
+    def test_the_business_unit_card_says_when_no_reviewer_is_set(self):
+        work = FactoryWork.objects.get(pk=self.post('ppe/start').json()['work_id'])
+        row = {'state': '', 'owner': '', 'needs_me': True}
+        item_ = month_hub._item('units', 'report')
+        with patch.object(month_hub, '_station', lambda w, r: {'index': 4, 'count': 5, 'name': 'Review the report'}), \
+                patch.object(month_hub, '_row', lambda actor, w: (w, row)), \
+                patch.object(month_hub.reviewers_rules, 'missing', lambda case, key: key == 'bu'):
+            shown = month_hub._work_item(self.lead, self.case, PERIOD, 'units', item_, work)
+        self.assertEqual(shown['state_label'], 'No reviewer set')
+
     def test_the_finance_lead_may_review_her_own_work_when_the_line_offers_it(self):
         """19 Dec 2026: PSL has one Finance person. Where the line offers the Finance Lead the review of her own work, the hub says so."""
         work = FactoryWork.objects.get(pk=self.post('ppe/start').json()['work_id'])

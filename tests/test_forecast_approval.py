@@ -147,6 +147,20 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertEqual(self.station(work, 'release', {}).status_code, 403)
         self.assertTrue(forecast.approval_stands(run))
 
+    def test_an_approved_forecast_reads_as_approved_and_finished_on_the_monthly_page(self):
+        self.name_releaser()
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        factory.run_until_wait(work.pk)
+        card = self.card()
+        self.assertIn(card['state_label'], ('Approved', 'Provisional'))
+        self.assertTrue(card['text'].startswith('Approved by '), card['text'])
+        for word in ('native', 'exact', 'configured', 'digest', 'evidence', 'binding', 'readiness', 'In progress'):
+            self.assertNotIn(word, card['text'])
+        if card['state'] == 'ready':
+            self.assertIsNotNone(card['finished']['at'])
+
     def test_the_walk_from_start_to_the_roll_forward(self):
         # PSL has not said who sends the cash forecast: the workspace owner, who holds the publish right, stands in by name.
         self.sender = self.admin

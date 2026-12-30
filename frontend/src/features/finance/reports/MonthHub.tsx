@@ -81,7 +81,9 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     } catch (e) { setNotice({ text: errorText(e), problem: true }); return false; } finally { setBusy(''); }
   }
   async function read(kind: Kind) {
-    const run = await coordinate(scope, period, kind, true);
+    let run = await coordinate(scope, period, kind, true);
+    // an approved report is left as signed: the server reads the books again for it only as a check of that version
+    if (run.state === 'approved' && run.edition) run = await coordinate(scope, period, kind, true, String(run.edition));
     setNotice({ text: run.refresh_books ? 'Chidi is reading the books.' : run.message, problem: false });
     reload();
   }
@@ -151,6 +153,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
           <div className="mh-cell"><Tag tone="agent">Expenses and balances</Tag><h3>Read</h3><p>Expenses and other income. Opening and closing balances.</p></div>
         </div>
         <div className="mh-link"><Button kind="link" onClick={onBooks}>See what Chidi found</Button></div>
+        {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books again</Button>}
       </> : <div className="mh-cell"><p>{hub.books.message}</p>
         {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books</Button>}</div>}
       <p className="mh-note">Chidi reads the month’s books once and every report below uses the same reading. Read again if {hub.books.provider} changes.</p>

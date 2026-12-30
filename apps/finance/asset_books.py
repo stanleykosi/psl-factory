@@ -23,7 +23,7 @@ from apps.core.services import add_evidence, event, lock_case
 from apps.documents.contracts import digest
 from apps.identity.factory_access import finance_lead_membership
 
-from . import ledger_layout, ledger_schedules, month_books, report_ledger
+from . import ledger_layout, ledger_schedules, month_books, month_finished, report_ledger
 from .report_models import ReportLedgerReading
 from .rules import amount_text, number, total
 
@@ -530,8 +530,8 @@ FIGURES_VERSION = 4
 
 
 def figures_digest(result, rows, read, company):
-    """What an approval stands on: the books' amounts, where each account goes and the figures of the tables. Never our own words or checks, so
-    a change to those in the code cannot reopen a month QuickBooks has not changed (design engineer, 24 Dec 2026)."""
+    """Exactly what an approval press is for: the books' amounts, where each account goes and the figures of the tables, never our own words
+    or checks. Whether an approved month still stands is `_changed`'s question, not this one's."""
     by_id = {a['id']: a for a in read.payload['accounts']}
     balances = []
     for row in sorted(rows, key=lambda r: r['id']):
@@ -590,20 +590,31 @@ def _changed(case, period, record):
     read = reads.filter(grant__in=tags | {original.grant}).order_by('-pk').first()
     if not read or not report_ledger.usable(read, read.grant):
         return True
-    layout = report_ledger.layout_for(case, cfg)
-    rows = accounts(read, confirmed(case, cfg), layout)
-    if any(not row['confirmed'] for row in rows):
-        return True
-    result = schedule(read, rows, layout)
-    expected = record['figures']
-    if record.get('figures_version') != FIGURES_VERSION:
-        expected = figures_digest(record['schedule'], record['accounts'], original, company)
-    return figures_digest(result, rows, read, company) != expected
+    # QuickBooks' own figures only, by account id: the signed accounts and any asset or depreciation account that holds money. Names,
+    # numbers, where today's list places them and the workbook layout are not in it, so none of those reopens a signed month.
+    ids = {row['id'] for row in record['accounts']}
+    ids |= {a['id'] for source in (original, read) for a in source.payload['accounts'] if listed(a)}
+    before, after = ({key: value for key, value in month_finished.figures(source.payload).items() if key in ids}
+                     for source in (original, read))
+    return before != after
+
+
+def list_changed(case, period):
+    """Whether the Finance Lead confirmed a new account list on this month's own page after reviewing it."""
+    row, record = review_record(case, period)
+    if not record:
+        return False
+    signed = Audit.objects.filter(case=case, action=REVIEWED, data__evidence_id=row.pk).order_by('-pk').values_list('pk', flat=True).first()
+    lists = Evidence.objects.filter(case=case, kind=PLACEMENTS,
+                                    source=f'{PLACEMENTS_SOURCE}:{report_ledger.company_key(_company(case))}')
+    return Audit.objects.filter(case=case, action=CONFIRMED, pk__gt=signed, data__period=period,
+                                data__evidence_id__in=list(lists.values_list('pk', flat=True))).exists()
 
 
 def reviewed(case, period):
+    """(the signed record, whether the month needs approval again, when it was signed), or None."""
     row, record = review_record(case, period)
-    return (record, _changed(case, period, record), row.created_at) if record else None
+    return (record, list_changed(case, period) or _changed(case, period, record), row.created_at) if record else None
 
 
 def hold(rows, result):
@@ -625,6 +636,9 @@ def approve(actor, case, period, pin):
     cfg, read = usable_read(actor, case, period)
     if read is None:
         raise ValidationError(f'Chidi needs a complete read of {month_books.month_label(period)} from QuickBooks first.')
+    done = reviewed(case, period)
+    if done and not done[1] and pin == done[0]['figures']:  # pressed again on the schedule already signed
+        return
     layout = report_ledger.layout_for(case, cfg)
     rows = accounts(read, confirmed(case, cfg), layout)
     result = schedule(read, rows, layout)
@@ -635,9 +649,6 @@ def approve(actor, case, period, pin):
     figures = figures_digest(result, rows, read, company)
     if pin != figures:
         raise ValidationError('The figures changed. Check them again before approving.')
-    _, last = review_record(case, period)
-    if last and last['figures'] == figures:
-        return
     body = json.dumps({'protocol': PROTOCOL, 'company': company, 'period': period, 'read_id': read.pk, 'checked_at': read.created_at.isoformat(),
                        'through': read.payload['through'], 'figures': figures, 'figures_version': FIGURES_VERSION, 'reviewed_by': actor.get_full_name() or actor.username,
                        'accounts': rows, 'schedule': result}, sort_keys=True)
@@ -648,11 +659,13 @@ def approve(actor, case, period, pin):
 
 
 def read(actor, case, period):
-    """The page: the account list, the schedule with its checks, and what was reviewed. A reviewed schedule stays readable as it was."""
+    """The page: the account list, the schedule with its checks, and what was reviewed. While a reviewed month stands, the page shows what
+    was signed; `current_accounts` is then today's list, for changing it."""
     lead(actor, case)
     cfg, current = usable_read(actor, case, period)
     row, record = review_record(case, period)
-    result = {'period': period, 'month': month_books.month_label(period), 'company': case.title, 'accounts': [], 'accounts_pin': None,
+    result = {'period': period, 'month': month_books.month_label(period), 'company': case.title, 'accounts': [], 'current_accounts': [],
+              'accounts_pin': None,
               'schedule': None, 'pin': None, 'hold': None, 'through': None, 'checked_at': None, 'reviewed': None,
               'choices': {'types': [{'value': k, 'label': v} for k, v in TYPES.items()],
                           'whole': [{'value': k, 'label': v} for k, v in WHOLE.items()],
@@ -669,10 +682,14 @@ def read(actor, case, period):
         result.update(accounts=editable, accounts_pin=pin_of_accounts(rows, current, layout), schedule=figures, pin=figures_digest(figures, rows, current, report_ledger.company_key(cfg)),
                       hold=hold(rows, figures), through=current.payload['through'], checked_at=current.created_at)
     if record:
-        changed = _changed(case, period, record)
-        result['reviewed'] = {'by': record['reviewed_by'], 'at': row.created_at, 'through': record['through'], 'changed': changed}
-        if current is None:
+        relisted = list_changed(case, period)
+        changed = relisted or _changed(case, period, record)
+        result['reviewed'] = {'by': record['reviewed_by'], 'at': row.created_at, 'through': record['through'], 'changed': changed,
+                              'list_changed': relisted}
+        if current is None or not changed:
             result['hold'] = 'Read the books again before approving changes.' if changed else None
+            if current is not None:
+                result['current_accounts'] = result['accounts']
             result.update(accounts=record['accounts'], schedule=record['schedule'], pin=record['figures'],
                           through=record['through'], checked_at=record['checked_at'])
     if current is None and not record:
@@ -706,7 +723,8 @@ def workbook(actor, case, period):
     if not page['schedule']:
         raise ValidationError(page['hold'] or 'There is no schedule to download.')
     record = page['reviewed']
-    status = (f'Reviewed by {record["by"]}' + (', before the books last changed' if record['changed'] else '')) if record else 'Not reviewed yet'
+    since = 'the account list was changed' if record and record['list_changed'] else 'the books last changed'
+    status = (f'Reviewed by {record["by"]}' + (f', before {since}' if record['changed'] else '')) if record else 'Not reviewed yet'
     book = Layout()
     for table in page['schedule']['tables']:
         sheet = SHEETS[table['key']]

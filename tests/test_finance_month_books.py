@@ -93,10 +93,10 @@ class MonthBooksTests(TestCase):
         return ReportLedgerReading.objects.create(case=self.case, actor=self.lead, period=PERIOD, lane='company', grant=self.tag, payload=data,
                                                   fingerprint=report_ledger.fingerprint(self.case, PERIOD, 'company', self.tag, data))
 
-    def ledger_rules(self):
+    def ledger_rules(self, max_age_seconds=3600):
         f = self.f
         rules = {'entity': 'synthetic-company', 'realm': grants.CFG['PSL_QBO_REALM_ID'], 'provider': 'quickbooks', 'mode': 'supplied_read_only',
-                 'max_age_seconds': 3600, 'evidence_kind': 'quickbooks_verification', 'treatment_evidence_ids': [f['e']['policy_decision'].pk],
+                 'max_age_seconds': max_age_seconds, 'evidence_kind': 'quickbooks_verification', 'treatment_evidence_ids': [f['e']['policy_decision'].pk],
                  'incumbent_user_references': ['psl-finance-qbo']}
         p = draft_ledger_policy(f['actor'], self.case.pk, RULES, rules, f['e']['policy_decision'].pk, timezone.now() - timedelta(seconds=1))
         transition(f['actor'], p.pk, 'validated')
@@ -406,14 +406,22 @@ class MonthBooksTests(TestCase):
         data['accounts'][-1]['closing'] = '1'
         self.assertFalse(month_hub.ledger_checked(self.lead, self.case, PERIOD, self.read(data)))
 
-    def test_unknown_and_zero_bank_closings_reopen_in_both_directions(self):
+    def test_an_account_holding_nothing_never_reopens_a_month_and_a_real_change_does(self):
+        """Decision 1: QuickBooks leaving an empty account out and listing it at 0.00 are the same money, month by month too."""
         from apps.finance.month_finished import changed_since
         unknown = self.read(books())
         explicit = books()
-        explicit['accounts'][4]['closing'] = '0.00'
+        explicit['accounts'][4]['closing'] = '0.00'   # the bank left out of the closing trial balance, then listed at nothing
+        explicit['accounts'][0]['monthly'] = ['0.00']
+        explicit['accounts'].append(account('6', 'opened_later', 'Expense', '0.00', None))
         zero = self.read(explicit)
-        self.assertEqual(changed_since(unknown), zero)
-        self.assertEqual(self.read(books()), changed_since(zero))
+        self.assertIsNone(changed_since(unknown))
+        self.assertIsNone(changed_since(zero))
+        for spot, value in (('closing', '0.01'), ('monthly', ['0.00', '5.00'])):
+            moved = books()
+            moved['accounts'][4][spot] = value
+            latest = self.read(moved)
+            self.assertEqual(changed_since(unknown), latest, spot)
 
     def test_a_later_read_reopens_the_month_only_when_the_figures_differ(self):
         self.finished_month()
@@ -443,6 +451,59 @@ class MonthBooksTests(TestCase):
         # and back again: the approved figures stand
         self.read()
         self.assertEqual(self.state()[0], 'ready')
+
+    def test_a_read_serves_on_later_days_for_as_long_as_the_age_rule_allows_and_never_past_31_days_without_one(self):
+        self.stay_connected()
+        self.read(self.quiet_books())
+        read = ReportLedgerReading.objects.get()
+        with self.later(days=30):   # no rule yet: 31 days
+            self.assertEqual(month_books.current(self.lead, self.case, PERIOD)[1].pk, read.pk)
+        with self.later(days=32):
+            self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
+        self.ledger_rules(max_age_seconds=604800)
+        mapping = month_books.prepare(self.lead, self.case, PERIOD, 'schedules')['mapping']
+        with self.later(days=6):   # decision 6: the label stays for as long as the read is used
+            self.assertEqual(month_books.current(self.lead, self.case, PERIOD)[1].pk, read.pk)
+            self.assertEqual(month_books.mapped_without_postings(mapping), {'quiet_cost'})
+        with self.later(days=8):
+            self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
+            self.assertEqual(month_books.mapped_without_postings(mapping), set())
+
+    def test_a_read_of_part_of_a_month_still_serves_only_on_its_day(self):
+        self.read(books(complete=False))
+        self.assertIsNotNone(month_books.current(self.lead, self.case, PERIOD))
+        with self.later(days=1):
+            self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
+
+    def stay_connected(self):
+        oauth.IntuitConnection.objects.update(refresh_until=timezone.now() + timedelta(days=90))
+
+    def changed_after_approval(self):
+        self.stay_connected()
+        work = self.finished_month()
+        moved = books()
+        moved['accounts'][0]['closing'], moved['accounts'][1]['closing'] = '-1100.00', '300.00'
+        return work, self.read(moved)
+
+    def test_the_new_figures_can_be_checked_from_the_stored_read_on_a_later_day(self):
+        work, corrected = self.changed_after_approval()
+        self.ledger_rules(max_age_seconds=604800)
+        self.read(books(complete=False))   # a later partial read proves nothing and is not what is checked
+        with self.later(days=1):
+            started = self.post('ledger/start')
+            self.assertIn(started.status_code, (200, 201), started.content[:400])
+        self.assertEqual(Evidence.objects.filter(case=self.case, kind='ledger_source').latest('pk').source, month_books.origin(corrected))
+
+    def test_past_the_age_rule_the_new_figures_ask_for_a_new_read_and_name_the_last_one(self):
+        work, corrected = self.changed_after_approval()
+        with self.later(days=2):
+            day = timezone.localtime(corrected.created_at)
+            refused = self.post('ledger/start')
+            self.assertEqual(refused.status_code, 422, refused.content[:400])
+            self.assertIn(f'The books were last read on {day.day} {day:%B %Y}. Read them again to check the new figures.',
+                          refused.json()['message'])
+            self.assertTrue(self.hub()['books']['can_read'])
+        self.assertNotIn('can_read', self.hub()['books'])
 
     def test_a_changed_month_is_checked_again_on_the_same_line_and_keeps_its_history(self):
         work = self.finished_month()

@@ -61,6 +61,8 @@ KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')
 ALL_POSTINGS = 'quickbooks-company-all'
 ALL_POSTINGS_WORDS = 'All postings in PSL’s QuickBooks'
 MAX_ROWS = 100
+# 31 days (design engineer): how old a stored read may be while work is in progress when the ledger rules set no age.
+LONGEST_AGE = 2678400
 
 
 class Held(Exception):
@@ -80,15 +82,16 @@ def month_label(period):
 # --- the stored read ----------------------------------------------------------------------------------------------------------------------
 
 def _fresh(read, tag):
+    """A complete read serves until the age the ledger rules allow; a read of part of a month only on the day it was made."""
     if not read or not report_ledger.usable(read, tag):
         return False
     if month_finished.covers(read):  # an approved month stays finished: its figures do not go stale
         return True
-    if not report_ledger.current_today(read, tag):
+    if not read.payload.get('complete') and not report_ledger.current_today(read, tag):
         return False
     rules = _rule(read.case, LEDGER_RULES)
     age = (timezone.now() - read.created_at).total_seconds()
-    return age >= 0 and (not rules or age <= rules[0]['max_age_seconds'])
+    return 0 <= age <= (rules[0]['max_age_seconds'] if rules else LONGEST_AGE)
 
 
 def current(actor, case, period):
@@ -99,6 +102,24 @@ def current(actor, case, period):
     cfg, tag, read = found
     if not _fresh(read, tag) or read.payload.get('lane') != 'company':
         return None
+    return cfg, read
+
+
+def newest_to_check(actor, case, period):
+    """(connection settings, the newest complete stored read) to check an approved month again from, or None when there is none. A read
+    past the age the ledger rules allow, or made before the books were connected again, is named and a new one asked for."""
+    found = report_ledger.inspect_current(actor, case, period, 'accounts')
+    if not found:
+        return None
+    cfg, tag, _ = found
+    read = (ReportLedgerReading.objects.filter(case=case, period=period, lane='company', payload__complete=True,
+                                               grant__in=report_ledger.company_grants(case, cfg) | {tag})
+            .exclude(payload__has_key='error').order_by('-pk').first())
+    if not read:
+        return None
+    if not _fresh(read, tag):
+        day = timezone.localtime(read.created_at)
+        raise ValidationError(f'The books were last read on {day.day} {day:%B %Y}. Read them again to check the new figures.')
     return cfg, read
 
 
@@ -563,11 +584,11 @@ def offer(actor, case, period, key):
     return {'ready': True, 'items': [], 'read': read}
 
 
-def prepare(actor, case, period, key):
+def prepare(actor, case, period, key, found=None):
     """Make the records the line starts from for the month's stored read. Idempotent; Held says what is missing."""
     if key not in KEYS:
         raise ValidationError('Chidi does not prepare this from the books.')
-    found = current(actor, case, period)
+    found = found or current(actor, case, period)
     if not found:
         raise ValidationError(f'Chidi has not read the books for {month_label(period)} yet. Prepare a report to read them.')
     cfg, read = found

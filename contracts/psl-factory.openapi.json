@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.168.0",
+    "version": "1.169.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -4655,501 +4655,7 @@
                         "additionalProperties": false
                       }
                     },
-                    "accounts_pin": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "schedule": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "tables": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "properties": {
-                                  "key": {
-                                    "type": "string",
-                                    "enum": [
-                                      "tangible",
-                                      "intangible"
-                                    ]
-                                  },
-                                  "title": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "columns": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "object",
-                                      "properties": {
-                                        "key": {
-                                          "type": "string",
-                                          "minLength": 1
-                                        },
-                                        "label": {
-                                          "type": "string",
-                                          "minLength": 1
-                                        },
-                                        "cells": {
-                                          "type": "object",
-                                          "additionalProperties": {
-                                            "type": "object",
-                                            "properties": {
-                                              "state": {
-                                                "type": "string",
-                                                "enum": [
-                                                  "amount",
-                                                  "unknown",
-                                                  "none",
-                                                  "unsplit"
-                                                ]
-                                              },
-                                              "amount": {
-                                                "anyOf": [
-                                                  {
-                                                    "type": "string",
-                                                    "minLength": 1
-                                                  },
-                                                  {
-                                                    "type": "null"
-                                                  }
-                                                ]
-                                              },
-                                              "note": {
-                                                "anyOf": [
-                                                  {
-                                                    "type": "string",
-                                                    "minLength": 1
-                                                  },
-                                                  {
-                                                    "type": "null"
-                                                  }
-                                                ]
-                                              }
-                                            },
-                                            "required": [
-                                              "state",
-                                              "amount",
-                                              "note"
-                                            ],
-                                            "additionalProperties": false
-                                          }
-                                        }
-                                      },
-                                      "required": [
-                                        "key",
-                                        "label",
-                                        "cells"
-                                      ],
-                                      "additionalProperties": false
-                                    }
-                                  },
-                                  "lines": {
-                                    "type": "array",
-                                    "items": {
-                                      "type": "object",
-                                      "properties": {
-                                        "heading": {
-                                          "anyOf": [
-                                            {
-                                              "type": "string",
-                                              "minLength": 1
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "key": {
-                                          "anyOf": [
-                                            {
-                                              "type": "string",
-                                              "minLength": 1
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "label": {
-                                          "anyOf": [
-                                            {
-                                              "type": "string",
-                                              "minLength": 1
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        }
-                                      },
-                                      "required": [
-                                        "heading",
-                                        "key",
-                                        "label"
-                                      ],
-                                      "additionalProperties": false
-                                    }
-                                  },
-                                  "empty": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  }
-                                },
-                                "required": [
-                                  "key",
-                                  "title",
-                                  "columns",
-                                  "lines",
-                                  "empty"
-                                ],
-                                "additionalProperties": false
-                              },
-                              "maxItems": 2
-                            },
-                            "checks": {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "properties": {
-                                  "key": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "title": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  },
-                                  "state": {
-                                    "type": "string",
-                                    "enum": [
-                                      "agrees",
-                                      "differs",
-                                      "not_checked"
-                                    ]
-                                  },
-                                  "blocks": {
-                                    "type": "boolean"
-                                  },
-                                  "text": {
-                                    "type": "string",
-                                    "minLength": 1
-                                  }
-                                },
-                                "required": [
-                                  "key",
-                                  "title",
-                                  "state",
-                                  "blocks",
-                                  "text"
-                                ],
-                                "additionalProperties": false
-                              }
-                            },
-                            "missing": {
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "minLength": 1
-                              }
-                            },
-                            "notes": {
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "minLength": 1
-                              }
-                            }
-                          },
-                          "required": [
-                            "tables",
-                            "checks",
-                            "missing",
-                            "notes"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "pin": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "hold": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "through": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "checked_at": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "reviewed": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "by": {
-                              "type": "string",
-                              "minLength": 1
-                            },
-                            "at": {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            "through": {
-                              "type": "string",
-                              "minLength": 1
-                            },
-                            "changed": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "by",
-                            "at",
-                            "through",
-                            "changed"
-                          ],
-                          "additionalProperties": false
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "choices": {
-                      "type": "object",
-                      "properties": {
-                        "types": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "value": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "label": {
-                                "type": "string",
-                                "minLength": 1
-                              }
-                            },
-                            "required": [
-                              "value",
-                              "label"
-                            ],
-                            "additionalProperties": false
-                          }
-                        },
-                        "whole": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "value": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "label": {
-                                "type": "string",
-                                "minLength": 1
-                              }
-                            },
-                            "required": [
-                              "value",
-                              "label"
-                            ],
-                            "additionalProperties": false
-                          }
-                        },
-                        "parts": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "value": {
-                                "type": "string",
-                                "minLength": 1
-                              },
-                              "label": {
-                                "type": "string",
-                                "minLength": 1
-                              }
-                            },
-                            "required": [
-                              "value",
-                              "label"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "types",
-                        "whole",
-                        "parts"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": [
-                    "period",
-                    "month",
-                    "company",
-                    "accounts",
-                    "accounts_pin",
-                    "schedule",
-                    "pin",
-                    "hold",
-                    "through",
-                    "checked_at",
-                    "reviewed",
-                    "choices"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Http400"
-          },
-          "401": {
-            "$ref": "#/components/responses/Http401"
-          },
-          "403": {
-            "$ref": "#/components/responses/Http403"
-          },
-          "404": {
-            "$ref": "#/components/responses/Http404"
-          },
-          "405": {
-            "$ref": "#/components/responses/Http405"
-          },
-          "409": {
-            "$ref": "#/components/responses/Http409"
-          },
-          "422": {
-            "$ref": "#/components/responses/Http422"
-          },
-          "500": {
-            "$ref": "#/components/responses/Http500"
-          },
-          "503": {
-            "$ref": "#/components/responses/Http503"
-          },
-          "default": {
-            "description": "Request or domain error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/finance/reports/{case_id}/month/{period}/assets/accounts": {
-      "post": {
-        "summary": "The Finance Lead confirms which type of asset each account belongs to and what it holds",
-        "operationId": "asset_books_confirm_accounts",
-        "parameters": [
-          {
-            "name": "case_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "period",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
-            }
-          },
-          {
-            "name": "X-CSRFToken",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "period": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "month": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "company": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "accounts": {
+                    "current_accounts": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -5538,13 +5044,17 @@
                             },
                             "changed": {
                               "type": "boolean"
+                            },
+                            "list_changed": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "by",
                             "at",
                             "through",
-                            "changed"
+                            "changed",
+                            "list_changed"
                           ],
                           "additionalProperties": false
                         },
@@ -5633,6 +5143,700 @@
                     "month",
                     "company",
                     "accounts",
+                    "current_accounts",
+                    "accounts_pin",
+                    "schedule",
+                    "pin",
+                    "hold",
+                    "through",
+                    "checked_at",
+                    "reviewed",
+                    "choices"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Http400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Http401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Http403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Http404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Http405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Http409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Http422"
+          },
+          "500": {
+            "$ref": "#/components/responses/Http500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Http503"
+          },
+          "default": {
+            "description": "Request or domain error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/finance/reports/{case_id}/month/{period}/assets/accounts": {
+      "post": {
+        "summary": "The Finance Lead confirms which type of asset each account belongs to and what it holds",
+        "operationId": "asset_books_confirm_accounts",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "period",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "month": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "company": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "asset": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "part": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "confirmed": {
+                            "type": "boolean"
+                          },
+                          "placed": {
+                            "type": "boolean"
+                          },
+                          "balance": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "number",
+                          "type",
+                          "asset",
+                          "part",
+                          "confirmed",
+                          "placed",
+                          "balance",
+                          "note"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "current_accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "asset": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "part": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "confirmed": {
+                            "type": "boolean"
+                          },
+                          "placed": {
+                            "type": "boolean"
+                          },
+                          "balance": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "number",
+                          "type",
+                          "asset",
+                          "part",
+                          "confirmed",
+                          "placed",
+                          "balance",
+                          "note"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "accounts_pin": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "enum": [
+                                      "tangible",
+                                      "intangible"
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "columns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "key": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "cells": {
+                                          "type": "object",
+                                          "additionalProperties": {
+                                            "type": "object",
+                                            "properties": {
+                                              "state": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "amount",
+                                                  "unknown",
+                                                  "none",
+                                                  "unsplit"
+                                                ]
+                                              },
+                                              "amount": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string",
+                                                    "minLength": 1
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "note": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string",
+                                                    "minLength": 1
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "state",
+                                              "amount",
+                                              "note"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "key",
+                                        "label",
+                                        "cells"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "lines": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "heading": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "key": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "label": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "heading",
+                                        "key",
+                                        "label"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "empty": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "title",
+                                  "columns",
+                                  "lines",
+                                  "empty"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 2
+                            },
+                            "checks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "agrees",
+                                      "differs",
+                                      "not_checked"
+                                    ]
+                                  },
+                                  "blocks": {
+                                    "type": "boolean"
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "title",
+                                  "state",
+                                  "blocks",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "missing": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "notes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": [
+                            "tables",
+                            "checks",
+                            "missing",
+                            "notes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pin": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "hold": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "through": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "checked_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "reviewed": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "through": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "changed": {
+                              "type": "boolean"
+                            },
+                            "list_changed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "by",
+                            "at",
+                            "through",
+                            "changed",
+                            "list_changed"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "choices": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "whole": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "types",
+                        "whole",
+                        "parts"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "period",
+                    "month",
+                    "company",
+                    "accounts",
+                    "current_accounts",
                     "accounts_pin",
                     "schedule",
                     "pin",
@@ -5908,6 +6112,103 @@
                         "additionalProperties": false
                       }
                     },
+                    "current_accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "asset": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "part": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "confirmed": {
+                            "type": "boolean"
+                          },
+                          "placed": {
+                            "type": "boolean"
+                          },
+                          "balance": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "note": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "number",
+                          "type",
+                          "asset",
+                          "part",
+                          "confirmed",
+                          "placed",
+                          "balance",
+                          "note"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "accounts_pin": {
                       "anyOf": [
                         {
@@ -6200,13 +6501,17 @@
                             },
                             "changed": {
                               "type": "boolean"
+                            },
+                            "list_changed": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "by",
                             "at",
                             "through",
-                            "changed"
+                            "changed",
+                            "list_changed"
                           ],
                           "additionalProperties": false
                         },
@@ -6295,6 +6600,7 @@
                     "month",
                     "company",
                     "accounts",
+                    "current_accounts",
                     "accounts_pin",
                     "schedule",
                     "pin",

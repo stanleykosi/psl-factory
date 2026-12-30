@@ -201,7 +201,7 @@ def _chidi(ref, row, inputs):
 
 
 # The line's review and the rule that names who does it (apps/finance/reviewers.py).
-REVIEW_RULES = {'ledger': 'ledger', 'schedules': 'schedules', 'ppe': 'assets', 'accounts': 'accounts', 'bu': 'bu', 'forecast': 'forecast'}
+REVIEW_RULES = {'ledger': 'ledger', 'schedules': 'schedules', 'ppe': 'assets', 'accounts': 'accounts', 'units': 'bu', 'forecast': 'forecast'}
 UPLOADS = {'ledger': 'the ledger reading', 'ppe': 'the fixed asset register', 'schedules': 'the income detail'}
 # 18 Dec 2026: the register is read from an ordinary file; the structured (.json) records stay for engineers.
 ACCEPT = {'ledger': ['.json'], 'ppe': [*register_file.FILES, '.json'], 'schedules': ['.json']}
@@ -456,6 +456,8 @@ def _work_item(actor, case, period, key, item, work):
     elif work.status == 'cancelled':
         _set(item, 'stopped', text='This work was stopped.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    elif key == 'forecast':
+        _forecast_item(actor, case, item, work, row, prepared)
     elif _in_review(item['station']):
         _review_item(actor, case, key, item, work, row, prepared)
     elif row.get('needs_me'):
@@ -467,9 +469,74 @@ def _work_item(actor, case, period, key, item, work):
     else:
         _set(item, 'in_progress', text=row.get('state') or 'Chidi is working on it.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
-    if key == 'forecast':
+    if key == 'forecast' and work.status == 'verified':
         _say_provisional(actor, work, item)
     return item
+
+
+def _approval(actor, work):
+    """(calculation, its review) while the forecast's approval stands, else None."""
+    from apps.workflows import factory_forecast
+    from . import forecast
+    try:
+        run = factory_forecast.calculation(work, actor)
+        if run is None or not forecast.approval_stands(run):
+            return None
+        return run, forecast.latest_review(run)
+    except (ValidationError, PermissionDenied):
+        return None
+
+
+def _next_words(actor, work, row):
+    """The line's own plain sentence for what happens now. The factory's status text is never shown on the card."""
+    from apps.workflows import line_stations
+    try:
+        walked = line_stations.progress(work, row)
+        return line_stations.next_step(work, row, walked[1], [], actor)['text']
+    except (ValidationError, PermissionDenied, ReadLimit):
+        return 'Open the forecast to see where it is.'
+
+
+def _forecast_item(actor, case, item, work, row, prepared):
+    """The cash forecast's card while its line is open: approved, waiting on a person, held, or being worked on."""
+    stopped = work.status == 'followup_needed'
+    approval = None if stopped else _approval(actor, work)
+    if approval:
+        _approved_item(actor, item, work, row, prepared, *approval)
+        return
+    if _in_review(item['station']):
+        _review_item(actor, case, 'forecast', item, work, row, prepared)
+        return
+    state = 'needs_you' if row.get('needs_me') else 'attention' if work.status in HOLDS else 'in_progress'
+    _set(item, state, text=_next_words(actor, work, row))
+    item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+
+
+def _approved_item(actor, item, work, row, prepared, run, review):
+    """An approved forecast reads as finished (decision 4), with who approved it and what, if anything, still waits."""
+    from apps.workflows import factory_forecast
+    from . import forecast_gaps
+    by = name(review.actor)
+    provisional_approval, not_in = forecast_gaps.signed(run)
+    words = f'Approved{" as provisional" if provisional_approval else ""} by {by}, {_stamp(review.created_at)}.'
+    if provisional_approval:
+        words += ' Not in yet: ' + '; '.join(i['what'] for i in not_in) + '.'
+    unsure = work.status == 'waiting_effect'  # a send nobody can yet say arrived
+    if row.get('needs_me') or unsure:
+        words += ' ' + _next_words(actor, work, row)
+    else:
+        try:
+            waits = factory_forecast.internal_waits(work, factory_forecast.source(work, actor, False)[1])
+        except (ValidationError, PermissionDenied):
+            waits = None
+        words += ' ' + (waits or 'It has not been sent yet.')
+    state = 'needs_you' if row.get('needs_me') else 'attention' if unsure else 'ready'
+    _set(item, state, 'Provisional' if provisional_approval else 'Approved', words)
+    if provisional_approval:
+        item['tone'] = 'warning'
+    if state == 'ready':
+        item['finished'] = {'by': by, 'prepared_by': prepared, 'at': review.created_at}
+    item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
 
 
 def _say_provisional(actor, work, item):
@@ -584,7 +651,8 @@ def _assets(actor, case, period, item):
     if done:
         record, changed, at = done
         if changed:
-            _set(item, 'attention', text=f'The books changed after {record["reviewed_by"]} reviewed it. Check it again.')
+            what = 'The account list' if asset_books.list_changed(case, period) else 'The books'
+            _set(item, 'attention', text=f'{what} changed after {record["reviewed_by"]} reviewed it. Check it again.')
         else:
             _set(item, 'ready', text=f'Reviewed by {record["reviewed_by"]}, {_stamp(at)}. From the books, through {_through(record["through"])}.')
             item['finished'] = {'by': record['reviewed_by'], 'prepared_by': 'Chidi', 'at': at}
@@ -976,7 +1044,9 @@ def books(actor, case, period):
                 'message': report_ledger.ERRORS.get(read.payload.get('error'), report_ledger.ERRORS['unavailable'])}
     data = read.payload
     totals = data['counts']
-    return {'state': 'ready', 'provider': PROVIDER, 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
+    # A read past the age the rules allow no longer serves, so the page offers a new one.
+    again = {} if month_books.current(actor, case, period) else {'can_read': True}
+    return {**again, 'state': 'ready', 'provider': PROVIDER, 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
             'accounts': totals.get('trial'), 'entries': totals.get('JournalEntry'), 'complete': bool(data['complete'])}
 
 
@@ -1049,7 +1119,8 @@ def _check_again(actor, case, period, line, work):
     from apps.workflows import factory_ledger
     require_line(actor, line)
     try:
-        prepared = month_books.prepare(actor, case, period, 'ledger')
+        found = month_books.newest_to_check(actor, case, period)
+        prepared = month_books.prepare(actor, case, period, 'ledger', found)
     except month_books.Held as held:
         raise ValidationError(' '.join(text for _, text in held.items)) from None
     source = prepared.get('ledger_source') if prepared else None
