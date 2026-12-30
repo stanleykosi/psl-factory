@@ -13,12 +13,15 @@ from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.evidence_access import restricted
 from apps.core.models import Audit, Case, Evidence
+from apps.core.read_observation import observation_scope
 from apps.finance import intuit_connection as oauth, ledger, month_books, month_hub, ppe, report_ledger
 from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, LedgerStationRecord, ScheduleWork
 from apps.finance.report_models import ReportLedgerReading, ReportPreparation
@@ -28,12 +31,15 @@ from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.ledger_validators import AUTH, RULES
 from apps.policy.operator_drafts import draft_operator_policy
 from apps.policy.services import transition
-from apps.workflows import factory, factory_ledger, factory_ppe
+from apps.workflows import factory, factory_ledger, factory_ppe, factory_schedules
 from apps.workflows.models import FactoryWork
 
 from . import test_intuit_connection as grants
 from .helpers import admit_department, grant_fixture_actions, rev
 from .ppe_helpers import fixture as ppe_fixture, review as ppe_review
+from .read_memo_helpers import refused_once_removed, same_read
+from .test_finance_asset_books import asset_accounts
+from .test_finance_month_forecast import MonthForecastBase
 from .test_ledger_stations import xlsx
 
 PERIOD = '2026-10'
@@ -358,6 +364,69 @@ class MonthBooksTests(TestCase):
     def state(self, key='ledger'):
         row = item(self.hub(), key)
         return row['state'], row['text'], row['action'] and row['action']['label']
+
+    def test_a_full_monthly_page_reads_each_ledger_answer_once(self):
+        """A month with its ledger check and fixed asset schedule approved, schedules in progress and a forecast drafted: the page is the
+        same JSON as with nothing remembered, for far fewer queries (509 before, about 220 now), and the next request asks access again."""
+        data = books()
+        data['accounts'] += asset_accounts()
+        data['controls'] = {'values': {'fixed_assets': '1700.00'}, 'checks': {'assets': True}}
+        work = self.finished_month(data)
+        self.rich_month()
+        hub = self.hub()
+        self.assertEqual([item(hub, key)['state'] for key in ('ledger', 'ppe', 'schedules', 'forecast')],
+                         ['ready', 'ready', 'in_progress', 'needs_you'])
+        _, queries = same_read(self, self.url())
+        self.assertLess(queries, 300)
+        same_read(self, self.url(LATER))
+        self.client.force_login(self.member)
+        same_read(self, self.url())
+        self.client.force_login(self.lead)
+        with observation_scope():
+            mine = ledger.report(self.lead, self.case.pk, factory_ledger.lineage(work).pk, True)
+            mine['source']['provider'] = 'changed by a caller'
+            with CaptureQueriesContext(connection) as again:
+                self.assertEqual(ledger.report(self.lead, self.case.pk, mine['lineage_id'], True)['source']['provider'], 'quickbooks')
+            self.assertEqual(len(again), 0)
+            with self.assertRaises(PermissionDenied):   # never answered from someone else's read
+                ledger.report(self.outsider(), self.case.pk, mine['lineage_id'], True)
+        refused_once_removed(self, self.lead, self.case, self.url())
+
+    def outsider(self):
+        from django.contrib.auth import get_user_model
+        return get_user_model().objects.create_user('month-outsider')
+
+    def rich_month(self):
+        """The fixed asset schedule reviewed, the account mapping confirmed with the schedules started, and a forecast drafted."""
+        f = self.f
+        base = f'{self.url()}/assets'
+        self.client.force_login(self.lead)
+        page = self.client.get(base).json()
+        choices = [{'id': row['id'], 'asset': row['asset'], 'part': row['part']} for row in page['accounts']]
+        for choice in choices:
+            if choice['id'] in ('3', '604'):
+                choice.update(asset='furniture', part='cost')
+            elif choice['id'] == '606':
+                choice.update(asset=None, part='outside')
+        page = self.client.post(f'{base}/accounts', {'shown': page['accounts_pin'], 'choices': choices}, content_type='application/json').json()
+        approved = self.client.post(f'{base}/approve', {'pin': page['pin']}, content_type='application/json')
+        self.assertEqual(approved.status_code, 200, approved.content[:400])
+        value = {'definition': factory_schedules.DEFINITION, 'max_steps': 40, 'max_tokens': 50000, 'tokens_per_call': 100, 'max_children': 100,
+                 'max_depth': 3, 'lease_seconds': 30, 'max_age_seconds': 86400, 'required_evidence_kinds': [factory_schedules.KIND],
+                 'information_resolver_id': None, 'executor_id': None, 'review_role': None, 'provider': 'synthetic_factory_v1', 'enabled': True}
+        policy = draft_operator_policy(f['actor'], self.case.pk, 'OPS.factory_schedules_execution', value, f['e']['policy_decision'].pk,
+                                       timezone.now() - timedelta(seconds=1))
+        transition(f['actor'], policy.pk, 'validated')
+        transition(f['actor'], policy.pk, 'active')
+        self.assertEqual(self.post('schedules/prepare').status_code, 200)
+        shown = item(self.hub(), 'schedules')['needs']['mapping']
+        self.assertEqual(self.post('schedules/confirm', **{k: shown[k] for k in ('mapping_id', 'source_version', 'review_fingerprint')}).status_code, 200)
+        factory.run_until_wait(self.post('schedules/start').json()['work_id'])
+        self.admin = f['actor']
+        MonthForecastBase.configure(self)
+        started = self.post('forecast/start')
+        self.assertEqual(started.status_code, 200, started.content[:400])
+        factory.run_until_wait(started.json()['work_id'])
 
     def test_an_approved_month_stays_finished_when_time_passes(self):
         """P73: the ledger rules' hour, and the day of the read, limit the approval, not the month after it."""
