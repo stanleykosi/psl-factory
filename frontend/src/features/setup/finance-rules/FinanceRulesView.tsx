@@ -48,7 +48,8 @@ function Body({ caseId }: { caseId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   useToastWhen(message);
   useSetupPhoneBack('RULES');
-  useSetupRead(state.status === 'error' ? 'ready' : state.status);
+  // a failed read closes the Setup frame too: title and tabs never sit over a read this person lost (INV-ACCESS)
+  useSetupRead(state.status);
   const ready = state.status === 'ready';
   // A link from the monthly hub names the section (#ledger-sources): open on it once the read has drawn it.
   useEffect(() => {

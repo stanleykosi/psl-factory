@@ -110,6 +110,7 @@ SAID = {
     'Prepare exact native BU result': 'The business unit figures still have to be worked out.',
     'Await actual Finance aggregate publication decision': 'Waiting for Finance to publish the report.',
     'Await actual Finance publication decision': 'Waiting for Finance to publish the report.',
+    'Select the exact minimal HR snapshot and record your native HR receipt': 'Choose the staff list and confirm you received it.',
     'Confirm receipt of the exact HR snapshot before recalculating': 'Confirm you received the staff list before working it out again.',
     'The assigned matcher must confirm receipt of the exact staff snapshot.': 'The person matching staff must confirm they received the staff list.',
     'Source or authority changed. Select an exact source-owned replacement.': 'The records or permissions changed. Choose the replacement.',

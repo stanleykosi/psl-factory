@@ -303,6 +303,17 @@ describe('Setup › Finance rules', () => {
     expect(current_.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Finance rules', '/setup/rules/finance']]);
   });
 
+  it('closes the Setup frame when the Finance rules read loses access', async () => {
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (request: Request) =>
+      new URL(request.url).pathname === `/api/v1/setup/${HOME}/finance-rules` ? json(403, { code: 'forbidden', message: 'No.' }) : answer(request)));
+    render(<AppShell><SetupScopeProvider><SetupLayoutFrame><FinancePageView /></SetupLayoutFrame></SetupScopeProvider></AppShell>);
+    await waitFor(() => expect(asked).toContain('/api/v1/setup/scopes'));
+    await waitFor(() => expect(screen.queryByRole('tablist', { name: 'Setup' })).toBeNull());
+    expect(await screen.findByText(/access/i)).toBeTruthy();
+    expect(screen.queryByRole('tablist', { name: 'Setup' })).toBeNull();
+  });
+
   it('shows the report checks as not set and saves what Finance enters, nothing filled in for them', async () => {
     current = set;
     open();

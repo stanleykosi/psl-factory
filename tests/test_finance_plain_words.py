@@ -27,5 +27,9 @@ class FinancePlainWordsTests(SimpleTestCase):
         self.assertEqual(plain_words.plain('finance-ppe/v1', 'owner_needed', plain_words.UNKNOWN_STATUS), 'Owner needed')
         self.assertEqual(said(''), '')
 
+    def test_the_payroll_step_that_asks_for_the_staff_list_keeps_its_action(self):
+        self.assertEqual(plain_words.plain('finance-payroll/v1', 'Select the exact minimal HR snapshot and record your native HR receipt'),
+                         'Choose the staff list and confirm you received it.')
+
     def test_other_lines_are_left_as_they_are(self):
         self.assertEqual(plain_words.plain('pmo-closure/v1', 'Closure evidence needed'), 'Closure evidence needed')
