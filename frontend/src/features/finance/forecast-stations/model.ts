@@ -84,6 +84,8 @@ export const sameAmount = (a: string | null | undefined, b: string | null | unde
 
 /** The station the line is at, from the read's own stage and recordings. */
 export function stationOf(st: ForecastRead): FcStation {
+  // An approval that has to be given again before anything is sent is given at the review station.
+  if (st.approve_again && st.can_review) return 'review';
   if (st.stage === 'rework' && st.can_review) return 'review';
   if (st.stage === 'source' || st.stage === 'rework') return st.inputs_saved === null || st.stage === 'rework' ? 'inputs' : st.opening_saved === null ? 'opening' : 'review';
   if (st.stage === 'review' && st.can_review) return 'review';

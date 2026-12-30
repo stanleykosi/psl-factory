@@ -24284,6 +24284,28 @@ export interface operations {
                         }[];
                         hold: string | null;
                         internal_waits: string | null;
+                        approve_again: string | null;
+                        approve_by: string | null;
+                        earlier: {
+                            rows: {
+                                key: string;
+                                label: string;
+                                added: boolean;
+                                direction: ("in" | "out") | null;
+                                book_key: string | null;
+                                amount: string | null;
+                                expected_on: string | null;
+                                why: string;
+                                usable: boolean;
+                            }[];
+                            openings: {
+                                account: string;
+                                label: string;
+                                amount: string | null;
+                                why: string;
+                                usable: boolean;
+                            }[];
+                        };
                         approval_current: boolean;
                         decisions: {
                             approve: string[];

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.169.0",
+    "version": "1.170.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -64504,6 +64504,165 @@
                         }
                       ]
                     },
+                    "approve_again": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "approve_by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "earlier": {
+                      "type": "object",
+                      "properties": {
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "added": {
+                                "type": "boolean"
+                              },
+                              "direction": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "in",
+                                      "out"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "book_key": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "expected_on": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "why": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "usable": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "added",
+                              "direction",
+                              "book_key",
+                              "amount",
+                              "expected_on",
+                              "why",
+                              "usable"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 200
+                        },
+                        "openings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "account": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "why": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "usable": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "account",
+                              "label",
+                              "amount",
+                              "why",
+                              "usable"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 100
+                        }
+                      },
+                      "required": [
+                        "rows",
+                        "openings"
+                      ],
+                      "additionalProperties": false
+                    },
                     "approval_current": {
                       "type": "boolean"
                     },
@@ -64652,6 +64811,9 @@
                     "not_in",
                     "hold",
                     "internal_waits",
+                    "approve_again",
+                    "approve_by",
+                    "earlier",
                     "approval_current",
                     "decisions",
                     "in_books"

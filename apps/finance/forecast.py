@@ -18,7 +18,7 @@ from apps.policy.services import active_component,reference_values,resolve,decis
 from adapters.forecast import scenario as parse_scenario,actual as parse_actual,day,UNCERTAINTY,OPENING_CONTRACT,opening_eligible
 from .analysis import note,digest,review_authority
 from .rules import decimal,number
-from .models import ForecastItemSupport,ForecastScenario,ForecastRun,ForecastReview,ForecastActual,ForecastActualVerification,ForecastMatch,ForecastMatchReversal,InvoiceIssue,CashVerification,CashReversal
+from .models import ForecastItemSupport,ForecastScenario,ForecastRun,ForecastReview,ForecastActual,ForecastActualVerification,ForecastMatch,ForecastMatchReversal,InvoiceIssue,InvoiceCorrectionAcceptance,CashVerification,CashAllocation,CashReversal
 from . import receivables,cash,corrections
 
 def stored_month(value):
@@ -428,12 +428,116 @@ def signed_for(review):
     row=review.run.case.audit.filter(action=SIGNED,data__review=review.pk).order_by('-pk').first()
     return row.data if row else None
 
+# --- does an approval still stand, and may the forecast be sent -------------------------------------------------------------------
+#
+# `approval_stands` is for what people see: pages, cards, the chat and the work's stage (design engineer, Dec 2026: an approved
+# forecast stays approved unless its figures change). `approved` is the strict check for anything that sends, releases, publishes,
+# rolls forward or discloses. Where one passes and the other does not, `approve_again` says so in plain words.
+
+MONTH_FLOWS = ('month', 'inflow', 'outflow', 'expected_inflow', 'expected_outflow', 'actual_inflow', 'actual_outflow')
+
+APPROVE_AGAIN = ('It can’t be sent yet: someone’s access, a Setup rule or other finance records changed since it was approved. '
+                 'Its figures are the same. Approve it again first.')
+
+
+def _revised(s):
+    return ForecastScenario.objects.filter(case=s.case, reference=s.reference, number__gt=s.number).exists()
+
+
+def _same_gaps(signed, missing):
+    """The provisional flag and which gaps, never how they are worded. One approved before gaps were signed claimed there were none."""
+    if signed is None:
+        return not missing
+    return signed.get('provisional') == bool(missing) and {g['key'] for g in signed.get('not_in') or []} == {g['key'] for g in missing}
+
+
+def _figures(manifest, result, open_amounts):
+    """What a forecast says: its rows, each month's money in and out, its matches and what its invoices have open. Opening balances
+    are the scenario's own, which never changes; a month's closing follows from these."""
+    return digest({'items': [{k: v for k, v in i.items() if k != 'provenance'} for i in result['items']],
+                   'periods': [[p[k] for k in MONTH_FLOWS] for p in result['periods']],
+                   'matches': sorted(manifest['matches']), 'match_reversals': sorted(manifest['match_reversals']),
+                   'receivables': open_amounts})
+
+
+def _invoices(s):
+    return [InvoiceIssue.objects.get(pk=i['issue_id'], invoice__case=s.case) for i in s.payload['items'] if i['kind'] == 'receivable']
+
+
+def _figures_of(run):
+    """The figures of a stored calculation, from the calculation itself: the open amounts from the records it names."""
+    ledger = run.manifest['receivables']
+    applied = [row[0] for row in ledger['applied_corrections']]
+    open_amounts = []
+    for issue in _invoices(run.scenario):
+        allocated = CashAllocation.objects.filter(pk__in=ledger['allocations'], issue=issue).exclude(
+            Q(cashreversal__pk__in=ledger['reversals']) | Q(lot__cashreversal__pk__in=ledger['reversals']))
+        with localcontext() as ctx:
+            ctx.prec = 512
+            face = corrections.adjusted_face(issue, InvoiceCorrectionAcceptance.objects.filter(pk__in=applied, correction__issue=issue))
+        open_amounts.append([issue.pk, number(amount_sum([face, -amount_sum(a.amount for a in allocated)]))])
+    return _figures(run.manifest, run.result, open_amounts)
+
+
+def _figures_now(run):
+    manifest, result = calculate(run.scenario, receivables_as_of=run.manifest['receivables']['as_of'])
+    return _figures(manifest, result, [[x.pk, number(cash.open_amount(x))] for x in _invoices(run.scenario)])
+
+
 def approval_stands(run):
+    """The latest review approves this exact calculation, and nothing it says has changed. Not who holds which role today, rule
+    versions, our own version or the rest of the receivables ledger. Never use it to send anything: `approved` is for that."""
+    r = latest_review(run)
+    if not r or r.verdict != 'approve' or r.snapshot.get('run_hash') != run.sha256:
+        return False
+    from . import forecast_gaps
+    try:
+        if _revised(run.scenario):
+            return False
+        check_sources(run)
+        if not _same_gaps(signed_for(r), forecast_gaps.missing(run)):
+            return False
+        try:
+            signed = _figures_of(run)
+        except KeyError:
+            # A calculation too old to give its figures is held to the strict check.
+            approved(run)
+            return True
+        return signed == _figures_now(run)
+    except (ValidationError, PermissionDenied):
+        return False
+
+
+def approve_again(run):
+    """None unless the approval stands and sending would still be refused; then why, in plain words."""
+    if not approval_stands(run):
+        return None
     try:
         approved(run)
     except (ValidationError, PermissionDenied):
-        return False
-    return True
+        if current_start(run.result['as_of']):
+            return APPROVE_AGAIN
+        last = approve_by(run.result['as_of'])
+        return ('It can’t be sent: someone’s access, a Setup rule or other finance records changed since it was approved, and the '
+                f'last day to approve it again was {last.day} {last:%B %Y}.')
+    return None
+
+
+@transaction.atomic
+def for_approval_again(actor, run, expected):
+    """(calculation, case revision) to approve again: this one, or, when records or rules moved on without moving a figure, a new
+    calculation of the same forecast. Nothing is redrafted."""
+    if not approve_again(run):
+        return run, expected
+    try:
+        ensure_current(run)
+        return run, expected
+    except (ValidationError, PermissionDenied):
+        pass
+    fresh = prepare(actor, run.case_id, run.scenario_id, expected)
+    if _figures_of(fresh) != _figures_of(run):
+        raise ValidationError('The figures changed since the approval. Save the forecast again for a new review.')
+    return fresh, type(run.case).objects.values_list('revision', flat=True).get(pk=run.case_id)
 
 
 def check_sources(run):
@@ -517,9 +621,7 @@ def approved(run,current=True):
     held = forecast_gaps.hold(run)
     if held:
         raise ValidationError(held)
-    missing = forecast_gaps.missing(run)
-    if (signed and (signed.get('provisional') != bool(missing) or signed.get('not_in') != missing)
-            or not signed and missing):
+    if not _same_gaps(signed, forecast_gaps.missing(run)):
         raise ValidationError('The gaps on this forecast need a new review before it can be used.')
     return r
 

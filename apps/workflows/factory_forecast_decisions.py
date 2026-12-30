@@ -41,7 +41,7 @@ def management_readback(actor, work, forecast_row):
     access(actor, case, 'factory.read', flow.DEFINITION)
     require(actor, case, 'finance.read')
     current_head = FactoryWork.objects.filter(case=case, pk=work.pk).values_list('source_head_id', flat=True).get()
-    if current_head != work.source_head_id or flow.observed(work, 'forecast_run') != run.pk:
+    if current_head != work.source_head_id or flow.calculation_pin(work) != run.pk:
         return None
 
     correction_actions = {'factory.manage', 'evidence.add'}

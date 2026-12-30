@@ -217,6 +217,35 @@ def saved_changes(scenario):
     return out
 
 
+def typed_before_redraft(work):
+    """(forecast, added rows, changed rows, changed balances) as typed on the draft a redraft from the books replaced, or None. Nothing
+    here enters a calculation: a person uses a row again and saves it."""
+    from apps.core.models import Audit, Evidence
+    from apps.finance import month_forecast
+    from apps.finance.models import ForecastScenario
+    from .factory_forecast import REDRAFTED
+    from .finance_line_records import ACTION
+    for redraft in Audit.objects.filter(case=work.case, action='factory.forecast_corrected', data__work=work.pk,
+                                        data__reason=REDRAFTED).order_by('-pk'):
+        previous = Evidence.objects.filter(case=work.case, pk=redraft.data['previous']).first()
+        scenario = previous and ForecastScenario.objects.filter(case=work.case, pk=json.loads(previous.body)['scenario_id']).first()
+        if not scenario:
+            continue
+        saved = {}
+        for station in ('inputs', 'opening'):
+            row = Audit.objects.filter(case=work.case, action=ACTION, data__work=work.pk, data__station=station,
+                                       data__source=previous.pk).order_by('-pk').first()
+            saved[station] = (row.data.get('payload') or {}) if row else {}
+        added = month_forecast.added_rows(scenario)
+        changes = {}
+        for change in (saved['inputs'].get('changes') or []) + (saved['inputs'].get('scheduled') or []):
+            changes.setdefault(change['key'], {}).update({k: v for k, v in change.items() if k != 'was'})
+        balances = saved['opening'].get('changes') or []
+        if added or changes or balances:
+            return scenario, added, list(changes.values()), balances
+    return None
+
+
 # --- the release approval ----------------------------------------------------------------------------------------------------
 
 def release_roles(case, audience):

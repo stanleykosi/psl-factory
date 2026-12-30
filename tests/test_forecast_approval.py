@@ -5,18 +5,20 @@ amount is made up.
 """
 import io
 import json
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 
 from apps.documents.models import PublicationReceipt
 from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
+from apps.finance.report_models import ReportLedgerReading
 from apps.policy import forecast_method
 from apps.policy.services import register_reference, resolve, reference_values
 from apps.workflows import factory, factory_forecast
@@ -218,6 +220,28 @@ class ForecastApprovalTests(MonthForecastBase):
             self.assertFalse(self.stations(work)['roll']['can_roll'])
             self.assertEqual(rolled.status_code, 422, rolled.content[:500])
 
+    def test_a_sent_forecast_stays_sent_and_approved_after_a_setup_change(self):
+        self.sender = self.admin
+        self.configure_profile(evidence(self.admin, self.case, 'policy_decision', 'Synthetic named sender decision'))
+        publication(self.admin, self.case)
+        self.name_releaser()
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run, calculated_by=self.sender)
+        self.assertEqual(self.station(work, 'release', {}, user=self.admin).status_code, 200)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        method = resolve(forecast.METHOD, self.case).configuration
+        policy(self.admin, self.case, forecast.METHOD, reference_values(method)[0])
+        state = self.stations(work)
+        self.assertEqual((state['approval_current'], state['approve_again'], state['stage'], state['release']['for_this_forecast'],
+                          state['roll']['can_roll']), (True, None, 'complete', True, False), state)
+        card = self.card()
+        self.assertEqual((card['state'], card['text'].startswith('Reviewed by ') or card['text'].startswith('Verified ')), ('ready', True), card)
+        with self.assertRaises(ValidationError):
+            factory_forecast.verify(work, self.sender)
+
     def test_the_approval_holds_on_later_days_and_lapses_when_a_record_changes(self):
         self.name_reviewer()
         work, run = self.drafted()
@@ -272,6 +296,127 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertIsNotNone(forecast.latest_review(run))
         self.assertEqual(self.started().source_head_id, fresh.source_head_id)
 
+    # --- an approved forecast stays approved (design engineer, Dec 2026) ---------------------------------------------------------------
+
+    def assert_stands_but_waits(self, work, run):
+        """Approved on the page, refused by the strict check, and said in plain words."""
+        self.assertTrue(forecast.approval_stands(run))
+        with self.assertRaises((ValidationError, PermissionDenied)):
+            forecast.approved(run)
+        state = self.stations(work)
+        self.assertEqual((state['approval_current'], state['review']['verdict'], state['approve_again'], state['release']['can_release']),
+                         (True, 'approve', forecast.APPROVE_AGAIN, False), state)
+        self.assertIn('Finance', state['decisions']['approve'])
+        for word in ('native', 'exact', 'configured', 'digest', 'evidence', 'binding', 'readiness'):
+            self.assertNotIn(word, state['approve_again'])
+
+    def assert_approved_again(self, work, run):
+        read = self.client.get(f'/api/v1/work/{work.pk}/forecast').json()
+        response = self.post(work, 'review', run_id=read['run_id'], role='Finance', verdict='approve', reason='Approved again.')
+        self.assertEqual(response.status_code, 201, response.content[:500])
+        work.refresh_from_db()
+        fresh = factory_forecast.calculation(work, self.lead)
+        self.assertEqual(fresh.scenario_id, run.scenario_id)          # nothing redrafted
+        forecast.approved(fresh)
+        state = self.stations(work)
+        self.assertEqual((state['approval_current'], state['approve_again']), (True, None), state)
+        return fresh
+
+    def test_a_setup_change_leaves_the_approval_and_asks_again_before_sending(self):
+        self.name_releaser()
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.assertEqual(self.stations(work)['approve_by'], LAST.isoformat())
+        self.approve(work, run)
+        self.assertIsNone(self.stations(work)['approve_by'])
+        # A new version of the forecast method with the same values.
+        method = resolve(forecast.METHOD, self.case).configuration
+        policy(self.admin, self.case, forecast.METHOD, reference_values(method)[0])
+        self.assert_stands_but_waits(work, run)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.finding, forecast.APPROVE_AGAIN)
+        self.assertIn(forecast.APPROVE_AGAIN, self.card()['text'])
+        self.assertNotEqual(self.assert_approved_again(work, run).pk, run.pk)
+
+    def test_a_role_saved_again_or_a_withdrawn_reviewer_leaves_the_approval(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        self.name_releaser()                                            # saves the Finance role assignment again
+        self.assert_stands_but_waits(work, run)
+        self.assertEqual(self.assert_approved_again(work, run).pk, run.pk)
+        self.lead.is_active = False
+        self.lead.save(update_fields=['is_active'])
+        self.assertTrue(forecast.approval_stands(run))
+        with self.assertRaises((ValidationError, PermissionDenied)):
+            forecast.approved(run)
+
+    def test_a_reworded_gap_keeps_a_provisional_approval_and_shows_what_was_signed(self):
+        self.name_reviewer()
+        self.read(books(savings='500.00'))
+        work = self.started()
+        self.run_of(work)
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [self.row()]}).status_code, 200)
+        run = self.run_of(work)
+        self.approve(work, run)
+        signed = self.stations(work)
+        self.assertTrue(signed['provisional'] and signed['not_in'])
+        words = forecast_gaps._item
+        with patch.object(forecast_gaps, '_item', lambda key, what, instead: words(key, 'New words: ' + what, 'Reworded.')):
+            self.assertNotEqual(forecast_gaps.missing(run), signed['not_in'])
+            self.assertTrue(forecast.approval_stands(run))
+            forecast.approved(run)
+            self.assertEqual(self.stations(work)['not_in'], signed['not_in'])
+
+    def test_connecting_the_same_company_again_or_an_empty_account_is_not_a_change(self):
+        from apps.core.services import event
+        from apps.finance import intuit_connection as oauth
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+
+        def connected():
+            event(self.admin, self.case, 'finance.intuit_connected', **oauth._consent_identity(self.case, oauth.options(), self.connection))
+
+        connected()
+        self.connection.generation = uuid.uuid4()
+        self.connection.save(update_fields=['generation'])
+        connected()
+        data = books(savings='500.00')
+        data['accounts'] = [dict(data['accounts'][0], name='Renamed operating account'), *data['accounts'][1:],
+                            account('9', '1030', 'Sample unused account', 'Bank', '0.00')]
+        self.read(data)
+        self.assertFalse(month_forecast.opening_changed(run.scenario))
+        self.assertTrue(forecast.approval_stands(run))
+        data['accounts'][-1] = account('9', '1030', 'Sample new account', 'Bank', '5.00')
+        self.read(data)
+        self.assertTrue(month_forecast.opening_changed(run.scenario))
+        # Another company's reading is never taken for the same books.
+        self.read(books(savings='500.00'))
+        self.assertFalse(month_forecast.opening_changed(run.scenario))
+        with patch.dict('os.environ', PSL_QBO_REALM_ID='999999999'):
+            self.assertTrue(month_forecast.opening_changed(run.scenario))
+
+    def test_a_redraft_keeps_what_she_typed_to_use_again(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        item = next(i for i in run.result['items'] if not i['key'].startswith('added'))
+        saved = self.save_inputs(work, {'changes': [{'key': item['key'], 'amount': '1.00', 'why': 'Part payment agreed'}]})
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        self.run_of(work)
+        self.read(books(savings='510.00'))
+        fresh = self.started()
+        updated = self.run_of(fresh)
+        state = self.stations(fresh)
+        earlier = {r['label'] if r['added'] else r['key']: r for r in state['earlier']['rows']}
+        self.assertEqual((earlier['Sample office rent']['amount'], earlier['Sample office rent']['why'], earlier['Sample office rent']['usable']),
+                         ('250', 'Due under the sample lease', True))
+        self.assertEqual((Decimal(earlier[item['key']]['amount']), earlier[item['key']]['why']), (Decimal('1'), 'Part payment agreed'))
+        # Read only: nothing typed is in the new figures until she saves it.
+        self.assertEqual([i for i in updated.result['items'] if i['key'].startswith('added')], [])
+        self.assertEqual(next(i for i in updated.result['items'] if i['key'] == item['key'])['amount'], item['amount'])
+
     def test_owed_account_balance_currency_and_classification_invalidate_approval(self):
         self.name_reviewer()
         data = books(savings='500')
@@ -283,11 +428,16 @@ class ForecastApprovalTests(MonthForecastBase):
         self.read(dict(data, accounts=list(reversed(data['accounts']))))
         self.assertTrue(forecast.approval_stands(run))
         for index, change in [(3, {'closing': '4000'}), (4, {'closing': '-400'}), (4, {'currency': 'USD'}),
-                              (3, {'type': 'Other'}), (5, {'name': 'Other receivable'})]:
+                              (3, {'type': 'Other'})]:
             rows = list(data['accounts'])
             rows[index] = dict(rows[index], **change)
             self.read(dict(data, accounts=rows))
             self.assertFalse(forecast.approval_stands(run), change)
+        # A name is not a figure: the account is matched by its id.
+        rows = list(data['accounts'])
+        rows[5] = dict(rows[5], name='Other receivable')
+        self.read(dict(data, accounts=rows))
+        self.assertTrue(forecast.approval_stands(run))
 
     def test_replacing_approval_on_the_same_run_requires_another_release(self):
         from apps.agents.chat_scenarios import _current_parent
@@ -343,8 +493,13 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertEqual(saved.status_code, 200, saved.content[:400])
         work.refresh_from_db()
         self.assertEqual(factory_forecast.source(work, self.lead)[1]['template_id'], template.pk)
-        self.assertNotEqual(self.run_of(work).pk, run.pk)
-        self.assertFalse(forecast.approval_stands(run))
+        newer = self.run_of(work)
+        self.assertNotEqual(newer.pk, run.pk)
+        # The page shows the new calculation, which nobody has approved; the old one can't be sent with the new template.
+        self.assertFalse(forecast.approval_stands(newer))
+        self.assertFalse(self.stations(work)['approval_current'])
+        with self.assertRaises(ValidationError):
+            forecast.approved(run)
 
     def test_template_selection_preserves_existing_support_and_root(self):
         self.name_reviewer()

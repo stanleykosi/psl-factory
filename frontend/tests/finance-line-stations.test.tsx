@@ -1187,3 +1187,40 @@ describe('the work page stays put while it is read again (29 Dec 2026)', () => {
     await waitFor(() => expect(gets('/tracking')).toBe(2));
   });
 });
+
+describe('Cash forecast, an approval that stays and a redraft (Dec 2026)', () => {
+  const review = { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' };
+  const why = 'It can’t be sent yet: a Setup rule changed since it was approved. Approve it again first.';
+  const release = { configured: true, roles: ['Finance'], approvers: ['Ada Okafor'], done: null, for_this_forecast: false, can_release: false, hold: null };
+
+  it('says why an approved forecast cannot be released yet', async () => {
+    await open('forecast', /Internal and group versions/, { stage: 'publication', approval_current: true, approve_again: why, release, review }, 'versions');
+    expect(screen.getAllByText(why).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Approve the internal release' })).toBeNull();
+  });
+
+  it('shows the last day to approve while it waits', async () => {
+    await open('forecast', /What you are reviewing/, { stage: 'review', approve_by: '2027-01-31' }, 'review');
+    expect(screen.getByText('31 January 2027')).toBeTruthy();
+  });
+
+  it('puts a row and an amount typed before a redraft into the draft only when Use again is pressed', async () => {
+    const earlier = { openings: [], rows: [
+      { key: 'added-1', label: 'Sample rent', added: true, direction: 'out', book_key: null, amount: '250', expected_on: '2026-12-10', why: 'Under the sample lease', usable: true },
+      { key: 'RENT-JAN', label: 'RENT-JAN', added: false, direction: null, book_key: null, amount: '31500000', expected_on: null, why: 'The landlord raised it.', usable: true },
+    ] };
+    await open('forecast', /Chidi’s read of money in and out/, { earlier });
+    expect(screen.queryByLabelText('Sample rent, amount')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Sample rent again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use RENT-JAN again' }));
+    expect(screen.queryByRole('button', { name: 'Use Sample rent again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use RENT-JAN again' })).toBeNull();
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toMatchObject({ payload: {
+      changes: [{ key: 'RENT-JAN', amount: '31500000', why: 'The landlord raised it.' }],
+      added: [{ direction: 'out', what: 'Sample rent', amount: '250', expected_on: '2026-12-10', why: 'Under the sample lease' }],
+    } });
+  });
+});

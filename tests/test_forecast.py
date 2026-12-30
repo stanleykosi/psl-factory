@@ -156,7 +156,7 @@ class ForecastTests(TestCase):
         self.assertEqual(preview[0]['inflow'], '65')
         self.assertEqual(preview[-1]['closing'], r.result['periods'][-1]['closing'])
 
-    def test_new_unverified_receipts_invalidate_even_an_already_provisional_approval(self):
+    def test_new_unverified_receipts_stop_sending_but_leave_the_approval_standing(self):
         from .settlement_helpers import receipt
         a, c = self.a, self.c
         r = run(a, c)
@@ -170,7 +170,9 @@ class ForecastTests(TestCase):
             self.assertIn(captured.pk, [row['receipt'] for row in fresh['queues']['reported_unverified']])
             for key in ('items', 'periods', 'actuals'):
                 self.assertEqual(fresh[key], r.result[key])
-            self.assertFalse(forecast.approval_stands(r))
+            # The receipt moves none of this forecast's figures, so the approval stands; it is approved again before anything is sent.
+            self.assertTrue(forecast.approval_stands(r))
+            self.assertEqual(forecast.approve_again(r), forecast.APPROVE_AGAIN)
             with self.assertRaisesMessage(ValidationError, 'new review'):
                 forecast_documents.report_inputs(r, 'internal')
             self.assertEqual(forecast.approved(r, current=False), decision)
@@ -190,7 +192,11 @@ class ForecastTests(TestCase):
             r.result['queues'][key] = []
         self.assertTrue(forecast.approval_stands(r))
         Grant.objects.filter(case=self.c, user=self.a, action='finance.forecast.review').update(active=False)
-        self.assertFalse(forecast.approval_stands(r))
+        self.assertTrue(forecast.approval_stands(r))
+        with self.assertRaises(PermissionDenied):
+            forecast.approved(r)
+        with self.assertRaises(PermissionDenied):
+            forecast_documents.report_inputs(r, 'internal')
 
     def test_month_chain_and_negative_balance_are_exact(self):
         r=run(self.a,self.c);self.assertEqual([x['closing'] for x in r.result['periods']],['150','130']);self.assertEqual(r.result['status'],'ready');self.assertFalse(r.result['full_business_cash_forecast'])
@@ -418,6 +424,7 @@ class ForecastSettlementIntegrationTests(TestCase):
         fixes.apply(a, c, fixes.note(a, c, issue, e, amount='1.00', reference='NOTE-2'), e)
         with self.assertRaisesMessage(ValidationError, 'activity changed'):
             forecast.approved(calculation)
+        self.assertFalse(forecast.approval_stands(calculation))  # the invoice now has less open
         with self.assertRaises(ValidationError):
             review(a, c, calculation)
 

@@ -12,7 +12,7 @@ from apps.identity.services import can, require
 from apps.documents.contracts import digest
 from apps.documents.models import Publication, PublicationJob, PublicationReceipt
 from apps.finance import forecast, forecast_documents, month_forecast
-from apps.finance.models import ForecastRun, ForecastBinding
+from apps.finance.models import ForecastRun, ForecastBinding, ForecastReview
 from .models import FactoryWork as Work, FactoryActivity as Activity, FactoryAttempt as Attempt
 from . import factory_forecast_sources as sources
 from .factory_delivery import investigation_key
@@ -20,6 +20,7 @@ from .factory_handover import pending_job
 
 DEFINITION = 'finance-forecast/v1'
 KIND = 'agent_private_forecast_intake'
+REDRAFTED = 'Redrafted from corrected monthly books.'
 
 
 def finding(exc):
@@ -84,9 +85,19 @@ def observed(work, field):
     return Attempt.objects.filter(activity__work=work, phase='observed', result__head=work.source_head_id, **{'result__has_key':field}).order_by('-pk').values_list('result__'+field, flat=True).first()
 
 
-def calculation(work, actor=None):
-    _, value = source(work, actor)
+def calculation_pin(work):
+    """The calculation the work shows: the one it made, or a newer one of the same forecast that a person approved again."""
     pk = observed(work, 'forecast_run')
+    if not pk:
+        return None
+    again = ForecastReview.objects.filter(run__case=work.case, run__scenario__forecastrun__pk=pk, run_id__gt=pk, verdict='approve')
+    return again.order_by('-run_id').values_list('run_id', flat=True).first() or pk
+
+
+def calculation(work, actor=None):
+    # Reading which calculation the work shows. Everything that acts on it checks the current source and approval itself.
+    _, value = source(work, actor, False)
+    pk = calculation_pin(work)
     return sources.selected_run(actor or work.execution_actor, work.case, value, pk, current=False) if pk else None
 
 
@@ -128,7 +139,11 @@ def report(work, actor=None, *, read_verified_group=False):
         status['stage'] = 'rework'
         forecast.current(r)
         status['stage'] = 'review'
-        forecast.approved(r)
+        if not forecast.approval_stands(r):
+            forecast.approved(r)
+        elif work.status != 'verified' and (why := forecast.approve_again(r)):
+            status.update(stage='publication', approve_again=why, finding=why)
+            return status
         if value['audience']=='group':
             from apps.finance import group_forecast
             status['stage']='group_policy'
@@ -139,7 +154,11 @@ def report(work, actor=None, *, read_verified_group=False):
                 group_forecast.approved(binding.version)
         status['stage'] = 'publication'
         if verification_finding is None:
-            verify(work, actor)
+            try:
+                verify(work, actor)
+            except (ValidationError, PermissionDenied):
+                if work.status != 'verified' or value['audience'] == 'group' or not sent_stands(work, actor):
+                    raise
             status['stage'] = 'complete'
     except (ValidationError, PermissionDenied) as exc:
         status['finding'] = finding(exc)
@@ -185,6 +204,13 @@ SENDER_WAITS = ('The internal version waits: PSL to confirm who sends the cash f
 
 def internal_waits(work, selected, value=None):
     """Why the internal version of an approved month forecast can't be prepared or sent, in plain words, or None."""
+    if work.status != 'verified':
+        try:
+            run = calculation(work)
+        except (ValidationError, PermissionDenied):
+            run = None
+        if run and (why := forecast.approve_again(run)):
+            return why
     why = forecast_documents.waits(work.case, selected)
     if why:
         return why
@@ -200,6 +226,27 @@ def internal_waits(work, selected, value=None):
     except ValidationError:
         return SENDER_WAITS
     return None
+
+
+def sent_stands(work, actor=None):
+    """A sent forecast still reads as approved and sent after a later staff or Setup change. For what people see only: sending, and
+    the work's own verification, stay on `verify`."""
+    try:
+        r, binding = calculation(work, actor), document(work)
+        if (not r or not binding or binding.run_id != r.pk or not forecast.approval_stands(r)
+                or binding.snapshot.get('output_review') != forecast.latest_review(r).pk):
+            return False
+    except (ValidationError, PermissionDenied):
+        return False
+    try:
+        forecast.approved(r)
+        return False  # the approval is not why verification failed
+    except (ValidationError, PermissionDenied):
+        pass
+    p = Publication.objects.filter(version=binding.version, factory_work=work, factory_source=work.source_head).first()
+    receipts = list(PublicationReceipt.objects.filter(publication=p)) if p else []
+    return bool(receipts) and {x.recipient_id for x in receipts} == set(p.recipient_ids) and all(
+        x.payload == binding.version.payload and x.payload_sha256 == binding.version.payload_sha256 for x in receipts)
 
 
 def outdated(work, binding):
@@ -220,6 +267,8 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     if missing or stale:
         return [], 'Required forecast evidence missing or stale: '+', '.join(missing+stale)
     stage = state['native']['stage']
+    if state['native'].get('approve_again'):
+        return [], state['native']['approve_again']
     if stage == 'calculate':
         return ['ACT08'], 'Calculate the exact scenario using native Finance rules'
     scenario, selected = source(work, work.execution_actor, False)
@@ -417,7 +466,7 @@ def redraft_month(actor, work, period):
     draft = month_forecast.prepare(actor, w.case, period)
     w.case.refresh_from_db()
     selected = month_forecast.selection_of(draft)['value']
-    return _replace_source(actor, w, work.revision, selected, 'Redrafted from corrected monthly books.')
+    return _replace_source(actor, w, work.revision, selected, REDRAFTED)
 
 
 @transaction.atomic
@@ -439,6 +488,8 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
             raise ValidationError('Choose this work exact group artifact')
         result=group_forecast.review(actor,w.case_id,binding.version_id,data['role'],data['verdict'],data['reason'],case_expected)
     elif action == 'review':
+        if data['verdict'] == 'approve':
+            r, case_expected = forecast.for_approval_again(actor, r, case_expected)
         result = forecast.review(actor,w.case_id,r.pk,data['role'],data['verdict'],data['evidence'].pk if data.get('evidence') else None,data['reason'],case_expected)
     elif action == 'priority':
         result = forecast.prioritize(actor,w.case_id,r.pk,data['role'],data['reference'],data['description'],data['owner'].pk,data['due_at'],data['evidence'].pk,data['reason'],case_expected)
@@ -495,14 +546,18 @@ def projection(actor, work, *, include_progress=False):
                 issue = status['finding']
         else:
             try:verify(work,actor)
-            except (ValidationError,PermissionDenied) as exc:changed=True;issue=finding(exc)
+            except (ValidationError,PermissionDenied) as exc:
+                if group or not sent_stands(work,actor):changed=True;issue=finding(exc)
     can_correct=False
     try:
         require(actor,work.case,'factory.manage');require(actor,work.case,'evidence.add')
         can_correct=not work.cancel_requested and work.status not in ['cancelled','followup_needed'] and not (work.lease_until and work.lease_until>timezone.now()) and not any(j.status in ['pending','unknown','leased','held'] for j in jobs)
     except PermissionDenied:pass
-    run_id=observed(work,'forecast_run')
+    run_id=calculation_pin(work)
     r=sources.selected_run(actor,work.case,selected,run_id,current=False) if run_id else None
+    # A staff change that stops the sources being read as current does not take an approval off the page.
+    if not current and r and not group and status['stage']=='source' and forecast.approval_stands(r):
+        status={'stage':'publication','finding':'','audience':selected['audience']}
     for job in jobs:
         job.can_operate=False;job.can_retry=False
         job.receipts=list(PublicationReceipt.objects.filter(publication=job.publication).order_by('pk'))
@@ -512,7 +567,8 @@ def projection(actor, work, *, include_progress=False):
             job.can_retry=job.can_operate and not work.cancel_requested and job.status=='held'
         except PermissionDenied:pass
     decisions = {v: [] for v in ('approve', 'return', 'reject')}
-    if current and r and status['stage'] in ('review', 'rework') and not work.cancel_requested and not (work.lease_until and work.lease_until > timezone.now()):
+    again = status.get('approve_again')
+    if current and r and (status['stage'] in ('review', 'rework') or again) and not work.cancel_requested and not (work.lease_until and work.lease_until > timezone.now()):
         from apps.policy.services import active_component, reference_values
         from apps.finance import forecast_gaps
         try:
@@ -523,7 +579,11 @@ def projection(actor, work, *, include_progress=False):
             candidates = [entry for entry in matrix.get('finance', []) if entry['purpose'] == purpose]
             for verdict in ('return', 'reject', 'approve'):
                 if verdict == 'approve':
-                    forecast.review_snapshot(r)
+                    # Approving again works out the same forecast afresh, so the stored calculation need not be current.
+                    if not again:
+                        forecast.review_snapshot(r)
+                    elif not forecast.current_start(r.result['as_of']):
+                        continue
                     if forecast_gaps.hold(r):
                         continue
                 for role in dict.fromkeys(entry['role'] for entry in candidates if verdict in entry['actions']):
