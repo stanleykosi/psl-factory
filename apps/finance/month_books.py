@@ -30,6 +30,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core.models import Case, Evidence
+from apps.core.read_observation import observed_value
 from apps.core.services import add_evidence, event
 from apps.documents.contracts import digest, validate
 from apps.policy.services import reference_values, resolve
@@ -280,6 +281,11 @@ def month_reading(lineage):
     """What Chidi read, for a ledger source Chidi made from the month's QuickBooks read; None for any other source (one a person supplied).
 
     The source must be Chidi's own record, name the month and no single posting, and point at Chidi's stored copy of that read."""
+    found = observed_value(('month-books.reading', lineage.case_id, lineage.pk), lambda: _month_reading(lineage))
+    return dict(found) if found else None
+
+
+def _month_reading(lineage):
     p = lineage.payload
     if not made_by_chidi(lineage.evidence) or p['target_reference'] is not None or p['source_reference'] != f'quickbooks-month-{p["accounting_period"]}':
         return None

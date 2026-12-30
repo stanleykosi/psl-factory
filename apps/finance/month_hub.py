@@ -18,9 +18,11 @@ from django.utils import timezone
 
 from apps.core.models import Audit, Evidence
 from apps.core.read_budget import ReadLimit
+from apps.core.read_observation import observed_value
 from apps.core.services import event
 from apps.documents.contracts import validate
 from apps.identity.factory_access import finance_lead_membership, may_start, require_line
+from apps.identity.services import subject_scope
 from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
@@ -140,8 +142,8 @@ def _discovered(case, period, key):
         refs = [r for r, month in PayrollRequest.objects.filter(case=case).values_list('reference', 'metadata__period') if month == period]
         field = 'payroll_reference'
     elif key == 'ppe':
-        refs = [row.reference for row in ScheduleWork.objects.filter(case=case, kind='ppe_register').only('reference', 'payload')
-                if str(row.payload.get('period_end', ''))[:7] == period]
+        refs = [reference for reference, end in ScheduleWork.objects.filter(case=case, kind='ppe_register')
+                .values_list('reference', 'payload__period_end') if str(end)[:7] == period]
         field = 'register_reference'
     elif key == 'forecast':
         refs = [row.reference for row in ForecastScenario.objects.filter(case=case).select_related('evidence').only('reference', 'payload', 'evidence__source')
@@ -233,16 +235,16 @@ def candidates(case, period, key):
                 continue
             found.append(_choice(f'e{row.pk}', f'Ledger reading for {label}', row.created_at, row.created_by, {'evidence_id': row.pk, 'predecessor_id': None}))
     elif key == 'ppe':
-        mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
+        mapping = _mapping_id(case, period)
         seen = set()
         for row in ScheduleWork.objects.filter(case=case, kind='ppe_register').select_related('actor').order_by('-version', '-pk'):
             if row.reference in seen or str(row.payload.get('period_end', ''))[:7] != period:
                 continue
             seen.add(row.reference)
             found.append(_choice(f'r{row.pk}', f'Fixed asset register for {label}, version {row.version}', row.created_at, row.actor,
-                                 {'register_id': row.pk, 'prior_id': None, 'ledger_id': mapping.pk if mapping else None}))
+                                 {'register_id': row.pk, 'prior_id': None, 'ledger_id': mapping}))
     elif key == 'schedules':
-        mapping = next((r for r in FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk')[:20] if r.result.get('period') == period), None)
+        mapping = _mapping_id(case, period)
         for kind, evidence_kind in (('income', 'income_detail'), ('inventory', 'schedule_inventory')):
             if kind == 'income' and mapping is None:
                 continue
@@ -251,11 +253,11 @@ def candidates(case, period, key):
                 if str(_body(row).get('period', ''))[:7] == period and month_books.made_by_chidi(row):
                     if not chidi:
                         chidi = True
-                        found.append(_chidi(f'{"n" if kind == "income" else "v"}{row.pk}', row, {'kind': kind, 'parent_id': mapping.pk if kind == 'income' else None,
+                        found.append(_chidi(f'{"n" if kind == "income" else "v"}{row.pk}', row, {'kind': kind, 'parent_id': mapping if kind == 'income' else None,
                                                                                                   'evidence_id': row.pk, 'payload': None}))
                 elif str(_body(row).get('period', ''))[:7] == period:
                     found.append(_choice(f'{"n" if kind == "income" else "v"}{row.pk}', ('Income detail' if kind == 'income' else 'Schedule inventory') + f' for {label}', row.created_at,
-                                         row.created_by, {'kind': kind, 'parent_id': mapping.pk if kind == 'income' else None, 'evidence_id': row.pk, 'payload': None}))
+                                         row.created_by, {'kind': kind, 'parent_id': mapping if kind == 'income' else None, 'evidence_id': row.pk, 'payload': None}))
     elif key == 'accounts':
         following = (period_start(period).replace(day=28) + timedelta(days=5)).strftime('%Y-%m')
         for row in FinanceSource.objects.filter(case=case).select_related('actor').order_by('-pk')[:30]:
@@ -318,6 +320,12 @@ def source_for(case, period, key, chosen=None):
     if key in UPLOADS:
         need['upload'] = {'label': 'Add ' + UPLOADS[key], 'accept': ACCEPT[key]}
     return None, need
+
+
+def _mapping_id(case, period):
+    """The month's newest account mapping among the last 20 drawn, or None. Only each one's month is loaded, never its rows."""
+    drawn = FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk').values_list('pk', 'result__period')[:20]
+    return next((pk for pk, month in drawn if month == period), None)
 
 
 # --- reading one item ---------------------------------------------------------------------------------------------------------------
@@ -835,11 +843,12 @@ def ledger_checked(actor, case, period, read):
     work = work_for(case, period, 'ledger')
     if not work or work.status != 'verified':
         return False
-    try:
-        panel = factory_ledger.projection(actor, work)
-    except (PermissionDenied, ValidationError, ReadLimit):
-        return False
-    if panel['readiness_changed']:
+    def _stands():   # the accounts and the Business-unit report both ask; the whole ledger check is worked out once
+        try:
+            return not factory_ledger.projection(actor, work)['readiness_changed']
+        except (PermissionDenied, ValidationError, ReadLimit):
+            return False
+    if not observed_value(('month-hub.ledger-stands', actor.pk, work.pk, subject_scope()), _stands):
         return False
     return read.period == period and month_finished.covers(read)
 
