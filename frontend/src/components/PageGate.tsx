@@ -15,6 +15,7 @@ export const GATE_CEILING_MS = 8000;
 
 type Gate = { hold: (id: string) => void; release: (id: string) => void };
 const GateContext = createContext<Gate | null>(null);
+const GateOpenContext = createContext(true);
 
 /** The page shapes the skeleton comes in: the work item (header, station bar, cards), a plain page, a list, a tabbed page. */
 export type PageShape = 'work' | 'page' | 'list' | 'tabs';
@@ -107,6 +108,7 @@ export function RouteSkeleton() {
  */
 export function PageGate({ hold = false, shape, ceilingMs = GATE_CEILING_MS, className, children }: { hold?: boolean; shape?: PageShape; ceilingMs?: number; className?: string; children: ReactNode }) {
   const routeShape = useContext(PageShapeContext);
+  const outerOpen = useContext(GateOpenContext);
   const [held, setHeld] = useState(0);
   const [armed, setArmed] = useState(false);
   const [late, setLate] = useState(false);
@@ -146,12 +148,15 @@ export function PageGate({ hold = false, shape, ceilingMs = GATE_CEILING_MS, cla
       <div className={cx('cmp-pagegate', className)} aria-busy={!shown || undefined}>
         {!shown && <PageSkeleton shape={shape ?? routeShape} />}
         <div className="cmp-pagegate__body" hidden={!shown}>
-          {children}
+          <GateOpenContext.Provider value={outerOpen && shown}>{children}</GateOpenContext.Provider>
         </div>
       </div>
     </GateContext.Provider>
   );
 }
+
+/** Whether the page is on screen: false while its gate still shows the skeleton. Outside a gate it is always true. */
+export const useGateOpen = () => useContext(GateOpenContext);
 
 /** Holds the page's gate while `settled` is false; settled means the read arrived or failed. Outside a gate it does nothing. */
 export function useGateSlot(settled: boolean) {

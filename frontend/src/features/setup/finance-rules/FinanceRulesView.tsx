@@ -6,7 +6,7 @@
 // Every value, every choice and every permission is the server's (apps/finance/books_rules.py); nothing here fills in a business value.
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 
-import { Button, Callout, Disclosure, formatDayTime, Panel, Segmented, Select, Table, Tag, TextArea, TextField, usePagedRows, usePageSize, useToastWhen, type TagTone } from '@/components';
+import { Button, Callout, Disclosure, formatDayTime, Panel, Segmented, Select, Table, Tag, TextArea, TextField, useGateOpen, usePagedRows, usePageSize, useToastWhen, type TagTone } from '@/components';
 
 import { OutcomeNotice, type Notice } from '../Notice';
 import { useRead } from '../read';
@@ -50,12 +50,12 @@ function Body({ caseId }: { caseId: string }) {
   useSetupPhoneBack('RULES');
   // a failed read closes the Setup frame too: title and tabs never sit over a read this person lost (INV-ACCESS)
   useSetupRead(state.status);
-  const ready = state.status === 'ready';
-  // A link from the monthly hub names the section (#ledger-sources): open on it once the read has drawn it.
+  const shown = useGateOpen() && state.status === 'ready';
+  // A link from the monthly hub names the section (#ledger-sources): open on it once it is on screen, as a hidden page can't scroll.
   useEffect(() => {
-    if (!ready || !window.location.hash) return;
+    if (!shown || !window.location.hash) return;
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  }, [ready]);
+  }, [shown]);
   if (state.status !== 'ready') return <SetupReadState state={state} retry={() => void retry()} what="the Finance rules" />;
   const done: Done = (read, text) => {
     set({ status: 'ready', data: read });

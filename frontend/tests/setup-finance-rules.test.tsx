@@ -303,6 +303,21 @@ describe('Setup › Finance rules', () => {
     expect(current_.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Finance rules', '/setup/rules/finance']]);
   });
 
+  it('opens on the section a link names, once the page is on screen', async () => {
+    const seen: [string, boolean][] = [];
+    const scroll = vi.fn(function (this: Element) { seen.push([this.id, this.closest('[hidden]') !== null]); });
+    vi.stubGlobal('location', Object.assign(new URL('http://localhost/setup/rules/finance#finance-reviewers'), { reload: vi.fn() }));
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      render(<AppShell><SetupScopeProvider><SetupLayoutFrame><FinancePageView /></SetupLayoutFrame></SetupScopeProvider></AppShell>);
+      await screen.findByRole('heading', { name: /^Ledger sources/ });
+      await waitFor(() => expect(seen.filter(([id]) => id === 'finance-reviewers')).toEqual([['finance-reviewers', false]]));
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it('closes the Setup frame when the Finance rules read loses access', async () => {
     const answer = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (request: Request) =>
