@@ -3,9 +3,9 @@ import hashlib,json,re
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.utils import timezone
-from apps.core.read_observation import observed_fact
+from apps.core.read_observation import observed_fact,observed_value
 from apps.core.services import lock_case,event,bump
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.policy.models import Configuration
 from apps.policy.services import active_component,reference_values,decision_authority,resolve
 from apps.pmo.services import subject
@@ -88,6 +88,11 @@ def review_authority(actor,case,purpose,role,verdict,preparer_id,*,delegated=Fal
     return authority
 
 def current_review(case,purpose,**target):
+    # Asked several times by one page. The record says whose authority is checked; `source=` and `source_id=` are the same question.
+    named=tuple(sorted((name.removesuffix('_id'),getattr(value,'pk',value)) for name,value in target.items()))
+    return dict(observed_value(('current-review',case.pk,purpose,named,subject_scope()),lambda:_current_review(case,purpose,**target)))
+
+def _current_review(case,purpose,**target):
     r=FinanceReview.objects.filter(case=case,purpose=purpose,**target).order_by('-pk').first()
     if not r:return {'id':None,'verdict':'missing','valid':False}
     valid=False;finding=''

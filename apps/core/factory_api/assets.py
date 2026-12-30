@@ -12,7 +12,7 @@ from adapters import case_uploads
 from apps.core.evidence_access import public_evidence
 from apps.core.models import Case
 from apps.core.read_budget import limit_queries
-from apps.core.read_observation import observation_scope
+from apps.core.read_observation import read_observation
 from apps.finance import ppe, ppe_dates
 from apps.finance.models import ScheduleWork
 from apps.identity.services import can, require
@@ -132,16 +132,17 @@ def review_options(actor, work, register, schedule, stage):
     'opening_return': nullable(obj({'target_id': ID, 'review_id': ID})), 'has_opening_attachment': BOOLEAN,
     'date_attachment_ids': array(ID, limit=100)}),
     summary='Read the exact current asset register, basis and depreciation review with protected proof references')
+@read_observation
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
     with transaction.atomic(), limit_queries(950):
         # The same authority the report action checks: stored grants and the person's role (the Finance Lead's, 19 Dec 2026).
         permitted = can(actor, work.case, 'ppe.report')
+        # A page view takes no command locks: the commands lock and check the case again, and refuse stale revisions.
         if permitted:
-            work.case = ppe.locked(actor, work.case_id, 'ppe.report')
-        with observation_scope():
-            return projection(actor, work, permitted)
+            ppe.readable(actor, work.case)
+        return projection(actor, work, permitted)
 
 
 def projection(actor, work, permitted):

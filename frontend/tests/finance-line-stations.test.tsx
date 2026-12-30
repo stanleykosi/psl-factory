@@ -2,7 +2,7 @@
 // The three Finance lines on the FL4, FL5 and FL8 boards (14 Dec 2026): Fixed assets, Schedules and Cash forecast. The fetch stand-in serves the work
 // item and its tracking (from the work mock's templates) and each line's own read in its live shape, and records the writes. The page draws what the
 // read says and sends what the person pressed; the server checks every press again.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
@@ -12,6 +12,7 @@ import { forecastStationsAdapter } from '@/features/finance/forecast-stations/fo
 import { forecastStationCommands, type Readback } from '@/features/finance/forecast-stations/model';
 import { millions } from '@/features/finance/line-stations/common';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
+import { POLL_MS } from '@/features/work-item/useWorkItem';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
 // @ts-expect-error plain ESM module without type declarations
@@ -996,5 +997,147 @@ describe('FL8 Cash forecast, months nothing is recorded for', () => {
     const january = within(table).getByRole('row', { name: /Jan 2027/ });
     expect(within(january).getAllByText('Unknown').length).toBe(4);
     expect(within(table).queryByText('₦0')).toBeNull();
+  });
+});
+
+describe('the work page stays put while it is read again (29 Dec 2026)', () => {
+  type Override = (path: string) => Response | Promise<Response> | null;
+  let override: Override;
+  let patched: Record<string, unknown>;
+  beforeEach(() => {
+    override = () => null;
+    patched = {};
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      const own = override(path);
+      if (own) return own;
+      if (path === `/api/v1/work/${ID}`) return json(200, { ...item(), ...patched });
+      return base(request);
+    });
+    current = { ...LINES.forecast };
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const gets = (tail: string) => fetchStub.mock.calls.filter(([r]) => new URL(r.url).pathname === `/api/v1/work/${ID}${tail}`).length;
+  const draw = () => render(<ToastProvider><LiveWorkItemView id={String(ID)} tab="overview" /></ToastProvider>);
+  const held = () => {
+    let answer!: (response: Response) => void;
+    const promise = new Promise<Response>((resolve) => { answer = resolve; });
+    return { promise, answer: async (response: Response) => act(async () => answer(response)) };
+  };
+  const watched = { current_activity: { label: 'Chidi is calculating', watching: true } };
+  const poll = async () => act(async () => void (await vi.advanceTimersByTimeAsync(POLL_MS + 50)));
+
+  it.each(['ppe', 'schedules', 'forecast'] as const)('reads each %s panel once when tracking answers after the item', async (which) => {
+    current = { ...LINES[which] };
+    const late = held();
+    override = (path) => (path.endsWith('/tracking') ? late.promise.then((r) => r.clone()) : null);
+    draw();
+    await waitFor(() => expect(gets(`/${current.panel}`)).toBe(1));
+    await late.answer(json(200, tracking()));
+    await screen.findAllByLabelText('Receipt');
+    await screen.findByRole('list', { name: new RegExp(current.label) });
+    expect(gets(`/${current.panel}`)).toBe(1);
+  });
+
+  it('keeps the panel it has when the first tracking read fails', async () => {
+    const late = held();
+    override = (path) => (path.endsWith('/tracking') ? late.promise.then((r) => r.clone()) : null);
+    draw();
+    const amount = await screen.findByLabelText('RENT-JAN, amount', {}, { timeout: 8000 });
+    fireEvent.change(amount, { target: { value: '150' } });
+    await late.answer(json(503, { code: 'read_limited', message: 'x' }));
+    expect(await screen.findByText(/couldn.t load where this work is held/i)).toBeTruthy();
+    expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('150');
+    expect(gets('/forecast-stations')).toBe(1);
+  }, 15_000);
+
+  it('before the reads answer, names the line and draws a neutral row of stations, not the item’s title', async () => {
+    override = (path) => (path.endsWith('/tracking') || path.endsWith('/forecast-stations') ? new Promise<Response>(() => undefined) : null);
+    const view = draw();
+    await waitFor(() => expect(gets('/forecast-stations')).toBe(1));
+    expect(view.container.querySelector('h1')?.textContent).toBe('Cash forecast');
+    expect(view.container.querySelector('.cmp-pagegate__body .cmp-pageskel__stations')).not.toBeNull();
+    expect(screen.queryByText('CHIDI IS WORKING')).toBeNull();
+  });
+
+  it('keeps typed rows, the stations and the title when a new revision arrives and tracking fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    patched = watched;
+    draw();
+    fireEvent.change(await screen.findByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
+    override = (path) => (path.endsWith('/tracking') ? json(503, { code: 'read_limited', message: 'x' }) : null);
+    patched = { ...watched, revision: 6 };
+    current.read = { ...current.read, expected_revision: 6 };
+    await poll();
+    expect(await screen.findByText(/couldn.t load where this work is held/i)).toBeTruthy();
+    expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('150');
+    expect(screen.getByRole('list', { name: /Cash forecast stations in order/ })).toBeTruthy();
+    expect(screen.queryByText('Your turn')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Cash forecast');
+  });
+
+  it('lets a slow panel read finish across polls, then reads once more; a new revision reads at once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    patched = watched;
+    const slow = held();
+    let first = true;
+    override = (path) => {
+      if (!path.endsWith('/forecast-stations') || !first) return null;
+      first = false;
+      return slow.promise;
+    };
+    draw();
+    await waitFor(() => expect(gets('/forecast-stations')).toBe(1));
+    await poll();
+    await poll();
+    await poll();
+    expect(gets('')).toBeGreaterThanOrEqual(4);
+    expect(gets('/forecast-stations')).toBe(1);
+    await slow.answer(json(200, current.read));
+    expect(await screen.findByLabelText('RENT-JAN, amount')).toBeTruthy();
+    await waitFor(() => expect(gets('/forecast-stations')).toBe(2));
+    override = (path) => (path.endsWith('/forecast-stations') ? new Promise<Response>(() => undefined) : null);
+    await poll();
+    const before = gets('/forecast-stations');
+    patched = { ...watched, revision: 6 };
+    await poll();
+    expect(gets('/forecast-stations')).toBe(before + 1);
+  });
+
+  it('leaves Save ready while the same revision is read again, and holds it for a new one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    patched = watched;
+    draw();
+    const save = () => screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement;
+    await screen.findByRole('button', { name: 'Save the inputs' });
+    await waitFor(() => expect(save().disabled).toBe(false));
+    override = (path) => (path.endsWith('/forecast-stations') ? new Promise<Response>(() => undefined) : null);
+    await poll();
+    expect(save().disabled).toBe(false);
+    patched = { ...watched, revision: 6 };
+    await poll();
+    expect(save().disabled).toBe(true);
+  });
+
+  it('does not restart a slow tracking read on each poll', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    patched = watched;
+    const slow = held();
+    let first = true;
+    override = (path) => {
+      if (!path.endsWith('/tracking') || !first) return null;
+      first = false;
+      return slow.promise;
+    };
+    draw();
+    await waitFor(() => expect(gets('/tracking')).toBe(1));
+    await poll();
+    await poll();
+    expect(gets('/tracking')).toBe(1);
+    await slow.answer(json(200, tracking()));
+    expect(await screen.findByRole('list', { name: /Cash forecast stations in order/ })).toBeTruthy();
+    await waitFor(() => expect(gets('/tracking')).toBe(2));
   });
 });

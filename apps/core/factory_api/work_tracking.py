@@ -12,6 +12,7 @@ from apps.agents.models import AgentRun
 from apps.core.evidence_access import public_agent_runs
 from apps.core.services import add_evidence, lock_case
 from apps.core.presentation import readable
+from apps.core.read_observation import read_observation
 from apps.documents.models import PublicationReceipt
 from apps.documents.controlled import validate_review
 from apps.finance.models import InvoiceDelivery, InvoiceReview
@@ -56,6 +57,7 @@ LINE = obj({'stations': array(LINE_STATION, limit=12), 'current_station': nullab
         'evidence_id': nullable(ID),
     })),
 }), summary='Read observed work progress and independently recorded results')
+@read_observation
 def tracking(request, work_id):
     work, row, protected = observed_work(request.user, work_id)
     if protected.get('recipient_only') or protected.get('handoff'):

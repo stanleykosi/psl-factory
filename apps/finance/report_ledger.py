@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from adapters import case_uploads, quickbooks_close as adapter, quickbooks_movements, quickbooks_reports as qb
 from apps.core.models import Case
+from apps.core.read_observation import observed_value
 from apps.core.services import event
 from apps.documents.contracts import digest
 from apps.identity.factory_access import finance_lead_membership
@@ -112,6 +113,11 @@ def usable(read, tag):
 
 
 def inspect_current(actor, case, period, kind):
+    # A page asks this once per read; commands and workers are outside the memo, and the locking `grant` is never remembered.
+    return observed_value(('ledger-current', actor.pk, case.pk, period, kind), lambda: _inspect_current(actor, case, period, kind))
+
+
+def _inspect_current(actor, case, period, kind):
     try:
         cfg, _, tag = grant(actor,case)
     except (PermissionDenied,ValidationError):

@@ -5,6 +5,7 @@ from django.db import transaction
 
 from apps.core.evidence_access import public_evidence
 from apps.core.read_budget import limit_queries
+from apps.core.read_observation import read_observation
 from apps.finance import schedules
 from apps.identity.services import can, effective_actions
 from apps.policy.services import active_component, reference_values
@@ -82,16 +83,16 @@ def summary(result):
     'evidence': array(PROOF, limit=35), 'exports': array(obj({'id': ID, 'kind': ADJUSTMENT, 'adjustment_id': ID}), limit=20),
     'income': nullable(schedules.DETAIL), 'inventory': nullable(schedules.INVENTORY_BODY), 'result': nullable(RESULT)}),
     summary='Read the exact schedule, scoped duplicate and returned rows, reviews and adjustment handoffs')
+@read_observation
 def detail(request, work_id):
     actor = request.user
     work = require_line(actor, work_id, native.DEFINITION)
     with transaction.atomic(), limit_queries(950):
         # The same authority the report action checks: stored grants and the person's role (the Finance Lead's, 19 Dec 2026).
+        # A page view takes no command locks: the commands lock and check the case again, and refuse stale revisions.
         can_read = can(actor, work.case, 'schedules.report')
-        if can_read:
-            work.case = schedules.locked(actor, work.case_id, 'schedules.report')
-        else:
-            schedules.readable(actor, work.case)
+        schedules.readable(actor, work.case)
+        if not can_read:
             selected = native.schedule(work, metadata_only=True)
             last_id = selected.reviews.order_by('-pk').values_list('pk', flat=True).first() if selected else None
             return {'expected_revision': work.revision, 'case_revision': work.case.revision,

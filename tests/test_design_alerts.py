@@ -1,4 +1,6 @@
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.agents.assistant_models import AssistantConversation, AssistantTurn
 from apps.core.alert_models import AlertPreference, AlertRead
@@ -37,6 +39,15 @@ class DesignAlertTests(TestCase):
         Grant.objects.filter(user=self.actor, case=self.case, action='finance.read').update(active=False)
         self.assertNotContains(self.client.get(url), 'Assistant reply')
         self.assertEqual(self.client.post(mark, {}, content_type='application/json').status_code, 404)
+
+    def test_marking_an_alert_read_costs_about_what_the_list_does(self):
+        url = '/api/v1/notifications'
+        self.client.force_login(self.actor)
+        with CaptureQueriesContext(connection) as inbox:
+            key = self.client.get(url).json()['items'][0]['id']
+        with CaptureQueriesContext(connection) as mark:
+            self.assertEqual(self.client.post(f'{url}/{key}/read', {}, content_type='application/json').status_code, 200)
+        self.assertLessEqual(len(mark), len(inbox) + 10)   # inbox 46; marking was 66 and is 50
 
     def test_preferences_save_and_protect_later_edit(self):
         self.client.force_login(self.actor)

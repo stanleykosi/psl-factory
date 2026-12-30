@@ -1,5 +1,6 @@
 """Selected F12/F13 native preparation. Finance owns treatment, inclusion and reviews."""
 import hashlib,json,re
+from copy import deepcopy
 from datetime import timedelta
 from decimal import Decimal
 from django.core.exceptions import ValidationError,PermissionDenied
@@ -9,8 +10,9 @@ from django.utils import timezone
 from apps.core.models import Audit
 from apps.core.evidence_access import restricted
 from apps.core.services import lock_case,add_evidence,event
+from apps.core.read_observation import observed_value
 from apps.identity.models import Grant
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.documents.contracts import digest,validate
 from apps.finance import schedules as native,analysis,finding_words as hold_words
 from apps.finance.models import FinanceRun,ScheduleWork,ScheduleAdjustment
@@ -86,7 +88,13 @@ def inputs(actor,case,kind,parent_id,evidence_id,payload,check=True):
     return data,e,parent,body
 
 def source(work,actor=None,current=True):
-    actor=actor or work.actor;native.readable(actor,work.case);e=work.source_head
+    actor=actor or work.actor
+    # One page read asks for this several times. `current` stays its own question: only it re-checks the mapping and the preparer.
+    data,e,parent,body=observed_value(('schedule-source',work.pk,work.source_head_id,actor.pk,current,subject_scope()),lambda:_source(work,actor,current))
+    return deepcopy(data),e,parent,deepcopy(body)
+
+def _source(work,actor,current):
+    native.readable(actor,work.case);e=work.source_head
     if not e or e.case_id!=work.case_id or e.kind!=KIND or e.sha256!=hashlib.sha256(e.body.encode()).hexdigest():raise ValidationError('Exact schedule intake required')
     try:data=json.loads(e.body)
     except (ValueError,TypeError):raise ValidationError('Typed schedule intake required') from None
@@ -119,6 +127,10 @@ def start(actor,case_id,key,kind,parent_id,evidence_id,payload,reference,expecte
     event(actor,c,'factory.started',work=w.pk,definition=DEFINITION);return w
 
 def schedule(work, *, metadata_only=False):
+    # No person in the question itself: the callers check access, and the memo lives for one person's one read.
+    return observed_value(('schedule-record',work.pk,work.source_head_id,metadata_only,subject_scope()),lambda:_schedule(work,metadata_only))
+
+def _schedule(work,metadata_only):
     pk=Attempt.objects.filter(activity__work=work,phase='observed',result__head=work.source_head_id,result__has_key='schedule').order_by('-pk').values_list('result__schedule',flat=True).first()
     rows = ScheduleWork.objects.filter(pk=pk, case=work.case, kind=work.request['kind'], reference=work.request['reference'])
     if metadata_only:
