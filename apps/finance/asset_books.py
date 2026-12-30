@@ -572,24 +572,31 @@ def review_record(case, period):
     return None, None
 
 
-def _changed(case, period, record):
+def _books(case, period, record):
+    """(the read that was signed, the newest complete read of the same books), or None when either no longer serves."""
     cfg = _company(case)
     if not cfg:
-        return True
+        return None
     company = report_ledger.company_key(cfg)
     if record.get('company', company) != company:
-        return True
+        return None
     reads = ReportLedgerReading.objects.filter(case=case, period=period, lane='company',
                                                 payload__complete=True).exclude(payload__has_key='error')
     original = reads.filter(pk=record['read_id']).first()
     if not original or not report_ledger.usable(original, original.grant):
-        return True
+        return None
     tags = report_ledger.company_grants(case, cfg)
     if 'company' not in record and original.grant not in tags:
-        return True
+        return None
     read = reads.filter(grant__in=tags | {original.grant}).order_by('-pk').first()
-    if not read or not report_ledger.usable(read, read.grant):
+    return (original, read) if read and report_ledger.usable(read, read.grant) else None
+
+
+def _changed(case, period, record):
+    books = _books(case, period, record)
+    if not books:
         return True
+    original, read = books
     # QuickBooks' own figures only, by account id: the signed accounts and any asset or depreciation account that holds money. Names,
     # numbers, where today's list places them and the workbook layout are not in it, so none of those reopens a signed month.
     ids = {row['id'] for row in record['accounts']}
@@ -600,7 +607,8 @@ def _changed(case, period, record):
 
 
 def list_changed(case, period):
-    """Whether the newest account list confirmed on this month's own page since its review places a signed account somewhere else.
+    """Whether the newest account list confirmed on this month's own page since its review places a signed account somewhere else, or puts
+    an account with money this month into a schedule that was signed without it.
     Only the type of asset and what the account holds count: a new name, number or workbook line reopens nothing."""
     row, record = review_record(case, period)
     if not record:
@@ -613,8 +621,15 @@ def list_changed(case, period):
     if not pressed:
         return False
     placed = json.loads(lists.get(pk=pressed.data['evidence_id']).body)['accounts']
-    return any((placed[a['id']]['asset'], placed[a['id']]['part']) != (a['asset'], a['part'])
-               for a in record['accounts'] if a['id'] in placed)
+    if any((placed[a['id']]['asset'], placed[a['id']]['part']) != (a['asset'], a['part'])
+           for a in record['accounts'] if a['id'] in placed):
+        return True
+    books = _books(case, period, record)
+    if not books:
+        return False
+    known, held = {a['id'] for a in record['accounts']}, month_finished.figures(books[1].payload)
+    return any(a['id'] in placed and placed[a['id']]['part'] != 'outside' and a['id'] in held
+               for a in books[1].payload['accounts'] if a['id'] not in known and listed(a))
 
 
 def reviewed(case, period):

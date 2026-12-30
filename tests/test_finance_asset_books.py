@@ -456,6 +456,22 @@ class AssetBooksTests(GapCase):
         self.assert_stands(signed)
         self.assertEqual(self.card()['state'], 'ready')
 
+    def test_an_account_added_on_a_signed_months_own_page_asks_for_approval_only_when_it_holds_money(self):
+        wear = account('702', 'Wear and tear', 'Expense', '25.00', months=['25.00'])
+        idle = account('703', 'Plant wear', 'Expense', '0.00', months=['0.00'])
+        signed = self.signed_month(books(extra=[wear, idle]))
+        self.read_books(books(extra=[wear, dict(idle, name='Amortisation of plant')]))
+        self.confirm([{'id': '703', 'asset': 'software', 'part': 'charge'}])
+        self.assert_stands(signed)
+        self.read_books(books(extra=[dict(wear, name='Amortisation'), dict(idle, name='Amortisation of plant')]))
+        self.assert_stands(signed)  # the new name alone reopens nothing
+        self.confirm([{'id': '702', 'asset': 'software', 'part': 'charge'}])
+        page = self.page()
+        self.assertEqual((page['reviewed']['changed'], page['reviewed']['list_changed']), (True, True))
+        self.assertIn('702', [row['id'] for row in page['accounts']])
+        self.approve(page['pin'])
+        self.assertEqual(self.card()['state'], 'ready')
+
     def test_confirming_after_a_rename_with_nothing_changed_leaves_a_signed_month_reviewed(self):
         self.signed_month(books())
         later = books()

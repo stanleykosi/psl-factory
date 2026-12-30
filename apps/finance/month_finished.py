@@ -1,7 +1,7 @@
 """A month whose ledger check the Finance Lead approved stays finished (design engineer, 24 Dec 2026, P73; PSL to confirm).
 
-Before the approval nothing changes: Chidi's reading must be recent (F01 `max_age_seconds`, read the same day for the starting records), so
-nobody approves old figures. Afterwards time alone, a new version of a Setup rule or a change of staff does not reopen the month. One thing
+Before the approval nothing changes: Chidi's complete reading serves until the age the ledger rules allow (F01 `max_age_seconds`), at most 31
+days, so nobody approves old figures. Afterwards time alone, a new version of a Setup rule or a change of staff does not reopen the month. One thing
 does: a later complete read of the same month in which QuickBooks' own figures are different."""
 import json
 from decimal import Decimal

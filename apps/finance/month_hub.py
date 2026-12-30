@@ -523,14 +523,13 @@ def _approved_item(actor, item, work, row, run, review):
     if provisional_approval:
         words += ' Not in yet: ' + '; '.join(i['what'] for i in not_in) + '.'
     held = work.status in HOLDS  # stopped on the way out, or a send nobody can yet say arrived
-    if row.get('needs_me') or held:
-        words += ' ' + _next_words(actor, work, row)
-    else:
+    waits = None
+    if not row.get('needs_me') and work.status != 'waiting_effect':
         try:
             waits = factory_forecast.internal_waits(work, factory_forecast.source(work, actor, False)[1])
         except (ValidationError, PermissionDenied):
-            waits = None
-        words += ' ' + (waits or 'It has not been sent yet.')
+            pass
+    words += ' ' + (waits or (_next_words(actor, work, row) if row.get('needs_me') or held else 'It has not been sent yet.'))
     if row.get('needs_me') or held:
         _set(item, 'needs_you' if row.get('needs_me') else 'attention', text=words)
     else:

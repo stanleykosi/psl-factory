@@ -176,6 +176,7 @@ class ForecastApprovalTests(MonthForecastBase):
                              ('attention', 'Needs attention', 'warning', None), status)
             self.assertTrue(card['text'].startswith(before['text'].split(', ')[0] + ', '), card['text'])
             self.assertNotIn('It has not been sent yet.', card['text'])
+            self.assertEqual(card['text'], before['text'])  # the reason it was waiting is still the reason
 
     def test_the_walk_from_start_to_the_roll_forward(self):
         # PSL has not said who sends the cash forecast: the workspace owner, who holds the publish right, stands in by name.
