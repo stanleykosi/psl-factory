@@ -239,8 +239,10 @@ def next_step(work, row, current, panels, actor=None):
     if current is None:
         return _step('Done. Nothing more is needed on this line.')
     station = next(s for s in stations if s.key == current)
-    # An approved cash forecast that must be approved again before it is sent says so here and on its monthly card.
-    again = ((row.get('forecast') or {}).get('status') or {}).get('approve_again')
+    # An approved cash forecast that must be approved again before it is sent says so here and on its monthly card. Where the set-up
+    # would stop it anyway, that reason shows instead.
+    status = (row.get('forecast') or {}).get('status') or {}
+    again = status.get('waits') or status.get('approve_again')
     if work.definition == 'finance-forecast/v1' and again:
         mine = bool(row.get('needs_me'))
         target = 'forecast-stations' if mine and 'forecast-stations' in panels else None

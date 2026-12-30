@@ -90,12 +90,16 @@ def calculation_pin(work):
     pk = observed(work, 'forecast_run')
     if not pk:
         return None
-    again = ForecastReview.objects.filter(run__case=work.case, run__scenario__forecastrun__pk=pk, run_id__gt=pk, verdict='approve')
+    # Only an approval recorded through this work: another work may share the forecast, and its approvals are its own.
+    reviews = Audit.objects.filter(case=work.case, action='factory.forecast_human_action', data__work=work.pk,
+                                   data__native_action='review').values_list('data__native_record', flat=True)
+    again = ForecastReview.objects.filter(pk__in=list(reviews), run__case=work.case, run__scenario__forecastrun__pk=pk,
+                                          run_id__gt=pk, verdict='approve')
     return again.order_by('-run_id').values_list('run_id', flat=True).first() or pk
 
 
 def calculation(work, actor=None):
-    # Reading which calculation the work shows. Everything that acts on it checks the current source and approval itself.
+    # Reading which calculation the work shows. A command or a decision reads the source as current itself, first.
     _, value = source(work, actor, False)
     pk = calculation_pin(work)
     return sources.selected_run(actor or work.execution_actor, work.case, value, pk, current=False) if pk else None
@@ -145,7 +149,9 @@ def report(work, actor=None, *, read_verified_group=False):
             if not forecast.approval_stands(r):
                 raise
             if work.status != 'verified' and (why := forecast.approve_again(r)):
-                status.update(stage='publication', approve_again=why, finding=why)
+                # A set-up item that stops the send anyway stays the reason; approving again would not help yet.
+                waits = None if value['audience'] == 'group' else set_up_waits(work, value)
+                status.update(stage='publication', finding=waits or why, **({'waits': waits} if waits else {'approve_again': why}))
                 return status
         if value['audience']=='group':
             from apps.finance import group_forecast
@@ -205,15 +211,8 @@ SENDER_WAITS = ('The internal version waits: PSL to confirm who sends the cash f
                 'publish Finance documents.')
 
 
-def internal_waits(work, selected, value=None):
-    """Why the internal version of an approved month forecast can't be prepared or sent, in plain words, or None."""
-    if work.status != 'verified':
-        try:
-            run = calculation(work)
-        except (ValidationError, PermissionDenied):
-            run = None
-        if run and (why := forecast.approve_again(run)):
-            return why
+def set_up_waits(work, selected, value=None):
+    """What in the set-up stops the internal version being prepared or sent, in plain words, or None."""
     why = forecast_documents.waits(work.case, selected)
     if why:
         return why
@@ -229,6 +228,27 @@ def internal_waits(work, selected, value=None):
     except ValidationError:
         return SENDER_WAITS
     return None
+
+
+def approve_again(work, run, selected):
+    """Why an approved forecast must be approved again before it is sent, or None. Asked only when nothing in the set-up would stop it
+    anyway, so nobody is asked to approve again for something that still could not be sent."""
+    why = forecast.approve_again(run)
+    if why and selected['audience'] != 'group' and set_up_waits(work, selected):
+        return None
+    return why
+
+
+def internal_waits(work, selected, value=None):
+    """Why the internal version of an approved month forecast can't be prepared or sent, in plain words, or None."""
+    why = set_up_waits(work, selected, value)
+    if why or work.status == 'verified':
+        return why
+    try:
+        run = calculation(work)
+    except (ValidationError, PermissionDenied):
+        return None
+    return forecast.approve_again(run) if run else None
 
 
 def sent_stands(work, actor=None):
@@ -270,8 +290,9 @@ def eligible(work, value, state, latest, missing, stale, tasks, jobs):
     if missing or stale:
         return [], 'Required forecast evidence missing or stale: '+', '.join(missing+stale)
     stage = state['native']['stage']
-    if state['native'].get('approve_again'):
-        return [], state['native']['approve_again']
+    held = state['native'].get('waits') or state['native'].get('approve_again')
+    if held:
+        return [], held
     if stage == 'calculate':
         return ['ACT08'], 'Calculate the exact scenario using native Finance rules'
     scenario, selected = source(work, work.execution_actor, False)
@@ -434,6 +455,7 @@ def _replace_source(actor, w, expected, selected, reason):
         binding = document(w)
         r = calculation(w,actor)
         stale = False
+        source(w,actor)  # the same sources again: whoever wrote the intake must still have access to it
         try:
             if r:forecast.current(r)
             if binding:
@@ -585,9 +607,9 @@ def projection(actor, work, *, include_progress=False):
                     # Approving again works out the same forecast afresh, so the stored calculation need not be current.
                     if not again:
                         forecast.review_snapshot(r)
-                    elif again == forecast.SAVE_AGAIN or not forecast.current_start(r.result['as_of']):
+                    elif again in forecast.NEEDS_ACCESS or not forecast.current_start(r.result['as_of']):
                         continue
-                    if forecast_gaps.hold(r):
+                    if forecast.fresh_gaps(r)[1] if again else forecast_gaps.hold(r):
                         continue
                 for role in dict.fromkeys(entry['role'] for entry in candidates if verdict in entry['actions']):
                     try:

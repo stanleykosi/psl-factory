@@ -302,6 +302,7 @@ def release_payload(actor, work, given):
     from . import factory_forecast as native
     if given:
         raise ValidationError('The release records your approval and nothing else.')
+    native.source(work, actor)  # whoever wrote the intake must still have access to it
     audience = release_audience(actor, work)
     run = native.calculation(work, actor)
     if run is None:
@@ -347,6 +348,7 @@ def unsettled(run):
 
 def roll_payload(actor, work, given):
     from . import factory_forecast as native
+    native.source(work, actor)  # whoever wrote the intake must still have access to it
     run = native.calculation(work, actor)
     if not released(work, run):
         raise ValidationError(roll_hold(work, run) or 'Release the forecast before you roll it forward.')

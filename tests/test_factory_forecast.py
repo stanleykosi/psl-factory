@@ -90,6 +90,29 @@ class ForecastFactoryTests(TestCase):
         grants.filter(action='finance.read').update(active=False)
         self.assertEqual(self.client.get(f'{url}/forecast').status_code, 404)
 
+    def test_approving_again_through_another_work_leaves_the_sent_forecast_as_it_is(self):
+        from apps.finance import forecast
+        from apps.policy.services import resolve, reference_values
+        from tests.billing_helpers import policy
+        self.start()
+        self.advance()
+        old = service.calculation(self.work, self.actor)
+        review(self.actor, self.case, old)
+        self.advance()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        group = service.start(self.actor, self.case.pk, 'GROUP-1', dict(self.selected, audience='group', template_id=None),
+                              'Sample group version', rev(self.case))
+        factory.run_until_wait(group.pk)
+        method = resolve(forecast.METHOD, self.case).configuration
+        policy(self.actor, self.case, forecast.METHOD, reference_values(method)[0])
+        group.refresh_from_db()
+        service.human_action(self.actor, group.pk, group.revision, rev(self.case), self.scenario.pk, 'review',
+                             {'run': old, 'role': 'Finance', 'verdict': 'approve', 'reason': 'Approved again for the group'})
+        group.refresh_from_db()
+        self.assertNotEqual(service.calculation(group, self.actor).pk, old.pk)
+        sent = service.projection(self.actor, FactoryWork.objects.get(pk=self.work.pk))
+        self.assertEqual((sent['run'].pk, sent['status']['stage'], sent['readiness_changed']), (old.pk, 'complete', False), sent)
+
     def test_api_forecast_approval_actual_match_and_original_receipt(self):
         self.start()
         self.advance()

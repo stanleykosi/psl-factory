@@ -595,7 +595,7 @@ def forecast_read(request, work_id):
     roles = forecast_records.release_roles(work.case, audience) if audience != 'group' else []
     approvers = forecast_records.approvers(work, roles)
     released = records.latest(work, 'release')
-    state = gaps_state(actor, work, run if result else None, review)
+    state = gaps_state(actor, work, run if result else None, review, panel['selection'])
     stands = state.pop('stands')
     again = state['approve_again']
     as_of = scenario.payload['as_of']
@@ -641,7 +641,7 @@ def forecast_read(request, work_id):
             'can_actuals': can(actor, work.case, 'finance.forecast.actual'), 'receipts': sum(len(j.receipts) for j in docs), 'recipients': recipients}
 
 
-def gaps_state(actor, work, run, review):
+def gaps_state(actor, work, run, review, selected):
     """Provisional, what is not in, and why approval is held. After approval, the list as it was signed."""
     from apps.finance import forecast, forecast_gaps
     none = {'provisional': False, 'not_in': [], 'hold': None, 'stands': False, 'approve_again': None}
@@ -650,15 +650,14 @@ def gaps_state(actor, work, run, review):
     try:
         if review is not None and review.verdict == 'approve' and forecast.approval_stands(run):
             provisional, not_in = forecast_gaps.signed(run)
-            again = None if work.status == 'verified' else forecast.approve_again(run)
-            if again and again != forecast.SAVE_AGAIN:
-                # Approving again signs today's list, so that is the one to show.
-                try:
-                    not_in = forecast.not_in_now(run)
-                    provisional = bool(not_in)
-                except (ValidationError, PermissionDenied):
-                    pass
-            return {'provisional': provisional, 'not_in': not_in, 'hold': None, 'stands': True, 'approve_again': again}
+            again = None if work.status == 'verified' else factory_forecast.approve_again(work, run, selected)
+            held = None
+            if again and again not in forecast.NEEDS_ACCESS:
+                # Approving again signs today's list, so that is the one to show, with what would stop it.
+                missing, held = forecast.fresh_gaps(run)
+                if missing is not None:
+                    provisional, not_in = bool(missing), missing
+            return {'provisional': provisional, 'not_in': not_in, 'hold': held, 'stands': True, 'approve_again': again}
         if run.result['status'] == 'held':
             return {**none, 'hold': 'The forecast can’t be approved: the calculation method is not set up. Ask the set-up account to put it '
                                     'in force.' if 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']) else

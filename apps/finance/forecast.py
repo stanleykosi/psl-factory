@@ -439,8 +439,13 @@ MONTH_FLOWS = ('month', 'inflow', 'outflow', 'expected_inflow', 'expected_outflo
 APPROVE_AGAIN = ('It can’t be sent yet: someone’s access, a Setup rule or other finance records changed since it was approved. '
                  'Its figures are the same. Approve it again first.')
 
-SAVE_AGAIN = ('It can’t be sent: the person who worked out or saved this forecast no longer has access to do that. Give them that access '
-              'again, or have someone with access change the inputs and save them.')
+SAVE_AGAIN = ('It can’t be sent: the person who worked out this forecast no longer has access to do that. Someone else can change the '
+              'inputs and save them.')
+
+# Nobody else can save over it: saving reads the forecast as current, which needs the person who saved it last.
+GIVE_ACCESS_BACK = ('It can’t be sent: the person who saved this forecast no longer has access to do that. Give them that access again.')
+
+NEEDS_ACCESS = (SAVE_AGAIN, GIVE_ACCESS_BACK)
 
 GAPS_CHANGED = 'What is not in this forecast has changed. Read the list on the review page, then approve again.'
 
@@ -521,8 +526,8 @@ def approve_again(run):
     except (ValidationError, PermissionDenied):
         if not approval_stands(run):
             return None
-        if _needs_new_inputs(run):
-            return SAVE_AGAIN
+        if lost := _lost_access(run):
+            return lost
         if current_start(run.result['as_of']):
             return APPROVE_AGAIN
         last = approve_by(run.result['as_of'])
@@ -531,30 +536,36 @@ def approve_again(run):
     return None
 
 
-def _needs_new_inputs(run):
-    """Approving again cannot help: whoever saved the forecast may no longer do so, or whoever worked it out may not and working it
-    out again gives the same calculation."""
+def _lost_access(run):
+    """Why approving again cannot help, or None: whoever saved the forecast may no longer do so, or whoever worked it out may not and
+    working it out again gives the same calculation."""
     try:
         require(run.scenario.actor, run.case, 'finance.forecast.capture')
     except PermissionDenied:
-        return True
+        return GIVE_ACCESS_BACK
     try:
         require(run.actor, run.case, 'finance.forecast.calculate')
-        return False
+        return None
     except PermissionDenied:
         pass
     try:
         manifest, result = calculate(run.scenario)
     except (ValidationError, PermissionDenied):
-        return False
-    return run.sha256 == digest({'manifest': manifest, 'result': result})
+        return None
+    return SAVE_AGAIN if run.sha256 == digest({'manifest': manifest, 'result': result}) else None
 
 
-def not_in_now(run):
-    """What approving again would sign as not in: worked out afresh, as `for_approval_again` does, and not saved."""
+@observed_fact
+def fresh_gaps(run):
+    """(what approving again would sign as not in, why it may not be approved), both from one calculation worked out afresh, as
+    `for_approval_again` does, and not saved. (None, None) when it cannot be worked out."""
     from . import forecast_gaps
-    manifest, result = calculate(run.scenario)
-    return forecast_gaps.missing(ForecastRun(case=run.case, scenario=run.scenario, manifest=manifest, result=result, actor=run.actor))
+    try:
+        manifest, result = calculate(run.scenario)
+        fresh = ForecastRun(case=run.case, scenario=run.scenario, manifest=manifest, result=result, actor=run.actor)
+        return forecast_gaps.missing(fresh), forecast_gaps.hold(fresh)
+    except (ValidationError, PermissionDenied):
+        return None, None
 
 
 @transaction.atomic
@@ -566,7 +577,7 @@ def for_approval_again(actor, run, expected, shown=None):
     why = approve_again(run)
     if not why:
         return run, expected
-    if why == SAVE_AGAIN:
+    if why in NEEDS_ACCESS:
         raise ValidationError(why)
     fresh = run
     try:

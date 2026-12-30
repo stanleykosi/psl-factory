@@ -17,7 +17,8 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.documents.models import PublicationReceipt
-from apps.finance import forecast, forecast_gaps, month_forecast, reviewers
+from apps.finance import forecast, forecast_documents, forecast_gaps, month_forecast, reviewers
+from apps.finance.models import ForecastScenario
 from apps.finance.report_models import ReportLedgerReading
 from apps.policy import forecast_method
 from apps.policy.services import register_reference, resolve, reference_values
@@ -80,11 +81,37 @@ class ForecastApprovalTests(MonthForecastBase):
         refs = [register_reference(a, c.pk, f'forecast:releaser-{user.pk}', 'schema:psl/role-assignment/v1', {'role': role, 'user_id': user.pk},
                                    proof.pk).ref for role, user in (('Finance', self.lead), ('CEO', a))]
         activate(a, c, 'D05.role_principal_assignments', refs, proof)
+        self.name_audience()
+
+    def name_audience(self):
+        """Who receives the cash forecast and which roles release it, on made-up terms."""
+        a, c = self.admin, self.case
+        c.refresh_from_db()
         projection = json.loads((settings.BASE_DIR / 'fixtures/finance-forecast.json').read_text(encoding='utf-8'))['projection']
         for row in projection['forecast']:
             row['publisher_roles'] = ['Finance', 'CEO']
         policy(a, c, 'D10.audience_projection_rules', projection)
         c.refresh_from_db()
+
+    def ready_to_send(self):
+        """A made-up named sender, the report template and the audience, so nothing in the set-up stops the internal version."""
+        self.sender = self.admin
+        self.configure_profile(evidence(self.admin, self.case, 'policy_decision', 'Synthetic named sender decision'))
+        publication(self.admin, self.case)
+        self.name_audience()
+
+    def colleague(self, *actions):
+        """A second real person, with their own grants on the case."""
+        from django.contrib.auth import get_user_model
+        from apps.identity.models import Grant
+        user = get_user_model().objects.create_user('synthetic-colleague')
+        for action in ('case.read', 'finance.read', *actions):
+            Grant.objects.create(case=self.case, user=user, action=action)
+        return user
+
+    def withdraw(self, user, action, active=False):
+        from apps.identity.models import Grant
+        self.assertEqual(Grant.objects.filter(case=self.case, user=user, action=action).update(active=active), 1)
 
     def station(self, work, station, payload, user=None):
         read = self.stations(work)
@@ -106,7 +133,7 @@ class ForecastApprovalTests(MonthForecastBase):
         return work, run
 
     def approve(self, work, run, calculated_by=None):
-        self.assertEqual(run.actor, calculated_by or self.lead)   # as production is set up, she approves the calculation that is her own
+        self.assertEqual(run.actor, calculated_by or getattr(self, 'sender', None) or self.lead)   # as production is set up, she approves the calculation that is her own
         response = self.post(work, 'review', run_id=run.pk, role='Finance', verdict='approve', reason='Checked the sample forecast.')
         self.assertEqual(response.status_code, 201, response.content[:500])
         return response
@@ -328,6 +355,7 @@ class ForecastApprovalTests(MonthForecastBase):
         return fresh
 
     def test_a_setup_change_leaves_the_approval_and_asks_again_before_sending(self):
+        self.ready_to_send()
         self.name_releaser()
         self.name_reviewer()
         work, run = self.drafted()
@@ -345,6 +373,7 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertNotEqual(self.assert_approved_again(work, run).pk, run.pk)
 
     def test_a_role_saved_again_or_a_withdrawn_reviewer_leaves_the_approval(self):
+        self.ready_to_send()
         self.name_reviewer()
         work, run = self.drafted()
         self.approve(work, run)
@@ -477,6 +506,7 @@ class ForecastApprovalTests(MonthForecastBase):
         policy(self.admin, self.case, forecast.METHOD, reference_values(method)[0])
 
     def approve_again_after_the_list_changed(self, before, after):
+        self.ready_to_send()
         self.name_reviewer()
         arrived = self.with_unverified_receipt()
         arrived[:] = before
@@ -506,44 +536,139 @@ class ForecastApprovalTests(MonthForecastBase):
     def test_approving_again_shows_and_signs_that_a_gap_has_closed(self):
         self.approve_again_after_the_list_changed([1], [])
 
-    def assert_needs_new_inputs(self, work, run, viewer):
+    def assert_no_approving_again(self, work, run, words):
         self.assertTrue(forecast.approval_stands(run))
-        self.assertEqual(forecast.approve_again(run), forecast.SAVE_AGAIN)
-        state = self.stations(work, user=viewer)
-        self.assertEqual((state['approval_current'], state['approve_again'], state['decisions']['approve']),
-                         (True, forecast.SAVE_AGAIN, []), state)
+        state = self.stations(work)
+        self.assertEqual(state['decisions']['approve'], [], state)
+        self.assertEqual((state['approval_current'], state['approve_again']), (True, words), state)
+        self.assertIn(words, self.card()['text'])
+        with self.assertRaisesMessage(ValidationError, words):
+            forecast.for_approval_again(self.lead, run, rev(self.case))
 
-    def test_a_calculator_without_access_means_saving_again_not_approving_again(self):
-        from apps.identity.models import Grant
+    def test_a_calculator_without_access_means_someone_else_saves_again(self):
+        self.ready_to_send()
         self.name_reviewer()
+        colleague = self.colleague('finance.forecast.calculate')
+        self.read(books(savings='500.00'))
+        work = self.started()
+        self.run_of(work)
+        self.assertEqual(self.save_inputs(work, {'changes': [], 'added': [self.row()]}).status_code, 200)
+        scenario = ForecastScenario.objects.filter(case=self.case).order_by('-pk').first()
+        # The second person works it out before the factory does, so the factory keeps that calculation.
+        forecast.prepare(colleague, self.case.pk, scenario.pk, rev(self.case))
+        run = self.run_of(work)
+        self.assertEqual((run.actor, run.scenario.actor), (colleague, self.lead))
+        self.approve(work, run, calculated_by=colleague)
+        self.withdraw(colleague, 'finance.forecast.calculate')
+        self.assert_no_approving_again(work, run, forecast.SAVE_AGAIN)
+        self.assertNotIn('Give them that access', self.stations(work)['approve_again'])
+        # What the message offers works: the Finance Lead changes an input and saves, and approves the new calculation.
+        key = next(k for k in month_forecast.added_rows(run.scenario))
+        saved = self.save_inputs(work, {'changes': [], 'added': [self.row(key=key, amount='260')]})
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        fresh = self.run_of(work)
+        self.assertNotEqual(fresh.pk, run.pk)
+        self.approve(work, fresh)
+        self.assertIsNone(forecast.approve_again(fresh))
+
+    def test_a_drafter_without_access_leaves_only_giving_it_back(self):
+        self.ready_to_send()
+        self.name_reviewer()
+        colleague = self.colleague('factory.read', 'evidence.add', 'finance.forecast.capture')
+        self.read(books(savings='500.00'))
+        work = self.started()
+        self.run_of(work)
+        saved = self.save_inputs(work, {'changes': [], 'added': [self.row()]}, user=colleague)
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        run = self.run_of(work)
+        self.assertEqual(run.scenario.actor, colleague)
+        self.approve(work, run)
+        self.withdraw(colleague, 'finance.forecast.capture')
+        self.assert_no_approving_again(work, run, forecast.GIVE_ACCESS_BACK)
+        # The Finance Lead holds every right, and neither saving again nor preparing from the monthly page gets past it.
+        scenarios = ForecastScenario.objects.filter(case=self.case).count()
+        key = next(k for k in month_forecast.added_rows(run.scenario))
+        refused = self.save_inputs(work, {'changes': [], 'added': [self.row(key=key, amount='260')]})
+        self.assertEqual(refused.status_code, 403, refused.content[:500])
+        self.assertEqual(self.start().json()['work_id'], work.pk)
+        self.assertEqual(ForecastScenario.objects.filter(case=self.case).count(), scenarios)
+        self.assert_no_approving_again(work, run, forecast.GIVE_ACCESS_BACK)
+        self.withdraw(colleague, 'finance.forecast.capture', active=True)
+        self.assertIsNone(forecast.approve_again(run))
+
+    def writer_of_the_intake(self, approve=True):
+        """A calculated forecast, approved unless asked otherwise, whose sources a second person saved last."""
+        self.ready_to_send()
+        self.name_releaser()
+        self.name_reviewer()
+        colleague = self.colleague('factory.read', 'evidence.add', 'finance.forecast.capture')
+        self.read(books(savings='500.00'))
+        work = self.started()
+        self.run_of(work)
+        saved = self.save_inputs(work, {'changes': [], 'added': [self.row()]}, user=colleague)
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        run = self.run_of(work)
+        self.assertEqual(work.source_head.created_by, colleague)
+        if approve:
+            self.approve(work, run)
+        return colleague, work, run
+
+    def roll_station(self, work):
+        return self.station(work, 'roll', {'start': (START + timedelta(days=14)).isoformat(), 'weeks': 13, 'items': []})
+
+    def test_no_release_while_whoever_wrote_the_intake_has_lost_access(self):
+        from apps.workflows import finance_line_records as records
+        colleague, work, run = self.writer_of_the_intake()
+        self.withdraw(colleague, 'evidence.add')
+        forecast.approved(run)          # the approval itself still passes; the intake's sources do not
+        refused = self.station(work, 'release', {}, user=self.admin)
+        self.assertEqual(refused.status_code, 403, refused.content[:500])
+        self.assertIsNone(records.latest(work, 'release'))
+
+    def test_no_roll_forward_while_whoever_wrote_the_intake_has_lost_access(self):
+        from apps.workflows import finance_line_records as records
+        colleague, work, run = self.writer_of_the_intake()
+        self.assertEqual(self.station(work, 'release', {}, user=self.admin).status_code, 200)
+        self.withdraw(colleague, 'evidence.add')
+        refused = self.roll_station(work)
+        self.assertEqual(refused.status_code, 403, refused.content[:500])
+        self.assertIsNone(records.latest(work, 'roll'))
+
+    def test_no_new_intake_from_the_same_sources_while_its_writer_has_lost_access(self):
+        colleague, work, run = self.writer_of_the_intake(approve=False)
+        self.change_method_version()    # the unapproved calculation is stale, which is what lets the same sources be taken again
+        self.withdraw(colleague, 'evidence.add')
+        work.refresh_from_db()
+        selected = json.loads(work.source_head.body)
+        with self.assertRaises(PermissionDenied):
+            factory_forecast.correct(self.admin, work.pk, work.revision, rev(self.case), selected, 'Taking the same sources again')
+
+    def assert_set_up_reason_first(self, words):
+        self.name_reviewer()
+        arrived = self.with_unverified_receipt()
         work, run = self.drafted()
         self.approve(work, run)
-        self.assertEqual(run.actor, self.lead)
-        real = forecast.require
+        arrived[:] = [1]
+        with self.assertRaises(ValidationError):
+            forecast.approved(run)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.finding, words)
+        card = self.card()
+        self.assertIn(words, card['text'])
+        self.assertNotIn(forecast.APPROVE_AGAIN, card['text'])
+        state = self.stations(work)
+        self.assertEqual((state['approval_current'], state['approve_again'], state['internal_waits'], state['decisions']['approve']),
+                         (True, None, words, []), state)
+        self.assertEqual(self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['next_step']['text'], words)
 
-        def require(actor, case, action):
-            if action == 'finance.forecast.calculate':
-                raise PermissionDenied
-            return real(actor, case, action)
+    def test_nobody_named_to_send_stays_the_reason(self):
+        publication(self.admin, self.case)
+        self.name_audience()
+        self.assert_set_up_reason_first(factory_forecast.SENDER_WAITS)
 
-        with patch.object(forecast, 'require', require):
-            self.assert_needs_new_inputs(work, run, self.lead)
-            with self.assertRaisesMessage(ValidationError, 'change the inputs'):
-                forecast.for_approval_again(self.lead, run, rev(self.case))
-
-    def test_a_drafter_who_has_left_means_saving_again_not_approving_again(self):
-        self.name_reviewer()
-        work, run = self.drafted()
-        self.approve(work, run)
-        real = forecast.require
-
-        def require(actor, case, action):
-            if action == 'finance.forecast.capture' and actor.pk == run.scenario.actor_id:
-                raise PermissionDenied
-            return real(actor, case, action)
-
-        with patch.object(forecast, 'require', require):
-            self.assert_needs_new_inputs(work, run, self.lead)
+    def test_a_missing_report_template_stays_the_reason(self):
+        self.assert_set_up_reason_first(forecast_documents.waits(self.case, {'template_id': None}))
 
     def test_replacing_approval_on_the_same_run_requires_another_release(self):
         from apps.agents.chat_scenarios import _current_parent
@@ -760,6 +885,53 @@ class ForecastApprovalTests(MonthForecastBase):
         self.run_of(work)
         read = self.stations(work)
         self.assertEqual((read['provisional'], read['not_in']), (False, []), read)
+
+
+class ForecastOpenCorrectionTests(TestCase):
+    """An approved forecast with an invoice that has a correction still open: the approval stands, and it cannot be approved again yet."""
+
+    def test_approving_again_shows_the_hold_and_offers_no_approve(self):
+        from apps.finance import corrections
+        from apps.policy.operator_drafts import draft_operator_policy
+        from apps.policy.services import transition
+        from apps.workflows.factory_forecast_sources import PROTOCOL
+        from . import correction_helpers as fixes
+        from .forecast_helpers import configure, payload, review, scenario
+
+        a, c, _, issue, proof = fixes.fixture(identity=True)
+        configure(a, c)
+        template, _ = publication(a, c)
+        value = payload(a, c)
+        value['items'][0].update(kind='receivable', issue_id=issue.pk, amount='20', source_ref='invoice')
+        chosen = scenario(a, c, value)
+        owner = evidence(a, c, 'policy_decision', 'Synthetic scoped forecast factory preparation and delivery')
+        profile = json.loads((settings.BASE_DIR / 'fixtures/factory-forecast.json').read_text(encoding='utf-8'))
+        profile.pop('classification')
+        profile.update(preparer_id=a.pk, executor_id=a.pk)
+        configured = draft_operator_policy(a, c.pk, 'OPS.factory_forecast_execution', profile, owner.pk, timezone.now())
+        transition(a, configured.pk, 'validated')
+        transition(a, configured.pk, 'active')
+        selected = {'protocol': PROTOCOL, 'scenario_id': chosen.pk, 'as_of': value['as_of'], 'months': value['months'],
+                    'source_ids': sorted({chosen.evidence_id} | {r['evidence_id'] for r in value['items'] + value['openings']}),
+                    'template_id': template.pk, 'audience': 'management'}
+        work = factory_forecast.start(a, c.pk, 'FORECAST-1', selected, 'Sample cash forecast', rev(c))
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        run = factory_forecast.calculation(work, a)
+        review(a, c, run, release=False)
+        note = fixes.note(a, c, issue, proof)
+        fixes.review(a, c, note, proof)
+        corrections.reserve(a, c.pk, note.pk, 'adjust', 'Finance', rev(c))
+        self.assertTrue(forecast.approval_stands(run))
+
+        self.client.force_login(a)
+        response = self.client.get(f'/api/v1/work/{work.pk}/forecast-stations')
+        self.assertEqual(response.status_code, 200, response.content[:500])
+        state = response.json()
+        self.assertEqual(state['decisions']['approve'], [], state)
+        self.assertEqual(state['approve_again'], forecast.APPROVE_AGAIN, state)
+        self.assertIn('correction still open', state['hold'] or '')
+        self.assertIn('pending_corrections', [g['key'] for g in state['not_in']])
 
 
 class ForecastMethodCommandTests(TestCase):
