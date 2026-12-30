@@ -707,6 +707,8 @@ function Overview({
   const last = !tracking && stationLine(item.line) ? linePageOf(seenTracking) : null;
   const held = last && { ...last, next: { ...last.next, for_you: false, target: null, button: null } };
   const bar = engage ?? held;
+  // Whose turn it is hides the "stuck" banner; once tracking has failed nobody is told it is their turn, so the reason stays.
+  const yours = engage ? engage.next.for_you : !trackingError && !!last?.next.for_you;
   const [engageViewing, setEngageViewing] = useViewing(engage, waitingForTrack || held !== null);
   // 14 Dec 2026: the invoice line's station words come from its own read; while "Correct this invoice" is open there is no station row
   const invoice = item.line === INVOICE_LINE ? (reads['invoice-stations'] as InvoiceReadback | undefined) : undefined;
@@ -738,7 +740,7 @@ function Overview({
           {/* on the person's own turn the station is the instruction, so no "stuck" banner (except the PM's own "No owner yet"); the weekly report says "sources changed" itself, with its button, on the station; its other holds read plainly */}
           {/* 10 Dec 2026: while the factory hands Planning's plan to delivery by itself there is nothing stuck and nothing for the person to do */}
           {/* the invoice line says why it is held on its Prepare station, in words, with what to do */}
-          {engage && showsBlocker(item) && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && engage.current === 'handoff') && !(engage.next.for_you && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
+          {bar && showsBlocker(item) && item.line !== INVOICE_LINE && !(item.line === PLANNING_LINE && bar.current === 'handoff') && !(yours && !item.blocker.startsWith('No owner yet')) && !(item.line === WEEKLY_LINE && (reads['weekly-report'] as { sources_changed?: boolean } | undefined)?.sources_changed) && (
             <Callout kind="warning" announce={false} className="work-next">
               {item.line === WEEKLY_LINE ? <strong>On hold.</strong> : <strong>Why it is stuck.</strong>} {plainBlocker(item.blocker)}
             </Callout>

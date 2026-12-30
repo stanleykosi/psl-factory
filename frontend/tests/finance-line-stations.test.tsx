@@ -1086,6 +1086,19 @@ describe('the work page stays put while it is read again (29 Dec 2026)', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Cash forecast');
   });
 
+  it('keeps saying why the work is stuck when a new revision arrives and tracking fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    patched = { ...watched, blocker: 'The bank file is missing.' };
+    draw();
+    await screen.findByLabelText('RENT-JAN, amount');
+    override = (path) => (path.endsWith('/tracking') ? json(503, { code: 'read_limited', message: 'x' }) : null);
+    patched = { ...patched, revision: 6 };
+    current.read = { ...current.read, expected_revision: 6 };
+    await poll();
+    expect(await screen.findByText(/couldn.t load where this work is held/i)).toBeTruthy();
+    expect(screen.getByText(/The bank file is missing\./)).toBeTruthy();
+  });
+
   it('lets a slow panel read finish across polls, then reads once more; a new revision reads at once', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     patched = watched;
