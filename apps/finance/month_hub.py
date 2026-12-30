@@ -22,6 +22,7 @@ from apps.core.read_observation import observed_value
 from apps.core.services import event
 from apps.documents.contracts import validate
 from apps.identity.factory_access import finance_lead_membership, may_start, require_line
+from apps.identity.services import subject_scope
 from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
@@ -847,7 +848,7 @@ def ledger_checked(actor, case, period, read):
             return not factory_ledger.projection(actor, work)['readiness_changed']
         except (PermissionDenied, ValidationError, ReadLimit):
             return False
-    if not observed_value(('month-hub.ledger-stands', actor.pk, work.pk), _stands):
+    if not observed_value(('month-hub.ledger-stands', actor.pk, work.pk, subject_scope()), _stands):
         return False
     return read.period == period and month_finished.covers(read)
 
