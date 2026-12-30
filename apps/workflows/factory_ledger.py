@@ -1,14 +1,16 @@
 """F01 coordination of supplied incumbent references, never ledger posting."""
 import hashlib,json,re
+from copy import copy,deepcopy
 from datetime import timedelta
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from apps.core.models import Audit
+from apps.core.read_observation import is_observing,observed_value
 from apps.core.services import lock_case,add_evidence,event
 from apps.identity.factory_access import finance_lead_self_review
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.documents.contracts import digest,validate
 from apps.finance import ledger as native
 from apps.finance.models import LedgerLineage
@@ -37,8 +39,18 @@ def inputs(actor,case,evidence_id,predecessor_id):
         if previous.identity!=native.identity(case,body):raise ValidationError('Correction must retain incumbent source identity')
     return data,e,body
 
+def _once(kind,work,actor,compute,*extra):
+    """Within one page read, work this out once for this person and one-decision scope; each caller gets its own copy.
+    Commands and workers are outside the read memo and always work it out again."""
+    if not is_observing():return compute()
+    return deepcopy(observed_value((kind,actor.pk,work.pk,work.source_head_id,work.status,subject_scope(),*extra),compute))
+
 def source(work,actor=None,current=True):
-    actor=actor or work.actor;readable(actor,work.case);e=work.source_head
+    actor=actor or work.actor
+    return _once('factory-ledger-source',work,actor,lambda:_source(work,actor,current),current)
+
+def _source(work,actor,current):
+    readable(actor,work.case);e=work.source_head
     if not e or e.case_id!=work.case_id or e.kind!=KIND or e.sha256!=hashlib.sha256(e.body.encode()).hexdigest():raise ValidationError('Exact private ledger intake required')
     try:data=json.loads(e.body)
     except (ValueError,TypeError):raise ValidationError('Typed ledger intake required') from None
@@ -70,6 +82,10 @@ def start(actor,case_id,key,evidence_id,predecessor_id=None,expected=None):
     event(actor,c,'factory.started',work=w.pk,definition=DEFINITION);return w
 
 def lineage(work):
+    found=observed_value(('factory-ledger-lineage',work.pk,work.source_head_id),lambda:_lineage(work))
+    return copy(found) if is_observing() else found
+
+def _lineage(work):
     pk=Attempt.objects.filter(activity__work=work,phase='observed',result__head=work.source_head_id,result__has_key='captured_lineage').order_by('-pk').values_list('result__captured_lineage',flat=True).first()
     return LedgerLineage.objects.select_related('case','actor','evidence').filter(case=work.case,pk=pk).first()
 
@@ -94,12 +110,18 @@ def conflicting_source(work, data, selected=None):
     return claims.order_by('pk').first()
 
 def verify(work,actor):
+    return _once('factory-ledger-verify',work,actor,lambda:_verify(work,actor))
+
+def _verify(work,actor):
     w=match(work,lineage(work),actor);result=native.report(actor,work.case_id,w.pk,work.status=='verified');x=w.checks.latest('pk');r=x.decisions.latest('pk')
     # 19 Dec 2026: the current Finance Lead's own review counts; native.report re-derives the recorded self_review as current.
     if r.actor_id in [w.actor_id,x.actor_id] and r.authority.get('self_review') is not True:raise ValidationError('Independent Finance review required for factory verification')
     return {'verified':True,'verification_scope':'selected_supplied_incumbent_reference','head':work.source_head_id,'lineage':w.pk,'source_evidence':w.evidence_id,'check':x.pk,'review':r.pk,'report_sha256':digest(result),'verification_mode':'supplied_read_only','posting_performed':False,'native_authenticity_verified':False,'financial_completeness_verified':False}
 
 def report(work,actor):
+    return _once('factory-ledger-report',work,actor,lambda:_report(work,actor))
+
+def _report(work,actor):
     source(work,actor,work.status!='verified');w=lineage(work);n={'lineage':w.pk if w else None,'stage':'capture','finding':'','check':None,'review':None}
     if not w:return n
     try:

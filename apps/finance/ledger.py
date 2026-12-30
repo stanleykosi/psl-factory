@@ -1,5 +1,6 @@
 """F01 incumbent references only; all incumbent posting remains a Finance action."""
 import json
+from copy import deepcopy
 from datetime import date
 from django.db import transaction,connection
 from django.db.models import OuterRef,Subquery
@@ -7,8 +8,8 @@ from django.core.exceptions import ValidationError,PermissionDenied
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from apps.core.services import lock_case,event,bump
-from apps.core.read_observation import is_observing
-from apps.identity.services import require
+from apps.core.read_observation import is_observing,observed_check,observed_value
+from apps.identity.services import require,subject_scope
 from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
 from apps.pmo.services import subject
@@ -23,7 +24,8 @@ from apps.policy.schedule_validators import ID
 SOURCE=obj({'provider':{'const':'quickbooks'},'realm':KEY,'entity':KEY,'source_reference':KEY,'transaction_date':{'type':'string'},'accounting_period':{'type':'string','pattern':r'^\d{4}-(0[1-9]|1[0-2])$'},'treatment_evidence_id':ID,'incumbent_user_reference':KEY,'posting_evidence_id':ID,'target_reference':{'anyOf':[KEY,{'type':'null'}]},'outcome':{'enum':['reported_posted','uncertain']},'provenance':{'type':'array','maxItems':20,'items':obj({'kind':{'enum':['finance_mapping','ppe_register','ppe_schedule']},'id':ID})}})
 RESPONSE=obj({'provider':{'const':'quickbooks'},'realm':KEY,'entity':KEY,'source_reference':KEY,'target_reference':{'anyOf':[KEY,{'type':'null'}]},'state':{'enum':['found','not_found','unknown','multiple']},'observed_at':{'type':'string'},'transaction_date':{'type':'string'},'accounting_period':{'type':'string'},'treatment_evidence_id':ID,'incumbent_version':{'anyOf':[KEY,{'type':'null'}]}})
 def readable(a,c):
- if not get_user_model().objects.filter(pk=a.pk,is_active=True).exists():raise PermissionDenied('Active principal required')
+ # One page asks dozens of times whether the same person still has an active account; a command asks every time.
+ if not observed_value(('active-user',a.pk),lambda:get_user_model().objects.filter(pk=a.pk,is_active=True).exists()):raise PermissionDenied('Active principal required')
  for k in ['case.read','finance.read','ledger.read']:require(a,c,k)
 def scope_lock(case_id,member_ids=(),extra_case_ids=()):
  # Lock complete known participant scopes in one order. A concurrent newly joined scope holds use.
@@ -120,6 +122,9 @@ def named(w,r):
  t=w.payload['target_reference']
  return r['target_reference']==t if t else r['target_reference'] is None and month_read(w)
 def current(x,finished=False):
+ # One page asks this of the same check several times: once per read, and never remembered for a command.
+ return observed_check(('ledger-check-current',x.pk,finished,subject_scope()),lambda:_current(x,finished))
+def _current(x,finished):
  w=x.lineage;finished=finished and month_read(w)
  if finished:
   # 24 Dec 2026 (P73): an approved month stays finished unless QuickBooks' figures change. Time, a new rule version or a change of staff
@@ -168,8 +173,12 @@ def review(a,case_id,pk,evidence_id,verdict='approve',expected=None,*,reason='')
  x,auth,evidence=guard_review(a,c,pk,evidence_id,verdict)
  r=LedgerDecision.objects.create(verification=x,actor=a,evidence=evidence,verdict=verdict,authority=auth)
  event(a,c,'ledger.review',decision=r.pk,verdict=verdict,**({'reason':reason} if reason else {}));bump(c);return r
-@transaction.atomic
 def report(a,case_id,pk,finished=False):
+ # Once per read for each person and one-decision scope; each caller gets its own copy. A command is outside the memo and locks.
+ if not is_observing():return _report(a,case_id,pk,finished)
+ return deepcopy(observed_value(('ledger-report',a.pk,str(case_id),pk,finished,subject_scope()),lambda:_report(a,case_id,pk,finished)))
+@transaction.atomic
+def _report(a,case_id,pk,finished):
  # `finished`: the caller's work is verified, so an approved whole month is read by the rule in current() above.
  # 20 Dec 2026: a page view is a read-only observation and may not take command locks, so it reads the same checks unlocked.
  # Without this every verified ledger line read as needing revalidation on its work page. Commands still lock.

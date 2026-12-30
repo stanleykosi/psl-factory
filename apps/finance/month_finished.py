@@ -4,9 +4,11 @@ Before the approval nothing changes: Chidi's complete reading serves until the a
 days, so nobody approves old figures. Afterwards time alone, a new version of a Setup rule or a change of staff does not reopen the month. One thing
 does: a later complete read of the same month in which QuickBooks' own figures are different."""
 import json
+from copy import copy
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.db.models.fields.json import KeyTransform
 
 from apps.core.read_observation import observed_value
 
@@ -43,6 +45,11 @@ def _same(before, after):
 
 def reviewed(lineage):
     """The stored read behind a ledger source Chidi made for a whole month, or None for a source a person supplied."""
+    found = observed_value(('month-finished.reviewed', lineage.case_id, lineage.pk), lambda: _reviewed(lineage))
+    return copy(found)
+
+
+def _reviewed(lineage):
     from .month_books import month_reading
     month = month_reading(lineage)
     if not month:
@@ -56,9 +63,16 @@ def reviewed(lineage):
 
 def changed_since(read):
     """The month's latest complete read when its figures differ from `read`, else None. A partial or failed read proves nothing either way."""
+    found = observed_value(('month-finished.changed', read.case_id, read.period, read.pk), lambda: _changed_since(read))
+    return copy(found)
+
+
+def _changed_since(read):
+    # Only the accounts are compared, so only they are loaded: the rest of a read (its sales lines above all) is large.
     latest = (ReportLedgerReading.objects.filter(case_id=read.case_id, period=read.period, lane='company', pk__gt=read.pk, payload__complete=True)
-              .exclude(payload__has_key='error').order_by('-pk').first())
-    return latest if latest and not _same(read.payload, latest.payload) else None
+              .exclude(payload__has_key='error').order_by('-pk')
+              .annotate(accounts=KeyTransform('accounts', 'payload')).defer('payload').first())
+    return latest if latest and not _same(read.payload, {'accounts': latest.accounts}) else None
 
 
 def require_unchanged(lineage):
