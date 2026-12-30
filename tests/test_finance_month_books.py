@@ -26,6 +26,7 @@ from apps.finance import intuit_connection as oauth, ledger, month_books, month_
 from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, LedgerStationRecord, ScheduleWork
 from apps.finance.report_models import ReportLedgerReading, ReportPreparation
 from apps.identity.factory_access import finance_lead_membership
+from apps.identity.services import subject_actions
 from apps.policy import organisation_rules
 from apps.policy.ledger_drafts import draft_ledger_policy
 from apps.policy.ledger_validators import AUTH, RULES
@@ -388,8 +389,15 @@ class MonthBooksTests(TestCase):
             with CaptureQueriesContext(connection) as again:
                 self.assertEqual(ledger.report(self.lead, self.case.pk, mine['lineage_id'], True)['source']['provider'], 'quickbooks')
             self.assertEqual(len(again), 0)
-            with self.assertRaises(PermissionDenied):   # never answered from someone else's read
-                ledger.report(self.outsider(), self.case.pk, mine['lineage_id'], True)
+            outsider = self.outsider()
+            calls = (lambda: ledger.report(outsider, self.case.pk, mine['lineage_id'], True),
+                     lambda: factory_ledger.verify(work, outsider))
+            with subject_actions(outsider, self.case, ['case.read', 'finance.read', 'ledger.read', 'ledger.private.read']):
+                for call in calls:
+                    call()
+            for call in calls:
+                with self.assertRaises(PermissionDenied):   # never someone else's answer, nor one from inside the scope
+                    call()
         refused_once_removed(self, self.lead, self.case, self.url())
 
     def outsider(self):
