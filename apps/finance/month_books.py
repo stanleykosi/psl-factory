@@ -61,7 +61,7 @@ KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')
 ALL_POSTINGS = 'quickbooks-company-all'
 ALL_POSTINGS_WORDS = 'All postings in PSL’s QuickBooks'
 MAX_ROWS = 100
-# 31 days (design engineer): how old a stored read may be while work is in progress when the ledger rules set no age.
+# 31 days (design engineer): the oldest a stored read may be while work is in progress, whatever the ledger rules allow.
 LONGEST_AGE = 2678400
 
 
@@ -82,7 +82,7 @@ def month_label(period):
 # --- the stored read ----------------------------------------------------------------------------------------------------------------------
 
 def _fresh(read, tag):
-    """A complete read serves until the age the ledger rules allow; a read of part of a month only on the day it was made."""
+    """A complete read serves until the age the ledger rules allow, never past 31 days; a read of part of a month only on its day."""
     if not read or not report_ledger.usable(read, tag):
         return False
     if month_finished.covers(read):  # an approved month stays finished: its figures do not go stale
@@ -91,7 +91,7 @@ def _fresh(read, tag):
         return False
     rules = _rule(read.case, LEDGER_RULES)
     age = (timezone.now() - read.created_at).total_seconds()
-    return 0 <= age <= (rules[0]['max_age_seconds'] if rules else LONGEST_AGE)
+    return 0 <= age <= (min(rules[0]['max_age_seconds'], LONGEST_AGE) if rules else LONGEST_AGE)
 
 
 def current(actor, case, period):
@@ -341,7 +341,8 @@ def read_of(run):
 
 
 def _counted_keys(read):
-    if not _fresh(read, read.grant):
+    # Labels what a stored mapping was drawn from, so no age: the mapping keeps counting these as 0 however old its read gets.
+    if not report_ledger.usable(read, read.grant):
         return set()
     empty = counted_as_nothing(read.payload)
     return {account_key(a) for a in read.payload['accounts'] if a['id'] in empty}

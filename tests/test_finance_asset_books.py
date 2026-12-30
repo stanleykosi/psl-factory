@@ -358,11 +358,11 @@ class AssetBooksTests(GapCase):
             self.assertFalse(asset_books.confirmed(self.case, cfg))
             self.assertFalse(asset_books.reviewed(self.case, PERIOD))
 
-    def software_on_the_equipment_line(self):
+    def software_on_the_equipment_line(self, line='equipment'):
         salt = 'd' * 40
-        equipment = next(row for row, line in ledger_layout.POSITION_ROWS.items() if line == 'equipment')
+        placed = next(row for row, name in ledger_layout.POSITION_ROWS.items() if name == line)
         ReportLedgerLayout.objects.create(case=self.case, company=report_ledger.company_key(oauth.options()), sha256='7' * 64,
-                                          rows={'salt': salt, 'rows': {ledger_layout.tag(salt, '605'): [equipment, '']}})
+                                          rows={'salt': salt, 'rows': {ledger_layout.tag(salt, '605'): [placed, '']}})
 
     def test_a_new_workbook_layout_asks_about_the_account_without_reopening_a_signed_month(self):
         self.read_books(books())
@@ -378,6 +378,15 @@ class AssetBooksTests(GapCase):
         page = self.page()
         self.assertFalse(page['reviewed']['changed'])
         self.assertEqual(page['schedule'], signed['schedule'])
+        self.assertEqual(self.card()['state'], 'ready')
+
+    def test_confirming_after_a_new_layout_that_agrees_leaves_a_signed_month_reviewed(self):
+        signed = self.signed_month(books())
+        self.software_on_the_equipment_line(line='intangibles')
+        self.confirm([])
+        self.assertEqual(Evidence.objects.filter(case=self.case, kind=asset_books.PLACEMENTS).count(), 2)
+        page = self.page()
+        self.assertEqual((page['reviewed']['changed'], page['reviewed']['list_changed'], page['pin']), (False, False, signed['pin']))
         self.assertEqual(self.card()['state'], 'ready')
 
     def assert_stands(self, signed):
@@ -436,13 +445,26 @@ class AssetBooksTests(GapCase):
         self.assertEqual((page['reviewed']['changed'], page['reviewed']['list_changed']), (True, True))
         self.assertNotEqual(page['pin'], signed['pin'])
         self.assertEqual(self.card()['text'].split(' changed after')[0], 'The account list')
-        # changed back: she still approves it again, though the figures are the signed ones
-        self.confirm([{'id': '605', 'asset': 'software', 'part': 'cost'}])
-        page = self.page()
-        self.assertTrue(page['reviewed']['changed'])
         again = self.approve(page['pin'])
         self.assertEqual((again['reviewed']['changed'], again['reviewed']['list_changed']), (False, False))
         self.assertEqual(Evidence.objects.filter(case=self.case, kind=asset_books.REVIEW).count(), 2)
+
+    def test_a_choice_changed_and_put_back_leaves_a_signed_month_reviewed(self):
+        signed = self.signed_month(books())
+        self.confirm([{'id': '605', 'asset': 'brand', 'part': 'cost'}])
+        self.confirm([{'id': '605', 'asset': 'software', 'part': 'cost'}])
+        self.assert_stands(signed)
+        self.assertEqual(self.card()['state'], 'ready')
+
+    def test_confirming_after_a_rename_with_nothing_changed_leaves_a_signed_month_reviewed(self):
+        self.signed_month(books())
+        later = books()
+        next(a for a in later['accounts'] if a['id'] == '601')['name'] = 'Motor Vehicles pool'
+        self.read_books(later)
+        self.confirm([])
+        page = self.page()
+        self.assertEqual((page['reviewed']['changed'], page['reviewed']['list_changed']), (False, False))
+        self.assertEqual(self.card()['state'], 'ready')
 
     def test_the_confirmed_list_is_kept_and_only_new_or_renamed_accounts_are_asked_again(self):
         self.read_books(books())

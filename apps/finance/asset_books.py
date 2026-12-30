@@ -600,15 +600,21 @@ def _changed(case, period, record):
 
 
 def list_changed(case, period):
-    """Whether the Finance Lead confirmed a new account list on this month's own page after reviewing it."""
+    """Whether the newest account list confirmed on this month's own page since its review places a signed account somewhere else.
+    Only the type of asset and what the account holds count: a new name, number or workbook line reopens nothing."""
     row, record = review_record(case, period)
     if not record:
         return False
     signed = Audit.objects.filter(case=case, action=REVIEWED, data__evidence_id=row.pk).order_by('-pk').values_list('pk', flat=True).first()
     lists = Evidence.objects.filter(case=case, kind=PLACEMENTS,
                                     source=f'{PLACEMENTS_SOURCE}:{report_ledger.company_key(_company(case))}')
-    return Audit.objects.filter(case=case, action=CONFIRMED, pk__gt=signed, data__period=period,
-                                data__evidence_id__in=list(lists.values_list('pk', flat=True))).exists()
+    pressed = Audit.objects.filter(case=case, action=CONFIRMED, pk__gt=signed, data__period=period,
+                                   data__evidence_id__in=list(lists.values_list('pk', flat=True))).order_by('-pk').first()
+    if not pressed:
+        return False
+    placed = json.loads(lists.get(pk=pressed.data['evidence_id']).body)['accounts']
+    return any((placed[a['id']]['asset'], placed[a['id']]['part']) != (a['asset'], a['part'])
+               for a in record['accounts'] if a['id'] in placed)
 
 
 def reviewed(case, period):

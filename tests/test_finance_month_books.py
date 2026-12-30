@@ -467,7 +467,11 @@ class MonthBooksTests(TestCase):
             self.assertEqual(month_books.mapped_without_postings(mapping), {'quiet_cost'})
         with self.later(days=8):
             self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
-            self.assertEqual(month_books.mapped_without_postings(mapping), set())
+            # the stored mapping still counts the account as 0, so it keeps saying why
+            self.assertEqual(month_books.mapped_without_postings(mapping), {'quiet_cost'})
+        self.ledger_rules(max_age_seconds=31536000)   # a longer rule never passes 31 days
+        with self.later(days=32):
+            self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
 
     def test_a_read_of_part_of_a_month_still_serves_only_on_its_day(self):
         self.read(books(complete=False))
@@ -738,7 +742,7 @@ class MonthBooksTests(TestCase):
         read = month_books.read_of(mapping)
         with patch('apps.finance.report_ledger.timezone.now', return_value=read.created_at + timedelta(days=1)):
             self.assertIsNone(month_books.current(self.lead, self.case, PERIOD))
-            self.assertEqual(month_books.mapped_without_postings(mapping), set())
+            self.assertEqual(month_books.mapped_without_postings(mapping), {'quiet_cost'})
             self.assertIsNone(month_books.month_activity(mapping, mapping.result['rows'][0]['report_line'])['amount'])
             self.assertIn('quiet_cost,,NGN', month_books.trial_balance_csv(read))
 

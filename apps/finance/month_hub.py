@@ -502,7 +502,7 @@ def _forecast_item(actor, case, item, work, row, prepared):
     stopped = work.status == 'followup_needed'
     approval = None if stopped else _approval(actor, work)
     if approval:
-        _approved_item(actor, item, work, row, prepared, *approval)
+        _approved_item(actor, item, work, row, *approval)
         return
     if _in_review(item['station']):
         _review_item(actor, case, 'forecast', item, work, row, prepared)
@@ -512,8 +512,9 @@ def _forecast_item(actor, case, item, work, row, prepared):
     item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
 
 
-def _approved_item(actor, item, work, row, prepared, run, review):
-    """An approved forecast reads as finished (decision 4), with who approved it and what, if anything, still waits."""
+def _approved_item(actor, item, work, row, run, review):
+    """An approved forecast reads as approved (decision 4), with who approved it and what, if anything, still waits. It is not 'ready':
+    that counts as a finished report, which it is only once verified."""
     from apps.workflows import factory_forecast
     from . import forecast_gaps
     by = name(review.actor)
@@ -521,8 +522,8 @@ def _approved_item(actor, item, work, row, prepared, run, review):
     words = f'Approved{" as provisional" if provisional_approval else ""} by {by}, {_stamp(review.created_at)}.'
     if provisional_approval:
         words += ' Not in yet: ' + '; '.join(i['what'] for i in not_in) + '.'
-    unsure = work.status == 'waiting_effect'  # a send nobody can yet say arrived
-    if row.get('needs_me') or unsure:
+    held = work.status in HOLDS  # stopped on the way out, or a send nobody can yet say arrived
+    if row.get('needs_me') or held:
         words += ' ' + _next_words(actor, work, row)
     else:
         try:
@@ -530,12 +531,11 @@ def _approved_item(actor, item, work, row, prepared, run, review):
         except (ValidationError, PermissionDenied):
             waits = None
         words += ' ' + (waits or 'It has not been sent yet.')
-    state = 'needs_you' if row.get('needs_me') else 'attention' if unsure else 'ready'
-    _set(item, state, 'Provisional' if provisional_approval else 'Approved', words)
-    if provisional_approval:
-        item['tone'] = 'warning'
-    if state == 'ready':
-        item['finished'] = {'by': by, 'prepared_by': prepared, 'at': review.created_at}
+    if row.get('needs_me') or held:
+        _set(item, 'needs_you' if row.get('needs_me') else 'attention', text=words)
+    else:
+        _set(item, 'in_progress', 'Provisional' if provisional_approval else 'Approved', words)
+        item['tone'] = 'warning' if provisional_approval else 'positive'
     item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
 
 

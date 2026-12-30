@@ -147,19 +147,35 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertEqual(self.station(work, 'release', {}).status_code, 403)
         self.assertTrue(forecast.approval_stands(run))
 
-    def test_an_approved_forecast_reads_as_approved_and_finished_on_the_monthly_page(self):
+    def test_an_approved_forecast_reads_as_approved_but_not_ready_on_the_monthly_page(self):
         self.name_releaser()
         self.name_reviewer()
         work, run = self.drafted()
         self.approve(work, run)
         factory.run_until_wait(work.pk)
         card = self.card()
-        self.assertIn(card['state_label'], ('Approved', 'Provisional'))
+        self.assertEqual((card['state'], card['state_label'], card['tone'], card.get('finished')),
+                         ('in_progress', 'Approved', 'positive', None))
+        hub = self.client.get(f'/api/v1/finance/reports/{self.case.pk}/month/{PERIOD}').json()['hub']
+        self.assertEqual(hub['ready']['reports'], 0)
         self.assertTrue(card['text'].startswith('Approved by '), card['text'])
         for word in ('native', 'exact', 'configured', 'digest', 'evidence', 'binding', 'readiness', 'In progress'):
             self.assertNotIn(word, card['text'])
-        if card['state'] == 'ready':
-            self.assertIsNotNone(card['finished']['at'])
+
+    def test_an_approved_forecast_that_is_held_needs_attention_and_counts_as_no_ready_report(self):
+        self.name_releaser()
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        factory.run_until_wait(work.pk)
+        before = self.card()
+        for status in ('blocked', 'owner_needed', 'configuration_needed'):
+            type(work).objects.filter(pk=work.pk).update(status=status)
+            card = self.card()
+            self.assertEqual((card['state'], card['state_label'], card['tone'], card.get('finished')),
+                             ('attention', 'Needs attention', 'warning', None), status)
+            self.assertTrue(card['text'].startswith(before['text'].split(', ')[0] + ', '), card['text'])
+            self.assertNotIn('It has not been sent yet.', card['text'])
 
     def test_the_walk_from_start_to_the_roll_forward(self):
         # PSL has not said who sends the cash forecast: the workspace owner, who holds the publish right, stands in by name.
@@ -452,7 +468,7 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertTrue(provisional)
         self.assertEqual(not_in, read['not_in'])
         card = self.card()
-        self.assertEqual(card['state_label'], 'Provisional')
+        self.assertEqual((card['state'], card['state_label'], card['tone']), ('in_progress', 'Provisional', 'warning'))
         self.assertIn('Opening balance', card['text'])
 
     def test_after_the_last_day_the_forecast_can_still_be_returned_or_rejected(self):
