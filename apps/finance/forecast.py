@@ -484,6 +484,7 @@ def _figures_now(run):
     return _figures(manifest, result, [[x.pk, number(cash.open_amount(x))] for x in _invoices(run.scenario)])
 
 
+@observed_fact
 def approval_stands(run):
     """The latest review approves this exact calculation, and nothing it says has changed. Not who holds which role today, rule
     versions, our own version or the rest of the receivables ledger. Never use it to send anything: `approved` is for that."""
@@ -510,11 +511,11 @@ def approval_stands(run):
 
 def approve_again(run):
     """None unless the approval stands and sending would still be refused; then why, in plain words."""
-    if not approval_stands(run):
-        return None
     try:
-        approved(run)
+        approved(run)  # first: when it may be sent, the figures need not be worked out again
     except (ValidationError, PermissionDenied):
+        if not approval_stands(run):
+            return None
         if current_start(run.result['as_of']):
             return APPROVE_AGAIN
         last = approve_by(run.result['as_of'])

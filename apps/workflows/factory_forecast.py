@@ -139,11 +139,14 @@ def report(work, actor=None, *, read_verified_group=False):
         status['stage'] = 'rework'
         forecast.current(r)
         status['stage'] = 'review'
-        if not forecast.approval_stands(r):
+        try:
             forecast.approved(r)
-        elif work.status != 'verified' and (why := forecast.approve_again(r)):
-            status.update(stage='publication', approve_again=why, finding=why)
-            return status
+        except (ValidationError, PermissionDenied):
+            if not forecast.approval_stands(r):
+                raise
+            if work.status != 'verified' and (why := forecast.approve_again(r)):
+                status.update(stage='publication', approve_again=why, finding=why)
+                return status
         if value['audience']=='group':
             from apps.finance import group_forecast
             status['stage']='group_policy'

@@ -293,16 +293,17 @@ class ForecastFactoryTests(TestCase):
         self.start();Grant.objects.filter(case=self.case,user=self.actor,action='finance.forecast.calculate').update(active=False)
         self.advance();self.assertEqual(self.work.status,'owner_needed',self.work.finding)
 
-    def test_unselected_actual_invalidates_delivered_review_until_deliberate_rework(self):
+    def test_unselected_actual_leaves_the_delivered_approval_and_still_stops_another_send(self):
         self.start();self.advance();old=service.calculation(self.work,self.actor)
         review(self.actor,self.case,old);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         receipt=PublicationReceipt.objects.get(publication__factory_work=self.work)
         a=actual(self.actor,self.case,verified=False)
         with self.assertRaises(ValidationError):service.forecast.approved(old)
         with self.assertRaises(ValidationError):service.verify(self.work,self.actor)
-        self.assertTrue(service.projection(self.actor,self.work)['readiness_changed'])
+        # The receipt moves none of the forecast's figures: what was delivered stays approved and finished; only sending is refused.
+        self.assertTrue(service.forecast.approval_stands(old))
+        self.assertFalse(service.projection(self.actor,self.work)['readiness_changed'])
         self.client.force_login(self.actor)
-        factory_api.changed_after_verification(self, self.work)
         self.assertNotIn(a.evidence_id,self.selected['source_ids'])
         self.assertEqual(service.calculation(self.work,self.actor).pk,old.pk)
         spent=self.work.budget_used
