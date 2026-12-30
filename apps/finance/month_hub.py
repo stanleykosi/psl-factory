@@ -434,6 +434,11 @@ def _needs_redraft(actor, work, period):
             and month_forecast.opening_changed(scenario))
 
 
+def _held(work):
+    from apps.workflows import factory_schedules
+    return factory_schedules.held_count(work)
+
+
 def _work_item(actor, case, period, key, item, work):
     if key == 'payroll':
         return _payroll_item(actor, case, period, item, work)
@@ -473,6 +478,9 @@ def _work_item(actor, case, period, key, item, work):
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif work.status in HOLDS:
         _set(item, 'attention', text=row.get('next_action') or row.get('state') or '')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    elif key == 'schedules' and (held := _held(work)):
+        _set(item, 'attention', text=f'Held for {held} reason{"" if held == 1 else "s"}. Open it to see what each one needs.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     else:
         _set(item, 'in_progress', text=row.get('state') or 'Chidi is working on it.')

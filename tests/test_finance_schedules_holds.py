@@ -386,6 +386,18 @@ class SchedulesLineTests(TestCase):
         self.assertRegex(detail['finding'], r'^Held for \d+ reasons?, listed below\.$')
         self.assertNotIn(';', detail['finding'])
 
+    def test_the_monthly_card_says_how_many_reasons_hold_it_and_nothing_else_when_it_only_waits(self):
+        work, api = self.started_unreviewed()
+        found = self.client.get(api + '/finance-schedule').json()['finding']
+        FactoryWork.objects.filter(pk=work.pk).update(status='waiting', finding=found)   # as the worker records it
+        count = re.search(r'\d+', found)[0]
+        card = item(self.hub(), 'schedules')
+        self.assertEqual((card['state'], card['state_label']), ('attention', 'Needs attention'))
+        self.assertRegex(card['text'], rf'^Held for {count} reasons?\. Open it to see what each one needs\.$')
+        self.assertEqual(card['action']['url'], f'/work/{work.pk}')
+        FactoryWork.objects.filter(pk=work.pk).update(finding='Waiting for its next step.')
+        self.assertNotIn('Held for', item(self.hub(), 'schedules')['text'])
+
     def test_setup_holds_the_report_checks_and_never_sets_them_itself(self):
         self.unset_controls()
         self.set_maps()

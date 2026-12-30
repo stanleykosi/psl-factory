@@ -67,6 +67,11 @@ def finding_words(result):
 
 def held_for(count):return f'Held for {count} reason{"" if count==1 else "s"}, listed below.'
 
+def held_count(work):
+    """How many reasons the work was last held for, from `held_for`; 0 when it waits for anything else."""
+    found=re.match(r'Held for (\d+) reasons?, listed below\.$',work.finding or '')
+    return int(found[1]) if found and work.status=='waiting' else 0
+
 def finding(exc):
     """Why the work is held, for the line's banner: one message as it is; several are listed on the station, so the banner only counts them (never full sentences joined by a semicolon)."""
     if not isinstance(exc,ValidationError):return str(exc)
