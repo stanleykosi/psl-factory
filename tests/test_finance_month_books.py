@@ -367,7 +367,7 @@ class MonthBooksTests(TestCase):
         return row['state'], row['text'], row['action'] and row['action']['label']
 
     def test_a_full_monthly_page_reads_each_ledger_answer_once(self):
-        """A month with its ledger check and fixed asset schedule approved, schedules in progress and a forecast drafted: the page is the
+        """A month with its ledger check and fixed asset schedule approved, schedules held and a forecast drafted: the page is the
         same JSON as with nothing remembered, for far fewer queries (509 before, about 220 now), and the next request asks access again."""
         data = books()
         data['accounts'] += asset_accounts()
@@ -376,7 +376,7 @@ class MonthBooksTests(TestCase):
         self.rich_month()
         hub = self.hub()
         self.assertEqual([item(hub, key)['state'] for key in ('ledger', 'ppe', 'schedules', 'forecast')],
-                         ['ready', 'ready', 'in_progress', 'needs_you'])
+                         ['ready', 'ready', 'attention', 'needs_you'])   # the schedules are held, and the card says so
         _, queries = same_read(self, self.url())
         self.assertLess(queries, 300)
         same_read(self, self.url(LATER))
