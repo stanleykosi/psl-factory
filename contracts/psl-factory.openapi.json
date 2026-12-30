@@ -64234,6 +64234,17 @@
                     "roll": {
                       "type": "object",
                       "properties": {
+                        "hold": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "done": {
                           "anyOf": [
                             {
@@ -64303,6 +64314,7 @@
                         }
                       },
                       "required": [
+                        "hold",
                         "done",
                         "start",
                         "weeks",
@@ -73352,6 +73364,14 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 4000
+                      },
+                      "gaps_shown": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "maxItems": 30
                       }
                     },
                     "required": [

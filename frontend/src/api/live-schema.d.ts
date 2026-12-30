@@ -24241,6 +24241,7 @@ export interface operations {
                             hold: string | null;
                         };
                         roll: {
+                            hold: string | null;
                             done: {
                                 by: string;
                                 /** Format: date-time */
@@ -26655,6 +26656,7 @@ export interface operations {
                     verdict: "approve" | "return" | "reject";
                     evidence_id?: number;
                     reason: string;
+                    gaps_shown?: string[];
                 } | {
                     /** @constant */
                     action: "priority";

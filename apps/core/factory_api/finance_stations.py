@@ -528,7 +528,7 @@ FORECAST_GAP = obj({'key': TEXT, 'what': TEXT, 'instead': TEXT, 'who': TEXT})
 RELEASE = obj({'configured': BOOLEAN, 'roles': array(TEXT, limit=20), 'approvers': array(TEXT, limit=50), 'done': WHEN, 'for_this_forecast': BOOLEAN,
                'can_release': BOOLEAN, 'hold': nullable(TEXT)})
 CARRY = obj({'new_date': TEXT, 'why': TEXT})
-ROLL = obj({'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'integer'}), 'can_roll': BOOLEAN, 'new_version': nullable(TEXT),
+ROLL = obj({'hold': nullable(TEXT), 'done': WHEN, 'start': nullable(TEXT), 'weeks': nullable({'type': 'integer'}), 'can_roll': BOOLEAN, 'new_version': nullable(TEXT),
             'carried': {'type': 'integer'}})
 
 
@@ -615,7 +615,8 @@ def forecast_read(request, work_id):
                'for_this_forecast': exact_release and stands,
                'can_release': stands and not again and bool(roles) and records.may_record(actor, work, 'release') and forecast_records.holds_release(actor, work.case, roles),
                'hold': None if roles or audience == 'group' else forecast_records.NOT_SET}
-    roll = {'done': records.said(rolled) and {k: v for k, v in records.said(rolled).items() if k != 'payload'},
+    roll = {'hold': forecast_records.roll_hold(work, run) if released and run and not may_roll else None,
+            'done': records.said(rolled) and {k: v for k, v in records.said(rolled).items() if k != 'payload'},
             'start': (rolled.data.get('payload') or {}).get('start') if rolled else None, 'weeks': (rolled.data.get('payload') or {}).get('weeks') if rolled else None,
             'can_roll': stands and may_roll and records.may_record(actor, work, 'roll') and audience != 'group',
             'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
@@ -650,6 +651,13 @@ def gaps_state(actor, work, run, review):
         if review is not None and review.verdict == 'approve' and forecast.approval_stands(run):
             provisional, not_in = forecast_gaps.signed(run)
             again = None if work.status == 'verified' else forecast.approve_again(run)
+            if again and again != forecast.SAVE_AGAIN:
+                # Approving again signs today's list, so that is the one to show.
+                try:
+                    not_in = forecast.not_in_now(run)
+                    provisional = bool(not_in)
+                except (ValidationError, PermissionDenied):
+                    pass
             return {'provisional': provisional, 'not_in': not_in, 'hold': None, 'stands': True, 'approve_again': again}
         if run.result['status'] == 'held':
             return {**none, 'hold': 'The forecast can’t be approved: the calculation method is not set up. Ask the set-up account to put it '

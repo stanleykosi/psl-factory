@@ -329,6 +329,18 @@ def released(work, run):
 
 # --- the roll forward ----------------------------------------------------------------------------------------------------------
 
+NO_ROLL_AFTER_SENDING = ('This forecast was sent, but finance records, a Setup rule or someone’s access have changed since it was approved, '
+                         'so its items can’t be rolled forward. Start next month’s forecast from the monthly page and enter the new dates there.')
+
+
+def roll_hold(work, run):
+    """Why a forecast that was released and sent can no longer be rolled forward, in plain words, or None."""
+    from . import finance_line_records as records
+    row = records.latest(work, 'release') if work.status == 'verified' else None
+    if not row or (row.data.get('payload') or {}).get('run') != run.pk or released(work, run):
+        return None
+    return NO_ROLL_AFTER_SENDING
+
 def unsettled(run):
     return {i['key']: i for i in run.result['items'] if i['residual'] is None or Decimal(i['residual']) > 0}
 
@@ -337,7 +349,7 @@ def roll_payload(actor, work, given):
     from . import factory_forecast as native
     run = native.calculation(work, actor)
     if not released(work, run):
-        raise ValidationError('Release the forecast before you roll it forward.')
+        raise ValidationError(roll_hold(work, run) or 'Release the forecast before you roll it forward.')
     left = unsettled(run)
     if not isinstance(given, dict) or set(given) != ROLL_KEYS:
         raise ValidationError('Send the new start, the number of weeks and the items you carry.')

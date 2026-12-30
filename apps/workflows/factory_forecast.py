@@ -492,7 +492,7 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
         result=group_forecast.review(actor,w.case_id,binding.version_id,data['role'],data['verdict'],data['reason'],case_expected)
     elif action == 'review':
         if data['verdict'] == 'approve':
-            r, case_expected = forecast.for_approval_again(actor, r, case_expected)
+            r, case_expected = forecast.for_approval_again(actor, r, case_expected, data.get('gaps_shown'))
         result = forecast.review(actor,w.case_id,r.pk,data['role'],data['verdict'],data['evidence'].pk if data.get('evidence') else None,data['reason'],case_expected)
     elif action == 'priority':
         result = forecast.prioritize(actor,w.case_id,r.pk,data['role'],data['reference'],data['description'],data['owner'].pk,data['due_at'],data['evidence'].pk,data['reason'],case_expected)
@@ -585,7 +585,7 @@ def projection(actor, work, *, include_progress=False):
                     # Approving again works out the same forecast afresh, so the stored calculation need not be current.
                     if not again:
                         forecast.review_snapshot(r)
-                    elif not forecast.current_start(r.result['as_of']):
+                    elif again == forecast.SAVE_AGAIN or not forecast.current_start(r.result['as_of']):
                         continue
                     if forecast_gaps.hold(r):
                         continue

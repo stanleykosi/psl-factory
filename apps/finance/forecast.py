@@ -439,6 +439,11 @@ MONTH_FLOWS = ('month', 'inflow', 'outflow', 'expected_inflow', 'expected_outflo
 APPROVE_AGAIN = ('It can’t be sent yet: someone’s access, a Setup rule or other finance records changed since it was approved. '
                  'Its figures are the same. Approve it again first.')
 
+SAVE_AGAIN = ('It can’t be sent: the person who worked out or saved this forecast no longer has access to do that. Give them that access '
+              'again, or have someone with access change the inputs and save them.')
+
+GAPS_CHANGED = 'What is not in this forecast has changed. Read the list on the review page, then approve again.'
+
 
 def _revised(s):
     return ForecastScenario.objects.filter(case=s.case, reference=s.reference, number__gt=s.number).exists()
@@ -516,6 +521,8 @@ def approve_again(run):
     except (ValidationError, PermissionDenied):
         if not approval_stands(run):
             return None
+        if _needs_new_inputs(run):
+            return SAVE_AGAIN
         if current_start(run.result['as_of']):
             return APPROVE_AGAIN
         last = approve_by(run.result['as_of'])
@@ -524,21 +531,56 @@ def approve_again(run):
     return None
 
 
+def _needs_new_inputs(run):
+    """Approving again cannot help: whoever saved the forecast may no longer do so, or whoever worked it out may not and working it
+    out again gives the same calculation."""
+    try:
+        require(run.scenario.actor, run.case, 'finance.forecast.capture')
+    except PermissionDenied:
+        return True
+    try:
+        require(run.actor, run.case, 'finance.forecast.calculate')
+        return False
+    except PermissionDenied:
+        pass
+    try:
+        manifest, result = calculate(run.scenario)
+    except (ValidationError, PermissionDenied):
+        return False
+    return run.sha256 == digest({'manifest': manifest, 'result': result})
+
+
+def not_in_now(run):
+    """What approving again would sign as not in: worked out afresh, as `for_approval_again` does, and not saved."""
+    from . import forecast_gaps
+    manifest, result = calculate(run.scenario)
+    return forecast_gaps.missing(ForecastRun(case=run.case, scenario=run.scenario, manifest=manifest, result=result, actor=run.actor))
+
+
 @transaction.atomic
-def for_approval_again(actor, run, expected):
+def for_approval_again(actor, run, expected, shown=None):
     """(calculation, case revision) to approve again: this one, or, when records or rules moved on without moving a figure, a new
-    calculation of the same forecast. Nothing is redrafted."""
-    if not approve_again(run):
+    calculation of the same forecast. Nothing is redrafted. `shown` is the keys of what the page listed as not in; without it, the
+    list the earlier approval was signed with is what was seen."""
+    from . import forecast_gaps
+    why = approve_again(run)
+    if not why:
         return run, expected
+    if why == SAVE_AGAIN:
+        raise ValidationError(why)
+    fresh = run
     try:
         ensure_current(run)
-        return run, expected
     except (ValidationError, PermissionDenied):
-        pass
-    fresh = prepare(actor, run.case_id, run.scenario_id, expected)
-    if _figures_of(fresh) != _figures_of(run):
-        raise ValidationError('The figures changed since the approval. Save the forecast again for a new review.')
-    return fresh, type(run.case).objects.values_list('revision', flat=True).get(pk=run.case_id)
+        fresh = prepare(actor, run.case_id, run.scenario_id, expected)
+        if _figures_of(fresh) != _figures_of(run):
+            raise ValidationError('The figures changed since the approval. Save the forecast again for a new review.')
+        expected = type(run.case).objects.values_list('revision', flat=True).get(pk=run.case_id)
+    if shown is None:
+        shown = [g['key'] for g in forecast_gaps.signed(run)[1]]
+    if set(shown) != {g['key'] for g in forecast_gaps.missing(fresh)}:
+        raise ValidationError(GAPS_CHANGED)
+    return fresh, expected
 
 
 def check_sources(run):

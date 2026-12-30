@@ -1199,6 +1199,21 @@ describe('Cash forecast, an approval that stays and a redraft (Dec 2026)', () =>
     expect(screen.queryByRole('button', { name: 'Approve the internal release' })).toBeNull();
   });
 
+  it('offers every line typed before a redraft, though they share a name', async () => {
+    const rent = (key: string, expected_on: string) => ({ key, label: 'Sample rent', added: true, direction: 'out', book_key: null, amount: '250', expected_on, why: 'Under the sample lease', usable: true });
+    await open('forecast', /Chidi’s read of money in and out/, { earlier: { openings: [], rows: [rent('added-1', '2026-12-10'), rent('added-2', '2027-01-10'), rent('added-3', '2027-02-10')] } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use Sample rent again' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Use Sample rent again' })).toHaveLength(2);
+  });
+
+  it('says why a sent forecast can no longer be rolled forward', async () => {
+    const hold = 'This forecast was sent, but a Setup rule changed since. Start next month’s forecast from the monthly page.';
+    const roll = { done: null, start: null, weeks: null, can_roll: false, new_version: null, carried: 0, hold };
+    await open('forecast', /Roll to the next period|The roll to the next period/, { stage: 'complete', approval_current: true, roll, review }, 'roll');
+    expect(screen.getAllByText(hold).length).toBeGreaterThan(0);
+    expect(screen.queryByText('You can’t roll this forecast.')).toBeNull();
+  });
+
   it('shows the last day to approve while it waits', async () => {
     await open('forecast', /What you are reviewing/, { stage: 'review', approve_by: '2027-01-31' }, 'review');
     expect(screen.getByText('31 January 2027')).toBeTruthy();

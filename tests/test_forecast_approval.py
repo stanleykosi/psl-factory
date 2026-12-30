@@ -237,6 +237,11 @@ class ForecastApprovalTests(MonthForecastBase):
         state = self.stations(work)
         self.assertEqual((state['approval_current'], state['approve_again'], state['stage'], state['release']['for_this_forecast'],
                           state['roll']['can_roll']), (True, None, 'complete', True, False), state)
+        from apps.workflows.finance_forecast_records import NO_ROLL_AFTER_SENDING
+        self.assertEqual(state['roll']['hold'], NO_ROLL_AFTER_SENDING)
+        refused = self.station(work, 'roll', {'start': (START + timedelta(days=14)).isoformat(), 'weeks': 13, 'items': []})
+        self.assertEqual(refused.status_code, 422, refused.content[:500])
+        self.assertIn('Start next month', refused.content.decode())
         card = self.card()
         self.assertEqual((card['state'], card['text'].startswith('Reviewed by ') or card['text'].startswith('Verified ')), ('ready', True), card)
         with self.assertRaises(ValidationError):
@@ -438,6 +443,107 @@ class ForecastApprovalTests(MonthForecastBase):
         rows[5] = dict(rows[5], name='Other receivable')
         self.read(dict(data, accounts=rows))
         self.assertTrue(forecast.approval_stands(run))
+
+    def test_an_account_reclassified_into_bank_or_owed_is_a_change(self):
+        self.name_reviewer()
+        data = books(savings='500')
+        data['accounts'] += [account('4', '1300', 'Sample clearing', 'Other Current Asset', '700')]
+        work, run = self.drafted(data=data)
+        self.approve(work, run)
+        for kind in ('Bank', 'Accounts Receivable', 'Accounts Payable'):
+            rows = list(data['accounts'])
+            rows[3] = dict(rows[3], type=kind)
+            self.read(dict(data, accounts=rows))
+            self.assertFalse(forecast.approval_stands(run), kind)
+            with self.assertRaisesMessage(ValidationError, 'balances in the books changed'):
+                forecast.approved(run)
+
+    def with_unverified_receipt(self):
+        """A receipt awaiting its check, added to what the calculation reads while `on` is set. It moves no figure."""
+        on = []
+        real = forecast.calculate
+
+        def calculate(*args, **kwargs):
+            manifest, result = real(*args, **kwargs)
+            if on:
+                result['queues']['reported_unverified'] = [{'receipt': 1}]
+            return manifest, result
+
+        self.enterContext(patch.object(forecast, 'calculate', calculate))
+        return on
+
+    def change_method_version(self):
+        method = resolve(forecast.METHOD, self.case).configuration
+        policy(self.admin, self.case, forecast.METHOD, reference_values(method)[0])
+
+    def approve_again_after_the_list_changed(self, before, after):
+        self.name_reviewer()
+        arrived = self.with_unverified_receipt()
+        arrived[:] = before
+        work, run = self.drafted()
+        self.approve(work, run)
+        arrived[:] = after
+        self.change_method_version()
+        keys = ['reported_unverified'] if after else []
+        state = self.stations(work)
+        self.assertEqual((state['approve_again'], state['provisional'], [g['key'] for g in state['not_in']]),
+                         (forecast.APPROVE_AGAIN, bool(after), keys), state)
+        read = self.client.get(f'/api/v1/work/{work.pk}/forecast').json()
+        review = dict(run_id=read['run_id'], role='Finance', verdict='approve', reason='Approved again.')
+        # Without what is on screen now, the list seen is the earlier one, and so is it when an out-of-date page sends it.
+        for sent in ({}, {'gaps_shown': ['reported_unverified'] if before else []}):
+            response = self.post(work, 'review', **review, **sent)
+            self.assertEqual(response.status_code, 422, response.content[:500])
+            self.assertIn(forecast.GAPS_CHANGED, response.content.decode())
+        response = self.post(work, 'review', **review, gaps_shown=keys)
+        self.assertEqual(response.status_code, 201, response.content[:500])
+        work.refresh_from_db()
+        self.assertEqual(forecast_gaps.signed(factory_forecast.calculation(work, self.lead))[0], bool(after))
+
+    def test_approving_again_shows_and_signs_a_gap_that_has_arrived(self):
+        self.approve_again_after_the_list_changed([], [1])
+
+    def test_approving_again_shows_and_signs_that_a_gap_has_closed(self):
+        self.approve_again_after_the_list_changed([1], [])
+
+    def assert_needs_new_inputs(self, work, run, viewer):
+        self.assertTrue(forecast.approval_stands(run))
+        self.assertEqual(forecast.approve_again(run), forecast.SAVE_AGAIN)
+        state = self.stations(work, user=viewer)
+        self.assertEqual((state['approval_current'], state['approve_again'], state['decisions']['approve']),
+                         (True, forecast.SAVE_AGAIN, []), state)
+
+    def test_a_calculator_without_access_means_saving_again_not_approving_again(self):
+        from apps.identity.models import Grant
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        self.assertEqual(run.actor, self.lead)
+        real = forecast.require
+
+        def require(actor, case, action):
+            if action == 'finance.forecast.calculate':
+                raise PermissionDenied
+            return real(actor, case, action)
+
+        with patch.object(forecast, 'require', require):
+            self.assert_needs_new_inputs(work, run, self.lead)
+            with self.assertRaisesMessage(ValidationError, 'change the inputs'):
+                forecast.for_approval_again(self.lead, run, rev(self.case))
+
+    def test_a_drafter_who_has_left_means_saving_again_not_approving_again(self):
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        real = forecast.require
+
+        def require(actor, case, action):
+            if action == 'finance.forecast.capture' and actor.pk == run.scenario.actor_id:
+                raise PermissionDenied
+            return real(actor, case, action)
+
+        with patch.object(forecast, 'require', require):
+            self.assert_needs_new_inputs(work, run, self.lead)
 
     def test_replacing_approval_on_the_same_run_requires_another_release(self):
         from apps.agents.chat_scenarios import _current_parent

@@ -279,11 +279,9 @@ def opening_changed(scenario):
     # Connecting the same QuickBooks company again is not a change in its books.
     if latest.grant != source.grant and not {latest.grant, source.grant} <= report_ledger.company_grants(scenario.case, intuit_connection.options()):
         return True
-    # The accounts the draft took balances from, and any QuickBooks lists for the first time, by account id. A new name, and an
-    # account with nothing in it, change no figure.
-    before = {a['id'] for a in source.payload['accounts']}
-    chosen = {a['id'] for a in source.payload['accounts'] if a['type'] == 'Bank' or _owed_side(a)}
-    chosen |= {a['id'] for a in latest.payload['accounts'] if a['id'] not in before and (a['type'] == 'Bank' or _owed_side(a))}
+    # Every account that is a bank or owed account in either reading, by account id, so one QuickBooks reclassifies into those is
+    # compared too. A new name, and an account with nothing in it, change no figure.
+    chosen = {a['id'] for read in (source, latest) for a in read.payload['accounts'] if a['type'] == 'Bank' or _owed_side(a)}
 
     def balances(read):
         out = {}
