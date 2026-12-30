@@ -1219,6 +1219,18 @@ describe('Cash forecast, an approval that stays and a redraft (Dec 2026)', () =>
     expect(screen.getByText('31 January 2027')).toBeTruthy();
   });
 
+  it('names each figure of a month, so that a phone can stack the month as a card', async () => {
+    const serve = fetchStub.getMockImplementation()!;
+    const result = { currency: 'NGN', periods: [{ month: '2026-12', opening: '100', inflow: '20', outflow: '30', closing: '90' }] };
+    fetchStub.mockImplementation(async req => req.url.endsWith('/forecast')
+      ? json(200, { ...tokens, review_roles: [], jobs: [], disclosure: null, result }) : serve(req));
+    await open('forecast', /What you are reviewing/, { stage: 'review' }, 'review');
+    const table = await screen.findByRole('table', { name: 'The months' });
+    await waitFor(() => expect(table.querySelectorAll('td').length).toBe(4));
+    expect(table.classList.contains('fls-table--stack')).toBe(true);
+    expect([...table.querySelectorAll('td')].map((c) => c.getAttribute('data-label'))).toEqual(['Opening', 'In', 'Out', 'Closing']);
+  });
+
   it('puts a row and an amount typed before a redraft into the draft only when Use again is pressed', async () => {
     const earlier = { openings: [], rows: [
       { key: 'added-1', label: 'Sample rent', added: true, direction: 'out', book_key: null, amount: '250', expected_on: '2026-12-10', why: 'Under the sample lease', usable: true },

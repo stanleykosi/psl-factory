@@ -72,34 +72,38 @@ export function Handover({ lead, children }: { lead: ReactNode; children?: React
   );
 }
 
-/** A small table of read-only figures: a header row and rows of cells, the last column right-aligned. */
-export function Figures({ label, head, rows, foot }: { label: string; head: string[]; rows: ReactNode[][]; foot?: ReactNode[] }) {
+/** A small table of read-only figures: a header row and rows of cells, the last column right-aligned. With `stack`, a phone shows each row
+ *  as a small card with its headings beside the figures. */
+export function Figures({ label, head, rows, foot, stack = false }: { label: string; head: string[]; rows: ReactNode[][]; foot?: ReactNode[]; stack?: boolean }) {
   return (
-    <table className="fls-table" aria-label={label}>
-      <thead>
-        <tr>
-          {head.map((h, i) => (
-            <th key={h} scope="col" className={i === 0 ? undefined : 'fls-num'}>
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, r) => (
-          <tr key={r}>
-            {row.map((cell, i) => (i === 0 ? <th key={i} scope="row">{cell}</th> : <td key={i} className="fls-num">{cell}</td>))}
-          </tr>
-        ))}
-      </tbody>
-      {foot && (
-        <tfoot>
+    // A table wider than a phone scrolls inside this box, never the page.
+    <div className="fls-figures">
+      <table className={`fls-table${stack ? ' fls-table--stack' : ''}`} aria-label={label}>
+        <thead>
           <tr>
-            {foot.map((cell, i) => (i === 0 ? <th key={i} scope="row">{cell}</th> : <td key={i} className="fls-num">{cell}</td>))}
+            {head.map((h, i) => (
+              <th key={h} scope="col" className={i === 0 ? undefined : 'fls-num'}>
+                {h}
+              </th>
+            ))}
           </tr>
-        </tfoot>
-      )}
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, i) => (i === 0 ? <th key={i} scope="row">{cell}</th> : <td key={i} className="fls-num" data-label={head[i]}>{cell}</td>))}
+            </tr>
+          ))}
+        </tbody>
+        {foot && (
+          <tfoot>
+            <tr>
+              {foot.map((cell, i) => (i === 0 ? <th key={i} scope="row">{cell}</th> : <td key={i} className="fls-num">{cell}</td>))}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
   );
 }
 

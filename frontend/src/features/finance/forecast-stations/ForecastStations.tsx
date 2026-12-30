@@ -598,7 +598,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
                 </Foot>
               </>
             )}
-            <Figures label="The months" head={['Month', 'Opening', 'In', 'Out', 'Closing']} rows={months.map((m) => [monthWord(m.month), amountText(m.opening), amountText(m.inflow), amountText(m.outflow), amountText(m.closing)])} />
+            <Figures stack label="The months" head={['Month', 'Opening', 'In', 'Out', 'Closing']} rows={months.map((m) => [monthWord(m.month), amountText(m.opening), amountText(m.inflow), amountText(m.outflow), amountText(m.closing)])} />
             {st.asks.map((ask) => (
               <Fact key={ask} tone="held" lead={<strong>{ask}</strong>} mark="!" />
             ))}
