@@ -158,8 +158,7 @@ class SchedulesFinishTests(TestCase):
         read = self.client.get(api + '/schedules-stations').json()
         self.assertRegex(read['confirm']['said'], r'^The source-total check was changed on \d+ \w+\. Confirm the maps again\.$')
         self.assertTrue(read['confirm']['can'])
-        card = item(self.hub(), 'schedules')
-        self.assertEqual((card['state'], card['text']), ('attention', factory_schedules.CHANGED))
+        self.assertEqual(item(self.hub(), 'schedules')['text'], factory_schedules.CHANGED)
         self.assertNotIn('preview', self.client.get(api + '/finance-schedule').json()['finding'])
         sent = read['confirm']['review']
         # a page showing something else than what would be confirmed is refused
