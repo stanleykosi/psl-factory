@@ -259,6 +259,7 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
   const held = st.holds.length > 0 || st.fixes.length > 0;
   // the accounts one press counts as ₦0 are named with that press, so they are not listed a second time as held
   const counting = st.confirm?.accounts ?? [];
+  const holds = st.holds.length + st.fixes.length + (st.confirm ? 1 : 0); // waiting for Finance to confirm the maps is a hold too
   const others = st.accounts;
   const othersTotal = st.accounts_total;
   return (
@@ -337,7 +338,7 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
         </>
       }
       receipt={
-        <Receipt title="The income schedule" lines={lines(['Rows', st.schedules.length], ['Held for', st.holds.length + st.fixes.length === 0 ? 'Nothing' : plural(st.holds.length + st.fixes.length, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
+        <Receipt title="The income schedule" lines={lines(['Rows', st.schedules.length], ['Held for', holds === 0 ? 'Nothing' : plural(holds, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
           <ToConfirm items={toConfirm} />
         </Receipt>
       }

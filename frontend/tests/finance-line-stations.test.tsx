@@ -458,6 +458,7 @@ describe('FL5 Schedules, holds you can act on', () => {
   });
   it('requires fresh inspection after the server replaces a reviewed mapping', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
+    expect(screen.getByText('1 reason')).toBeTruthy(); // the confirmation it waits for counts as a hold, never "Nothing"
     fireEvent.click(screen.getByText('Review the account mapping'));
     await screen.findByText('Travel');
     current.read.confirm = { ...confirm, review_fingerprint: 'd'.repeat(64) };
