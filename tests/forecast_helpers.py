@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date
 from django.conf import settings
 from django.utils import timezone
@@ -11,6 +12,12 @@ from apps.finance import forecast
 from .helpers import setup_case,activate,rev
 from .billing_helpers import policy,evidence
 from .document_helpers import artifact
+
+RANDOM_IDS=re.compile(r'\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|[0-9a-f]{32,}')
+
+def without_ids(text):
+    """The text without its random fingerprints and ids, which can hold a made-up amount's digits by chance."""
+    return RANDOM_IDS.sub('',text)
 
 def month(offset=0,today=None):
     today=today or timezone.localdate();n=today.year*12+today.month-1+offset;return f'{n//12:04}-{n%12+1:02}'
