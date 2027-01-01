@@ -555,7 +555,14 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
   const amountText = displayMoney(st.inputs?.currency);
   const calculating = st.stage === 'calculate' || st.stage === 'source';
   const approved = approvalCurrent(st);
-  const peakWeek = Math.max(0, ...st.weeks.map((w) => Math.abs(Number(w.closing ?? 0))));
+  // The plot is shared between cash in hand above the zero line and overdrawn cash below it, on one scale.
+  const closings = st.weeks.map((w) => Number(w.closing ?? 0));
+  const above = Math.max(0, ...closings);
+  const below = Math.max(0, ...closings.map((c) => -c));
+  const upShare = above + below > 0 ? (above / (above + below)) * 100 : 100;
+  const share = (value: number, of: number) => `${of > 0 ? Math.round((value / of) * 100) : 0}%`;
+  const overdrawn = st.weeks.filter((w) => w.closing !== null && Number(w.closing) < 0).map((w) => w.week);
+  const overdrawnWords = overdrawn.length === 0 ? '' : `Overdrawn: ${overdrawn.length === 1 ? 'week' : 'weeks'} ${[overdrawn.slice(0, -1).join(', '), overdrawn.at(-1)].filter(Boolean).join(' and ')}.`;
   const chain: ChainRow[] = [
     { key: 'prep', mark: st.inputs_saved ? 'done' : 'next', who: <>Prepared by · {prep}</>, what: st.inputs_saved ? `Inputs saved · ${when(st.inputs_saved.at)}` : 'Not checked yet' },
     { key: 'rev', mark: approved && !st.approve_again ? 'done' : decide ? 'you' : 'next', who: <>Reviewer of the forecast{decide ? ' · you' : ''}</>, what: approved ? `Approved · ${st.review?.by}, ${dayOf(st.review!.at)}` : decide ? 'Your review is needed' : 'Waiting for the reviewer' },
@@ -586,16 +593,23 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
             <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `${st.inputs?.currency ?? UNKNOWN} · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : `${st.inputs?.currency ?? UNKNOWN} · read only`} />
             {st.weeks.length > 0 && (
               <>
-                <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${amountText(st.lowest_week.closing)}` : UNKNOWN}`}>
+                <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${amountText(st.lowest_week.closing)}` : UNKNOWN}${overdrawnWords ? `. ${overdrawnWords}` : ''}`}>
                   {st.weeks.map((w) => (
                     <div key={w.week} className="fls-chart__bar" data-low={st.lowest_week?.week === w.week} data-unknown={w.closing === null}>
-                      {w.closing !== null && <div className="fls-chart__fill" style={{ height: `${peakWeek > 0 ? Math.round((Math.abs(Number(w.closing)) / peakWeek) * 100) : 0}%` }} />}
+                      <div className="fls-chart__plot">
+                        <div className="fls-chart__up" style={{ height: `${upShare}%` }}>
+                          {w.closing !== null && Number(w.closing) >= 0 && <div className="fls-chart__fill" style={{ height: share(Number(w.closing), above) }} />}
+                        </div>
+                        <div className="fls-chart__down" style={{ height: `${100 - upShare}%` }}>
+                          {w.closing !== null && Number(w.closing) < 0 && <div className="fls-chart__fill" data-over="true" style={{ height: share(-Number(w.closing), below) }} />}
+                        </div>
+                      </div>
                       <span>{w.week}</span>
                     </div>
                   ))}
                 </div>
                 <Foot>
-                  Week 1 starts {day(st.weeks[0].from)}. Weeks and months include verified actuals and the remaining expected amounts. {st.weeks.some((w) => w.closing === null) ? 'A week that cannot be known yet is left blank, and so is every week after it.' : 'Every week is known.'}
+                  Week 1 starts {day(st.weeks[0].from)}. Weeks and months include verified actuals and the remaining expected amounts. {st.weeks.some((w) => w.closing === null) ? 'A week that cannot be known yet is left blank, and so is every week after it.' : 'Every week is known.'} {overdrawnWords && `${overdrawnWords} These are drawn below the zero line.`}
                 </Foot>
               </>
             )}
