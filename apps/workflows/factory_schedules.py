@@ -171,6 +171,38 @@ def report(work,actor):
     except (ValidationError,PermissionDenied) as exc:result['finding']=held_for(len(result['fixes'])) if result['fixes'] else finding(exc)
     return result
 
+def running(work):
+    """The factory's background work on this is queued, running or waiting for its next turn."""
+    from .models import FactoryProgress
+    return FactoryProgress.objects.filter(work=work,status__in=('queued','running','waiting')).exists()
+
+
+def now(work,actor):
+    """(state, review) for what the monthly card and the work page both say about a Schedules line: 'returned' or 'withdrawn' after
+    Finance's decision; 'working' or 'stopped' while the next step is the app's own (with the approval it follows, if any); else
+    (None, None). Reads only, and from the work itself, never a remembered row."""
+    if work.cancel_requested or work.status in ('cancelled','followup_needed'):return None,None
+    try:
+        facts=report(work,actor);w=schedule(work)
+    except (ValidationError,PermissionDenied):return None,None
+    stage=facts['stage'];latest=w.reviews.select_related('actor').order_by('-pk').first() if w else None
+    if stage in ('returned','withdrawn'):return stage,latest
+    if facts['finding'] or stage not in ('preparation','complete') or work.status in ('verified','blocked','owner_needed','configuration_needed','waiting_effect'):
+        return None,None
+    return ('working' if running(work) else 'stopped'),(latest if stage=='complete' else None)
+
+
+def now_words(state,review):
+    """The sentence for `now`, or None where the line's own station sentence is the one to say."""
+    if state=='stopped':return 'The last check is not running. Open it and choose Continue background work in the More menu.'
+    if not review:return None
+    by=review.actor.get_full_name() or review.actor.get_username()
+    at=timezone.localtime(review.created_at).strftime('%d %b %H:%M').lstrip('0')
+    if state=='returned':return f'{"Rejected" if review.verdict=="reject" else "Returned"} by {by}, {at}. Correct it, then it goes back for review.'
+    if state=='withdrawn':return f'{by} withdrew the approval, {at}. It needs a new decision.'
+    return f'Approved by {by}, {at}. The factory is checking the result and its receipts. Nothing is needed from you now.'
+
+
 def snapshot(work,value,reader=None):
     from .factory import access
     actor=reader or work.execution_actor;access(actor,work.case,'factory.read' if reader is not None else 'factory.execute',DEFINITION)

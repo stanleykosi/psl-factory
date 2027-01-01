@@ -291,6 +291,12 @@ def next_step(work, row, current, panels, actor=None):
     if work.definition == 'finance-ledger/v1' and current == 'observe' and ((row.get('ledger') or {}).get('native') or {}).get('stage') == 'capture':
         return _step('Chidi is reading the supplied reference. Nothing is needed from you now.')   # 14 Dec 2026: the working state of the first station
     mine = bool(row.get('needs_me'))
+    if work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income' and actor is not None:
+        from . import factory_schedules
+        state, review = factory_schedules.now(work, actor)
+        if state in ('returned', 'withdrawn'):
+            return _step(factory_schedules.now_words(state, review), mine)
+        mine = mine and state != 'working'   # the app takes the next step itself
     if (work.definition == 'pmo-finance/v1' and station.kind in (AGENT, AUTO)
             and getattr(getattr(work, 'background_progress', None), 'status', None) in ('queued', 'running')):
         mine = False
