@@ -398,3 +398,67 @@ class TheCard(YearCase):
         card = self.card('accounts')
         self.assertIn('HR’s payroll is in.', card['text'])
         self.assertNotIn('pay', [m['key'] for m in card['missing']])
+
+
+class StaysCurrent(YearCase):
+    def controls(self, assets):
+        return dict(values=dict(assets=assets), checks={})
+
+    def reread(self, change=None, **extra):
+        data = books()
+        data['counts']['Deposit'] = 9   # the read differs; no amount does
+        data.update(extra)
+        if change:
+            change(data)
+        return self.read_books(data)
+
+    def test_a_new_read_with_the_same_amounts_keeps_the_draft_current(self):
+        self.read_books(books())
+        row = self.draft('accounts')
+        self.reread()
+        view = self.detail(row)
+        self.assertFalse(view['stale'])
+        self.assertIn('submitted', view['allowed'])
+        self.assertNotEqual(self.card('accounts')['action']['label'], 'Make an updated version')
+        self.act(row, 'submitted')
+        self.reread()
+        self.assertEqual(self.act(row, 'approved').status_code, 200)
+
+    def test_making_the_other_report_does_not_age_this_one(self):
+        self.split_from('2026-01')
+        self.read_books(books())
+        row = self.draft('accounts')
+        self.reread()
+        self.draft('units')
+        self.assertEqual(ReportInput.objects.filter(source='costs').count(), 1)
+        self.assertFalse(self.detail(row)['stale'])
+
+    def test_connected_books_keeps_the_confirmation(self):
+        self.read_books(books())
+        self.draft('accounts')
+        self.reread()
+        self.client.force_login(self.lead)
+        view = self.client.get(self.url('accounts', NOV)).json()['books']
+        self.assertTrue(all(s['accepted'] for s in view['schedules']))
+
+    def test_any_changed_amount_makes_it_out_of_date(self):
+        def bump(number, key, index=None):
+            def change(data):
+                target = next(a for a in data['accounts'] if a['number'] == number)
+                if index is None:
+                    target[key] = money(D(target[key]) + D('0.01'))
+                else:
+                    target['monthly'][index] = money(D(target['monthly'][index]) + D('0.01'))
+            return change
+        self.read_books(books(), )
+        self.read_books(dict(books(), controls=self.controls('10.00')))
+        row = self.draft('accounts')
+        for title, extra, change in (('opening', {}, bump('310', 'opening')), ('closing', {}, bump('204', 'closing')),
+                                     ('month', {}, bump('501', 'monthly', 0)),
+                                     ('total', dict(controls=self.controls('10.01')), None),
+                                     ('failed', dict(error='unavailable'), None)):
+            with self.subTest(title=title):
+                self.reread(change, **dict(dict(controls=self.controls('10.00')), **extra))
+                self.assertTrue(self.detail(row)['stale'])
+        self.reread(controls=self.controls('10.00'))
+        self.assertFalse(self.detail(row)['stale'])

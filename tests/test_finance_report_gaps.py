@@ -247,7 +247,8 @@ class AccountsFromBooks(GapCase):
         self.assertEqual((self.amount(row, 'revenue'), self.amount(row, 'profit'), self.amount(row, 'note9')), (1500, 1120, 1000))
         self.assertNotIn('note', self.figures(row)['revenue'])
         data = made_up_books()
-        data['counts']['JournalEntry'] += 1
+        data['accounts'][-1]['closing'] = data['accounts'][-1]['monthly'][0] = '31.00'   # a read with another amount
+        data['accounts'][0]['closing'] = '1119.00'
         self.read_books(data)
         latest = self.draft('accounts')
         self.assertNotIn('posted', ReportEdition.objects.get(pk=latest['id']).result['input_ids'])

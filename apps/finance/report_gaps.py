@@ -442,7 +442,7 @@ def plan(actor, case, period, kind):
                                    and r['code'] not in schedules.COMPANY_ONLY | {schedules.PAY_GROUP} else '') for r in chosen]
     for source in schedules.SOURCES[kind]:
         link = linked.get(source)
-        if batches.get(source) and (not link or (link.reading_id == read.pk and
+        if batches.get(source) and (not link or (ledger.unchanged(link.reading, read, source) and
                 (source != 'costs' or schedules.assignments_current(link, by_month, pools=pools) and schedules.every_month(link)))):
             if link:
                 used.append(source)
@@ -490,7 +490,7 @@ def plan(actor, case, period, kind):
     records, totals, short = _posted(case, period, kind, read, layout, batches, by_month, pools, classified['costs'], linked.get('costs'))
     left.update(short)
     old = linked.get(POSTED)
-    post = bool(records) and not (old and old.reading_id == read.pk and batches[POSTED].records == records)
+    post = bool(records) and not (old and ledger.unchanged(old.reading, read, POSTED) and batches[POSTED].records == records)
     active = generation.active_inputs(case, period, kind, gap_rules=RULES)
     edition = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').values_list('pk', flat=True).first()
     pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
@@ -504,6 +504,7 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
     from . import ledger_layout, ledger_schedules as schedules
     from .month_books import account_key
     from .report_calculations import money
+    from .report_ledger import unchanged
     year, last = period[:4], int(period[5:])
     months = [f'{year}-{m:02d}' for m in range(1, last + 1)]
 
@@ -570,7 +571,7 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
         covered('sales', wanted, {r['date'][:7] for r in records}, income)
     # Staff accounts are the ones the expense classification marks as payroll. Unless every expense account is classified, a total
     # could leave one out, so there is none.
-    if costs_link and costs_link.reading.fingerprint == read.fingerprint:
+    if costs_link and unchanged(costs_link.reading, read, 'costs'):
         costs = costs_link.selection
     wanted = needed('pay')
     if costs and all(d['code'] for d in costs):

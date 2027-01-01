@@ -79,12 +79,12 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
         links['off_date_balances'] = invalid
     if kind == 'receivables' and not historical and period not in inputs.settlement_coverage(active.get('settlements')):
         links['settlement_coverage_missing'] = period
-    ledger, marker = report_ledger.linkage(case,period,kind,active)
+    ledger, marker, current = report_ledger.linkage(case,period,kind,active)
     if ledger:
         links['company_books'] = marker
         for name, item in ledger.items():
             active[name].confirmed_source = item
-            active[name].current_reading = marker[0]
+            active[name].current_reading = current[name]
     if gap_rules and kind in gaps_rules.KINDS:
         links['gap_rules'] = gap_rules
         if gap_rules in gaps_rules.MAPPED_RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):

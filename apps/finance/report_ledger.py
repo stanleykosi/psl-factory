@@ -18,7 +18,7 @@ from apps.core.read_observation import observed_value
 from apps.core.services import event
 from apps.documents.contracts import digest
 from apps.identity.factory_access import finance_lead_membership
-from . import intuit_connection as conn, ledger_layout, ledger_schedules as schedules, report_inputs as inputs, revenue
+from . import intuit_connection as conn, ledger_layout, ledger_schedules as schedules, month_finished, report_inputs as inputs, revenue
 from .report_calculations import money
 from .report_models import ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource, ReportPreparation
 
@@ -210,6 +210,20 @@ def existing_sources(active):
             .select_related('reading','batch')}
 
 
+def unchanged(before, after, source):
+    """A later read holding the same money leaves what was made from an earlier one current (as the ledger approval does)."""
+    if before.fingerprint == after.fingerprint:
+        return True
+    one, two = before.payload, after.payload
+    if (before.grant != after.grant or 'error' in one or 'error' in two or not two.get('complete')
+            or not month_finished.same(one, two)):
+        return False
+    first, second = (p.get('controls', {}).get('values', {}) for p in (one, two))
+    if any(first[k] is not None and second[k] is not None and Decimal(first[k]) != Decimal(second[k]) for k in first.keys() & second.keys()):
+        return False
+    return source != 'sales' or one.get('sales') == two.get('sales')
+
+
 def linkage(case, period, kind, active):
     """Invalidate a pending decision when a checked source has changed.
 
@@ -218,10 +232,15 @@ def linkage(case, period, kind, active):
     """
     links = existing_sources(active)
     if not links:
-        return {}, None
+        return {}, None, {}
     last = latest(case,period,kind)
     marker = last.fingerprint if last else None
-    return links, [marker,sorted((s,l.pk,l.reading.fingerprint) for s,l in links.items())]
+    current = dict.fromkeys(links, marker)   # the reading each schedule must come from to be used
+    if last and kind in ('accounts','units'):
+        current = {s: l.reading.fingerprint if unchanged(l.reading, last, s) else marker for s,l in links.items()}
+        if all(current[s] == l.reading.fingerprint for s,l in links.items()):
+            marker = max(links.values(), key=lambda l: l.reading_id).reading.fingerprint
+    return links, [marker,sorted((s,l.pk,l.reading.fingerprint) for s,l in links.items())], current
 
 
 
@@ -408,17 +427,22 @@ def present(actor, case, period, kind, active, *, earned=None):
             summaries.append(f"{unassigned} income accounts have no unique reference line. "
                              "Check the account numbers before comparing the split.")
     reviews = existing_sources(active)
+    def reviewed_from(source):
+        if source not in reviews:
+            return False
+        older = reviews[source].reading
+        return unchanged(older, read, source) if kind in ('accounts','units') else older.fingerprint == read.fingerprint
     extra = {}
     if kind in ('accounts','units') and layout and (data.get('sales') or 'sales' in data['issues']):
         from . import ledger_sales
-        accepted = 'sales' in reviews and reviews['sales'].reading.fingerprint==read.fingerprint
+        accepted = reviewed_from('sales')
         sheet = ledger_sales.Review(read,layout,ledger_sales.carry(read),active.get('sales'))
         extra['sales_review'] = sheet.preview(accepted)
     return dict(**extra,state='ready',message=status,through=data['through'],observed=read.created_at.isoformat(),
         reading=read.pk,pin=pin(read,layout,active,prior,(maps, pools)),complete=data['complete'],has_layout=bool(layout),
         summaries=summaries,rows=items,amounts=monthly_summary(data),income_lines=detail,
         schedules=[dict(source=s, title=inputs.SPECS[s][0], guidance=advice(read,kind)[s],
-                        accepted=bool(s in reviews and reviews[s].reading.fingerprint==read.fingerprint))
+                        accepted=reviewed_from(s))
                    for s in schedules.SOURCES[kind]],
         guidance=[dict(source=s,message=message) for s,message in advice(read,kind).items()
                   if s in active and not active.get(s)])
