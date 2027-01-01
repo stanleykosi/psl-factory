@@ -521,6 +521,7 @@ class SchedulesFinishTests(TestCase):
         offer = self.offer(api)
         self.assertEqual((offer['can'], offer['redraw']), (False, True))
         self.assertIn('Use them for October 2026 in Setup › Finance rules › Management accounts.', offer['why'])
+        self.assertEqual(offer['where'], {'label': 'Open Setup › Finance rules', 'url': '/setup/rules/finance#management-accounts'})
         before = self.recorded()
         self.assert_refused_in_words(self.redraw(api), 'set for November 2026, not October 2026')
         self.assert_refused_in_words(self.post('schedules/redraw'), 'set for November 2026, not October 2026')

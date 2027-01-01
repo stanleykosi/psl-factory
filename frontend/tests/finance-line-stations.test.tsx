@@ -497,8 +497,9 @@ describe('FL5 Schedules, holds you can act on', () => {
   });
   it('says why the mapping cannot be drawn again, with no button', async () => {
     const why = 'The account maps are set for December 2026, not November 2026. Use them for November 2026 in Setup › Finance rules › Management accounts.';
-    await open('schedules', /The income schedule/, { ...income, confirm: { ...drawAgain, can: false, why, said: 'The account mapping cannot be confirmed yet.' } });
-    expect(screen.getByText(why)).toBeTruthy();
+    await open('schedules', /The income schedule/, { ...income, confirm: { ...drawAgain, can: false, why, where: { label: 'Open Setup › Finance rules', url: '/setup/rules/finance#management-accounts' }, said: 'The account mapping cannot be confirmed yet.' } });
+    expect(screen.getByText(why, { exact: false })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Setup › Finance rules' }).getAttribute('href')).toBe('/setup/rules/finance#management-accounts');
     expect(screen.queryByRole('button', { name: drawAgain.label })).toBeNull();
     expect(writes()).toHaveLength(0);
   });

@@ -771,7 +771,7 @@ def _same_rows(actor, run):
 
 def standing(actor, run):
     """Where a drafted mapping stands on the rules now in force, for someone who may draw it: 'open' (it can be read and confirmed),
-    'redraw' (the rules now give other rows) or 'blocked' (nothing can be drawn; `why_not_drawn` says why). Reads only."""
+    'redraw' (the rules now give other rows) or 'blocked' (nothing can be drawn; `not_drawn` says why). Reads only."""
     if _read_month(run) != run.result['period']:
         return 'blocked'
     if is_current(run):
@@ -780,18 +780,19 @@ def standing(actor, run):
     return 'blocked' if rows is None else 'open' if rows == run.result['rows'] else 'redraw'
 
 
-def why_not_drawn(case, run):
-    """Why a mapping cannot be drawn again, in words a person can act on."""
+def not_drawn(case, run):
+    """Why a mapping cannot be drawn again, in words a person can act on, and the page where they put it right."""
     month = _read_month(run)
+    monthly = {'label': 'Open the monthly reports page', 'url': f"/finance/reports?case={case.pk}&period={run.result['period']}"}
     if month != run.result['period']:
         label = month_label(run.result['period'])
         return (f'This mapping was drawn from the books for {month_label(month)}, not {label}, so it cannot be used. '
-                f'Read the books for {label} and draft the mapping again.')
+                f'Read the books for {label} and draft the mapping again.'), monthly
     try:
         mapping_settings(case, month)
     except Held as held:
-        return ' '.join(text for _, text in held.items)
-    return 'This mapping cannot be drawn again. Read the books again on the monthly reports page, then check the new mapping.'
+        return ' '.join(text for _, text in held.items), {'label': 'Open Setup › Finance rules', 'url': held.where or WHERE['maps']}
+    return 'This mapping cannot be drawn again. Read the books again on the monthly reports page, then check the new mapping.', monthly
 
 
 def ensure_shown(actor, run, confirming=None):
@@ -825,7 +826,7 @@ def redraw_if_changed(actor, case, period):
     if state == 'open':
         return
     if state == 'blocked':
-        raise ValidationError(why_not_drawn(case, run))
+        raise ValidationError(not_drawn(case, run)[0])
     with _scope(actor, case, run):
         return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
 

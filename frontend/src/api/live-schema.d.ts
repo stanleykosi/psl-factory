@@ -24064,6 +24064,10 @@ export interface operations {
                             label: string;
                             can: boolean;
                             why: string | null;
+                            where: {
+                                label: string;
+                                url: string;
+                            } | null;
                             accounts: string[];
                             covers_maps: boolean;
                             fingerprint: string | null;

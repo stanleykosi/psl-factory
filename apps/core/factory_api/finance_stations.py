@@ -336,8 +336,9 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
                 'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': month_books.why_again(case, latest), 'redraw': False}
     if state != 'open':
         drawable = state == 'redraw'
+        why, where = (None, None) if drawable else month_books.not_drawn(case, latest)
         return {'label': 'Draw the mapping again', 'can': drawable,
-                'why': None if drawable else month_books.why_not_drawn(case, latest), 'accounts': [], 'covers_maps': drawable,
+                'why': why, 'where': where, 'accounts': [], 'covers_maps': drawable,
                 'fingerprint': None, 'redraw': True,
                 'said': ('A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.'
                          if drawable else 'The account mapping cannot be confirmed yet.')}
@@ -357,7 +358,7 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
     'no_postings_words': TEXT,
     'correction': nullable(obj({'label': TEXT, 'source': obj({'kind': choice('income', 'inventory'), 'parent_id': nullable(ID), 'evidence_id': ID,
                                                              'payload': nullable(finance_schedules.DETAIL)})})),
-    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
+    'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'where': nullable(obj({'label': TEXT, 'url': TEXT})), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
                              'fingerprint': nullable(TEXT), 'said': nullable(TEXT), 'redraw': BOOLEAN,
                              'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
@@ -445,6 +446,7 @@ def schedules_read(request, work_id):
     # The maps hold stays said when the button on offer does not cover it.
     answered = confirm is not None and (confirm['covers_maps'] or not month_books.maps_unreviewed(work.case))
     if confirm:
+        confirm.setdefault('where', None)   # the page that puts it right, where something else has to change first
         confirm['review'] = {'work_revision': work.revision, 'case_revision': work.case.revision,
                              'source_head_id': work.source_head_id, **month_books.mapping_review(
                                  parent if confirm['fingerprint'] or not confirm['can'] else latest)}

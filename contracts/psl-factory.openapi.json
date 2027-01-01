@@ -62876,6 +62876,31 @@
                                 }
                               ]
                             },
+                            "where": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "url": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "required": [
+                                    "label",
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "accounts": {
                               "type": "array",
                               "items": {
@@ -62961,6 +62986,7 @@
                             "label",
                             "can",
                             "why",
+                            "where",
                             "accounts",
                             "covers_maps",
                             "fingerprint",

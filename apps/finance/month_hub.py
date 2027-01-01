@@ -859,8 +859,10 @@ def _drawn_again(case, item, run, state):
              'A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.')
         item['action'] = _action('redraw', 'Draw the mapping again')
     else:
-        _set(item, 'attention', 'Mapping on hold', month_books.why_not_drawn(case, run))
-        item['action'] = _action('where', 'Open Setup › Finance rules', url=month_books.WHERE['maps'])
+        why, where = month_books.not_drawn(case, run)
+        _set(item, 'attention', 'Mapping on hold', why)
+        # the other place is this very page, which the words already name
+        item['action'] = _action('where', where['label'], url=where['url']) if where['url'].startswith(month_books.SETUP) else None
     return item
 
 

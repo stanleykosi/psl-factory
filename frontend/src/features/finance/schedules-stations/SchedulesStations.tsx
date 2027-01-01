@@ -295,7 +295,10 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
                 ) : confirmMaps ? (
                   <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} onPress={onPress} />
                 ) : (
-                  <span className="fls-aside">{st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}</span>
+                  <span className="fls-aside">
+                    {st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}
+                    {st.confirm.where && <> <Link href={st.confirm.where.url} className="psl-link">{st.confirm.where.label}</Link></>}
+                  </span>
                 )}
               </div>
             </>
