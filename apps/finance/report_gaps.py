@@ -353,7 +353,8 @@ def plan(actor, case, period, kind):
             continue
         accept[source] = decisions
         used.append(source)
-    records, totals = _posted(case, period, kind, read, layout, batches, by_month, pools, classified['costs'], linked.get('costs'))
+    records, totals, short = _posted(case, period, kind, read, layout, batches, by_month, pools, classified['costs'], linked.get('costs'))
+    left.update(short)
     old = linked.get(POSTED)
     post = bool(records) and not (old and old.reading_id == read.pk and batches[POSTED].records == records)
     active = generation.active_inputs(case, period, kind, gap_rules=RULES)
@@ -392,17 +393,36 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
         if group not in totals:
             totals.append(group)
 
-    income = [a for a in read.payload['accounts'] if a['type'] == 'Income' and a['monthly']]
-    for month in needed('sales'):
+    income, left = [a for a in read.payload['accounts'] if a['type'] == 'Income' and a['monthly']], {}
+    wanted = needed('sales')
+
+    def income_code(account):
+        """One line all year in one report: the workbook's, else the reported month's map, else the latest earlier month's."""
+        template = ledger_layout.locate(layout, account, read.period)[0] if layout else None
+        code = ledger_layout.INCOME_ROWS.get(template)
+        if code in (*inputs.SALES, 'other_income', 'exchange_gain'):
+            return code
+        rules = (maps[m].get(account_key(account)) for m in reversed(months))
+        line = next((rule[2] for rule in rules if rule), None)
+        if line is not None:
+            return 'other_income' if line == 'other' else 'sales_total'
+        # With no money in it the line does not matter; with money it is never guessed.
+        return None if any(Decimal(cell(account, int(m[5:]) - 1)[0] or 0) for m in wanted) else 'sales_total'
+
+    codes = {a['id']: income_code(a) for a in income}
+    unplaced = sum(1 for code in codes.values() if code is None)
+    if unplaced and wanted:
+        left['sales'] = (f'{unplaced} income account{"s need" if unplaced != 1 else " needs"} a report line. '
+                         'Choose it in Setup › Finance rules › Management accounts.')
+        wanted = []
+    for month in wanted:
         index = int(month[5:]) - 1
         if not income or any(cell(a, index)[0] is None for a in income):
             continue
         for account in income:
-            template = ledger_layout.locate(layout, account, read.period)[0] if layout else None
-            code = ledger_layout.INCOME_ROWS.get(template)
-            treatment, unit, line = maps[month].get(account_key(account)) or (None, None, None)
-            if code not in (*inputs.SALES, 'other_income', 'exchange_gain'):
-                code = 'other_income' if line == 'other' else 'sales_total'
+            code = codes[account['id']]
+            # The unit stays month by month. November's units are not used for earlier months until the design engineer decides.
+            treatment, unit, _ = maps[month].get(account_key(account)) or (None, None, None)
             if code in ('other_income', 'exchange_gain') or treatment == 'company':
                 unit = 'Company'
             unit = checked_unit(unit or UNASSIGNED, account_key(account), code, pools[month])
@@ -420,7 +440,7 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
                 continue
             for account in accounts:
                 add('pay', month, account, 'Company', 'staff_total', 1)
-    return records, totals
+    return records, totals, left
 
 
 def from_books(found):

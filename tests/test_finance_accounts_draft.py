@@ -7,7 +7,8 @@ from decimal import Decimal as D
 
 from django.test import override_settings
 
-from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, ledger_schedules, month_books, report_gaps, report_ledger
+from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, ledger_schedules, month_books, report_gaps, report_inputs
+from apps.finance import report_ledger
 from apps.finance.report_models import ReportEdition, ReportInput, ReportLedgerLayout
 
 from . import test_finance_report_gaps as gaps
@@ -240,3 +241,42 @@ class NoPostings(YearCase):
         ReportEdition.objects.filter(pk=saved.pk).update(result=dict(saved.result, gap_rules='listed-gaps/v2', source_pin=old))
         view = self.detail(row)
         self.assertEqual((view['state'], view['stale']), ('approved', False))
+
+
+class OneLine(YearCase):
+    """An income account on the other income line, with account maps only from November."""
+    maps_from = NOV
+
+    def other_income(self, line='other', monthly='-25.00'):
+        data = books()
+        data['accounts'].append(account('409', 'Income', money(D(monthly) * 11), None, months=[monthly] * 11))
+        gaps.MAPS = MAPS + ([('409', line, 'company', None)] if line else [])
+        self.map_from(NOV)
+        self.read_books(finish(data))
+
+    def other(self, row):
+        return [self.amount(row, k) for k in ('other_income', 'previous_other_income', 'ytd_other_income', 'ytd_revenue')]
+
+    def test_an_other_income_account_stays_on_its_line_all_year(self):
+        self.other_income()
+        self.assertEqual(self.other(self.draft('accounts')), [65, 65, 715, expected()['ytd_revenue']])
+
+    def test_the_reported_months_line_wins_over_an_earlier_one(self):
+        self.other_income()
+        november = self.rules['D06.account_bu_maps']
+        gaps.MAPS = MAPS + [('409', 'revenue', 'company', None)]
+        earlier = [dict(r, from_period='2026-10', to_period='2026-10') for r in gaps.maps_rule('2026-10') if r['account'] == '409']
+        self.rules['D06.account_bu_maps'] = november + earlier
+        self.assertEqual(self.other(self.draft('accounts')), [65, 65, 715, expected()['ytd_revenue']])
+
+    def test_an_income_account_with_no_line_is_listed_not_guessed(self):
+        self.other_income(line=None)
+        why = '1 income account needs a report line. Choose it in Setup › Finance rules › Management accounts.'
+        self.assertIn(why, self.words()['sales'])
+        self.assertIsNone(self.amount(self.draft('accounts'), 'revenue'))
+
+    def test_units_from_months_without_maps_stay_unassigned(self):
+        self.read_books(books())
+        self.draft('units')
+        posted = ReportInput.objects.get(source='posted').records
+        self.assertEqual({r['unit'] for r in posted if r['date'][:7] < NOV and r['code'] in (*report_inputs.SALES, 'sales_total')}, {report_gaps.UNASSIGNED})
