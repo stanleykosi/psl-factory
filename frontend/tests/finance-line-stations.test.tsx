@@ -1265,7 +1265,6 @@ describe('Cash forecast, an approval that stays and a redraft (Dec 2026)', () =>
 
 describe('FL8 Cash forecast, typed work is never lost (1 Jan 2027)', () => {
   const saved = { by: 'Bisi Ade', at: '2026-12-09T09:00:00Z', note: '' };
-  const inputs = () => LINES.forecast.read.inputs as Record<string, unknown>;
   // the station on screen follows the station bar; the other stations' drafts stay in the page while one is shown
   const station = async (name: 'Money in and out' | 'Opening cash') => {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
