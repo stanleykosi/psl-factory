@@ -336,9 +336,7 @@ def plan(actor, case, period, kind):
                 used.append(source)
             continue   # a supplied file wins; a schedule already used from this reading stays
         decisions = classified[source]
-        applicable = ('balanced', 'assets', 'banks', 'opening', 'closing', 'bridge', 'movement') if source == 'position' else (
-            'result', 'earnings')
-        if any(controls.get(k) is False for k in applicable):
+        if any(controls.get(k) is False for k in schedules.CHECKS[source]):
             left[source] = 'The accounting statements disagree.'
             continue
         missing = sum(1 for d in decisions if not d['code'])

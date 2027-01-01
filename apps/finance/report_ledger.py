@@ -455,9 +455,7 @@ def accept(actor, case_id, period, kind, body):
     if not usable(read,tag):
         raise ValidationError('Refresh the accounting records first.')
     checks = read.payload.get('controls',{}).get('checks',{})
-    applicable = ('balanced','assets','banks','opening','closing','bridge','movement') if source=='position' else (
-        ('result','earnings') if source=='costs' else ())
-    if any(checks.get(k) is False for k in applicable):
+    if any(checks.get(k) is False for k in schedules.CHECKS.get(source, ())):
         raise ValidationError('The accounting statements disagree. Check the totals, refresh the books '
                               'or supply the reconciled schedule separately.')
     layout = layout_for(case,cfg)

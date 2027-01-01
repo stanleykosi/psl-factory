@@ -17,6 +17,11 @@ PAY_GROUP = 'payroll'
 SHARED = '@shared'
 SOURCES = {'accounts':('costs','position'), 'units':('costs',), 'receivables':('control',), 'forecast':('banks',)}
 CODES = set(inputs.COSTS) | {PAY_GROUP}
+# What has to be read, and what has to agree, for each set of figures. A count of deposits or journal entries changes none of them.
+ISSUES = {'costs': {'chart', 'closing', 'income'}, 'sales': {'chart', 'closing', 'income', 'sales'},
+          'position': {'chart', 'closing', 'opening', 'balance', 'cash', 'controls'}}
+CHECKS = {'costs': ('result', 'earnings'), 'sales': ('result', 'earnings'),
+          'position': ('balanced', 'assets', 'banks', 'opening', 'closing', 'bridge', 'movement')}
 
 
 def require(ok, message):
@@ -111,7 +116,7 @@ def complete_inventory(link, source):
     if source not in ('position','costs','sales'):
         return False
     data = link.reading.payload
-    if data.get('lane') != 'company' or not data.get('complete') or data.get('issues'):
+    if data.get('lane') != 'company' or not data.get('complete') or ISSUES[source] & set(data.get('issues') or ()):
         return False
     accounts = data['accounts']
     closing = [Decimal(a['closing']) for a in accounts if a['closing'] is not None]
@@ -121,7 +126,7 @@ def complete_inventory(link, source):
     if (not closing or len(closing) != counts.get('trial') or sum(closing) != 0 or
             not profit or len(profit) != counts.get('profit')):
         return False
-    if any(check is False for check in data.get('controls',{}).get('checks',{}).values()):
+    if any(data.get('controls',{}).get('checks',{}).get(check) is False for check in CHECKS[source]):
         return False
     if source == 'sales':
         from .ledger_sales import complete_selection

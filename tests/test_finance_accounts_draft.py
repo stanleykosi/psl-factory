@@ -280,3 +280,40 @@ class OneLine(YearCase):
         self.draft('units')
         posted = ReportInput.objects.get(source='posted').records
         self.assertEqual({r['unit'] for r in posted if r['date'][:7] < NOV and r['code'] in (*report_inputs.SALES, 'sales_total')}, {report_gaps.UNASSIGNED})
+
+
+class OnlyWhatMatters(YearCase):
+    def controls(self, **changed):
+        checks = dict.fromkeys(('result', 'earnings', 'balanced', 'assets', 'banks', 'movement', 'bridge', 'opening', 'closing'), True)
+        return dict(values={}, checks=dict(checks, **changed))
+
+    def test_an_unread_supporting_count_empties_nothing(self):
+        for name in ('Deposit', 'Transfer', 'Purchase', 'JournalEntry', 'Class', 'Department', 'Budget', 'journal'):
+            with self.subTest(name=name):
+                data = dict(books(), issues={name: 'unexpected_reply'})
+                read = self.read_books(data)
+                link = self.link(read, 'costs')
+                self.assertTrue(ledger_schedules.complete_inventory(link, 'costs'))
+        self.read_books(dict(books(), issues={'Deposit': 'unexpected_reply'}))
+        self.assert_figures(self.draft('accounts'))
+
+    @staticmethod
+    def link(read, source):
+        from types import SimpleNamespace
+        return SimpleNamespace(reading=read, selection=[dict(ref=ledger_schedules.identity(a), code='rent')
+                                                        for a in read.payload['accounts'] if ledger_schedules.schedule(a, source)])
+
+    def test_a_failed_cash_check_keeps_the_profit_and_loss(self):
+        self.read_books(dict(books(), controls=self.controls(opening=False)))
+        self.assertEqual(self.words()['position'], 'Balance sheet lines that need them are not filled. The accounting statements disagree.')
+        row = self.draft('accounts')
+        profit = {k: v for k, v in expected().items() if not k.startswith('balance')}
+        self.assertEqual({k: self.amount(row, k) for k in profit}, profit)
+
+    def test_what_does_affect_the_figures_still_empties_them(self):
+        for source, data in (('costs', dict(books(), issues={'income': 'partial'})),
+                             ('costs', dict(books(), controls=self.controls(result=False))),
+                             ('costs', dict(books(), controls=self.controls(earnings=False))),
+                             ('position', dict(books(), issues={'controls': 'unavailable'}))):
+            with self.subTest(source=source, issues=data['issues']):
+                self.assertFalse(ledger_schedules.complete_inventory(self.link(self.read_books(data), source), source))
