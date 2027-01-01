@@ -9,7 +9,8 @@ from django.db import transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.core.models import Audit
-from apps.finance import analysis, month_books, reviewers
+from apps.core.services import add_evidence
+from apps.finance import analysis, month_books, month_hub, reviewers
 from apps.finance.models import FinanceReview, FinanceRun
 from apps.identity import services as identity
 from apps.identity.services import can
@@ -272,7 +273,7 @@ class SchedulesFinishTests(TestCase):
         with self.assertRaisesMessage(ValidationError, 'set for November 2026, not October 2026'):
             factory_schedules.redraw_before_confirming(self.lead, work.pk)
         self.assertEqual(before, self.recorded())
-        self.assertIsNone(month_books.latest_mapping(self.case, LATER))
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, result__period=LATER).exists())
 
     def test_the_monthly_page_draws_nothing_while_the_maps_are_set_for_another_month(self):
         self.prepared()
@@ -281,7 +282,7 @@ class SchedulesFinishTests(TestCase):
         before = self.recorded()
         self.assert_refused_in_words(self.post('schedules/confirm', **opened), 'The account maps are set for November 2026, not October 2026.')
         self.assertEqual(before, self.recorded())
-        self.assertIsNone(month_books.latest_mapping(self.case, LATER))
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, result__period=LATER).exists())
 
     def test_neither_page_draws_while_a_mapping_rule_is_withdrawn(self):
         work, api = self.started(self.quiet_books())
@@ -302,19 +303,84 @@ class SchedulesFinishTests(TestCase):
                 self.assertEqual(before, self.recorded())
                 transaction.set_rollback(True)
 
+    def drawn_for_another_month(self):
+        """October's books drawn on the maps carried to November and stored, as the monthly page could before this was refused."""
+        run = month_books.latest_mapping(self.case, PERIOD)
+        self.carry_the_maps()
+        self.case.refresh_from_db()
+        with patch.object(month_books, 'wrong_month', return_value=None):
+            wrong = analysis.map_source(self.lead, self.case.pk, run.source_id, [], self.case.revision)
+        self.assertEqual(wrong.result['period'], LATER)
+        self.case.refresh_from_db()
+        return run, wrong
+
     def test_a_mapping_labelled_with_another_month_than_its_books_is_never_confirmed(self):
+        self.prepared()
+        _, wrong = self.drawn_for_another_month()
+        before = self.recorded()
+        with self.assertRaises(month_books.MappingChanged):
+            month_books.confirm(self.lead, self.case, LATER, month_books.mapping_review(wrong))
+        self.assertEqual(before, self.recorded())
+
+    def test_no_caller_maps_the_books_of_one_month_as_another(self):
         self.prepared()
         run = month_books.latest_mapping(self.case, PERIOD)
         self.carry_the_maps()
         self.case.refresh_from_db()
-        # as the monthly page left it before: October's books drawn on the maps carried to November
-        wrong = analysis.map_source(self.lead, self.case.pk, run.source_id, [], self.case.revision)
-        self.assertEqual(wrong.result['period'], LATER)
-        self.case.refresh_from_db()
         before = self.recorded()
-        with self.assertRaisesMessage(ValidationError, 'drawn from the books for October 2026, not November 2026'):
-            month_books.confirm(self.lead, self.case, LATER, month_books.mapping_review(wrong))
+        response = self.client.post(f'/api/v1/projects/{self.case.pk}/accounting-sources/{run.source_id}/mappings',
+                                    {'adjustment_ids': [], 'case_revision': self.case.revision}, content_type='application/json')
+        self.assert_refused_in_words(response, 'These books were read for October 2026, so they cannot be used for November 2026.')
         self.assertEqual(before, self.recorded())
+
+    def test_a_stored_wrong_month_mapping_is_passed_over_for_the_months_own(self):
+        self.prepared()
+        own = month_books.latest_mapping(self.case, PERIOD)
+        self.carry_the_maps()
+        read = self.read_later()
+        self.case.refresh_from_db()
+        november = month_books.mapping(self.lead, self.case, read)
+        # back to October's maps, then November's books stored as October, as could happen before this was refused
+        saved = self.save(rule='carry', version=self.page()['maps']['version'], period=PERIOD)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        self.client.force_login(self.lead)
+        self.case.refresh_from_db()
+        with patch.object(month_books, 'wrong_month', return_value=None):
+            wrong = analysis.map_source(self.lead, self.case.pk, november.source_id, [], self.case.revision)
+        self.assertEqual((wrong.result['period'], wrong.pk > own.pk), (PERIOD, True))
+        self.assertEqual(month_books.latest_mapping(self.case, PERIOD).pk, own.pk)
+        self.assertEqual(month_hub._mapping_id(self.case, PERIOD), own.pk)
+        card = item(self.hub(), 'schedules')
+        self.assertEqual((card['action']['kind'], card['needs']['mapping']['mapping_id']), ('confirm', own.pk), card)
+        self.assertEqual(self.confirm().status_code, 200)
+
+    def adjust_the_source(self, run):
+        """An approved reporting adjustment on the month's source, and the mapping drawn with it: the same file, other amounts."""
+        self.case.refresh_from_db()
+        proof = add_evidence(self.lead, self.case.pk, 'finance_adjustment', 'Made-up support for an adjustment.', 'made-up')
+        self.case.refresh_from_db()
+        row = analysis.adjustment(self.f['actor'], self.case.pk, run.source_id, 'ADJ-1', 'additive',
+                                  [{'account': 'sales', 'amount': '-7'}], proof.pk, 'A made-up correction.', self.case.revision)
+        self.case.refresh_from_db()
+        review = add_evidence(self.lead, self.case.pk, 'finance_review', 'Made-up review.', 'made-up-review')
+        self.case.refresh_from_db()
+        analysis.review(self.lead, self.case.pk, 'adjustment', row.pk, 'Finance', 'approve', review.pk, 'Checked.', self.case.revision)
+        self.case.refresh_from_db()
+        return analysis.map_source(self.lead, self.case.pk, run.source_id, [row.pk], self.case.revision)
+
+    def test_a_newer_mapping_with_an_adjustment_is_not_confirmed_from_the_schedules_page(self):
+        work, api = self.started(self.quiet_books())
+        old = self.parent(work)
+        adjusted = self.adjust_the_source(old)
+        self.assertEqual(adjusted.source.batch_id, old.source.batch_id)
+        offer = self.offer(api)
+        self.assertFalse(offer['can'], offer)
+        self.assertIn('The account rows changed', offer['why'])
+        before = self.recorded()
+        body = {**self.page_body(work), **month_books.mapping_review(adjusted)}
+        self.assertEqual(self.press(api, body).status_code, 409)
+        self.assertEqual(before, self.recorded())
+        self.assertEqual(self.parent(work).pk, old.pk)
 
     def move_an_account(self, period=PERIOD):
         """A saved rule that puts one balance account on another line, so the rules now give other rows."""
@@ -459,7 +525,7 @@ class SchedulesFinishTests(TestCase):
         self.assert_refused_in_words(self.redraw(api), 'set for November 2026, not October 2026')
         self.assert_refused_in_words(self.post('schedules/redraw'), 'set for November 2026, not October 2026')
         self.assertEqual(self.recorded(), before)
-        self.assertIsNone(month_books.latest_mapping(self.case, LATER))
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, result__period=LATER).exists())
 
     def test_the_monthly_card_says_the_setup_words_when_the_maps_are_set_for_another_month(self):
         self.prepared()

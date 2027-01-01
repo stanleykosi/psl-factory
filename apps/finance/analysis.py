@@ -219,6 +219,8 @@ def map_source(actor,case_id,source_id,adjustment_ids,expected):
     from adapters.finance_analysis import LocalFinanceSourceAdapter
     from .mapping import map_rows
     result=map_rows(s,LocalFinanceSourceAdapter().read(s),configs,adjustment_ids)
+    from .month_books import wrong_month
+    if words:=wrong_month(s,result['period']):raise ValidationError(words)
     return store(actor,case,s,'mapping',None,request,snapshot,result)
 
 @transaction.atomic

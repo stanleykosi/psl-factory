@@ -347,8 +347,8 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
     current = parent if keys else month_books.latest_mapping(w.case, parent.result['period'])
     if not current or reviewed != month_books.mapping_review(current):
         raise ValidationError(stale)
-    # Other rows are accepted only from the same imported file (the same figures under other rules); a newer read of other figures is not.
-    if not keys and current.source.batch_id!=parent.source.batch_id and not month_books.only_counted(parent,current,set()):
+    # Other rows are accepted only for the same figures (the same file and adjustments under other rules); other figures are not.
+    if not keys and not month_books.same_figures(parent,current):
         raise ValidationError(stale)
     target=parent
     if keys:

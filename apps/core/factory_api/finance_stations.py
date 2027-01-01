@@ -320,7 +320,7 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
     if offer:
         return offer
     latest = latest or month_books.latest_mapping(case, parent.result['period']) or parent
-    if latest.source.batch_id != parent.source.batch_id and not month_books.only_counted(parent, latest, set()):
+    if not month_books.same_figures(parent, latest):
         return {'label': f'Check the account maps for {month}', 'can': False,
                 'why': 'The account rows changed. Review the new mapping on the monthly reports page, then use the newer records.',
                 'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': None, 'redraw': False}

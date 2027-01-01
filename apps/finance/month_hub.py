@@ -323,9 +323,12 @@ def source_for(case, period, key, chosen=None):
 
 
 def _mapping_id(case, period):
-    """The month's newest account mapping among the last 20 drawn, or None. Only each one's month is loaded, never its rows."""
-    drawn = FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk').values_list('pk', 'result__period')[:20]
-    return next((pk for pk, month in drawn if month == period), None)
+    """The month's newest account mapping among the last 20 drawn, or None. Only each one's month and origin are loaded, never its rows.
+    One labelled with this month although its books were read for another is passed over."""
+    drawn = FinanceRun.objects.filter(case=case, kind='mapping').order_by('-pk').values_list(
+        'pk', 'result__period', 'source__evidence__source')[:20]
+    return next((pk for pk, month, source_origin in drawn
+                 if month == period and month_books.read_period(case.pk, source_origin) in (None, period)), None)
 
 
 # --- reading one item ---------------------------------------------------------------------------------------------------------------

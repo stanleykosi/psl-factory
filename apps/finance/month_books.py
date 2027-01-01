@@ -338,6 +338,24 @@ def counted_as_nothing(data):
             and all(v is None for v in a.get('monthly') or [])}
 
 
+def read_period(case_id, source_origin):
+    """The month of the stored read that a source names as its origin, or None for a source that did not come from the books."""
+    if not source_origin.startswith(ORIGIN):
+        return None
+    key = source_origin[len(ORIGIN):].split(':', 1)[0]
+    return observed_value(('month-books.read-period', case_id, key), lambda: ReportLedgerReading.objects.filter(
+        case_id=case_id, pk=key).values_list('period', flat=True).first())
+
+
+def wrong_month(source, period):
+    """Why books read for one month may not be mapped as `period`, in words, or None."""
+    month = read_period(source.case_id, source.evidence.source)
+    if month in (None, period):
+        return None
+    return (f'These books were read for {month_label(month)}, so they cannot be used for {month_label(period)}. '
+            'Check which month the account maps are set for in Setup › Finance rules › Management accounts.')
+
+
 def read_of(run):
     """The stored read a mapping was drawn from (named by its own source context), or None for one that did not come from the books."""
     source = run.source.evidence.source
@@ -430,6 +448,20 @@ def only_counted(old, new, keys):
                     fields.update(amount='0', raw_amount='0')
             yield (item['source_line'] is None, json.dumps(fields, sort_keys=True))
     return sorted(signatures(old, True)) == sorted(signatures(new, False))
+
+
+def same_figures(old, new):
+    """Whether `new` holds `old`'s figures, so that only where an account sits (line, business unit) may differ: the same draft read again,
+    or the same imported file with the same reporting adjustments and every account's amount unchanged."""
+    if only_counted(old, new, set()):
+        return True
+
+    def figures(run):  # a mapped account the file does not have carries no figure
+        return sorted(json.dumps([r['account'], r['origin'], r['raw_amount'], r['amount']])
+                      for r in run.result['rows'] if r['origin'] != 'missing_source')
+    return (old.source.batch_id == new.source.batch_id
+            and all(old.result[k] == new.result[k] for k in ('entity', 'period', 'currency', 'sign_convention', 'reporting_adjustment_ids'))
+            and figures(old) == figures(new))
 
 
 def can_count(actor, case, run):
@@ -698,14 +730,18 @@ def is_current(run):
 
 
 def latest_mapping(case, period):
-    return FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
-        'source__batch__evidence', 'actor').order_by('-pk').first()
+    """The month's newest mapping. One labelled with this month although its books were read for another is passed over."""
+    runs = FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
+        'source__batch__evidence', 'source__evidence', 'actor').order_by('-pk')
+    newest = runs.first()
+    if newest is None or _read_month(newest) == period:
+        return newest
+    return next((run for run in runs.exclude(pk=newest.pk) if _read_month(run) == period), None)
 
 
 def _read_month(run):
     """The month the books behind a mapping were read for (a source a person supplied has only the mapping's own month)."""
-    read = read_of(run)
-    return read.period if read else run.result['period']
+    return read_period(run.case_id, run.source.evidence.source) or run.result['period']
 
 
 def _rows_now(actor, run):
@@ -844,8 +880,6 @@ def confirm(actor, case, period, reviewed):
     run = latest_mapping(case, period)
     if run is None or mapping_review(run) != reviewed:
         raise MappingChanged
-    if _read_month(run) != period:
-        raise ValidationError(why_not_drawn(case, run))
     # A draft made before a rule change can still be what the rules give: confirming it then records exactly what was shown.
     stale = not is_current(run)
     if stale and not _same_rows(actor, run):
