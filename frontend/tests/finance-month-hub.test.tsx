@@ -194,7 +194,7 @@ it('drafts the mapping from the books, then Finance confirms it in the panel', a
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
   schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping. 1 account is not mapped.', choices: [], upload: null, where: null,
     items: [{ state: 'finance', title: 'travel', text: 'Not mapped. Finance to confirm.' }], stations: [{ label: 'Prepare', role: 'Finance', status: 'current' }],
-    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 2, unmapped: 1, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
+    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 2, unmapped: 1, absent: [], absent_total: 0, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs', enabled: true, why: null, report: null };
   render(<MonthHub {...p} />);
   expect(screen.getByText('Finance to confirm')).toBeTruthy();
@@ -397,7 +397,7 @@ it('shows each input’s own needs panel when two inputs need the person, and th
   const schedules = value.inputs[2];
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
   schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping.', choices: [], upload: null, where: null, items: [], stations: [],
-    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 0, unmapped: 0, rows: [] } };
+    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 0, unmapped: 0, absent: [], absent_total: 0, rows: [] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs-schedules', enabled: true, why: null, report: null };
   render(<MonthHub {...props(value)} />);
   const ppe = document.getElementById('mh-needs-ppe')!;
@@ -428,7 +428,7 @@ it('says when the forecast starts beside its one button, and offers none while i
 it('requires another review after polling changes the fingerprint and loads every imported account', async () => {
   const value = hub();
   const schedules = value.inputs[2];
-  const mapping = { mapping_id: 7, source_version: 1, review_fingerprint: 'a'.repeat(64), total: 61, unmapped: 0, rows: [] };
+  const mapping = { mapping_id: 7, source_version: 1, review_fingerprint: 'a'.repeat(64), total: 61, unmapped: 0, absent: [], absent_total: 0, rows: [] };
   schedules.needs = { title: 'Review', text: 'Check the mapping', choices: [], upload: null, where: null, items: [], stations: [], mapping };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: null, enabled: true, why: null, report: null };
   const fetcher = vi.fn(async (request: Request) => {
