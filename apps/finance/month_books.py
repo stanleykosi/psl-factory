@@ -716,6 +716,17 @@ def _same_rows(actor, run):
     return json.loads(json.dumps(result['rows'])) == run.result['rows']
 
 
+def ensure_shown(actor, run):
+    """A mapping may be read while it is current, and also when a rule changed after it was drawn but the rules in force still give exactly
+    these rows: `confirm` accepts that mapping, and the person has to see it before confirming it. Otherwise refused, as before."""
+    from . import analysis
+    try:
+        analysis.ensure_current(run)
+    except ValidationError:
+        if not _same_rows(actor, run):
+            raise
+
+
 @transaction.atomic
 def redraw_if_changed(actor, case, period):
     """Called before a confirmation, in its own transaction: when the rules now give different lines or amounts, the new draft is kept, so

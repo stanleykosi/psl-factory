@@ -73,6 +73,10 @@ class SchedulesFinishTests(TestCase):
         work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
         return work, f'/api/v1/work/{work.pk}'
 
+    def shown(self, run):
+        """The mapping's own rows, as the page reads them before its button works."""
+        return self.client.get(f'/api/v1/projects/{self.case.pk}/accounting-mappings/{run.pk}')
+
     def draw(self, work):
         """The factory's own steps, up to the next wait for a person; the schedule it drew from the work's current source."""
         factory.run_until_wait(work.pk)
@@ -109,6 +113,12 @@ class SchedulesFinishTests(TestCase):
         with patch.object(month_books, 'counted_as_nothing', return_value=set()):
             work, api = self.started(self.year_to_date_books())
         self.set_check('1')   # saved after the confirmation, so the drafted mapping is no longer current
+        old = self.parent(work)
+        self.assertFalse(month_books.is_current(old))
+        self.client.force_login(self.lead)
+        seen = self.shown(old)
+        self.assertEqual(seen.status_code, 200, seen.content[:300])
+        self.assertEqual([r['account'] for r in seen.json()['rows']], [r['account'] for r in old.result['rows']])
         done = self.press(api, self.offered(api))
         self.assertEqual(done.status_code, 201, done.content[:500])
         self.assertTrue(month_books.is_current(self.parent(work)))
@@ -159,7 +169,7 @@ class SchedulesFinishTests(TestCase):
         self.assertRegex(read['confirm']['said'], r'^The source-total check was changed on \d+ \w+\. Confirm the maps again\.$')
         self.assertTrue(read['confirm']['can'])
         self.assertEqual(item(self.hub(), 'schedules')['text'], factory_schedules.CHANGED)
-        self.assertNotIn('preview', self.client.get(api + '/finance-schedule').json()['finding'])
+        self.assertEqual(self.shown(old).status_code, 200)   # the page asks the person to open the mapping before the button works
         sent = read['confirm']['review']
         # a page showing something else than what would be confirmed is refused
         wrong = self.press(api, dict(sent, review_fingerprint='0' * 64))
@@ -173,6 +183,19 @@ class SchedulesFinishTests(TestCase):
         self.assertFalse(month_books.unconfirmed(self.case, new))
         self.assertEqual(new.result['rows'], old.result['rows'])
         self.assertEqual(self.press(api, sent).status_code, 409)
+
+    def test_a_mapping_the_rules_in_force_would_draw_differently_is_not_shown(self):
+        work, _ = self.started(self.quiet_books())
+        old = self.parent(work)
+        version = self.page()['maps']['version']
+        rows = self.map_rows(self.draft(PERIOD))
+        moved = next(r for r in rows if r['line'] == 'asset')
+        moved['line'] = 'liability'
+        saved = self.save(rule='maps', version=version, period=PERIOD, rows=rows)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        self.client.force_login(self.lead)
+        refused = self.shown(old)
+        self.assertEqual((refused.status_code, refused.json()['code']), (422, 'action_unavailable'))
 
     def test_the_monthly_page_confirms_a_draft_made_before_the_check_was_saved(self):
         self.prepared()

@@ -14,7 +14,7 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit, Case
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence, lock_case
-from apps.finance import analysis
+from apps.finance import analysis, month_books
 from apps.finance.models import FinanceAdjustment, FinanceRun
 from apps.identity.services import require
 from apps.workflows import factory_accounting_intake as intake
@@ -243,7 +243,7 @@ def mapping(request, case_id, mapping_id):
         case = lock_case(actor, case_id, 'finance.read')
         row = get_object_or_404(FinanceRun.objects.select_related('source__batch', 'source__case'), pk=mapping_id,
                                 case=case, kind='mapping')
-        analysis.ensure_current(row)
+        month_books.ensure_shown(actor, row)
         raw = request.GET.get('after_row', '0')
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 9:
             raise ValidationError('Choose a valid accounting note page.')
