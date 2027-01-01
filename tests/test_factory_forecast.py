@@ -90,6 +90,64 @@ class ForecastFactoryTests(TestCase):
         grants.filter(action='finance.read').update(active=False)
         self.assertEqual(self.client.get(f'{url}/forecast').status_code, 404)
 
+    def approve_again_through_another_work(self, change):
+        """The sent forecast's calculation, and the one the group work shows after `change` and an approval through that work."""
+        self.start()
+        self.advance()
+        old = service.calculation(self.work, self.actor)
+        review(self.actor, self.case, old)
+        self.advance()
+        self.assertEqual(self.work.status, 'verified', self.work.finding)
+        group = service.start(self.actor, self.case.pk, 'GROUP-1', dict(self.selected, audience='group', template_id=None),
+                              'Sample group version', rev(self.case))
+        factory.run_until_wait(group.pk)
+        change()
+        group.refresh_from_db()
+        service.human_action(self.actor, group.pk, group.revision, rev(self.case), self.scenario.pk, 'review',
+                             {'run': old, 'role': 'Finance', 'verdict': 'approve', 'reason': 'Approved again for the group'})
+        group.refresh_from_db()
+        return old, service.calculation(group, self.actor)
+
+    def assert_sent_forecast_stays(self, run):
+        sent = service.projection(self.actor, FactoryWork.objects.get(pk=self.work.pk))
+        self.assertEqual((sent['run'].pk, sent['status']['stage'], sent['readiness_changed']), (run.pk, 'complete', False), sent)
+
+    def test_approving_again_through_another_work_leaves_the_sent_forecast_as_it_is(self):
+        from apps.finance import forecast
+        from apps.policy.services import resolve, reference_values
+        from tests.billing_helpers import policy
+
+        def change():
+            method = resolve(forecast.METHOD, self.case).configuration
+            policy(self.actor, self.case, forecast.METHOD, reference_values(method)[0])
+
+        old, again = self.approve_again_through_another_work(change)
+        self.assertNotEqual(again.pk, old.pk)
+        self.assert_sent_forecast_stays(old)
+
+    def test_the_same_calculation_approved_again_through_another_work_leaves_the_sent_forecast_as_it_is(self):
+        from apps.finance.forecast import latest_review
+        from apps.policy.services import reference_values, register_reference, resolve
+        from tests.billing_helpers import policy
+        from tests.helpers import activate
+
+        def change():
+            proof = evidence(self.actor, self.case, 'policy_decision', 'Synthetic role saved again')
+            role = register_reference(self.actor, self.case.pk, 'forecast:finance-role-again', 'schema:psl/role-assignment/v1',
+                                      {'role': 'Finance', 'user_id': self.actor.pk}, proof.pk)
+            activate(self.actor, self.case, 'D05.role_principal_assignments', [role.ref], proof)
+
+        old, again = self.approve_again_through_another_work(change)
+        self.assertEqual(again.pk, old.pk)
+        self.assertNotEqual(latest_review(old).pk, service.document(self.work).snapshot['output_review'])
+        self.assert_sent_forecast_stays(old)
+        with self.assertRaises(ValidationError):  # the work's own verification stays strict
+            service.verify(self.work, self.actor)
+        # What the version says about who may see it is still compared.
+        audience = resolve('D10.audience_projection_rules', self.case).configuration
+        policy(self.actor, self.case, 'D10.audience_projection_rules', reference_values(audience)[0])
+        self.assertTrue(service.projection(self.actor, FactoryWork.objects.get(pk=self.work.pk))['readiness_changed'])
+
     def test_api_forecast_approval_actual_match_and_original_receipt(self):
         self.start()
         self.advance()
@@ -293,16 +351,17 @@ class ForecastFactoryTests(TestCase):
         self.start();Grant.objects.filter(case=self.case,user=self.actor,action='finance.forecast.calculate').update(active=False)
         self.advance();self.assertEqual(self.work.status,'owner_needed',self.work.finding)
 
-    def test_unselected_actual_invalidates_delivered_review_until_deliberate_rework(self):
+    def test_unselected_actual_leaves_the_delivered_approval_and_still_stops_another_send(self):
         self.start();self.advance();old=service.calculation(self.work,self.actor)
         review(self.actor,self.case,old);self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         receipt=PublicationReceipt.objects.get(publication__factory_work=self.work)
         a=actual(self.actor,self.case,verified=False)
         with self.assertRaises(ValidationError):service.forecast.approved(old)
         with self.assertRaises(ValidationError):service.verify(self.work,self.actor)
-        self.assertTrue(service.projection(self.actor,self.work)['readiness_changed'])
+        # The receipt moves none of the forecast's figures: what was delivered stays approved and finished; only sending is refused.
+        self.assertTrue(service.forecast.approval_stands(old))
+        self.assertFalse(service.projection(self.actor,self.work)['readiness_changed'])
         self.client.force_login(self.actor)
-        factory_api.changed_after_verification(self, self.work)
         self.assertNotIn(a.evidence_id,self.selected['source_ids'])
         self.assertEqual(service.calculation(self.work,self.actor).pk,old.pk)
         spent=self.work.budget_used

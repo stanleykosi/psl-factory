@@ -17,6 +17,7 @@ from apps.identity.models import Grant
 
 WHY_LIMIT = 500
 NOT_SET = 'PSL to confirm who approves the release of the forecast.'
+SOURCES_LOST = ('It can’t be released: the person who prepared its inputs no longer has access to do that. Give them that access again.')
 ITEM_KEYS = {'key', 'amount', 'expected_on', 'why'}
 ADDED_KEYS = {'book_key', 'key', 'direction', 'what', 'amount', 'expected_on', 'why'}
 ADDED_LIMIT, WHAT_LIMIT = 50, 160
@@ -217,6 +218,35 @@ def saved_changes(scenario):
     return out
 
 
+def typed_before_redraft(work):
+    """(forecast, added rows, changed rows, changed balances) as typed on the draft a redraft from the books replaced, or None. Nothing
+    here enters a calculation: a person uses a row again and saves it."""
+    from apps.core.models import Audit, Evidence
+    from apps.finance import month_forecast
+    from apps.finance.models import ForecastScenario
+    from .factory_forecast import REDRAFTED
+    from .finance_line_records import ACTION
+    for redraft in Audit.objects.filter(case=work.case, action='factory.forecast_corrected', data__work=work.pk,
+                                        data__reason=REDRAFTED).order_by('-pk'):
+        previous = Evidence.objects.filter(case=work.case, pk=redraft.data['previous']).first()
+        scenario = previous and ForecastScenario.objects.filter(case=work.case, pk=json.loads(previous.body)['scenario_id']).first()
+        if not scenario:
+            continue
+        saved = {}
+        for station in ('inputs', 'opening'):
+            row = Audit.objects.filter(case=work.case, action=ACTION, data__work=work.pk, data__station=station,
+                                       data__source=previous.pk).order_by('-pk').first()
+            saved[station] = (row.data.get('payload') or {}) if row else {}
+        added = month_forecast.added_rows(scenario)
+        changes = {}
+        for change in (saved['inputs'].get('changes') or []) + (saved['inputs'].get('scheduled') or []):
+            changes.setdefault(change['key'], {}).update({k: v for k, v in change.items() if k != 'was'})
+        balances = saved['opening'].get('changes') or []
+        if added or changes or balances:
+            return scenario, added, list(changes.values()), balances
+    return None
+
+
 # --- the release approval ----------------------------------------------------------------------------------------------------
 
 def release_roles(case, audience):
@@ -268,11 +298,22 @@ def release_audience(actor, work):
     return audience
 
 
+def sources_current(actor, work):
+    """Whether the people the forecast's sources rest on still have access. A release and a roll forward are refused otherwise."""
+    from . import factory_forecast as native
+    try:
+        native.source(work, actor)
+        return True
+    except (ValidationError, PermissionDenied):
+        return False
+
+
 def release_payload(actor, work, given):
     from apps.finance import forecast
     from . import factory_forecast as native
     if given:
         raise ValidationError('The release records your approval and nothing else.')
+    native.source(work, actor)  # whoever wrote the intake must still have access to it
     audience = release_audience(actor, work)
     run = native.calculation(work, actor)
     if run is None:
@@ -300,15 +341,28 @@ def released(work, run):
 
 # --- the roll forward ----------------------------------------------------------------------------------------------------------
 
+NO_ROLL_AFTER_SENDING = ('This forecast was sent, but finance records, a Setup rule or someone’s access have changed since it was approved, '
+                         'so its items can’t be rolled forward. Start next month’s forecast from the monthly page and enter the new dates there.')
+
+
+def roll_hold(work, run):
+    """Why a forecast that was released and sent can no longer be rolled forward, in plain words, or None."""
+    from . import finance_line_records as records
+    row = records.latest(work, 'release') if work.status == 'verified' else None
+    if not row or (row.data.get('payload') or {}).get('run') != run.pk or released(work, run):
+        return None
+    return NO_ROLL_AFTER_SENDING
+
 def unsettled(run):
     return {i['key']: i for i in run.result['items'] if i['residual'] is None or Decimal(i['residual']) > 0}
 
 
 def roll_payload(actor, work, given):
     from . import factory_forecast as native
+    native.source(work, actor)  # whoever wrote the intake must still have access to it
     run = native.calculation(work, actor)
     if not released(work, run):
-        raise ValidationError('Release the forecast before you roll it forward.')
+        raise ValidationError(roll_hold(work, run) or 'Release the forecast before you roll it forward.')
     left = unsettled(run)
     if not isinstance(given, dict) or set(given) != ROLL_KEYS:
         raise ValidationError('Send the new start, the number of weeks and the items you carry.')

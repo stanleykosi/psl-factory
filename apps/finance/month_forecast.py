@@ -23,7 +23,7 @@ from apps.core.models import Evidence
 from apps.core.services import add_evidence, event
 from apps.identity.services import require
 
-from . import cash, month_books, report_register, revenue, signed_billing
+from . import cash, intuit_connection, month_books, report_ledger, report_register, revenue, signed_billing
 from .models import ForecastItemSupport, ForecastMatch, ForecastScenario, InvoiceIssue
 from .report_calculations import period_after, period_start
 from .report_models import ReportLedgerReading
@@ -276,12 +276,22 @@ def opening_changed(scenario):
     if not latest:
         return False
 
-    def balances(read):
-        return {a['id']: (a['type'], _owed_side(a), a.get('currency'),
-                          None if a.get('closing') in (None, '') else Decimal(a['closing']))
-                for a in read.payload['accounts'] if a['type'] == 'Bank' or _owed_side(a)}
+    # Connecting the same QuickBooks company again is not a change in its books.
+    if latest.grant != source.grant and not {latest.grant, source.grant} <= report_ledger.company_grants(scenario.case, intuit_connection.options()):
+        return True
+    # Every account that is a bank or owed account in either reading, by account id, so one QuickBooks reclassifies into those is
+    # compared too. A new name, and an account with nothing in it, change no figure.
+    chosen = {a['id'] for read in (source, latest) for a in read.payload['accounts'] if a['type'] == 'Bank' or _owed_side(a)}
 
-    return latest.grant != source.grant or balances(latest) != balances(source)
+    def balances(read):
+        out = {}
+        for a in read.payload['accounts']:
+            closing = None if a.get('closing') in (None, '') else Decimal(a['closing'])
+            if a['id'] in chosen and closing != 0:
+                out[a['id']] = (a['type'], a.get('currency'), closing)
+        return out
+
+    return balances(latest) != balances(source)
 
 
 def _accounts(scenario):

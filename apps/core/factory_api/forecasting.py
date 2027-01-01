@@ -137,7 +137,9 @@ def detail(request, work_id):
 
 HUMAN_ACTIONS = {
     # no evidence chosen: the forecast's own calculation record is kept as the proof (forecast.own_record)
-    'review': {'run_id': ID, 'role': ROLE, 'verdict': VERDICT, 'evidence_id': ID, 'reason': NOTE},
+    'review': {'run_id': ID, 'role': ROLE, 'verdict': VERDICT, 'evidence_id': ID, 'reason': NOTE,
+               # what the page listed as not in, sent when approving again
+               'gaps_shown': array(TEXT, limit=30)},
     'priority': {'run_id': ID, 'role': ROLE, 'reference': {**TEXT, 'maxLength': 160},
                  'description': {**TEXT, 'maxLength': 1000}, 'owner_id': ID, 'due_at': DATETIME,
                  'evidence_id': ID, 'reason': NOTE},
@@ -159,7 +161,7 @@ REFERENCES = {
 
 
 @endpoint(method='POST', request={'oneOf': [
-    obj({'action': {'const': action}, **VERSIONS, 'scenario_id': ID, **fields}, optional=('evidence_id',) if action == 'review' else ())
+    obj({'action': {'const': action}, **VERSIONS, 'scenario_id': ID, **fields}, optional=('evidence_id', 'gaps_shown') if action == 'review' else ())
     for action, fields in HUMAN_ACTIONS.items()
 ]}, response=obj({**WORK_RESULT['properties'], 'record_id': ID}), status=201,
     summary='Record an exact human forecast, disclosure, actual or match decision on the selected work')
