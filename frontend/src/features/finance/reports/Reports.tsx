@@ -16,16 +16,8 @@ import { Generate } from './Generate';
 import { MonthHub } from './MonthHub';
 import { useChanges } from './seen';
 import { coordinate, errorText, month, naira, nextMonthUpdate, options, today, upload, useData, type Kind, type Options } from './service';
+import { monthName, names, PERIOD } from './words';
 import './reports.css';
-
-export const names: Record<Kind, string> = {
-  accounts: 'Management accounts', units: 'Business-unit financials',
-  receivables: 'Receivables', forecast: 'Cash forecast',
-};
-
-const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
-const monthName = (period: string) =>
-  PERIOD.test(period) ? new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(period + '-01')) : period;
 
 function InvalidLink() {
   return <Callout kind="problem">This report link is invalid. <Link href="/finance/reports">Open monthly reports</Link></Callout>;
@@ -144,7 +136,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
       {!!board.recent.length && <Select label="Report history" placeholder="Choose a version" value={String(edition)} onChange={value=>{
         const r = board.recent.find(row => row.id===Number(value));
         setKind(null); if (r) changeMonth(r.period,r.id);
-      }} options={board.recent.map(r=>({value:String(r.id),label:r.period+' · '+names[r.kind]+' · version '+r.version+' · '+r.state+(r.provisional ? ', provisional' : '')}))} />}
+      }} options={board.recent.map(r=>({value:String(r.id),label:monthName(r.period)+' · '+names[r.kind]+' · version '+r.version+' · '+r.state+(r.provisional ? ', provisional' : '')}))} />}
     </div>
     {kind && <section key={kind} className="fr-section">
       <h2 className="fr-title">{names[kind]}</h2>
@@ -161,7 +153,7 @@ function Board({ head, scope, period, data, edition, open, changeMonth, reload }
           open(next.id); reload();
         } catch (err) { setNotice(errorText(err)); } finally { setSaving(false); }
       }}>
-        <p>Select the Excel workbook with supporting figures for {period}. We keep the original and check its saved figures.</p>
+        <p>Select the Excel workbook with supporting figures for {monthName(period)}. We keep the original and check its saved figures.</p>
         <FileUpload label="Private workbook" accept={['.xlsx']} maxBytes={5242880} onFile={setFile} onRemove={()=>setFile(undefined)}
           state={file ? {status:'uploaded',name:file.name,size:file.size} : {status:'empty'}} pending={saving} />
         <Button type="submit" disabled={saving || !file}>{saving ? 'Checking figures…' : 'Check workbook'}</Button>

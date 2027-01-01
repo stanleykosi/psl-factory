@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button, Callout, Checkbox, Disclosure, FileUpload, Panel, Select, Table, Tag, TextField } from '@/components';
 import { confirmBooks, installLayout, errorText, naira, type Books, type LedgerApproval, type Kind, type Source } from './service';
 import { SalesReview } from './SalesReview';
+import { monthName } from './words';
 import './ledger.css';
 
 type Account = NonNullable<Books['rows']>[number];
@@ -186,13 +187,13 @@ export function LedgerPanel(props:Props) {
           <Table caption="Posted amounts before Finance adjustments" rows={books.amounts}
             rowKey={r=>r.month} empty="No monthly figures are available."
             columns={[
-              {key:'month',header:'Month',cell:r=><>{r.month}{r.note && <><br /><small>{r.note}</small></>}</>},
+              {key:'month',header:'Month',cell:r=><>{monthName(r.month)}{r.note && <><br /><small>{r.note}</small></>}</>},
               {key:'sales',header:'Sales',num:true,cell:r=>naira(r.sales)},
               {key:'profit',header:'Net result',num:true,cell:r=>naira(r.profit)},
             ]} />
         </div>}
         {!!books.income_lines?.length && <div className="fr-books-table">
-          <strong>Sales by report line · {props.period}</strong>
+          <strong>Sales by report line · {monthName(props.period)}</strong>
           <p>The April reference links account numbers to the sales lines. Compare the postings with customer records.
             The two amounts are never added together.</p>
           <Table caption="Posted sales compared with customer records" rows={books.income_lines}

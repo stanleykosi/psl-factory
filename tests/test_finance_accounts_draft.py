@@ -3,6 +3,7 @@
 Real services and PostgreSQL; the stored read, the account maps and the "ledger checks approved" answer are set up as in the gap tests.
 """
 import copy
+import re
 from decimal import Decimal as D
 
 from django.test import override_settings
@@ -462,3 +463,46 @@ class StaysCurrent(YearCase):
                 self.assertTrue(self.detail(row)['stale'])
         self.reread(controls=self.controls('10.00'))
         self.assertFalse(self.detail(row)['stale'])
+
+
+class PlainWords(YearCase):
+    SYSTEM_WORDS = r'GL-[0-9a-f]|20\d\d-\d\d|@|deferred_tax|directors_balance'
+
+    def drafts(self):
+        self.map_from(NOV)
+        self.split_from(NOV)
+        data = books()
+        data['accounts'] += [account('911', 'Other Current Asset', '400.00', '400.00'), account('912', 'Other Current Asset', '60.00', '60.00')]
+        self.read_books(finish(data))
+        return self.draft('accounts'), self.draft('units')
+
+    def test_no_system_words_on_the_review_screen(self):
+        for row in self.drafts():
+            hold = self.act(row, 'submitted').json()['hold']
+            said = [hold] + [v for m in row['not_in'] for v in m.values()]
+            said += [v for c in row['checks'] for v in (c['label'], c['action'])]
+            said += [v for f in row['figures'] for v in (f['gap'], f.get('note', ''), *f['trace'])]
+            self.assertEqual([t for t in said if re.search(self.SYSTEM_WORDS, t)], [])
+
+    def test_one_line_per_cause(self):
+        accounts, units = self.drafts()
+        lines = [c['action'] for c in units['checks'] if c['label'] == 'Business unit assignments']
+        self.assertEqual(lines, ['Account maps are missing for January to October 2026. Set them in Setup › Finance rules › '
+                                 'Management accounts.'])
+        self.assertFalse([c for c in accounts['checks'] if 'balances are missing' in c['action']])   # no balances file at all
+
+    def test_the_trace_names_the_account(self):
+        self.read_books(books())
+        row = self.draft('accounts')
+        trace = ' | '.join(t for f in row['figures'] for t in f['trace'])
+        self.assertIn('401 Private account 401, November 2026', trace)
+        self.assertIn('301 · Bank · closing', trace)
+        self.assertNotIn('Private account 301', str(row))
+
+    def test_the_workbook_says_the_month_in_words(self):
+        self.read_books(books())
+        book = self.workbook(self.draft('accounts'))
+        self.assertTrue(book.value('Income statement', 'A1').startswith('November 2026'))
+        self.assertEqual(book.value('Finance review', 'B1'), 'November 2026')
+        cells = [str(value) for value, _ in book.read('Finance review').values() if value is not None]
+        self.assertEqual([c for c in cells if re.search(r'GL-[0-9a-f]|^20\d\d-\d\d$', c)], [])

@@ -8,7 +8,7 @@ from .report_layout import col
 from .report_calculations import CASH_SUMS, POSITION_SUMS, money
 from . import report_gaps as gaps, revenue
 from .month_books import NO_POSTINGS_WORDS
-from .ledger_schedules import identity
+from .ledger_schedules import account_words, identity, line_name
 
 PL = 'Income statement'
 BU = 'Income stat'
@@ -88,6 +88,7 @@ def waits(values,rule,budget=False):
 
 
 def transactions(run):
+    known = {ref: words for link in run.ledger.values() for ref, words in account_words(link.reading).items()}
     linked = set()
     result = []
     for s in ('sales','costs','pay',gaps.POSTED):
@@ -127,7 +128,13 @@ def transactions(run):
                 if s==gaps.POSTED:
                     r = dict(r,books=True)
                     why += ' · total from QuickBooks'
-            result.append((m,r,value,(r['reference'],f"{why} · {money(value)} NGN")))
+            ref, account = r['reference'], r['reference'].rsplit('-', 2)[0]
+            if account in known:
+                # Shown as the account and month; the stored record keeps its own reference.
+                ref = f"{known[account]}, {gaps.months_text([m])}"
+                said = [r['account'].split(' · ', 1)[1]] if ' · ' in r.get('account', '') else []
+                why = ' · '.join(said + (['total from QuickBooks'] if s==gaps.POSTED else []))
+            result.append((m,r,value,(ref,' · '.join(filter(None, (why, f"{money(value)} NGN"))))))
     run.result['matched_activity'] = bool(linked) and all(
         entry.reference in linked for entry in run.activity.values()
         if entry.day.isoformat()[:7]==run.period and getattr(getattr(entry,'decision',None),'accepted',False))
@@ -212,9 +219,9 @@ def statements(run):
         if month==run.period and 'product' in item:
             daily[item['date']][item['unit']] += amount
     run.result['daily_sales'] = {d:{unit:money(v) for unit,v in entries.items()} for d,entries in daily.items()}
-    layout.row(PL,1,['PSL management accounts',run.period],True)
+    layout.row(PL,1,['PSL management accounts',gaps.months_text([run.period])],True)
     layout.row(PL,5,['NGN in thousands','Notes','Year budget','YTD budget','Year to date','YTD vs budget',
-                     'Month budget',run.period,'Month vs budget','Previous month','Change'],True)
+                     'Month budget',gaps.months_text([run.period]),'Month vs budget','Previous month','Change'],True)
     plan = [(r['date'][:7],r,Decimal(r['amount']),(r['reference'],r['amount'])) for r in run.rows['budget']]
     data = {}
     for c,prefix,name,months in [('H','','Month',[run.period]),('E','ytd_','Year to date',run.months),
@@ -230,7 +237,7 @@ def statements(run):
         for n,(key,title) in LINES.items():
             layout.set(PL,'A'+str(n),title)
             why = ' + '.join(f'{LINES[r][1]} ({money(totals[r])})' for r in STEPS[n]) if n in STEPS else (
-                'Signed amounts from '+', '.join(label(k) for k in RULES[n])+'.')
+                'Signed amounts from '+', '.join(line_name(k) for k in RULES[n])+'.')
             # Show contributing classifications before inactive rows in the bounded trace.
             codes = sorted(RULES[n], key=lambda code: not values[code])
             group = {9:'@sales',20:'@pay'}.get(n)
@@ -275,7 +282,7 @@ def statements(run):
     layout.row('INCOME LINE',2,['','Income lines'],True)
     for i,m in enumerate(run.months):
         c = col(43-len(run.months)+i+1)
-        layout.set('INCOME LINE',c+'2',m)
+        layout.set('INCOME LINE',c+'2',gaps.months_text([m]))
         total = []
         for j,product in enumerate(PRODUCTS):
             r = j+3 if j<12 else j+4
@@ -306,6 +313,16 @@ def position(run,ytd,values,profit_waits):
     layout.row(sheet,5,['NGN in thousands','','Closing','Opening','Change'],True)
     positions = {}
     from .ledger_schedules import OPENING_NOT_LISTED_WORDS
+    known = {ref: words for link in run.ledger.values() for ref, words in account_words(link.reading).items()}
+
+    def account_line(row):
+        account = row['reference'].removesuffix('-'+row['basis'])
+        if account == 'GL-prior-result':
+            return row['account'], row['basis']
+        if account not in known:
+            return row['account'], row['reference']
+        said = row['account'].split(' · ', 1)[1:]
+        return known[account], ' · '.join([row['basis'], *said])
     # The balance lines that hold an opening QuickBooks did not list, so each figure that uses one says so.
     unlisted = [r['code'] for r in run.rows['position']
                 if r['basis']=='opening' and r['account'].endswith(OPENING_NOT_LISTED_WORDS)]
@@ -325,8 +342,11 @@ def position(run,ytd,values,profit_waits):
         covered = bool(rows) and 'position' in run.complete_sources
         if covered:
             missing.clear()
-        if missing:
-            run.need('position', 'Supply '+basis+' balances, including explicit zeros, for '+', '.join(sorted(missing))+'.')
+        # With no balances file at all, the one line that says so is enough.
+        if missing and run.batches.get('position'):
+            names = gaps.names_text([line_name(code) for code in (*POSITION.values(), 'placements') if code in missing], 99)
+            run.need('position', f'{basis.title()} balances are missing for {names}. Choose the accounts in Connected books or supply '
+                                 'the balances.')
         def amount(code):
             amounts = [Decimal(r['amount']) for r in rows if r['code']==code]
             if not amounts and covered:
@@ -347,7 +367,7 @@ def position(run,ytd,values,profit_waits):
                     ({'position'} if missing else set()) | (profit_waits if total and p[29] is None else set()))
                 run.figure('balance'+str(n),label(names[n]),sheet,column+str(n),value,'Financial position',
                            'Year to date profit after tax.' if n==29 else 'Closing accounts and applicable subtotals.',
-                           [(r['account'],r['reference']) for r in rows if POSITION.get(n)==r['code']],THOUSAND,
+                           [account_line(r) for r in rows if POSITION.get(n)==r['code']],THOUSAND,
                            needs=waiting,subtotal=total or n==29,
                            note='' if value is None or n==29 else opening_note(under(n, POSITION_SUMS)))
             else:
@@ -361,7 +381,7 @@ def position(run,ytd,values,profit_waits):
     for k,v in change.items():
         layout.set(sheet,'E'+str(k),signed(v,1/THOUSAND))
     sheet = 'Statement of Cashflows'
-    layout.row(sheet,4,['Year to date in NGN thousands','',run.period],True)
+    layout.row(sheet,4,['Year to date in NGN thousands','',gaps.months_text([run.period])],True)
     # Cash adjustments are a YTD schedule. A dated declaration for the cutoff
     # covers an empty schedule, never a partially classified set of adjustments.
     no_cash = not run.rows['cash'] and run.period in run.no_activity['cash']
@@ -399,12 +419,12 @@ def position(run,ytd,values,profit_waits):
 
 def units(run,tx):
     layout = run.layout
-    layout.row(BU,1,['PSL unit financials in NGN',run.period],True)
+    layout.row(BU,1,['PSL unit financials in NGN',gaps.months_text([run.period])],True)
     weights = defaultdict(dict)
     for r in run.rows.get('split',[]):
         key = r['date'][:7],r['pool']
         if r['unit'] in weights[key]:
-            run.need('split','Remove duplicate weights for '+r['pool']+' '+key[0]+'.')
+            run.need('split',f"Remove duplicate weights for {gaps.pool_name(r['pool'])}, {gaps.months_text([key[0]])}.")
         weights[key][r['unit']] = Decimal(r['weight'])
     assigned = defaultdict(list)
     # Amounts no unit can be given: (code, amount, is it a shared amount that the unit lines holding it must wait for).
@@ -430,7 +450,7 @@ def units(run,tx):
             account = r['reference'].removesuffix('-'+month)
             unassigned[None if account in names and not by_month[month] else names.get(account, r['reference'])].add(month)
             unsplit[month].append((r['code'],amount,False))
-            layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,gaps.UNSPLIT])
+            layout.row('Sheet2',n,[ref[0],*[None]*len(UNITS),amount,gaps.months_text([month]),gaps.UNSPLIT])
             continue
         shares = {unit:Decimal(1)}
         if unit.startswith('@'):
@@ -449,14 +469,15 @@ def units(run,tx):
                     pool_months[unit].add(month)
             else:
                 inexact[unit].add(month)
-            layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,unit])
+            layout.row('Sheet2',n,[ref[0],*[None]*len(UNITS),amount,gaps.months_text([month]),gaps.pool_name(unit)])
             continue
         for u,value in split.items():
             # Retain the activity and Finance classification on direct sales.
             trace = ref if r.get('activity') or r.get('posting') or r.get('books') else (
                 ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
             assigned[month,u].append((month,r,value,trace))
-        layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
+        layout.row('Sheet2',n,[ref[0],*[split.get(u) for u in UNITS],amount,gaps.months_text([month]),
+                               gaps.pool_name(unit) if unit.startswith('@') else unit])
     where = 'Setup › Finance rules › Management accounts.'
     if None in unassigned:
         run.need('assignment', f'Account maps are missing for {gaps.months_text(unassigned.pop(None))}. Set them in {where}')
@@ -478,7 +499,7 @@ def units(run,tx):
     # No profit per unit while staff costs are not split or an amount belongs to no unit.
     short = run.period not in run.detail_months.get('pay',()) or bool(unsplit[run.period])
     names = UNIT_ROWS | ({6:'Income less direct costs'} if short else {})
-    totals = defaultdict(list)
+    totals, compared = defaultdict(list), []
     year_needs = defaultdict(set)
     for idx,m in enumerate(run.months):
         # Preserve the four-column April presentation, extending each block for longer years.
@@ -488,7 +509,7 @@ def units(run,tx):
         for i,u in enumerate(UNITS):
             c = col(2+i*(width+1)+idx)
             layout.set(BU,col(2+i*(width+1))+'2',u)
-            layout.set(BU,c+'3',m)
+            layout.set(BU,c+'3',gaps.months_text([m]))
             part = assigned[m,u]
             vals,refs = bucket(part,[m],run)
             for code in blank:
@@ -515,7 +536,7 @@ def units(run,tx):
                     if held:
                         waiting = {'split'} | waits(vals, {c: sign for c,sign in rule.items() if c not in blank})
                     run.figure('EJOT'[i]+str(k),u+' · '+names[k],BU,c+str(k),value,u,
-                               'See Sheet2 for direct and shared costs. '+', '.join(rule),
+                               'See Sheet2 for direct and shared costs. '+', '.join(map(line_name, rule)),
                                (refs.get('@sales',[]) if SALES[0] in rule else []) +
                                [ref for code in rule for ref in refs[code]],needs=waiting,subtotal=k in (6,8,12),note=note)
                 else:
@@ -534,7 +555,7 @@ def units(run,tx):
         company[13] = sum_known(values[k] for k in ('other_income','exchange_gain','revaluation'))
         company[14] = sum_known([company[12],company[13]])
         c = col(5*width+1+idx) if width==4 else col(4*width+5+idx)
-        layout.set(BU,c+'3','Total '+m)
+        layout.set(BU,c+'3','Total '+gaps.months_text([m]))
         for k,v in company.items():
             totals[k].append(v)
             name = (names|{13:'Company other income and revaluation',14:'Profit before tax'})[k]
@@ -562,11 +583,12 @@ def units(run,tx):
                     layout.set(BU,'A'+str(row),name)
                     run.figure(key,name,BU,c+str(row),sum_known(amounts),'Company',
                                'Posted amounts that no business unit holds yet.')
-        run.check(m+' unit profit less ledger profit',company[14],op_total(values,RULES[27]),'Trace unit assignments and expense splits.',needs=waits(values,RULES[27]))
+        compared.append((m, company[14], op_total(values,RULES[27]), waits(values,RULES[27])))
+    run.check_months('unit profit less ledger profit', compared, 'Trace unit assignments and expense splits.')
     c = col(5*width+5)
     layout.set(BU,c+'3','Year to date')
     for k,items in totals.items():
         total = sum_known(items)
         run.figure('units_ytd_'+str(k),names.get(k,'Other income' if k==13 else 'Profit before tax'),BU,c+str(k),
-                   total,'Year to date','Sum of company amounts from January through '+run.period+'.',
+                   total,'Year to date','Sum of company amounts from January through '+gaps.months_text([run.period])+'.',
                    needs=year_needs[k],subtotal=True)

@@ -24,6 +24,28 @@ CHECKS = {'costs': ('result', 'earnings'), 'sales': ('result', 'earnings'),
           'position': ('balanced', 'assets', 'banks', 'opening', 'closing', 'bridge', 'movement')}
 
 
+# the words Connected books shows for a report line (LedgerPanel); figure labels keep generation.label
+LINE_NAMES = dict(capital='Share capital', premium='Share premium', other_assets='Other assets', bank='Bank balances',
+                  placements='Placements and investments', retained='Retained earnings', directors_balance='Directors’ balances',
+                  associates='Investments in associates', intangibles='Intangible assets', revaluation='Revaluation',
+                  baas_cost='BaaS cost', finance_charge='Finance charges', exchange_gain='Foreign exchange gain')
+
+
+def line_name(code):
+    from .generation import label
+    return LINE_NAMES.get(code) or label(code)
+
+
+def account_words(reading):
+    """{'GL-...': the account as a person knows it}. A balance sheet account's name can name a bank or a person, and shared Finance work
+    never holds it (materialise), so it is said by its number and type."""
+    result = {}
+    for a in reading.payload['accounts']:
+        named = (a['number'], a['name']) if a['type'] in PROFIT else (a['number'], a['type']) if a['number'] else ('Account with no number',)
+        result['GL-' + identity(a)] = ' '.join(filter(None, named)) if a['type'] in PROFIT else ' · '.join(named)
+    return result
+
+
 def require(ok, message):
     if not ok:
         raise ValidationError(message)

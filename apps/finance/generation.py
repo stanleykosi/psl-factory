@@ -195,7 +195,7 @@ class Run:
                 if available:
                     refs = ', '.join(available[:3])
                     count = 'one checked fee' if len(available)==1 else f'{len(available)} checked fees'
-                    self.need('sales',f'Found {count} through {period}, including {refs}. '
+                    self.need('sales',f'Found {count} through {gaps_rules.months_text([period])}, including {refs}. '
                               'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
         self.posted_comparison = None
@@ -255,11 +255,11 @@ class Run:
                                                        if s=='budget' else self.months)
                 absent = sorted(set(target)-months)
                 if absent:
-                    self.need(s,'Supply records or confirm no activity for '+', '.join(absent)+'.')
+                    self.need(s,'Supply records or confirm no activity for '+gaps_rules.months_text(absent)+'.')
             elif s == 'settlements' and period not in months:
-                self.need(s, f'Confirm all settlements through {period} with a month-end complete row or confirm no activity.')
+                self.need(s, f'Confirm all settlements through {gaps_rules.months_text([period])} with a month-end complete row or confirm no activity.')
             elif s == 'bills' and b and not self.rows[s] and period not in self.no_activity[s]:
-                self.need(s, f'Confirm invoice coverage for {period}.')
+                self.need(s, f'Confirm invoice coverage for {gaps_rules.months_text([period])}.')
             elif s == 'split':
                 continue
             elif not b:
@@ -294,6 +294,16 @@ class Run:
         delta = left - right if left is not None and right is not None else None
         self.result['checks'].append(dict(label=title,difference=money(delta),
             passed=delta == 0,action=action))
+
+    def check_months(self, ending, compared, action):
+        """[(month, left, right, needs)]: a line for each month with something to compare, one line together for those without."""
+        blank = [row for row in compared if row[1] is None or row[2] is None]
+        for month, left, right, needs in compared:
+            if left is not None and right is not None:
+                self.check(f'{gaps_rules.months_text([month])} {ending}', left, right, action, needs=needs)
+        if blank:
+            self.check(f'{gaps_rules.months_text(row[0] for row in blank)} {ending}', None, None, action,
+                       needs=set().union(*(row[3] for row in blank)))
 
     def calculate(self):
         from .report_statements import statements

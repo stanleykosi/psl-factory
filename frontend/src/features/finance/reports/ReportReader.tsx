@@ -2,6 +2,7 @@ import { Button, buttonClass, Callout, Disclosure, Loading, Panel, Select, Stati
 import { useCallback, useState } from 'react';
 
 import { NotIn } from './NotIn';
+import { monthName, names } from './words';
 import { ask, errorText, naira, report, review, useData, type Kind, type Report } from './service';
 
 type Props = { scope: string; period: string; edition: number; reload: () => void; replace: (k: Kind) => void };
@@ -54,7 +55,9 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
   const track = [['Draft','Check the figures'],['Finance Lead review','Approve or return'],['Approved workbook','Download the copy']]
     .map(([name,text],i) => ({ name, text, status: (i<step ? 'done' : i===step ? (row.state==='approved' ? 'verified' : row.state==='submitted' ? 'waiting' : 'person') : 'todo') as 'done'|'verified'|'waiting'|'person'|'todo' }));
   return <section className="fr-section">
-    <header className="fr-head"><div className="fr-head__main"><p>{row.period} · Version {row.version}</p><h2 className="fr-title">{row.name}</h2>
+    <header className="fr-head"><div className="fr-head__main"><h2 className="fr-title">{names[row.kind]}, {monthName(row.period)}</h2>
+      {/* a workbook Chidi made is named for the month; only an uploaded file's own name says anything more */}
+      <p>Version {row.version}{row.name.endsWith(` ${row.period}.xlsx`) ? '' : ` · ${row.name}`}</p>
       <Tag tone={row.provisional ? 'waiting' : stateTone[row.state] ?? 'neutral'}>{row.provisional ? 'Provisional' : stateWord[row.state] ?? row.state}</Tag></div>
       <div className="fr-actions">
         <a className={buttonClass('secondary')} download href={'/api/v1/finance/reports/'+scope+'/edition/'+edition+'/file'}>Download Finance copy</a>

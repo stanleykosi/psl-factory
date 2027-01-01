@@ -40,8 +40,10 @@ def build(data, view, *, review_sheets=None):
     # Rebuild passive cells only. Uploaded reports contribute reviewed figures
     # even if their sheet names imitate the generator's reconciliation schedules.
     from .report_layout import Layout
+    from .report_gaps import months_text
     book = Book(data)
     layout = Layout()
+    month = months_text([view['period']])
     cells = {}
     headings = {}
     if view.get('not_in'):
@@ -74,7 +76,7 @@ def build(data, view, *, review_sheets=None):
         headings.setdefault((sheet,column+'1'),figure['section'])
         thousands = sheet in ('Income statement', 'Notes 1-4', 'BalanceSheet', 'Statement of Cashflows')
         units = "Amounts in thousands (NGN '000)" if thousands else "Amounts in NGN"
-        headings[sheet,'A1'] = view['period'] + ' · ' + units
+        headings[sheet,'A1'] = month + ' · ' + units
     for (sheet, address), heading in headings.items():
         if (sheet,address) not in cells:
             layout.set(sheet,address,heading)
@@ -95,7 +97,7 @@ def build(data, view, *, review_sheets=None):
             layout.heading.add((sheet, 2))
 
     review = 'Finance review'
-    layout.row(review, 1, [review, view['period'], view['state']+(', provisional' if view.get('provisional') else ''), 'Version '+str(view['version']),
+    layout.row(review, 1, [review, month, view['state']+(', provisional' if view.get('provisional') else ''), 'Version '+str(view['version']),
                            view['sha256'], EXPORT_FORMAT], True)
     layout.row(review, 2, ['Source values', 'Reviewed amounts and generated totals', 'NGN', 'Private Finance copy'])
     layout.row(review, 3, ['Check','Description','Difference','Result','Follow-up'], True)

@@ -316,10 +316,10 @@ def account_name(account):
     return ' '.join(filter(None, (account['number'], account['name'])))
 
 
-def names_text(names):
+def names_text(names, limit=3):
     names = list(names)
-    if len(names) > 3:
-        names = names[:3] + [f'{len(names) - 3} more']
+    if len(names) > limit:
+        names = names[:limit] + [f'{len(names) - limit} more']
     return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
 
 

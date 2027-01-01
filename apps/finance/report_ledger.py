@@ -516,29 +516,28 @@ def check_statement(run, tx):
         salaries = {s['ref'] for s in run.ledger['costs'].selection if s['code']==schedules.PAY_GROUP}
     months = monthly_summary(read.payload)
     figures = schedules.monthly_figures(read.payload)
+    sales, profit, pay_compared = [], [], []
     for index, result in enumerate(months):
         month = result['month']
         cells, _ = bucket(tx,[month],run)
         # Income accounts on the other-income line are posted income too, when the books' own totals stand in for the sales file.
         extra = sum(v for m,r,v,_ in tx if m==month and r.get('books') and r['code'] in ('other_income','exchange_gain')
                     and month not in run.detail_months.get('sales',()))
-        for key, label, row, action in [
-            ('sales','earned sales',9,'Check customer, product and project entries against posted income. '
-                                     'Do not add the journal amount to the same sale.'),
-            ('profit','profit after tax',29,'Check costs, payroll, tax and adjustments against the posted result.'),
-        ]:
+        for key, row, compared in [('sales',9,sales), ('profit',29,profit)]:
             books = Decimal(result[key]) if result[key] is not None else None
             worked = op_total(cells,RULES[row])
             if key=='sales' and worked is not None:
                 worked += extra
-            run.check(f'{month} {label} less ledger',worked,books,action)
+            compared.append((month, worked, books, ()))
         if salaries:
             payroll = [Decimal(figures[a['id']][index][0]) for a in read.payload['accounts']
                        if schedules.identity(a) in salaries and figures[a['id']][index][0] is not None]
             pay = op_total(cells,RULES[20])
-            run.check(month+' payroll less ledger',-pay if pay is not None else None,
-                      sum(payroll) if payroll else None,
-                      'Match the team totals to the staff accounts. Count each deduction only once.')
+            pay_compared.append((month, -pay if pay is not None else None, sum(payroll) if payroll else None, ()))
+    run.check_months('earned sales less ledger', sales, 'Check customer, product and project entries against posted income. '
+                                                        'Do not add the journal amount to the same sale.')
+    run.check_months('profit after tax less ledger', profit, 'Check costs, payroll, tax and adjustments against the posted result.')
+    run.check_months('payroll less ledger', pay_compared, 'Match the team totals to the staff accounts. Count each deduction only once.')
 
 
 def check_position(run, positions):
