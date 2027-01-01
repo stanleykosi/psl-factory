@@ -276,9 +276,10 @@ class SchedulesFinishTests(TestCase):
 
     def test_the_monthly_page_draws_nothing_while_the_maps_are_set_for_another_month(self):
         self.prepared()
+        opened = month_books.mapping_review(month_books.latest_mapping(self.case, PERIOD))   # a page opened before the maps were carried
         self.carry_the_maps()
         before = self.recorded()
-        self.assert_refused_in_words(self.confirm(), 'The account maps are set for November 2026, not October 2026.')
+        self.assert_refused_in_words(self.post('schedules/confirm', **opened), 'The account maps are set for November 2026, not October 2026.')
         self.assertEqual(before, self.recorded())
         self.assertIsNone(month_books.latest_mapping(self.case, LATER))
 
