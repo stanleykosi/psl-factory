@@ -66,8 +66,8 @@ class ForecastApprovalTests(MonthForecastBase):
                                                       'expected_lead_ids': state['lead_user_ids']})
         self.case.refresh_from_db()
 
-    def post(self, work, action, **values):
-        self.client.force_login(self.lead)
+    def post(self, work, action, user=None, **values):
+        self.client.force_login(user or self.lead)
         state = self.client.get(f'/api/v1/work/{work.pk}/forecast').json()
         fields = {key: state[key] for key in ('expected_revision', 'case_revision', 'scenario_id')}
         return self.client.post(f'/api/v1/work/{work.pk}/forecast', {**fields, 'action': action, **values}, content_type='application/json')
@@ -75,13 +75,17 @@ class ForecastApprovalTests(MonthForecastBase):
     def name_releaser(self):
         """Stands in for PSL's undecided releaser: the workspace owner, who holds the publish right, in a second role the made-up rule names.
         The Finance role stays with one person, who is how the factory knows who prepares."""
+        self.assign_roles(('Finance', self.lead), ('CEO', self.admin))
+        self.name_audience()
+
+    def assign_roles(self, *people):
+        """A new version of who does what."""
         a, c = self.admin, self.case
         c.refresh_from_db()
-        proof = evidence(a, c, 'policy_decision', 'Synthetic release approver decision')
-        refs = [register_reference(a, c.pk, f'forecast:releaser-{user.pk}', 'schema:psl/role-assignment/v1', {'role': role, 'user_id': user.pk},
-                                   proof.pk).ref for role, user in (('Finance', self.lead), ('CEO', a))]
+        proof = evidence(a, c, 'policy_decision', 'Synthetic role decision')
+        refs = [register_reference(a, c.pk, f'forecast:{role}-{user.pk}', 'schema:psl/role-assignment/v1', {'role': role, 'user_id': user.pk},
+                                   proof.pk).ref for role, user in people]
         activate(a, c, 'D05.role_principal_assignments', refs, proof)
-        self.name_audience()
 
     def name_audience(self):
         """Who receives the cash forecast and which roles release it, on made-up terms."""
@@ -501,9 +505,9 @@ class ForecastApprovalTests(MonthForecastBase):
         self.enterContext(patch.object(forecast, 'calculate', calculate))
         return on
 
-    def change_method_version(self):
+    def change_method_version(self, **values):
         method = resolve(forecast.METHOD, self.case).configuration
-        policy(self.admin, self.case, forecast.METHOD, reference_values(method)[0])
+        policy(self.admin, self.case, forecast.METHOD, dict(reference_values(method)[0], **values))
 
     def approve_again_after_the_list_changed(self, before, after):
         self.ready_to_send()
@@ -536,12 +540,80 @@ class ForecastApprovalTests(MonthForecastBase):
     def test_approving_again_shows_and_signs_that_a_gap_has_closed(self):
         self.approve_again_after_the_list_changed([1], [])
 
+    def test_a_second_reviewer_approves_again_what_the_preparer_worked_out(self):
+        self.ready_to_send()
+        second = self.colleague('factory.read', 'finance.forecast.review')
+        self.assign_roles(('Finance', self.lead), ('Finance', second))
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        self.change_method_version()
+        self.assertEqual(self.stations(work, second)['decisions']['approve'], ['Finance'])
+        read = self.client.get(f'/api/v1/work/{work.pk}/forecast').json()
+        response = self.post(work, 'review', user=second, run_id=read['run_id'], role='Finance', verdict='approve', reason='Approved again.')
+        self.assertEqual(response.status_code, 201, response.content[:500])
+        work.refresh_from_db()
+        fresh = factory_forecast.calculation(work, self.lead)
+        self.assertEqual((fresh.pk != run.pk, fresh.actor, forecast.approved(fresh).actor), (True, self.sender, second))
+
+    def test_nobody_is_offered_to_approve_again_what_would_be_worked_out_in_their_own_name(self):
+        self.ready_to_send()
+        second = self.colleague('factory.read', 'finance.forecast.review', 'finance.forecast.calculate')
+        self.assign_roles(('Finance', self.lead), ('Finance', second))
+        self.name_reviewer()
+        work, run = self.drafted()
+        self.approve(work, run)
+        self.change_method_version()
+        with patch.object(factory_forecast, 'works_out', return_value=second):
+            self.assertEqual(self.stations(work, second)['decisions']['approve'], [])
+            self.assertEqual(self.stations(work, self.lead)['decisions']['approve'], ['Finance'])
+
+    def assert_held_from_approving_again(self, work, run, words):
+        self.assertTrue(forecast.approval_stands(run))
+        state = self.stations(work)
+        self.assertEqual((state['decisions']['approve'], state['approve_again'], state['hold']), ([], forecast.APPROVE_AGAIN, words), state)
+        for word in ('native', 'exact', 'configured', 'digest', 'evidence', 'binding', 'readiness'):
+            self.assertNotIn(word, words)
+
+    def test_a_method_that_no_longer_allows_gaps_holds_approving_again(self):
+        from apps.policy.services import transition
+        self.ready_to_send()
+        self.name_reviewer()
+        work, run = self.drafted(savings=None)
+        self.approve(work, run)
+        self.change_method_version(partial_publication='hold')
+        self.assert_held_from_approving_again(work, run, forecast_gaps.NO_GAPS_ALLOWED)
+        self.change_method_version(partial_publication='label_partial')
+        self.assertEqual(self.stations(work)['decisions']['approve'], ['Finance'])
+        transition(self.admin, resolve(forecast.METHOD, self.case).configuration.pk, 'revoked')
+        self.assert_held_from_approving_again(work, run, forecast_gaps.NO_METHOD)
+
+    def test_support_to_confirm_again_holds_approving_again(self):
+        self.ready_to_send()
+        self.name_reviewer()
+        work, run = self.drafted()
+        row = run.scenario.payload['items'][0]
+
+        def confirm(previous):
+            return forecast.record_support(self.lead, self.case.pk, run.scenario_id, row['key'], previous and previous.pk, row['evidence_id'],
+                                           'reaffirmation', row.get('uncertainty', 'unknown'), None, 'Finance', 'Still current.', rev(self.case))
+
+        support = confirm(None)
+        run = self.run_of(work)
+        self.approve(work, run)
+        self.name_releaser()                                            # saves the Finance role assignment again
+        self.assert_held_from_approving_again(work, run, forecast_gaps.SUPPORT_TO_CONFIRM)
+        confirm(support)                                                # what the page asks for works
+        self.assertEqual(self.stations(work)['decisions']['approve'], ['Finance'])
+        self.assert_approved_again(work, run)
+
     def assert_no_approving_again(self, work, run, words):
         self.assertTrue(forecast.approval_stands(run))
         state = self.stations(work)
         self.assertEqual(state['decisions']['approve'], [], state)
         self.assertEqual((state['approval_current'], state['approve_again']), (True, words), state)
         self.assertIn(words, self.card()['text'])
+        self.assertEqual(self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['next_step']['text'], words)
         with self.assertRaisesMessage(ValidationError, words):
             forecast.for_approval_again(self.lead, run, rev(self.case))
 
@@ -621,6 +693,9 @@ class ForecastApprovalTests(MonthForecastBase):
         colleague, work, run = self.writer_of_the_intake()
         self.withdraw(colleague, 'evidence.add')
         forecast.approved(run)          # the approval itself still passes; the intake's sources do not
+        from apps.workflows.finance_forecast_records import SOURCES_LOST
+        release = self.stations(work, self.admin)['release']
+        self.assertEqual((release['can_release'], release['hold']), (False, SOURCES_LOST), release)
         refused = self.station(work, 'release', {}, user=self.admin)
         self.assertEqual(refused.status_code, 403, refused.content[:500])
         self.assertIsNone(records.latest(work, 'release'))
@@ -629,7 +704,9 @@ class ForecastApprovalTests(MonthForecastBase):
         from apps.workflows import finance_line_records as records
         colleague, work, run = self.writer_of_the_intake()
         self.assertEqual(self.station(work, 'release', {}, user=self.admin).status_code, 200)
+        self.assertTrue(self.stations(work)['roll']['can_roll'])
         self.withdraw(colleague, 'evidence.add')
+        self.assertFalse(self.stations(work)['roll']['can_roll'])
         refused = self.roll_station(work)
         self.assertEqual(refused.status_code, 403, refused.content[:500])
         self.assertIsNone(records.latest(work, 'roll'))
@@ -661,11 +738,19 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertEqual((state['approval_current'], state['approve_again'], state['internal_waits'], state['decisions']['approve']),
                          (True, None, words, []), state)
         self.assertEqual(self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['next_step']['text'], words)
+        return work, arrived
 
     def test_nobody_named_to_send_stays_the_reason(self):
         publication(self.admin, self.case)
-        self.name_audience()
-        self.assert_set_up_reason_first(factory_forecast.SENDER_WAITS)
+        self.name_releaser()
+        work, arrived = self.assert_set_up_reason_first(factory_forecast.SENDER_WAITS)
+        # The person who releases it is not offered a release that would be refused.
+        state = self.stations(work, self.admin)
+        self.assertEqual((state['release']['configured'], state['release']['can_release'], state['internal_waits']),
+                         (True, False, factory_forecast.SENDER_WAITS), state)
+        self.assertEqual(self.station(work, 'release', {}, user=self.admin).status_code, 422)
+        arrived.clear()
+        self.assertTrue(self.stations(work, self.admin)['release']['can_release'])
 
     def test_a_missing_report_template_stays_the_reason(self):
         self.assert_set_up_reason_first(forecast_documents.waits(self.case, {'template_id': None}))

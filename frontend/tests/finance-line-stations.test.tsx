@@ -750,6 +750,13 @@ describe('FL8 Cash forecast', () => {
     await waitFor(() => expect(writes().length).toBe(1));
     expect(await body()).toMatchObject({ station: 'release' });
   });
+  it('says why a forecast cannot be released, and offers no release', async () => {
+    const hold = 'It can’t be released: the person who prepared its inputs no longer has access to do that.';
+    const release = { configured: true, roles: ['Finance'], approvers: ['Ada Okafor'], done: null, for_this_forecast: false, can_release: false, hold };
+    await open('forecast', /Internal and group versions/, { stage: 'publication', approval_current: true, release, review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
+    expect(screen.getByText(hold)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve the internal release' })).toBeNull();
+  });
   it('draws the closing cash by week and leaves a week that cannot be known blank', async () => {
     const weeks = [
       { week: 1, from: '2026-12-07', to: '2026-12-13', inflow: '5', outflow: '2', closing: '10' },

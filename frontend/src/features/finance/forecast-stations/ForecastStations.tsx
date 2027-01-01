@@ -407,6 +407,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 )}
                 {st.approve_again && <Fact tone="held" lead={<strong>{st.approve_again}</strong>} mark="!" />}
                 {st.internal_waits && <Fact tone="held" lead={<strong>{st.internal_waits}</strong>} mark="!" />}
+                {st.release.configured && st.release.hold && <Fact tone="held" lead={<strong>{st.release.hold}</strong>} mark="!" />}
                 {!groupWork && <>
                 <FieldRow label="Release approval" bare agent="Chidi" whyHeading="why this is a person’s decision." why="Sending the forecast out is approved by the person Setup names. Chidi sends nothing; the factory sends it and checks each receipt.">
                   {st.release.configured ? (

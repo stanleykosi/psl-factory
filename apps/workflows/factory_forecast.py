@@ -123,6 +123,16 @@ def principal(work, value, name, *, calculation_only=False):
     return u
 
 
+def works_out(work, actor):
+    """Whose name a new calculation is made in when a forecast is approved again: the work's preparer, as in the factory's own step (ACT08),
+    so the reviewer stays a different person. The reviewer's own where the set-up names nobody who may."""
+    from .factory import profile
+    try:
+        return principal(work, profile(work, recovery=True)[1], 'preparer_id', calculation_only=True)
+    except ValidationError:
+        return actor
+
+
 def report(work, actor=None, *, read_verified_group=False):
     _, value = source(work, actor)
     verification_finding = None
@@ -256,16 +266,26 @@ def sent_stands(work, actor=None):
     the work's own verification, stay on `verify`."""
     try:
         r, binding = calculation(work, actor), document(work)
-        if (not r or not binding or binding.run_id != r.pk or not forecast.approval_stands(r)
-                or binding.snapshot.get('output_review') != forecast.latest_review(r).pk):
+        if not r or not binding or binding.run_id != r.pk or not forecast.approval_stands(r):
+            return False
+        # The approval it was sent on. The same calculation may have been approved again since, through another work that shares it.
+        sent_on = ForecastReview.objects.filter(pk=binding.snapshot.get('output_review'), run=r, verdict='approve').first()
+        if not sent_on:
             return False
     except (ValidationError, PermissionDenied):
         return False
     try:
-        forecast.approved(r)
-        return False  # the approval is not why verification failed
+        now = forecast.approved(r).pk
     except (ValidationError, PermissionDenied):
-        pass
+        now = None
+    if now == sent_on.pk:
+        return False  # the approval is not why verification failed
+    if now:
+        try:
+            if dict(forecast_documents.report_inputs(r, binding.version.audience), output_review=sent_on.pk) != binding.snapshot:
+                return False
+        except (ValidationError, PermissionDenied):
+            return False
     p = Publication.objects.filter(version=binding.version, factory_work=work, factory_source=work.source_head).first()
     receipts = list(PublicationReceipt.objects.filter(publication=p)) if p else []
     return bool(receipts) and {x.recipient_id for x in receipts} == set(p.recipient_ids) and all(
@@ -514,7 +534,7 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
         result=group_forecast.review(actor,w.case_id,binding.version_id,data['role'],data['verdict'],data['reason'],case_expected)
     elif action == 'review':
         if data['verdict'] == 'approve':
-            r, case_expected = forecast.for_approval_again(actor, r, case_expected, data.get('gaps_shown'))
+            r, case_expected = forecast.for_approval_again(works_out(w, actor), r, case_expected, data.get('gaps_shown'))
         result = forecast.review(actor,w.case_id,r.pk,data['role'],data['verdict'],data['evidence'].pk if data.get('evidence') else None,data['reason'],case_expected)
     elif action == 'priority':
         result = forecast.prioritize(actor,w.case_id,r.pk,data['role'],data['reference'],data['description'],data['owner'].pk,data['due_at'],data['evidence'].pk,data['reason'],case_expected)
@@ -583,6 +603,8 @@ def projection(actor, work, *, include_progress=False):
     # A staff change that stops the sources being read as current does not take an approval off the page.
     if not current and r and not group and status['stage']=='source' and forecast.approval_stands(r):
         status={'stage':'publication','finding':'','audience':selected['audience']}
+        if why := internal_waits(work, selected):  # the next step says the same reason as the page
+            status['waits'] = why
     for job in jobs:
         job.can_operate=False;job.can_retry=False
         job.receipts=list(PublicationReceipt.objects.filter(publication=job.publication).order_by('pk'))
@@ -603,17 +625,25 @@ def projection(actor, work, *, include_progress=False):
             matrix = reference_values(active_component('D05.decision_action_matrix', work.case))[0]
             candidates = [entry for entry in matrix.get('finance', []) if entry['purpose'] == purpose]
             for verdict in ('return', 'reject', 'approve'):
+                worked_out_by = r.actor_id
                 if verdict == 'approve':
-                    # Approving again works out the same forecast afresh, so the stored calculation need not be current.
-                    if not again:
+                    if again and (again in forecast.NEEDS_ACCESS or not forecast.current_start(r.result['as_of'])):
+                        continue
+                    if again:
+                        # Approving again works out the same forecast afresh, so the stored calculation need not be current.
+                        _, held, worked_out_by = forecast.fresh_gaps(r)
+                    else:
                         forecast.review_snapshot(r)
-                    elif again in forecast.NEEDS_ACCESS or not forecast.current_start(r.result['as_of']):
+                        held = forecast_gaps.hold(r)
+                    if held:
                         continue
-                    if forecast.fresh_gaps(r)[1] if again else forecast_gaps.hold(r):
-                        continue
+                    if worked_out_by is None:
+                        preparer = works_out(work, actor)
+                        require(preparer, work.case, 'finance.forecast.calculate')
+                        worked_out_by = preparer.pk
                 for role in dict.fromkeys(entry['role'] for entry in candidates if verdict in entry['actions']):
                     try:
-                        forecast.review_authority(actor, work.case, purpose, role, verdict, r.actor_id)
+                        forecast.review_authority(actor, work.case, purpose, role, verdict, worked_out_by)
                     except (ValidationError, PermissionDenied):
                         continue
                     decisions[verdict].append(role)

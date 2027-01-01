@@ -17,6 +17,7 @@ from apps.identity.models import Grant
 
 WHY_LIMIT = 500
 NOT_SET = 'PSL to confirm who approves the release of the forecast.'
+SOURCES_LOST = ('It can’t be released: the person who prepared its inputs no longer has access to do that. Give them that access again.')
 ITEM_KEYS = {'key', 'amount', 'expected_on', 'why'}
 ADDED_KEYS = {'book_key', 'key', 'direction', 'what', 'amount', 'expected_on', 'why'}
 ADDED_LIMIT, WHAT_LIMIT = 50, 160
@@ -295,6 +296,16 @@ def release_audience(actor, work):
     if not holds_release(actor, work.case, roles):
         raise PermissionDenied('You are not named to approve this forecast.')
     return audience
+
+
+def sources_current(actor, work):
+    """Whether the people the forecast's sources rest on still have access. A release and a roll forward are refused otherwise."""
+    from . import factory_forecast as native
+    try:
+        native.source(work, actor)
+        return True
+    except (ValidationError, PermissionDenied):
+        return False
 
 
 def release_payload(actor, work, given):

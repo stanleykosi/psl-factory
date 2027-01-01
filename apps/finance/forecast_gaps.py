@@ -8,6 +8,7 @@ import json
 from django.core.exceptions import ValidationError
 
 from adapters.forecast import opening_eligible
+from apps.policy.services import reference_values, resolve
 
 from . import forecast, month_forecast
 from .models import ForecastActual
@@ -15,6 +16,11 @@ from .report_calculations import period_start
 from .rules import decimal
 
 WHO = 'Finance Lead'
+
+NO_METHOD = 'The forecast can’t be approved: the calculation method is not set up. Ask the set-up account to put it in force.'
+NO_GAPS_ALLOWED = 'The forecast method in Setup does not let a forecast with gaps be approved. Ask the set-up account to change it.'
+SUPPORT_TO_CONFIRM = ('The support recorded for a row has to be confirmed again before this can be approved, because who may confirm it '
+                      'has changed.')
 
 
 def _month(value):
@@ -137,11 +143,24 @@ def _twice(run):
     return False
 
 
+def _gaps_allowed(run):
+    """Whether the forecast method in force lets a forecast with gaps be approved."""
+    found = resolve(forecast.METHOD, run.case)
+    return found.status != 'ACTIVE' or reference_values(found.configuration)[0]['partial_publication'] != 'hold'
+
+
 def hold(run):
-    """None when this calculation may be approved, else the plain reason it may not."""
+    """None when this calculation may be approved, else the plain reason it may not. `forecast.review_snapshot` refuses for the first three
+    as well, in the words the records keep."""
+    if run.result['status'] == 'held':
+        return NO_METHOD
     findings = run.result['findings']
     starts = date.fromisoformat(run.result['as_of'])
     reasons = []
+    if run.result['status'] == 'partial' and not _gaps_allowed(run):
+        reasons.append(NO_GAPS_ALLOWED)
+    if any(not i.get('provenance', {}).get('support_authority_current', True) for i in run.result['items']):
+        reasons.append(SUPPORT_TO_CONFIRM)
     if forecast.HISTORICAL in findings:
         last = forecast.approve_by(run.result['as_of'])
         reasons.append(f'This forecast starts on {starts.day} {starts:%B %Y} and can no longer be approved: the last day was '

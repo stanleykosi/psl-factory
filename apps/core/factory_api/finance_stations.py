@@ -611,14 +611,18 @@ def forecast_read(request, work_id):
     exact_release = may_roll or bool(released and run and stands and work.status == 'verified' and (released.data.get('payload') or {}).get('run') == run.pk)
     rolled = records.latest(work, 'roll')
     carried = {i['key']: {'new_date': i['new_date'], 'why': i['why']} for i in ((rolled.data.get('payload') or {}).get('items', []) if rolled else [])}
+    # A release and a roll forward are offered only when they would be accepted: `again` is empty while a set-up reason shows instead.
+    sourced = stands and forecast_records.sources_current(actor, work)
+    strict = sourced and not forecast_line.approve_again(run)
     release = {'configured': bool(roles), 'roles': roles, 'approvers': [name(u) for u in approvers], 'done': records.said(released) and {k: v for k, v in records.said(released).items() if k != 'payload'},
                'for_this_forecast': exact_release and stands,
-               'can_release': stands and not again and bool(roles) and records.may_record(actor, work, 'release') and forecast_records.holds_release(actor, work.case, roles),
-               'hold': None if roles or audience == 'group' else forecast_records.NOT_SET}
+               'can_release': strict and bool(roles) and records.may_record(actor, work, 'release') and forecast_records.holds_release(actor, work.case, roles),
+               'hold': forecast_records.NOT_SET if not roles and audience != 'group' else
+               forecast_records.SOURCES_LOST if stands and not sourced and not again and work.status != 'verified' else None}
     roll = {'hold': forecast_records.roll_hold(work, run) if released and run and not may_roll else None,
             'done': records.said(rolled) and {k: v for k, v in records.said(rolled).items() if k != 'payload'},
             'start': (rolled.data.get('payload') or {}).get('start') if rolled else None, 'weeks': (rolled.data.get('payload') or {}).get('weeks') if rolled else None,
-            'can_roll': stands and may_roll and records.may_record(actor, work, 'roll') and audience != 'group',
+            'can_roll': sourced and may_roll and records.may_record(actor, work, 'roll') and audience != 'group',
             'new_version': 'A new forecast version needs the bank statements for the new start before it can be made.' if rolled else None, 'carried': len(carried)}
     waits = factory_forecast.internal_waits(work, panel['selection']) if month_forecast.drafted(scenario) and audience != 'group' else None
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
@@ -654,13 +658,12 @@ def gaps_state(actor, work, run, review, selected):
             held = None
             if again and again not in forecast.NEEDS_ACCESS:
                 # Approving again signs today's list, so that is the one to show, with what would stop it.
-                missing, held = forecast.fresh_gaps(run)
+                missing, held, _ = forecast.fresh_gaps(run)
                 if missing is not None:
                     provisional, not_in = bool(missing), missing
             return {'provisional': provisional, 'not_in': not_in, 'hold': held, 'stands': True, 'approve_again': again}
         if run.result['status'] == 'held':
-            return {**none, 'hold': 'The forecast can’t be approved: the calculation method is not set up. Ask the set-up account to put it '
-                                    'in force.' if 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']) else
+            return {**none, 'hold': forecast_gaps.NO_METHOD if 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']) else
                     'The forecast can’t be approved while the calculation is held.'}
         try:
             forecast.check_sources(run)
