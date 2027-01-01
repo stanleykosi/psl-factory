@@ -27,14 +27,26 @@ from apps.workflows import factory, factory_forecast
 from tests import test_bid_assignment_work as bid
 
 from .billing_helpers import evidence, policy
+from . import settlement_helpers as settlement
 from .forecast_helpers import publication
 from .helpers import activate, rev
-from .test_finance_month_forecast import PERIOD, START, MonthForecastBase, account, books
+from .test_finance_month_forecast import PERIOD, START, TODAY, MonthForecastBase, account, books
 
 LAST = forecast.approve_by(START.isoformat())
 
 
 class ForecastApprovalTests(MonthForecastBase):
+    def setUp(self):
+        real = settlement.draft
+
+        def draft(*args, **kwargs):
+            # The sample invoice is due yesterday. On the 1st that is before the forecast starts, so date it from the 2nd.
+            with patch('django.utils.timezone.localdate', return_value=max(TODAY, START + timedelta(days=1))):
+                return real(*args, **kwargs)
+
+        with patch.object(settlement, 'draft', draft):
+            super().setUp()
+
     def configure(self):
         """Production's set-up: the standard method by its command, the reviewer by the Admin's button, the report's own rules."""
         a, c = self.admin, self.case
