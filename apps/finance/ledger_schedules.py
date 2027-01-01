@@ -60,6 +60,39 @@ def openings(data):
     return result
 
 
+def monthly_figures(data):
+    """Each account's months as every report must read them: {id: [(amount or None, words)]}.
+
+    QuickBooks leaves a month blank when nothing was posted. Such a month of a complete read counts as 0 (month_books.no_postings, the one
+    rule), labelled, only for an account whose stated months already add up to its year to date. Months the read did not return are never
+    added, and the stored read is not changed."""
+    from .month_books import NO_POSTINGS_WORDS, no_postings
+    quiet, result = {}, {}
+    for a in data['accounts']:
+        months = a.get('monthly') or []
+        covered = None in months and sum(Decimal(v) for v in months if v is not None) == Decimal(a.get('closing') or 0)
+        cells = []
+        for index, value in enumerate(months):
+            if value is None and covered:
+                if index not in quiet:
+                    quiet[index] = no_postings(data, index)
+                cells.append(('0.00', NO_POSTINGS_WORDS) if a['id'] in quiet[index] else (None, ''))
+            else:
+                cells.append((value, ''))
+        result[a['id']] = cells
+    return result
+
+
+def every_month(link):
+    """A confirmed cost schedule holds a row for every account and month the read now gives a figure for."""
+    figures, chosen = monthly_figures(link.reading.payload), {d['ref']: d['code'] for d in link.selection}
+    held = {r['reference'] for r in link.batch.records}
+    year = link.reading.period[:4]
+    return all(f'GL-{identity(a)}-{year}-{month:02}' in held
+               for a in link.reading.payload['accounts'] if chosen.get(identity(a), PAY_GROUP) != PAY_GROUP
+               for month, (value, _) in enumerate(figures[a['id']], 1) if value is not None)
+
+
 def schedule(row, source):
     category = row['type']
     if source == 'control':
@@ -99,8 +132,8 @@ def complete_inventory(link, source):
     if source == 'position':
         opening = openings(data)
         return all(opening[a['id']][0] is not None and a['closing'] is not None for a in selected)
-    months = int(link.reading.period[-2:])
-    return all(len(a['monthly']) == months and None not in a['monthly'] for a in profit)
+    months, figures = int(link.reading.period[-2:]), monthly_figures(data)
+    return all(len(a['monthly']) == months and all(value is not None for value, _ in figures[a['id']]) for a in profit)
 
 
 def options(row,source,template_row=None):
@@ -173,7 +206,7 @@ def projection(reading, layout, kind, past, *, maps=None, pools=None):
     from .month_books import account_key
     payload = reading.payload
     result = []
-    opening = openings(payload)
+    opening, figures = openings(payload), monthly_figures(payload)
     for item in payload['accounts']:
         ref = identity(item)
         template_row, comparison = ledger_layout.locate(layout,item,reading.period)
@@ -197,7 +230,8 @@ def projection(reading, layout, kind, past, *, maps=None, pools=None):
             unit = ''
         entry = dict(ref=ref, name=item['name'], number=item['number'], category=item['type'],
             opening=opening[item['id']][0], opening_basis=opening[item['id']][1], opening_words=opening[item['id']][2],
-            closing=item['closing'], months=item['monthly'], source=source,
+            closing=item['closing'], months=[value for value, _ in figures[item['id']]],
+            months_words=[words for _, words in figures[item['id']]], source=source,
             options=choices, code=code, unit=unit,
             reused=reused, template=template_row, comparison=comparison, journal=item['journal'])
         result.append(entry)
@@ -252,7 +286,7 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, pools=No
     opening = read.period[:4]+'-01-01'
     day = read.payload['through']
     require(read.payload['complete'],'Wait for the full period before accepting the accounting values.')
-    start_of_year = openings(read.payload)
+    start_of_year, figures = openings(read.payload), monthly_figures(read.payload)
     for account, choice in rows:
         code = choice['code']
         ref = 'GL-'+choice['ref']
@@ -283,7 +317,7 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, pools=No
                     unit = old_unit
                     choice['unit'] = old_unit
                     restored = True
-            for index, value in enumerate(account['monthly'],1):
+            for index, (value, words) in enumerate(figures[account['id']],1):
                 if value is None:
                     continue
                 period = f'{first[:4]}-{index:02}'
@@ -293,8 +327,8 @@ def materialise(read, source, decisions, *, layout=None, by_month=None, pools=No
                     if manual and not restored and period == read.period:
                         require(checked == assigned, 'This pool excludes the account or uses a different metric.')
                     assigned = checked
-                n = Decimal(value)*(-1 if code in CREDIT else 1)
-                records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=label,
+                n = Decimal(value)*(-1 if code in CREDIT else 1) + 0
+                records.append(dict(date=period+'-01',reference=f'{ref}-{period}',account=f'{label} · {words}' if words else label,
                                     unit=assigned,code=code,amount=money(n)))
         else:
             sign = -1 if account['type'] in DEBTS | {'Equity'} else 1

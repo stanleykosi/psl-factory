@@ -231,6 +231,7 @@ def read(actor,row,*,rows=None):
                 figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
                 pending=len(missing),allowed=actions,pin=pin,
                 not_in=row.result.get('not_in',[]),hold=hold or '',
+                **({'no_postings':row.result['no_postings']} if 'no_postings' in row.result else {}),
                 **({'approve_as':'provisional'} if gap_listed(row) and state!='approved' else {}),
                 history=[dict(action=a.action,note=a.reason,at=a.created_at.isoformat(),
                               key=a.payload.get('key',''),actor=a.actor_id) for a in events])

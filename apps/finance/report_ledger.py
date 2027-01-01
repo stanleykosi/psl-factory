@@ -242,7 +242,7 @@ def advice(read, kind):
         return str(counts[key]) if key in counts else 'unconfirmed'
     if kind in ('accounts','units'):
         monthly = monthly_summary(data)
-        uncovered = ', '.join(row['month'] for row in monthly if row['sales'] is None)
+        uncovered = ', '.join(row['month'] for row in monthly if row['sales'] is None or row.get('note'))
         messages = {
             'sales': (f"I matched {counts['profit']} income and expense rows to the trial balance. "
                       "Supply the customer and product split of earned sales, including reviewed fees. "
@@ -428,13 +428,18 @@ def monthly_summary(payload):
     if payload['lane'] != 'company':
         return []
     result = []
+    figures = schedules.monthly_figures(payload)
     for index in range(int(payload['period'][5:])):
-        rows = [a for a in payload['accounts'] if a['monthly'] and a['monthly'][index] is not None]
-        amounts = [Decimal(a['monthly'][index]) for a in rows]
-        income = [Decimal(a['monthly'][index]) for a in rows if a['type']=='Income']
-        result.append(dict(month=payload['period'][:4]+f'-{index+1:02}',
-                           sales=money(-sum(income)) if income else None,
-                           profit=money(-sum(amounts)) if amounts and income else None))
+        rows = [(a, *figures[a['id']][index]) for a in payload['accounts']
+                if index < len(figures[a['id']]) and figures[a['id']][index][0] is not None]
+        amounts = [Decimal(value) for _, value, _ in rows]
+        income = [(Decimal(value), words) for a, value, words in rows if a['type']=='Income']
+        row = dict(month=payload['period'][:4]+f'-{index+1:02}',
+                   sales=money(-sum(v for v, _ in income)) if income else None,
+                   profit=money(-sum(amounts)) if amounts and income else None)
+        if income and all(words for _, words in income):
+            row['note'] = income[0][1]
+        result.append(row)
     return result
 
 
@@ -488,6 +493,7 @@ def check_statement(run, tx):
     if 'costs' in run.ledger:
         salaries = {s['ref'] for s in run.ledger['costs'].selection if s['code']==schedules.PAY_GROUP}
     months = monthly_summary(read.payload)
+    figures = schedules.monthly_figures(read.payload)
     for index, result in enumerate(months):
         month = result['month']
         cells, _ = bucket(tx,[month],run)
@@ -505,8 +511,8 @@ def check_statement(run, tx):
                 worked += extra
             run.check(f'{month} {label} less ledger',worked,books,action)
         if salaries:
-            payroll = [Decimal(a['monthly'][index]) for a in read.payload['accounts']
-                       if schedules.identity(a) in salaries and a['monthly'][index] is not None]
+            payroll = [Decimal(figures[a['id']][index][0]) for a in read.payload['accounts']
+                       if schedules.identity(a) in salaries and figures[a['id']][index][0] is not None]
             pay = op_total(cells,RULES[20])
             run.check(month+' payroll less ledger',-pay if pay is not None else None,
                       sum(payroll) if payroll else None,

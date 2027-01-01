@@ -39,7 +39,7 @@ function Details({row}:{row:Account}) {
         : row.source==='position' && <span>Closing not in yet. The books list no closing balance, and it is never counted as ₦0.</span>}
     </div>
     {(row.months.length>0 || row.journal) && <Disclosure summary={row.months.length ? 'Monthly figures' : 'Journal lines'}>
-      {row.months.map((amount,i)=><div key={i}>{new Intl.DateTimeFormat('en',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1))} · {naira(amount)}</div>)}
+      {row.months.map((amount,i)=><div key={i}>{new Intl.DateTimeFormat('en',{month:'long',timeZone:'UTC'}).format(Date.UTC(2000,i,1))} · {naira(amount)}{row.months_words?.[i] ? ` · ${row.months_words[i]}` : ''}</div>)}
       {row.journal && <div>{row.journal.entries} journal lines · Debits {naira(row.journal.debits)} · Credits {naira(row.journal.credits)}</div>}
     </Disclosure>}
   </div>;
@@ -186,7 +186,7 @@ export function LedgerPanel(props:Props) {
           <Table caption="Posted amounts before Finance adjustments" rows={books.amounts}
             rowKey={r=>r.month} empty="No monthly figures are available."
             columns={[
-              {key:'month',header:'Month',cell:r=>r.month},
+              {key:'month',header:'Month',cell:r=><>{r.month}{r.note && <><br /><small>{r.note}</small></>}</>},
               {key:'sales',header:'Sales',num:true,cell:r=>naira(r.sales)},
               {key:'profit',header:'Net result',num:true,cell:r=>naira(r.profit)},
             ]} />

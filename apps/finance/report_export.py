@@ -19,6 +19,7 @@ def pack(root):
 
 EXPORT_FORMAT = 'finance-review/figures-v3'
 NOT_IN = 'What’s not in yet'
+NO_POSTINGS = 'No postings'
 
 
 def _review_sheets(row):
@@ -52,6 +53,10 @@ def build(data, view, *, review_sheets=None):
         layout.row(NOT_IN, top, ['What is not in yet', 'What the report does instead', 'Who supplies it'], True)
         for n, item in enumerate(view['not_in'], top+1):
             layout.row(NOT_IN, n, [item['what'], item['instead'], item['who']])
+    if view.get('no_postings'):
+        layout.row(NO_POSTINGS, 1, ['Account', 'Months counted as ₦0'], True)
+        for n, item in enumerate(view['no_postings'], 2):
+            layout.row(NO_POSTINGS, n, [item['account'], item['months']])
     for figure in view['figures']:
         sheet, address = figure['source'].rsplit('!', 1)
         generated = view.get('generated', {}).get(sheet, {}).get(address)

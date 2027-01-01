@@ -187,13 +187,15 @@ class LedgerReviewTests(TestCase):
         preview = self.confirmable(choices)
         for phrase in ('replaces the entire', 'v1 with v2', 'Management accounts v1', 'Business-unit financials v1'):
             self.assertIn(phrase, preview.answer)
-        self.assertIn('No amounts in this selection for 2026-01, 2026-02, 2026-03', preview.answer)
+        # Nothing was posted in January to March, so a complete read counts them as ₦0 and no month waits for records.
+        self.assertIn('Months with amounts · 2026-01, 2026-02, 2026-03, 2026-04', preview.answer)
         _, data = chat.download(self.chat, preview.state)
         book = Book(data)
         self.assertEqual(book.value('Ledger review only', 'O7'), Decimal(-50))
-        self.assertIsNone(book.value('Ledger review only', 'L7'))
-        proposed = {book.value('Proposed input', f'A{n}'): book.value('Proposed input', f'G{n}') for n in (3, 4)}
-        self.assertEqual(proposed, {'1': Decimal(200), '3': Decimal(50)})
+        self.assertEqual(book.value('Ledger review only', 'L7'), Decimal('0.00'))
+        rows = [(book.value('Proposed input', f'A{n}'), book.value('Proposed input', f'G{n}')) for n in range(3, 11)]
+        self.assertEqual(sorted(value for _, value in rows if value), [Decimal(50), Decimal(200)])
+        self.assertEqual(sum(value == 0 for _, value in rows), 6)   # each account's three months with nothing posted
         edited = self.ask('Map row 1 to rent for shared', preview)
         self.assertNotIn('confirmation', edited.state)
         self.assertNotIn('note', edited.state)

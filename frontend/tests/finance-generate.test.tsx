@@ -173,3 +173,12 @@ it.each([
   render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
   expect(await screen.findByText(words)).toBeTruthy();
 });
+
+it('lists the accounts whose quiet months count as nothing',async()=>{
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state:'draft',stale:false,current:true,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,
+    hold:'',not_in:[],figures:[],no_postings:[{account:'4020 Made-up fees',months:'June to November 2026'}]}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect(await screen.findByText('1 account had months with no postings in QuickBooks')).toBeTruthy();
+  expect(screen.getByText('4020 Made-up fees · June to November 2026')).toBeTruthy();
+});

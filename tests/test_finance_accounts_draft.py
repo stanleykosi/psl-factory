@@ -1,0 +1,242 @@
+"""A whole year's management accounts from made-up books (P71 findings). Expected amounts are worked out here from the made-up postings.
+
+Real services and PostgreSQL; the stored read, the account maps and the "ledger checks approved" answer are set up as in the gap tests.
+"""
+import copy
+from decimal import Decimal as D
+
+from django.test import override_settings
+
+from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, ledger_schedules, month_books, report_gaps, report_ledger
+from apps.finance.report_models import ReportEdition, ReportInput, ReportLedgerLayout
+
+from . import test_finance_report_gaps as gaps
+from . import test_intuit_connection as grants
+from .test_finance_report_ledger import account
+
+NOV = '2026-11'
+QUIET = month_books.NO_POSTINGS_WORDS
+
+
+def money(value):
+    return None if value is None else format(D(value), '.2f')
+
+
+# number: (type, workbook row, statement line, January to November, debit positive)
+PL = {
+    '401': ('Income', 90, 'revenue', [-1000*m for m in range(1, 11)] + [2500]),      # November is a net credit note
+    '402': ('Income', 99, 'revenue', [-500]*5 + [0]*6),                              # nothing posted after May
+    '403': ('Income', 97, 'revenue', [-10*m for m in range(1, 12)]),
+    '501': ('Cost of Goods Sold', 91, 'direct_cost', [100*m for m in range(1, 11)] + [-300]),
+    '502': ('Expense', 130, 'expenses', [50]*3 + [0]*8),                             # nothing posted after March
+    '503': ('Expense', 102, 'staff', [200]*11),
+    '504': ('Expense', 143, 'depreciation', [30]*11),
+    '505': ('Expense', 140, 'expenses', [7*m for m in range(1, 12)]),
+    '601': ('Other Income', 100, 'other_income', [-40]*11),
+    '701': ('Other Expense', 101, 'finance_cost', [5*m for m in range(1, 12)]),
+}
+PRIOR = {'401': -700, '505': 90}
+BS = {   # number: (type, workbook row, balance sheet line, opening, closing)
+    '310': ('Fixed Asset', 18, 12, 9000, 9000), '311': ('Fixed Asset', 19, 12, -1000, -1330),
+    '204': ('Other Current Liability', 60, 21, 200, 150),
+    '303': ('Equity', 85, 26, -5000, -5000), '304': ('Equity', 87, 28, -2000, -2000 + sum(PRIOR.values())),
+}
+MAPS = [(n, {'revenue': 'revenue', 'direct_cost': 'direct_cost', 'staff': 'staff_cost'}.get(v[2], 'opex'), 'direct', 'BaaS')
+        for n, v in PL.items() if n not in ('502', '503')] + [('502', 'opex', 'pool', None), ('503', 'staff_cost', 'pool', None)]
+
+
+def books(blank_zero=True):
+    rows = []
+    for n, (kind, _, _, months) in PL.items():
+        rows.append(account(n, kind, money(sum(months)), money(PRIOR[n]) if n in PRIOR else None,
+                            months=[None if blank_zero and v == 0 else money(v) for v in months]))
+    for n, (kind, _, _, opening, closing) in BS.items():
+        rows.append(account(n, kind, money(closing), money(opening)))
+    return finish(dict(start='2026-11-01', through='2026-11-30', complete=True, lane='company', period=NOV, issues={},
+                       counts=dict(JournalEntry=2, lines=8, customer=0, classified=0, Invoice=0, Payment=0, Budget=0), accounts=rows))
+
+
+def finish(data):
+    """The bank is whatever makes the trial balance add up to zero."""
+    rows = [r for r in data['accounts'] if r['number'] != '301']
+
+    def total(key):
+        return -sum(D(r[key]) for r in rows if r[key] is not None)
+    data['accounts'] = rows + [account('301', 'Bank', money(total('closing')), money(total('opening')))]
+    data['counts'].update(trial=sum(r['closing'] is not None for r in data['accounts']),
+                          profit=sum(bool(r['monthly']) for r in data['accounts']))
+    return data
+
+
+def expected():
+    out = {}
+    for prefix, pick in (('', lambda m: m[10]), ('previous_', lambda m: m[9]), ('ytd_', sum)):
+        line = {}
+        for _, _, name, months in PL.values():
+            line[name] = line.get(name, 0) - pick(months)
+        out.update({prefix + k: D(v) for k, v in line.items()})
+        out[prefix + 'profit'] = D(sum(line.values()))
+    for n in (12, 21, 26, 28):
+        out[f'balance{n}'] = D(sum(closing * (-1 if kind in ('Equity', 'Other Current Liability') else 1)
+                                   for kind, _, line, _, closing in BS.values() if line == n))
+    out['balance8'] = D(-sum(sum(p[3]) for p in PL.values()) - sum(b[4] for b in BS.values()))
+    out['balance29'] = out['ytd_profit']
+    return out
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class YearCase(gaps.GapCase):
+    period = NOV
+    maps_from = '2026-01'
+
+    def setUp(self):
+        self.addCleanup(setattr, gaps, 'MAPS', gaps.MAPS)
+        gaps.MAPS = MAPS
+        super().setUp()
+        self.map_from(self.maps_from)
+        ReportLedgerLayout.objects.all().delete()
+        salt = 'b' * 40
+        rows = {n: v[1] for n, v in {**PL, **BS}.items()} | {'301': 3}
+        ReportLedgerLayout.objects.create(case=self.case, company=report_ledger.company_key(oauth.options()), sha256='c' * 64,
+                                          rows={'salt': salt, 'rows': {ledger_layout.tag(salt, n): [r, ''] for n, r in rows.items()}})
+
+    def map_from(self, first):
+        self.rules['D06.account_bu_maps'] = [dict(rule, from_period=first) for rule in gaps.maps_rule(NOV)]
+
+    def split_from(self, first):
+        weights = [dict(bu=books_rules.unit_key(u), weight=w)
+                   for u, w in [('BaaS', '40'), ('IT Services', '20'), ('SaaS', '20'), ('Core Banking', '20')]]
+        self.rules['D07.allocation_pool_rules'] = [dict(
+            entity=books_rules.entity(oauth.options()['realm']), pool='shared-costs', metric='opex', excluded_accounts=[],
+            excluded_bu_keys=[], method='fixed_weights', weights=weights, from_period=first, to_period='2026-12')]
+
+    def assert_figures(self, row):
+        self.assertEqual({k: self.amount(row, k) for k in expected()}, expected())
+
+    def words(self, kind='accounts'):
+        return {m['key']: m['instead'] for m in self.card(kind)['missing']}
+
+    def detail(self, row):
+        self.client.force_login(self.lead)
+        return self.client.get(f"{self.base}/edition/{row['id']}").json()
+
+
+class NoPostings(YearCase):
+    def test_blank_months_give_the_same_report_as_stated_zeros(self):
+        self.read_books(books())
+        self.assert_figures(self.draft('accounts'))
+
+    def test_blank_months_can_be_sent_and_approved_as_provisional(self):
+        self.read_books(books())
+        sent = self.act(self.draft('accounts'), 'submitted').json()
+        self.assertEqual((sent['hold'], sent['allowed']), ('', ['returned', 'approved']))
+
+    def test_the_label_is_shown_on_connected_books(self):
+        self.read_books(books())
+        self.client.force_login(self.lead)
+        view = self.client.get(self.url('accounts', NOV)).json()['books']
+        row = next(r for r in view['rows'] if r['number'] == '402')
+        self.assertEqual((row['months'][5], row['months_words'][5]), ('0.00', QUIET))
+        self.assertEqual((row['months'][0], row['months_words'][0]), ('-500.00', ''))
+        self.assertFalse([a for a in view['amounts'] if 'note' in a])
+
+    def test_confirming_costs_in_connected_books_keeps_quiet_months(self):
+        self.read_books(books())
+        self.client.force_login(self.lead)
+        view = self.client.get(self.url('accounts', NOV)).json()['books']
+        selection = [dict(ref=r['ref'], code=r['code'], unit=r['unit']) for r in view['rows'] if r['source'] == 'costs']
+        response = self.post(self.url('accounts', NOV).replace('/generate/', '/ledger/'), source='costs', pin=view['pin'], prior='0',
+                             selection=selection, confirmed=True, note='Made-up check')
+        self.assertEqual(response.status_code, 201, response.content[:300])
+        records = ReportInput.objects.get(source='costs').records
+        ref = 'GL-' + ledger_schedules.identity(dict(id='502'))
+        quiet = [r for r in records if r['reference'].startswith(ref) and r['account'].endswith(QUIET)]
+        self.assertEqual([(r['date'][:7], r['amount']) for r in quiet], [(f'2026-{m:02d}', '0.00') for m in range(4, 12)])
+        self.assertNotIn('-0.00', [r['amount'] for r in records])
+
+    def test_the_draft_says_once_which_accounts_had_quiet_months(self):
+        self.read_books(books())
+        row = self.draft('accounts')
+        self.assertEqual(row['no_postings'], [dict(account='402 Private account 402', months='June to November 2026'),
+                                              dict(account='502 Private account 502', months='April to November 2026')])
+        self.assertNotIn('No postings', str(row['not_in']))
+        book = self.workbook(row)
+        self.assertEqual((book.value('No postings', 'A2'), book.value('No postings', 'B3')),
+                         ('402 Private account 402', 'April to November 2026'))
+        from apps.agents import report_answers
+        self.assertIn('count as ₦0: 402 Private account 402', report_answers.reply(row, 'Report summary'))
+
+    def test_a_quiet_staff_account_keeps_the_other_staff_figures(self):
+        data = books()
+        data['accounts'].append(account('509', 'Expense', '60.00', months=['12.00']*5 + [None]*6))
+        gaps.MAPS = MAPS + [('509', 'staff_cost', 'pool', None)]
+        self.map_from('2026-01')
+        self.read_books(finish(data))
+        row = self.draft('accounts')
+        self.assertEqual([self.amount(row, k) for k in ('staff', 'previous_staff', 'ytd_staff')], [-200, -200, -2260])
+
+    def test_units_with_quiet_rows(self):
+        self.split_from('2026-01')
+        gaps.MAPS = [('402', 'revenue', 'direct', 'IT Services') if m[0] == '402' else m for m in MAPS]
+        self.map_from('2026-01')
+        self.read_books(books())
+        row = self.draft('units')
+        self.assertFalse([m for m in row['not_in'] if m['key'] in ('assignment', 'split')])
+        self.assertEqual(self.amount(row, 'J4'), 0)   # a unit whose only income account is quiet shows 0, not unknown
+
+    def test_a_quiet_account_with_no_unit_asks_for_nothing(self):
+        self.split_from('2026-01')
+        self.rules['D06.account_bu_maps'] = [r for r in self.rules['D06.account_bu_maps']
+                                             if not (r['account'] == '502' and r['from_period'] == '2026-01')]
+        data = books()
+        next(a for a in data['accounts'] if a['number'] == '502').update(monthly=[None]*11, closing='0.00')
+        self.read_books(finish(data))
+        self.rules['D06.account_bu_maps'] = [r for r in self.rules['D06.account_bu_maps'] if r['account'] != '502']
+        row = self.draft('units')
+        self.assertFalse([m for m in row['not_in'] if m['key'] in ('assignment', 'split')], row['not_in'])
+
+    def test_what_stays_unknown(self):
+        def known(data, number='402', index=5):
+            target = next(a for a in data['accounts'] if a['number'] == number)
+            cells = ledger_schedules.monthly_figures(data)[target['id']]
+            return cells[index][0] if index < len(cells) else None
+        self.assertEqual(known(books()), '0.00')
+        self.assertIsNone(known(dict(books(), complete=False)))
+        self.assertIsNone(known(dict(books(), issues={'income': 'partial'})))
+        absent = books()
+        next(a for a in absent['accounts'] if a['number'] == '402').update(monthly=[])
+        self.assertEqual(ledger_schedules.monthly_figures(absent)['402'], [])
+        unreconciled = books()
+        next(a for a in unreconciled['accounts'] if a['number'] == '402').update(closing='-2600.00')
+        self.assertIsNone(known(unreconciled))
+        self.assertIsNone(known(books(), index=11))
+
+    def test_the_stored_reading_is_not_changed(self):
+        read = self.read_books(books())
+        before = (copy.deepcopy(read.payload), read.fingerprint)
+        self.draft('accounts')
+        read.refresh_from_db()
+        self.assertEqual((read.payload, read.fingerprint), before)
+
+    def test_an_older_draft_goes_out_of_date(self):
+        from apps.finance import generation
+        self.read_books(books())
+        row = self.draft('accounts')
+        saved = ReportEdition.objects.get(pk=row['id'])
+        old = generation.sources(self.case, NOV, 'accounts', gap_rules='listed-gaps/v2')[3]
+        ReportEdition.objects.filter(pk=saved.pk).update(result=dict(saved.result, gap_rules='listed-gaps/v2', source_pin=old))
+        card = self.card('accounts')
+        self.assertEqual(card['action']['label'], 'Make an updated version')
+        self.assertEqual(self.draft('accounts')['version'], 2)
+
+    def test_an_approved_older_edition_stays_current(self):
+        from apps.finance import generation
+        self.read_books(books())
+        row = self.draft('accounts')
+        self.act(row, 'submitted')
+        self.act(row, 'approved')
+        saved = ReportEdition.objects.get(pk=row['id'])
+        old = generation.sources(self.case, NOV, 'accounts', gap_rules='listed-gaps/v2', historical=True)[3]
+        ReportEdition.objects.filter(pk=saved.pk).update(result=dict(saved.result, gap_rules='listed-gaps/v2', source_pin=old))
+        view = self.detail(row)
+        self.assertEqual((view['state'], view['stale']), ('approved', False))

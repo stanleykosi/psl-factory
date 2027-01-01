@@ -86,7 +86,7 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
             active[name].current_reading = marker[0]
     if gap_rules and kind in gaps_rules.KINDS:
         links['gap_rules'] = gap_rules
-        if gap_rules == gaps_rules.RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
+        if gap_rules in gaps_rules.MAPPED_RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
             from .ledger_schedules import assignments_current
             maps, pools = gaps_rules.year_rules(case, period)
             links['account_maps'] = maps
@@ -302,6 +302,9 @@ class Run:
                 self.check(input_label(k),None,None,message,needs={k})
         self.result['requirements'] = self.checklist()
         if self.kind in gaps_rules.KINDS:
+            quiet = self.quiet_months()
+            if quiet:   # said once, apart from what is not in: these months are ₦0, not missing
+                self.result['no_postings'] = quiet
             # Invalid inputs and unresolved unit assignments or splits always hold approval.
             self.result['problems'] = [input_label(k) for k,items in self.missing.items()
                                        if items and (self.batches.get(k) or k in ('assignment', 'split'))]
@@ -310,6 +313,22 @@ class Run:
                 keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)
             self.result['not_in'] = gaps_rules.missing_items(keys, used=self.from_books)
         return self
+
+    def quiet_months(self):
+        """The accounts and months this version counts as ₦0 because QuickBooks had nothing posted."""
+        from .ledger_schedules import identity
+        from .month_books import NO_POSTINGS_WORDS
+        months = defaultdict(set)
+        for source in ('costs', gaps_rules.POSTED):
+            if source not in self.ledger:
+                continue
+            accounts = {'GL-'+identity(a): a for a in self.ledger[source].reading.payload['accounts']}
+            for row in self.rows.get(source, []):
+                ref, month = row['reference'].rsplit('-', 2)[0], row['date'][:7]
+                if row.get('account', '').endswith(NO_POSTINGS_WORDS) and ref in accounts:
+                    a = accounts[ref]
+                    months[' '.join(filter(None, (a['number'], a['name'])))].add(month)
+        return [dict(account=name, months=gaps_rules.months_text(found)) for name, found in sorted(months.items())]
 
     def checklist(self):
         return [dict(source=s,title=inputs.SPECS[s][0],help=inputs.guide(s),columns=inputs.columns(s),

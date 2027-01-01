@@ -7,6 +7,7 @@ from .report_inputs import NOTES, PRODUCTS, SALES, DIRECT, PAY, POSITION, CASH, 
 from .report_layout import col
 from .report_calculations import CASH_SUMS, POSITION_SUMS, money
 from . import report_gaps as gaps, revenue
+from .month_books import NO_POSTINGS_WORDS
 
 PL = 'Income statement'
 BU = 'Income stat'
@@ -416,6 +417,10 @@ def units(run,tx):
             company_level.add(month)
             continue
         unit = gaps.checked_unit(unit, r.get('account'), r['code'], run.pools[month])
+        # A month with nothing posted holds no money: with no unit to hold it there is nothing to assign or split.
+        quiet = r.get('account', '').endswith(NO_POSTINGS_WORDS)
+        if quiet and (unit==gaps.UNASSIGNED or unit.startswith('@') and not (weights.get((month, unit)) or run.setup_split.get((month, unit)))):
+            continue
         if unit==gaps.UNASSIGNED:
             run.need('assignment', f"Assign {r['reference']} to a unit, a pool or the company for {month}.")
             unsplit[month].append((r['code'],amount,False))

@@ -24,7 +24,8 @@ ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
 STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
                   sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
-                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional')),
+                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional'),
+                  no_postings=array(obj(dict(account=TEXT,months=TEXT)))),
              optional=('preparation_steps','not_in','hold','approve_as','provisional'))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
@@ -73,7 +74,7 @@ SELECTION = obj(dict(ref={**TEXT,'pattern':'^[a-f0-9]{24}$'},code={**STR,'maxLen
 JOURNAL = obj(dict(entries=COUNT,debits=TEXT,credits=TEXT))
 LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT,closing=AMOUNT,
                       opening_basis=choice('','opening_not_listed'),opening_words=STR,
-                      months=array(AMOUNT,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
+                      months=array(AMOUNT,limit=12),months_words=array(STR,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
                       reused=BOOLEAN,template=nullable(ID),comparison=choice('','matches','different'),
                       journal=nullable(JOURNAL)))
 SCHEDULE = obj(dict(source=LEDGER_SOURCE,title=TEXT,guidance=TEXT,accepted=BOOLEAN))
@@ -83,7 +84,7 @@ SALE_REVIEW = obj(dict(count=COUNT,carried=COUNT,pin=TEXT,message=TEXT,accepted=
                        products=array(TEXT),units=array(TEXT)))
 LEDGER_DETAIL = dict(sales_review=SALE_REVIEW,through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
                      summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),income_lines=array(POSTED_SALE,limit=6),
-                     amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT)),limit=12),
+                     amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT,note=STR),optional=('note',)),limit=12),
                      schedules=array(SCHEDULE),guidance=array(obj(dict(source=TEXT,message=TEXT))))
 BOOKS = obj(dict(state=choice('pending','failed','ready'),message=TEXT,**LEDGER_DETAIL),optional=tuple(LEDGER_DETAIL))
 

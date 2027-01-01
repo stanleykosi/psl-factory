@@ -16,7 +16,8 @@ from . import report_inputs as inputs
 from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
-RULES = 'listed-gaps/v2'
+RULES = 'listed-gaps/v3'   # v3: a month with no postings in QuickBooks counts as ₦0
+MAPPED_RULES = ('listed-gaps/v2', RULES)   # the versions whose pin holds the account maps
 KINDS = ('accounts', 'units')
 POSTED = 'posted'
 UNASSIGNED = '@unassigned'   # an amount the account maps do not give to one unit: listed apart, never split
@@ -75,6 +76,26 @@ def missing_items(keys, *, used=()):
         'schedules': 'Balances come straight from the books.',
     }
     return [dict(key=k, what=WORDS[k][0], instead=instead[k], who=WORDS[k][1]) for k in WORDS if k in keys]
+
+
+def months_text(months):
+    """'November 2026', 'January to October 2026', 'March and June to November 2026'."""
+    from .books_rules import month_label
+    years = {}
+    for period in sorted(set(months)):
+        runs = years.setdefault(period[:4], [])
+        if runs and int(runs[-1][1][5:]) + 1 == int(period[5:]):
+            runs[-1][1] = period
+        else:
+            runs.append([period, period])
+
+    def joined(parts):
+        return parts[0] if len(parts) == 1 else ', '.join(parts[:-1]) + ' and ' + parts[-1]
+
+    def name(period):
+        return month_label(period).rsplit(' ', 1)[0]
+    return joined([joined([name(a) if a == b else f'{name(a)} to {name(b)}' if int(b[5:]) - int(a[5:]) > 1
+                           else f'{name(a)} and {name(b)}' for a, b in runs]) + ' ' + year for year, runs in years.items()])
 
 
 # --- what Setup and the account maps already say ----------------------------------------------------------------------------------------
@@ -310,7 +331,7 @@ def plan(actor, case, period, kind):
     for source in schedules.SOURCES[kind]:
         link = linked.get(source)
         if batches.get(source) and (not link or (link.reading_id == read.pk and
-                (source != 'costs' or schedules.assignments_current(link, by_month, pools=pools)))):
+                (source != 'costs' or schedules.assignments_current(link, by_month, pools=pools) and schedules.every_month(link)))):
             if link:
                 used.append(source)
             continue   # a supplied file wins; a schedule already used from this reading stays
@@ -357,18 +378,24 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
         return [m for m in months if m not in have]
 
     records, totals = [], []
+    figures = schedules.monthly_figures(read.payload)
 
-    def add(group, month, account, unit, code, value):
+    def cell(account, index):
+        return figures[account['id']][index] if index < len(figures[account['id']]) else (None, '')
+
+    def add(group, month, account, unit, code, sign):
         ref = 'GL-' + schedules.identity(account)
-        records.append(dict(date=month + '-01', reference=f'{ref}-{month}', account='Ledger account ' + ref[3:13], unit=unit,
-                            code=code, amount=money(value)))
+        value, words = cell(account, int(month[5:]) - 1)
+        label = 'Ledger account ' + ref[3:13]
+        records.append(dict(date=month + '-01', reference=f'{ref}-{month}', account=f'{label} · {words}' if words else label, unit=unit,
+                            code=code, amount=money(Decimal(value) * sign + 0)))
         if group not in totals:
             totals.append(group)
 
     income = [a for a in read.payload['accounts'] if a['type'] == 'Income' and a['monthly']]
     for month in needed('sales'):
         index = int(month[5:]) - 1
-        if not income or any(len(a['monthly']) <= index or a['monthly'][index] is None for a in income):
+        if not income or any(cell(a, index)[0] is None for a in income):
             continue
         for account in income:
             template = ledger_layout.locate(layout, account, read.period)[0] if layout else None
@@ -379,7 +406,7 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
             if code in ('other_income', 'exchange_gain') or treatment == 'company':
                 unit = 'Company'
             unit = checked_unit(unit or UNASSIGNED, account_key(account), code, pools[month])
-            add('sales', month, account, unit, code, -Decimal(account['monthly'][index]))
+            add('sales', month, account, unit, code, -1)
     # Staff accounts are the ones the expense classification marks as payroll. Unless every expense account is classified, a total
     # could leave one out, so there is none.
     if costs_link and costs_link.reading.fingerprint == read.fingerprint:
@@ -389,10 +416,10 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
         accounts = [a for a in read.payload['accounts'] if schedules.identity(a) in staff]
         for month in needed('pay'):
             index = int(month[5:]) - 1
-            if not accounts or any(a['monthly'][index] is None for a in accounts):
+            if not accounts or any(cell(a, index)[0] is None for a in accounts):
                 continue
             for account in accounts:
-                add('pay', month, account, 'Company', 'staff_total', Decimal(account['monthly'][index]))
+                add('pay', month, account, 'Company', 'staff_total', 1)
     return records, totals
 
 
