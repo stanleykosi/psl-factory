@@ -30,7 +30,7 @@ import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
 import { EarlierTyped, type EarlierLine } from './EarlierTyped';
-import { approvalCurrent, bookPlacement, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
+import { approvalCurrent, bookPlacement, decimalsError, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -155,7 +155,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const liveNet = liveIn === null && liveOut === null ? null : plainOf((units(liveIn) ?? 0n) - (units(liveOut) ?? 0n));
   const badRow = rows.find((x) => (x.amountChanged || x.dateChanged) && (x.why.trim() === '' || (x.amountChanged && units(x.amount) === null) || (x.dateChanged && x.date === '')));
   const addedLimit = additionLimit(rows.length);
-  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
+  const places = st.decimals;
+  const fineRow = rows.find((x) => x.amountChanged && decimalsError(x.amount, places))?.i.label ?? added.find((x) => !x.unknown && decimalsError(x.amount, places))?.what;
+  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : fineRow !== undefined ? decimalsError('', places, fineRow.trim() || 'the added row')! : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
   const inputChanges: ForecastInputs['changes'] = rows
     .filter((x) => x.amountChanged || x.dateChanged)
     .map((x) => ({
@@ -172,7 +174,8 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const openingsIneligible = !!inp && inp.opening_total === null && inp.openings.length > 0 && inp.accounts.every((account) => inp.openings.some((o) => o.account === account && o.amount !== null));
   const openingTotal = !openingsIneligible && orows.length > 0 && inp?.accounts.every(account => orows.some(x => x.o.account === account)) && orows.every((x) => units(x.amount) !== null) ? known(orows.map((x) => x.amount)) : null;
   const badOpening = orows.find((x) => x.changed && (x.why.trim() === '' || units(x.amount) === null));
-  const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
+  const fineOpening = orows.find((x) => x.changed && decimalsError(x.amount, places));
+  const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : fineOpening ? decimalsError(fineOpening.amount, places, fineOpening.o.label)! : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
   const openingChanges = orows.filter((x) => x.changed).map((x) => ({ account: x.o.account, amount: x.amount, why: x.why.trim() }));
   const rollStart = st.weeks.length > 0 ? addDays(st.weeks[st.weeks.length - 1].to, 1) : '';
   const rollRows = st.unsettled.map((u) => {
@@ -222,6 +225,14 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     </>
   );
 
+  const stopped = st.not_worked_out ? <Fact tone="held" lead={<strong>{st.not_worked_out}</strong>} mark="!" /> : null;
+  const keptAside = (title: string, list: { key: string; words: string }[]) =>
+    list.length > 0 && (
+      <Fact tone="held" lead={<strong>{title}</strong>} mark="!">
+        <span className="fls-aside">{list.map((x) => x.words).join('; ')}</span>
+      </Fact>
+    );
+
   return (
     <div className="wr-actions fls">
         {station === 'inputs' && (
@@ -240,6 +251,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       <span className="fls-aside">“{st.review.note || 'No reason given.'}” · {st.review.by}, {dayOf(st.review.at)}</span>
                     </Fact>
                   )}
+                  {stopped}
                   <Handover lead={`${prep}, here is what Chidi found for ${st.header.period ?? 'the period'}.`}>
                     {st.basis ? `${st.basis} ` : ''}Chidi read the sources and placed each item. Amounts it could not read stay unknown, not zero. Check it, then save the inputs.
                   </Handover>
@@ -267,7 +279,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                         changed={changed ? { was } : null}
                         why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
-                        <MoneyBox maxDecimals={8} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                        <MoneyBox maxDecimals={8} error={decimalsError(x.amount, places)} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
                         <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
                         <span className="fls-aside">{[KIND[i.kind] ?? i.kind, i.owner].filter(Boolean).join(' · ')}</span>
                         {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
@@ -308,6 +320,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             badge={<Tag tone="neutral">Draft</Tag>}
             work={
               <>
+                {stopped}
                 <Handover lead="Here is the cash the forecast starts from.">Each account’s balance is as the source gives it, on the day it was observed. Change a balance if it is wrong, with a reason.</Handover>
                 <ColHead title="Accounts" note={inp ? plural(inp.openings.length, 'account', 'accounts') : ''} />
                 {orows.map((x) => (
@@ -319,7 +332,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     changed={x.changed ? { was: amountText(x.baseAmount) } : null}
                     why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
-                    <MoneyBox allowNegative maxDecimals={8} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                    <MoneyBox allowNegative maxDecimals={8} error={decimalsError(x.amount, places)} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
                     <span className="fls-aside">{st.basis ? `At close of ${day(addDays(x.o.observed_on, -1))}` : `Observed ${day(x.o.observed_on)}`}</span>
                     {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
                   </FieldRow>
@@ -553,7 +566,8 @@ type Decide = { form: React.ReactNode; approve?: PrimaryAction; back?: PrimaryAc
 
 function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, st_f }: { st: Readback['st']; months: ReturnType<typeof monthsOf>; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; prep: string; decide: Decide; st_f: Readback['forecast'] }) {
   const amountText = displayMoney(st.inputs?.currency);
-  const calculating = st.stage === 'calculate' || st.stage === 'source';
+  const stopped = st.not_worked_out;
+  const calculating = !stopped && (st.stage === 'calculate' || st.stage === 'source');
   const approved = approvalCurrent(st);
   // The plot is shared between cash in hand above the zero line and overdrawn cash below it, on one scale.
   const closings = st.weeks.map((w) => Number(w.closing ?? 0));
@@ -573,9 +587,14 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
       id="station-review"
       label="Review the forecast"
       title={plain(phone ? 'The cash forecast' : 'What you are reviewing · the cash forecast')}
-      badge={calculating ? <Tag tone="agent" pulse>CALCULATING</Tag> : st.provisional ? <Tag tone="waiting">PROVISIONAL</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : undefined}
+      badge={stopped ? <Tag tone="waiting">HELD</Tag> : calculating ? <Tag tone="agent" pulse>CALCULATING</Tag> : st.provisional ? <Tag tone="waiting">PROVISIONAL</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : undefined}
       work={
-        calculating ? (
+        stopped && (st.stage === 'calculate' || st.stage === 'source') ? (
+          <>
+            <Fact tone="held" lead={<strong>{stopped}</strong>} mark="!" />
+            <Foot>The review opens once the forecast is worked out.</Foot>
+          </>
+        ) : calculating ? (
           <>
             <Steps label="What the factory is doing" steps={[{ text: 'Placing each item in its month', state: 'Done' }, { text: 'Working out each month’s closing cash', detail: st.method === 'confirmed' ? 'With the calculation chain in Setup' : `Calculation chain: ${PSL_TO_CONFIRM}`, state: 'Working' }, { text: 'Finding the lowest month', state: 'Not yet' }]} />
             <Foot>You can leave this page. The forecast reviewer is told when it is ready.</Foot>
@@ -584,7 +603,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           <>
             <Handover lead={st.inputs_saved ? `${prep} saved the inputs and Chidi worked out the forecast.` : 'Not checked yet: the inputs have not been saved. Chidi worked out the forecast.'}>
               {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
-            {st.hold && <Fact tone="held" lead={<strong>{plainHold(st.hold)}</strong>} mark="!" />}
+            {(stopped || st.hold) && <Fact tone="held" lead={<strong>{stopped || plainHold(st.hold)}</strong>} mark="!" />}
             {st.approve_again && <Fact tone="held" lead={<strong>{st.approve_again}</strong>} mark="!" />}
             {st.provisional && (!approved || st.approve_again) && !st.hold && (
               <Fact tone="held" lead={<strong>Some things are not in yet</strong>} mark="!"><span className="fls-aside">Approving signs this forecast as provisional, with the list below.</span></Fact>

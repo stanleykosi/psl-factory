@@ -213,6 +213,12 @@ def next_step(work, row, current, panels, actor=None):
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
         return _step('This work was stopped after its result went out. Follow it up from the delivered record.')
+    stopped = ((row.get('forecast') or {}).get('status') or {}).get('not_worked_out')
+    if work.definition == 'finance-forecast/v1' and stopped:
+        from . import finance_line_records as records
+        mine = records.may_record(actor, work, 'inputs') if actor else bool(row.get('needs_me'))
+        target = 'forecast-stations' if mine and 'forecast-stations' in panels else None
+        return _step(stopped, mine, target, 'Go to the forecast' if target else None)
     check = invoice_check(work)
     if check == 'review':
         return _step('Invoice preparation is paused until the billing evidence is checked.')

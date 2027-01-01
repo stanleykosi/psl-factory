@@ -24285,6 +24285,8 @@ export interface operations {
                         }[];
                         hold: string | null;
                         internal_waits: string | null;
+                        decimals: number | null;
+                        not_worked_out: string | null;
                         approve_again: string | null;
                         approve_by: string | null;
                         earlier: {

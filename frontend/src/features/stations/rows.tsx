@@ -7,8 +7,8 @@ import { useState, type ReactNode } from 'react';
 import { Button, DateField, Icon, MoneyField, RadioGroup, Segmented, TextField, useIsPhone } from '@/components';
 
 /** A ₦ amount box: the design system's money field with its label read but not drawn (the row names it); groups thousands as you type (the value stays plain). */
-export function MoneyBox({ label, currency, value, onChange, readOnly = false, placeholder, allowNegative, maxDecimals }: { allowNegative?: boolean; maxDecimals?: number; label: string; currency?: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; placeholder?: string }) {
-  return <MoneyField allowNegative={allowNegative} maxDecimals={maxDecimals} hideLabel currency={currency} label={label} value={value} onChange={(v) => onChange(v ?? '')} readOnly={readOnly} placeholder={placeholder} fieldClassName="st-money" />;
+export function MoneyBox({ label, currency, value, onChange, readOnly = false, placeholder, allowNegative, maxDecimals, error }: { error?: string; allowNegative?: boolean; maxDecimals?: number; label: string; currency?: string; value: string; onChange: (plain: string) => void; readOnly?: boolean; placeholder?: string }) {
+  return <MoneyField allowNegative={allowNegative} maxDecimals={maxDecimals} hideLabel currency={currency} error={error} label={label} value={value} onChange={(v) => onChange(v ?? '')} readOnly={readOnly} placeholder={placeholder} fieldClassName="st-money" />;
 }
 
 /* eslint-disable no-restricted-syntax -- the stepper is a compact one-line control (labelled by aria-label) that the shared fields, which always show a label above, cannot draw */
@@ -163,8 +163,8 @@ export function RowInput({ label, value, onChange, readOnly = false, inputMode, 
 }
 
 /** The date (or, with `time`, date and time) of a row, from the design system's calendar; the label is read, not drawn. */
-export function RowDate({ label, value, onChange, readOnly = false, time = false, unavailable }: { label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; time?: boolean; unavailable?: (iso: string) => string | undefined }) {
-  return <DateField hideLabel label={label} value={value} onChange={onChange} time={time} disabled={readOnly} unavailable={unavailable} fieldClassName="st-date" />;
+export function RowDate({ label, value, onChange, readOnly = false, time = false, unavailable, error }: { error?: string; label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; time?: boolean; unavailable?: (iso: string) => string | undefined }) {
+  return <DateField hideLabel error={error} label={label} value={value} onChange={onChange} time={time} disabled={readOnly} unavailable={unavailable} fieldClassName="st-date" />;
 }
 
 /** A value the page shows but this step cannot change: plain words in the field's place. */

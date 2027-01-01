@@ -559,6 +559,61 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
     return result
 
 
+STOPPED = ('blocked', 'configuration_needed', 'owner_needed', 'preparer_needed')
+# A 'waiting' run is held only by these; anything else it says is a person's turn, or left over from an earlier step.
+HELD_WHILE_WAITING = ('Required forecast evidence missing or stale', 'Native calculation changed', 'Who does what')
+NOT_WORKED_OUT = 'The forecast can’t be worked out'
+
+
+def not_worked_out(actor, work, scenario, stage, issue):
+    """Why the calculation is stopped and where to put it right, in plain words; None while it is being worked out or already is."""
+    if stage not in ('source', 'calculate', 'rework') or work.status in ('verified', 'cancelled', 'followup_needed'):
+        return None
+    held = work.status in STOPPED or (work.status == 'waiting' and any(words in work.finding for words in HELD_WHILE_WAITING))
+    stored = work.finding if held else ''
+    raw = issue or stored
+    if not raw:
+        return None
+    raw = raw[2:-2] if raw.startswith("['") and raw.endswith("']") else raw
+    if 'exceeds configured precision' in raw:
+        words = _too_fine(actor, work, scenario)
+        if words:
+            return words
+    if raw.startswith('Required forecast evidence missing or stale'):
+        return (f'{NOT_WORKED_OUT}: some records it needs are missing or too old. Read them again from the monthly Finance page.')
+    from apps.core.factory_api.plain_words import plain
+    raw = raw.removeprefix('owner_needed: ')
+    said = plain(DEFINITION, raw, '')
+    # These already say who puts them right.
+    if said.startswith('Stopped:') or 'Who does what' in said:
+        return said
+    if work.status == 'configuration_needed':
+        return f'{NOT_WORKED_OUT}: a setting is missing. An administrator sets it in Setup, under Finance rules.'
+    said = said.rstrip('.') or 'something in its records has to be checked'
+    return f'{NOT_WORKED_OUT}: {said[0].lower()}{said[1:]}. Check Money in and out and Opening cash, then save them again.'
+
+
+def _too_fine(actor, work, scenario):
+    """The rows and balances with more decimals than the forecast's method can use, named for a reader who may read Finance."""
+    from apps.identity.services import can
+    from . import finance_forecast_records as records
+    rule = records.amount_rule(work.case)
+    if rule is None:
+        return None
+    rows = [i['key'] for i in scenario.payload['items'] if not records.usable(i['amount'], rule)]
+    balances = [o['account'] for o in scenario.payload['openings'] if not records.usable(o['amount'], rule)]
+    if not rows and not balances:
+        return None
+    if can(actor, work.case, 'finance.read'):
+        labels = month_forecast.item_labels(actor, scenario)
+        accounts = month_forecast.account_labels(scenario)
+        names = ' for ' + ', '.join([labels.get(k, k) for k in rows] + [accounts.get(a, a) for a in balances])
+    else:
+        names = ''
+    where = ' and '.join(w for w, found in (('Money in and out', rows), ('Opening cash', balances)) if found)
+    return f'{NOT_WORKED_OUT}: use {records.decimals_words(rule["decimal_places"])}{names}. Correct it in {where} and save.'
+
+
 def projection(actor, work, *, include_progress=False):
     from .factory import access, profile
     from .factory_progress import current_plan_step
@@ -605,6 +660,8 @@ def projection(actor, work, *, include_progress=False):
         status={'stage':'publication','finding':'','audience':selected['audience']}
         if why := internal_waits(work, selected):  # the next step says the same reason as the page
             status['waits'] = why
+    if why := not_worked_out(actor, work, scenario, status['stage'], '' if current else issue):
+        status['not_worked_out'] = why
     for job in jobs:
         job.can_operate=False;job.can_retry=False
         job.receipts=list(PublicationReceipt.objects.filter(publication=job.publication).order_by('pk'))
