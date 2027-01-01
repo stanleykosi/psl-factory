@@ -352,3 +352,11 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 1 Jan 2027 21:55 P99 IS LIVE for November (read only check): 10 of 38 income and cost accounts have at least one month with nothing posted, which QuickBooks leaves blank, so the draft's income, costs and profit would have been empty. P100 is not live: every income account matches the April workbook. No balance sheet account lacks a closing balance. "Prepare the draft" was not pressed.
 - Decided (same rule as the design engineer's "Count as ₦0, labelled", applied to every month of a complete read): a month with nothing posted in an account counts as ₦0, labelled. Building on fix/accounts-draft-complete: P99 to P103.
 - To ask: may November's account maps (report line and unit) be used for January to October, which have none? The Business-unit report needs it for its year to date.
+- 1 Jan 2027 22:55 The cash forecast forms were reviewed for the first time since 26 December (read, probed, then challenged). To fix, in this order:
+  - P104 (now, fix/forecast-typed-work): saving Money in and out wipes unsaved opening cash, and the other way round.
+  - P105 (now, same branch): an amount with more than 2 decimals saves, then the calculation stops and no page says why.
+  - P106 (now, same branch): a week that closes overdrawn is drawn like cash in hand; plus P97 and the 1 to 13 weeks limit on Roll forward.
+  - P107 (next): a cancelled or held delivery leaves an approved forecast with no way to send it; old delivery answers show on new attempts; a recorded "delivered" disappears before Retry. Only reachable once PSL names who releases the forecast.
+  - P108 (after that): "Record the actuals" cannot be completed by anyone, because no page creates the cash record it asks for; and a matched actual would undo the approval.
+  - P109 (later): the group version form needs a check no page creates and lists people and rows by number.
+- The plan for the income review page, mapping list and card wording (P70, P94, P95, P96) is ready; it builds on fix/draw-mapping-again, so it starts when that merges. It follows the 7 December board LINE-finance-schedules-stations, with income lines where the board has clients, because the books' read holds no customer. Display only: no signed record changes.
