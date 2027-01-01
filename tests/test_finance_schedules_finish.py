@@ -3,7 +3,7 @@ policy lifecycle; the month's QuickBooks read is stored as the report preparatio
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
@@ -17,7 +17,7 @@ from apps.workflows.models import FactoryWork
 
 from . import test_finance_schedules_holds as holds
 from . import test_intuit_connection as grants
-from .test_finance_month_books import PERIOD, item
+from .test_finance_month_books import LATER, PERIOD, item
 from .test_finance_rules_setup import chart
 from .read_memo_helpers import same_read
 
@@ -240,6 +240,73 @@ class SchedulesFinishTests(TestCase):
         run = month_books.latest_mapping(self.case, PERIOD)
         self.assertTrue(month_books.is_current(run))
         self.assertFalse(month_books.needs_confirming(self.lead, self.case, run))
+
+    def carry_the_maps(self):
+        """Finance uses the same account maps for the next month: the rules are then set for that month only."""
+        saved = self.save(rule='carry', version=self.page()['maps']['version'], period=LATER)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        self.client.force_login(self.lead)
+
+    def page_body(self, work):
+        """What the Schedules page's confirm button sends for the mapping the work uses."""
+        run = self.parent(work)
+        self.case.refresh_from_db()
+        return {'work_revision': work.revision, 'case_revision': self.case.revision, 'source_head_id': work.source_head_id,
+                **month_books.mapping_review(run)}
+
+    def assert_refused_in_words(self, response, words):
+        self.assertEqual(response.status_code, 422, response.content[:400])
+        said = response.json()['message']
+        self.assertIn(words, said)
+        self.assertNotIn('REVOKED', said)
+        self.assertNotIn('D06', said)
+
+    def test_the_schedules_page_draws_nothing_while_the_maps_are_set_for_another_month(self):
+        work, api = self.started(self.quiet_books())
+        self.carry_the_maps()
+        before = self.recorded()
+        self.assert_refused_in_words(self.press(api, self.page_body(work)),
+                                     'The account maps are set for November 2026, not October 2026.')
+        with self.assertRaisesMessage(ValidationError, 'set for November 2026, not October 2026'):
+            factory_schedules.redraw_before_confirming(self.lead, work.pk)
+        self.assertEqual(before, self.recorded())
+        self.assertIsNone(month_books.latest_mapping(self.case, LATER))
+
+    def test_the_monthly_page_draws_nothing_while_the_maps_are_set_for_another_month(self):
+        self.prepared()
+        self.carry_the_maps()
+        before = self.recorded()
+        self.assert_refused_in_words(self.confirm(), 'The account maps are set for November 2026, not October 2026.')
+        self.assertEqual(before, self.recorded())
+        self.assertIsNone(month_books.latest_mapping(self.case, LATER))
+
+    def test_neither_page_draws_while_a_mapping_rule_is_withdrawn(self):
+        work, api = self.started(self.quiet_books())
+        sent = self.parent(work)
+        for component in ('D06.unit_sign_currency_period', 'D06.account_bu_maps'):
+            with self.subTest(component), transaction.atomic():
+                transition(self.f['actor'], resolve(component, self.case).configuration.pk, 'revoked')
+                self.client.force_login(self.lead)
+                before = self.recorded()
+                self.assert_refused_in_words(self.press(api, self.page_body(work)), 'Set them in Setup › Finance rules › Management accounts.')
+                self.assert_refused_in_words(self.post('schedules/confirm', **month_books.mapping_review(sent)),
+                                             'Set them in Setup › Finance rules › Management accounts.')
+                self.assertEqual(before, self.recorded())
+                transaction.set_rollback(True)
+
+    def test_a_mapping_labelled_with_another_month_than_its_books_is_never_confirmed(self):
+        self.prepared()
+        run = month_books.latest_mapping(self.case, PERIOD)
+        self.carry_the_maps()
+        self.case.refresh_from_db()
+        # as the monthly page left it before: October's books drawn on the maps carried to November
+        wrong = analysis.map_source(self.lead, self.case.pk, run.source_id, [], self.case.revision)
+        self.assertEqual(wrong.result['period'], LATER)
+        self.case.refresh_from_db()
+        before = self.recorded()
+        with self.assertRaisesMessage(ValidationError, 'drawn from the books for October 2026, not November 2026'):
+            month_books.confirm(self.lead, self.case, LATER, month_books.mapping_review(wrong))
+        self.assertEqual(before, self.recorded())
 
     def test_changed_account_rows_cannot_be_confirmed_on_the_old_schedule(self):
         work, api = self.started(self.quiet_books())

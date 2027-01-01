@@ -702,8 +702,15 @@ def latest_mapping(case, period):
         'source__batch__evidence', 'actor').order_by('-pk').first()
 
 
-def _same_rows(actor, run):
-    """Whether drawing the run again from its source on the rules now in force would give every account the same line, unit and amount."""
+def _read_month(run):
+    """The month the books behind a mapping were read for (a source a person supplied has only the mapping's own month)."""
+    read = read_of(run)
+    return read.period if read else run.result['period']
+
+
+def _rows_now(actor, run):
+    """The rows the rules now in force give from the run's own source, or None when nothing may be drawn: a rule is missing, the source was
+    replaced, this person may not calculate, or the mapping would be labelled with another month than the books were read for."""
     from adapters.finance_analysis import LocalFinanceSourceAdapter
 
     from . import analysis
@@ -711,11 +718,33 @@ def _same_rows(actor, run):
     try:
         _, configs = analysis.stage_snapshot(actor, run.source, 'mapping', None, run.request)
         if any(component not in configs for component in analysis.MAP_COMPONENTS):
-            return False   # a rule was withdrawn or ended: nothing can be drawn on the rules in force
+            return None   # a rule was withdrawn or ended: nothing can be drawn on the rules in force
         result = map_rows(run.source, LocalFinanceSourceAdapter().read(run.source), configs, run.request['adjustment_ids'])
     except (ValidationError, PermissionDenied):
-        return False
-    return json.loads(json.dumps(result['rows'])) == run.result['rows']
+        return None
+    month = _read_month(run)
+    if result['period'] != month or run.result['period'] != month:
+        return None
+    return json.loads(json.dumps(result['rows']))
+
+
+def _same_rows(actor, run):
+    """Whether drawing the run again from its source on the rules now in force would give every account the same line, unit and amount."""
+    return _rows_now(actor, run) == run.result['rows']
+
+
+def why_not_drawn(case, run):
+    """Why a mapping cannot be drawn again, in words a person can act on."""
+    month = _read_month(run)
+    if month != run.result['period']:
+        label = month_label(run.result['period'])
+        return (f'This mapping was drawn from the books for {month_label(month)}, not {label}, so it cannot be used. '
+                f'Read the books for {label} and draft the mapping again.')
+    try:
+        mapping_settings(case, month)
+    except Held as held:
+        return ' '.join(text for _, text in held.items)
+    return 'This mapping cannot be drawn again. Read the books again on the monthly reports page, then check the new mapping.'
 
 
 def ensure_shown(actor, run, confirming=None):
@@ -736,10 +765,18 @@ def ensure_shown(actor, run, confirming=None):
 def redraw_if_changed(actor, case, period):
     """Called before a confirmation, in its own transaction: when the rules now give different lines or amounts, the new draft is kept, so
     the page shows it and the next press confirms what is on screen."""
+    from apps.identity.services import require
+
     from . import analysis
     case = Case.objects.select_for_update().get(pk=case.pk)
     run = latest_mapping(case, period)
-    if run is None or not can_confirm(actor, case) or is_current(run) or _same_rows(actor, run):
+    if run is None or not can_confirm(actor, case) or is_current(run):
+        return
+    require(actor, case, 'finance.calculate')
+    rows = _rows_now(actor, run)
+    if rows is None:
+        raise ValidationError(why_not_drawn(case, run))
+    if rows == run.result['rows']:
         return
     with _scope(actor, case, run):
         analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
@@ -795,6 +832,8 @@ def confirm(actor, case, period, reviewed):
     run = latest_mapping(case, period)
     if run is None or mapping_review(run) != reviewed:
         raise MappingChanged
+    if _read_month(run) != period:
+        raise ValidationError(why_not_drawn(case, run))
     # A draft made before a rule change can still be what the rules give: confirming it then records exactly what was shown.
     stale = not is_current(run)
     if stale and not _same_rows(actor, run):
