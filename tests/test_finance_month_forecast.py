@@ -14,7 +14,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.core.models import Evidence
-from apps.finance import forecast, intuit_connection as oauth, month_forecast, month_hub, report_ledger
+from apps.finance import forecast, intuit_connection as oauth, invoices, month_forecast, month_hub, report_ledger
 from apps.finance.models import FinanceMonthWork, ForecastRun, ForecastScenario, InvoiceIssue
 from apps.finance.report_calculations import period_after, period_start
 from apps.finance.report_models import ReportLedgerReading
@@ -67,7 +67,9 @@ class MonthForecastBase(TestCase):
             return issued
 
         with patch.object(InvoiceIssue._meta.get_field('created_at'), 'pre_save', date_issue):
-            self.issue = issue_identified(actor, project, settlement.draft(actor, project, prep), proof)
+            # Due yesterday, as the other samples, but never before the forecast starts: on the 1st that would be a gap of its own.
+            invoice = invoices.draft(actor, project.pk, prep.pk, 'INV-EXAMPLE', max(TODAY - timedelta(days=1), START), rev(project))
+            self.issue = issue_identified(actor, project, invoice, proof)
         self.admin, self.case = setup_case(username='forecast-owner')
         self.lead, self.member = admit_department(self.admin, self.case, 'finance-lead', member=True)
         self.enterContext(patch.dict('os.environ', dict(grants.CFG, PSL_QBO_TENANT=self.case.tenant)))

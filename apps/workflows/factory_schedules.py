@@ -72,10 +72,13 @@ def held_count(work):
     found=re.match(r'Held for (\d+) reasons?, listed below\.$',work.finding or '')
     return int(found[1]) if found and work.status=='waiting' else 0
 
+CHANGED = 'The books, a finance rule or a review changed after this was drawn. Open it to see what to confirm.'
+
 def finding(exc):
     """Why the work is held, for the line's banner: one message as it is; several are listed on the station, so the banner only counts them (never full sentences joined by a semicolon)."""
     if not isinstance(exc,ValidationError):return str(exc)
-    return exc.messages[0] if len(exc.messages)==1 else held_for(len(exc.messages))
+    if len(exc.messages)!=1:return held_for(len(exc.messages))
+    return CHANGED if exc.messages[0]==analysis.CHANGED else exc.messages[0]
 
 def inputs(actor,case,kind,parent_id,evidence_id,payload,check=True):
     native.readable(actor,case)

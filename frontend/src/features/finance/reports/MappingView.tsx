@@ -29,7 +29,7 @@ export function MappingView({ scope, period, mapping, onReviewed }: {
     setBusy(true);
     try {
       const accounts = preview && preview.rows.length === total ? preview.rows :
-        await mappedAccounts(scope, period, snapshot.mapping_id, total, controller.signal);
+        await mappedAccounts(scope, period, snapshot, total, controller.signal);
       if (controller.signal.aborted) return;
       setRows(accounts);
       onReviewed(snapshot);

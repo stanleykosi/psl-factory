@@ -253,7 +253,14 @@ describe('the template rows', () => {
   it('say the kind in plain words, and who and when only when known', () => {
     expect(['minutes', 'project_artifact', 'rfp_response', 'sow', 'status_report'].map(kindWord)).toEqual(['Minutes', 'Project artifact', 'RFP response', 'Statement of work', 'Status report']);
     expect(kindWord('board_pack')).toBe('Board pack');
-    expect(updatedText({ registered_by: 'Tunde Bello', registered_at: '2026-11-18T08:30:00Z' })).toBe('Updated by Tunde Bello, 18 Nov');
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T08:00:00Z') });
+    try {
+      expect(updatedText({ registered_by: 'Tunde Bello', registered_at: '2026-11-18T08:30:00Z' })).toBe('Updated by Tunde Bello, 18 Nov');
+      vi.setSystemTime(new Date('2027-01-01T08:00:00Z'));
+      expect(updatedText({ registered_by: 'Tunde Bello', registered_at: '2026-11-18T08:30:00Z' })).toBe('Updated by Tunde Bello, 18 Nov 2026');
+    } finally {
+      vi.useRealTimers();
+    }
     expect(updatedText({ registered_by: 'Tunde Bello', registered_at: null })).toBe('Updated by Tunde Bello');
   });
 });

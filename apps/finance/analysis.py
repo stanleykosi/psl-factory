@@ -12,6 +12,7 @@ from apps.pmo.services import subject
 from .models import FinancialImport,FinanceSource,FinanceAdjustment,FinanceRun,FinanceReview
 from .rules import decimal,number,total
 
+CHANGED='Source, policy, review or authority changed; rebuild the exact Finance preview'
 MAP_COMPONENTS=['D06.source_schema_ref','D06.unit_sign_currency_period','D06.account_bu_maps']
 ALLOCATION_COMPONENTS=['D10.report_category_effective_dates','D07.allocation_pool_rules','D07.rounding_residual_rule_id',
     'D07.authorized_input_refs','D07.join_overlap_rule_id','D07.effective_membership_ref']
@@ -190,7 +191,7 @@ def assert_run_current(run):
         return True
     parent=run.parent
     snapshot,_=stage_snapshot(run.actor,run.source,run.kind,parent,run.request)
-    if snapshot!=run.snapshot:raise ValidationError('Source, policy, review or authority changed; rebuild the exact Finance preview')
+    if snapshot!=run.snapshot:raise ValidationError(CHANGED)
     return True
 
 @transaction.atomic

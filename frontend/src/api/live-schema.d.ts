@@ -25862,6 +25862,7 @@ export interface operations {
         parameters: {
             query?: {
                 after_row?: number;
+                confirming?: string;
             };
             header?: never;
             path: {

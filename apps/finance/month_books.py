@@ -710,10 +710,26 @@ def _same_rows(actor, run):
     from .mapping import map_rows
     try:
         _, configs = analysis.stage_snapshot(actor, run.source, 'mapping', None, run.request)
+        if any(component not in configs for component in analysis.MAP_COMPONENTS):
+            return False   # a rule was withdrawn or ended: nothing can be drawn on the rules in force
         result = map_rows(run.source, LocalFinanceSourceAdapter().read(run.source), configs, run.request['adjustment_ids'])
     except (ValidationError, PermissionDenied):
         return False
     return json.loads(json.dumps(result['rows'])) == run.result['rows']
+
+
+def ensure_shown(actor, run, confirming=None):
+    """A mapping is read while it is current. The one exception is the mapping a person is about to confirm: a rule may have changed, or the
+    person who drew it may have left, since it was drawn. `confirm` still accepts it while the rules in force give exactly these rows, and
+    they have to see it first. So it is shown to someone who may confirm it and names it by its review fingerprint (`confirming`). Every
+    other reader is refused, as before."""
+    from . import analysis
+    try:
+        analysis.ensure_current(run)
+    except (ValidationError, PermissionDenied):
+        if (not confirming or confirming != mapping_review(run)['review_fingerprint'] or not can_confirm(actor, run.case)
+                or not _same_rows(actor, run)):
+            raise
 
 
 @transaction.atomic
