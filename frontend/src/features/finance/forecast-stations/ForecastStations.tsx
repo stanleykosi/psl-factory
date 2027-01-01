@@ -29,6 +29,7 @@ import { money } from '../naira';
 import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
+import { laidOver, rebaseAdded, withoutSent, type AddedDraft, type Edit } from './drafts';
 import { EarlierTyped, type EarlierLine } from './EarlierTyped';
 import { approvalCurrent, bookPlacement, decimalsError, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
 
@@ -42,8 +43,7 @@ const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en
 const KIND: Record<string, string> = { receivable: 'Customer money owed', other_inflow: 'Other money in', outflow: 'Money out' };
 const WHY_LIMIT = 500;
 const NO_PAYMENTS = 'Chidi has no record of planned payments yet';
-type Edit = { amount?: string; expected_on?: string; why?: string };
-type Carry = { on?: boolean; date?: string; why?: string };
+type Carry = { on?: boolean; date?: string; why?: string; label?: string };
 const addDays = (iso: string, n: number) => {
   if (!validDate(iso)) return '';
   const d = new Date(`${iso}T00:00:00Z`);
@@ -54,18 +54,15 @@ const addDays = (iso: string, n: number) => {
 const displayMoney = (currency?: string) => (amount: string | null | undefined) => money(amount, currency ?? UNKNOWN, UNKNOWN);
 
 export function ForecastStations(props: LineActionsProps<Readback>) {
-  const { forecast, st } = props.readback;
   const send = useWorkCommand({ item: props.ctx, reload: props.reload, onAccessLost: props.onAccessLost });
   useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
   if (!validForecastRead(props.readback)) return <p role="alert">Reload the forecast to check the latest figures.</p>;
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
-  // Bind every draft to the records it was edited against, independently of case activity. A calculation finishing in the background
-  // changes no record the person is typing over; the decision draft below is bound to its own calculation.
-  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.version_id, st.inputs, st.inputs_saved, st.opening_saved]);
+  // One editor for as long as the work is open: a save or a refresh reads the records again under what the person has typed (drafts.ts).
   return (
     <ReceiptProblem.Provider value={problem}>
-      <ForecastEditor key={source} {...props} send={send} />
+      <ForecastEditor key={props.ctx.workId} {...props} send={send} />
     </ReceiptProblem.Provider>
   );
 }
@@ -78,7 +75,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const station: FcStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
   const [pressed, setPressed] = useState('');
   const [decision, setDecision] = useState({ run: f?.run_id, role: '', chosen: '', note: '' });
-  const { role, chosen, note } = decision.run === f?.run_id ? decision : { role: '', chosen: '', note: '' };
+  // A new calculation takes the choices back, never the words typed.
+  const movedUnder = decision.run !== f?.run_id && decision.note !== '';
+  const { role, chosen, note } = decision.run === f?.run_id ? decision : { role: '', chosen: '', note: decision.note };
   const decide = (patch: Partial<typeof decision>) => setDecision({ run: f?.run_id, role, chosen, note, ...patch });
   const setRole = (v: string) => decide({ role: v });
   const setChosen = (v: string) => decide({ chosen: v });
@@ -86,7 +85,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const [edit, setEdit] = useState<Record<string, Edit>>({});
   const [openEdit, setOpenEdit] = useState<Record<string, Edit>>({});
   const [carry, setCarry] = useState<Record<string, Carry>>({});
-  const [addedDraft, setAddedDraft] = useState<AddedRow[] | null>(null);
+  const [addedDraft, setAddedDraft] = useState<AddedDraft | null>(null);
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);
@@ -120,19 +119,22 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const prep = st.header.preparer ?? 'The preparer';
 
   // what the person has typed, laid over what was saved: the receipts recalculate from this and the save sends only what differs from the source
+  const theySaved = (theirs: { amount: boolean; date: boolean }, now: { amount: string | null; expected_on: string | null }) =>
+    theirs.amount || theirs.date
+      ? `Someone else changed this to ${[theirs.amount ? amountText(now.amount) : null, theirs.date ? day(now.expected_on) : null].filter(Boolean).join(' · ')} while you were typing. Yours is kept.`
+      : undefined;
   const rows = (inp?.items ?? []).filter((i) => !i.added).map((i) => {
-    const e = edit[i.key] ?? {};
     const baseAmount = i.changed.includes('amount') ? i.was_amount : i.amount;
     const baseDate = i.changed.includes('expected_on') ? i.was_expected_on : i.expected_on;
-    const amount = e.amount ?? i.amount ?? '';
-    const date = e.expected_on ?? i.expected_on ?? '';
-    return { i, amount, date, baseAmount, baseDate, amountChanged: !sameAmount(amount, baseAmount), dateChanged: date !== (baseDate ?? ''), why: e.why ?? i.why ?? '' };
+    const { amount, date, why, theirs } = laidOver(edit[i.key], i);
+    return { i, amount, date, baseAmount, baseDate, amountChanged: !sameAmount(amount, baseAmount), dateChanged: date !== (baseDate ?? ''), why, note: theySaved(theirs, i) };
   });
-  const added: AddedRow[] =
-    addedDraft ??
-    (inp?.items ?? [])
-      .filter((i) => i.added)
-      .map((i) => ({ id: i.key, key: i.key, book_key: i.book_key ?? undefined, direction: i.kind === 'outflow' ? 'out' : 'in', what: i.label, amount: i.amount ?? '', unknown: i.amount === null, expected_on: i.expected_on ?? '', why: i.why ?? '' }));
+  const savedAdded: AddedRow[] = (inp?.items ?? [])
+    .filter((i) => i.added)
+    .map((i) => ({ id: i.key, key: i.key, book_key: i.book_key ?? undefined, direction: i.kind === 'outflow' ? 'out' : 'in', what: i.label, amount: i.amount ?? '', unknown: i.amount === null, expected_on: i.expected_on ?? '', why: i.why ?? '' }));
+  const merged = addedDraft && inp ? rebaseAdded(addedDraft, savedAdded) : addedDraft;
+  const added: AddedRow[] = merged?.rows ?? savedAdded;
+  const editAdded = (next: AddedRow[]) => setAddedDraft({ base: savedAdded, rows: next, notes: merged?.notes ?? {} });
   const group = (kinds: string[]) => {
     const part = [
       ...rows.filter((x) => kinds.includes(x.i.kind)).map((x) => x.amount),
@@ -142,12 +144,12 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     return { count: part.length, unknown: amounts.filter((a) => a === null).length, total: known(amounts) };
   };
   const live = { receivable: group(['receivable']), other: group(['other_inflow']), outflow: group(['outflow']) };
-  const books = (st.in_books ?? []).map(item => bookPlacement(item, addedDraft));
+  const books = (st.in_books ?? []).map(item => bookPlacement(item, addedDraft ? added : null));
   const owedInBooks = books.some(b => b.group === 'owed' && b.direction === 'in' && !b.added && !b.draft);
   const addFromBooks = (item: BookPlacement) => {
     const left = remainder(item);
     if (!item.direction || !left || item.added || item.excess || item.draft) return;
-    setAddedDraft([...added, { id: crypto.randomUUID(), book_key: item.key, key: null, direction: item.direction, what: item.account, amount: plainOf(left), unknown: false, expected_on: '', why: '' }]);
+    editAdded([...added, { id: crypto.randomUUID(), book_key: item.key, key: null, direction: item.direction, what: item.account, amount: plainOf(left), unknown: false, expected_on: '', why: '' }]);
   };
   const groups = [['Customer money owed', live.receivable], ['Other money in', live.other], ['Money out', live.outflow]] as const;
   const liveIn = known([live.receivable.total, live.other.total]);
@@ -164,13 +166,19 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
       key: x.i.key, why: x.why.trim(),
       ...(x.amountChanged ? { amount: x.amount, ...(x.dateChanged ? { expected_on: x.date } : {}) } : { expected_on: x.date }),
     }));
-  const inputPayload: ForecastInputs = { changes: inputChanges, ...(addedDraft ? { added: addedPayload(addedDraft) } : {}) };
+  const inputPayload: ForecastInputs = { changes: inputChanges, ...(addedDraft ? { added: addedPayload(added) } : {}) };
   const orows = (inp?.openings ?? []).map((o) => {
-    const e = openEdit[o.account] ?? {};
     const baseAmount = o.changed ? o.was_amount : o.amount;
-    const amount = e.amount ?? o.amount ?? '';
-    return { o, amount, baseAmount, changed: !sameAmount(amount, baseAmount), why: e.why ?? o.why ?? '' };
+    const now = { amount: o.amount, expected_on: null, why: o.why };
+    const { amount, why, theirs } = laidOver(openEdit[o.account], now);
+    return { o, amount, baseAmount, changed: !sameAmount(amount, baseAmount), why, note: theySaved(theirs, now) };
   });
+  // Typed against a row the forecast no longer has: it cannot be saved, and it is not dropped without a word.
+  const gone = (typed: Record<string, Edit>, present: string[]) => Object.entries(typed)
+    .filter(([key]) => inp && !present.includes(key))
+    .map(([key, e]) => ({ key, words: `${e.base.label}: ${[e.amount !== undefined ? amountText(e.amount || null) : null, e.expected_on ? day(e.expected_on) : null, e.why ? `“${e.why}”` : null].filter(Boolean).join(' · ')}` }));
+  const goneRows = gone(edit, rows.map((x) => x.i.key));
+  const goneOpenings = gone(openEdit, orows.map((x) => x.o.account));
   const openingsIneligible = !!inp && inp.opening_total === null && inp.openings.length > 0 && inp.accounts.every((account) => inp.openings.some((o) => o.account === account && o.amount !== null));
   const openingTotal = !openingsIneligible && orows.length > 0 && inp?.accounts.every(account => orows.some(x => x.o.account === account)) && orows.every((x) => units(x.amount) !== null) ? known(orows.map((x) => x.amount)) : null;
   const badOpening = orows.find((x) => x.changed && (x.why.trim() === '' || units(x.amount) === null));
@@ -190,8 +198,29 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     : rollRows.some((r) => r.on && (r.date === '' || r.why.trim() === '')) ? 'Give each carried item a new date and a reason.'
     : !(start || rollStart) || !/^\d{1,2}$/.test(horizon) ? 'Choose the new start and the number of weeks.'
     : null;
-  const put = (key: string, patch: Edit) => setEdit((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
-  const putOpen = (key: string, patch: Edit) => setOpenEdit((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
+  type Patch = Omit<Edit, 'base'>;
+  const put = (key: string, patch: Patch) => {
+    const i = inp!.items.find((x) => x.key === key)!;
+    setEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: i.label, amount: i.amount, expected_on: i.expected_on } }), ...patch } }));
+  };
+  const putOpen = (key: string, patch: Patch) => {
+    const o = inp!.openings.find((x) => x.account === key)!;
+    setOpenEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: o.label, amount: o.amount, expected_on: null } }), ...patch } }));
+  };
+  // A save clears its own entries and nothing else. It was accepted even when the page could not be read again.
+  const accepted = (outcome: string) => outcome === 'sent' || outcome === 'pending_verification';
+  const saveInputs = () => {
+    const [sent, sentRows] = [edit, addedDraft];
+    void send.run(byId(SAVE_INPUTS)!, { payload: inputPayload }).then((o) => {
+      if (!accepted(o)) return;
+      setEdit((now) => withoutSent(now, sent));
+      setAddedDraft((now) => (now === sentRows ? null : now));
+    });
+  };
+  const saveOpening = () => {
+    const sent = openEdit;
+    void send.run(byId(SAVE_OPENING)!, { payload: { changes: openingChanges } }).then((o) => accepted(o) && setOpenEdit((now) => withoutSent(now, sent)));
+  };
   const putCarry = (key: string, patch: Carry) => setCarry((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
 
   // What was typed before a redraft; a line already in the draft on screen is not offered again.
@@ -206,7 +235,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
       if (!e.direction || same >= 0) return [];
       const direction = e.direction;
       return [{ ...line, detail: `${direction === 'out' ? 'Money out' : 'Money in'} · ${detail}`, held: added.length >= addedLimit ? 'This forecast holds no more rows.' : undefined,
-        use: () => setAddedDraft([...added, { id: crypto.randomUUID(), book_key: e.book_key ?? undefined, key: null, direction, what: e.label, amount: e.amount ?? '', unknown: e.amount === null, expected_on: e.expected_on ?? '', why: e.why }]) }];
+        use: () => editAdded([...added, { id: crypto.randomUUID(), book_key: e.book_key ?? undefined, key: null, direction, what: e.label, amount: e.amount ?? '', unknown: e.amount === null, expected_on: e.expected_on ?? '', why: e.why }]) }];
     }
     const now = rows.find((x) => x.i.key === e.key);
     if (now && (e.amount === null || sameAmount(now.amount, e.amount)) && (e.expected_on === null || now.date === e.expected_on)) return [];
@@ -277,6 +306,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                         agent="Chidi"
                         whyHeading="why this amount."
                         changed={changed ? { was } : null}
+                        note={x.note}
                         why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
                         <MoneyBox maxDecimals={8} error={decimalsError(x.amount, places)} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
@@ -286,7 +316,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       </FieldRow>
                     );
                   })}
-                  <AddedRows currency={inp.currency} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
+                  <AddedRows currency={inp.currency} places={places} notes={merged?.notes ?? {}} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={editAdded} />
+                  {keptAside('No longer in this forecast, so not saved', goneRows)}
+                  {keptAside('Changed by someone else', Object.entries(merged?.notes ?? {}).filter(([id]) => id.startsWith('removed:')).map(([key, words]) => ({ key, words })))}
                   <BooksOwed items={books} amountText={amountText} full={added.length >= addedLimit} readOnly={!st.can_record} onAdd={addFromBooks} />
                   <EarlierTyped lines={earlierRows} readOnly={!st.can_record} />
                   {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
@@ -303,7 +335,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 title="Inputs · updates as you change"
                 lines={inp ? lines(['Money in, known', amountText(liveIn)], ['Money out, known', amountText(liveOut), live.outflow.count === 0 && inp.outflows === 'unknown' ? NO_PAYMENTS : undefined], ['Net, known', amountText(liveNet), 'Before the unknown amounts'], ['Unknown amounts', live.receivable.unknown + live.other.unknown + live.outflow.unknown], ['Changed', rows.filter((x) => x.amountChanged || x.dateChanged).length], ['Added', added.length]) : []}
                 card={phone}
-                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, () => void send.run(byId(SAVE_INPUTS)!, { payload: inputPayload }).then((o) => o === 'sent' && (setEdit({}), setAddedDraft(null))))}
+                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, saveInputs)}
                 note={st.inputs_saved ? `Saved by ${st.inputs_saved.by} on ${when(st.inputs_saved.at)}.` : 'Records you and the time. Saves a new version of the inputs. No cash moves and nothing is approved. Opening cash comes next.'}
                 reference={reference}
               >
@@ -330,6 +362,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     agent="Chidi"
                     whyHeading="why this balance."
                     changed={x.changed ? { was: amountText(x.baseAmount) } : null}
+                    note={x.note}
                     why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
                     <MoneyBox allowNegative maxDecimals={8} error={decimalsError(x.amount, places)} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
@@ -338,6 +371,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                   </FieldRow>
                 ))}
                 <EarlierTyped lines={earlierOpenings} readOnly={!st.can_record} />
+                {keptAside('No longer in this forecast, so not saved', goneOpenings)}
                 <FieldRow label="Currency scope" bare agent="Chidi" whyHeading="why I leave this to you." why="Whether balances in other currencies are in or out of this forecast is a PSL decision. Chidi does not choose it.">
                   <RowText label="Currency scope">
                     <strong>{inp?.currency ?? UNKNOWN} only</strong> <span className="fls-aside">Other currencies are left out until PSL sets the scope.</span>
@@ -352,7 +386,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 title="Opening cash · updates as you change"
                 lines={lines(['Opening cash', amountText(openingTotal), inp ? plural(inp.openings.length, 'account', 'accounts') : undefined], ['Changed', orows.filter((x) => x.changed).length], ['Currency', inp?.currency ?? UNKNOWN, 'Other currencies: PSL to confirm'])}
                 card={phone}
-                action={act(SAVE_OPENING, 'Save the opening cash', 'primary', openingHeld, () => void send.run(byId(SAVE_OPENING)!, { payload: { changes: openingChanges } }).then((o) => o === 'sent' && setOpenEdit({})))}
+                action={act(SAVE_OPENING, 'Save the opening cash', 'primary', openingHeld, saveOpening)}
                 note={st.opening_saved ? `Saved by ${st.opening_saved.by} on ${when(st.opening_saved.at)}.` : 'Records you and the time. The forecast is then worked out.'}
                 reference={reference}
               >
@@ -387,6 +421,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                           {f.review_roles.length > 1 && <Select label="Role" placeholder="Choose your role" options={f.review_roles.map((x) => ({ value: x, label: x }))} value={role || undefined} onChange={setRole} />}
                           {evidence.status === 'ready' && evidence.choices.length > 0 ? <Select label="Another record (optional)" placeholder="Choose a record" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={chosen || undefined} onChange={setChosen} /> : null}
                           <p className="st-foot">The forecast’s own calculation is kept as the record for this decision.</p>
+                          {movedUnder && <p className="st-foot">The forecast was worked out again while you were typing. Check the figures before you decide.</p>}
                           <TextArea label="Reason, needed for every decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
                         </section>
                       ),
