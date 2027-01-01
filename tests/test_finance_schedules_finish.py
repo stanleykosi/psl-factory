@@ -3,13 +3,16 @@ policy lifecycle; the month's QuickBooks read is stored as the report preparatio
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.core.exceptions import PermissionDenied
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.core.models import Audit
-from apps.finance import analysis, month_books, reviewers
-from apps.finance.models import FinanceRun
+from apps.core.services import add_evidence
+from apps.finance import analysis, month_books, month_hub, reviewers
+from apps.finance.models import FinanceReview, FinanceRun
+from apps.identity import services as identity
 from apps.identity.services import can
 from apps.policy.services import resolve, transition
 from apps.workflows import factory, factory_ppe, factory_schedules
@@ -17,7 +20,7 @@ from apps.workflows.models import FactoryWork
 
 from . import test_finance_schedules_holds as holds
 from . import test_intuit_connection as grants
-from .test_finance_month_books import PERIOD, item
+from .test_finance_month_books import LATER, PERIOD, account, item
 from .test_finance_rules_setup import chart
 from .read_memo_helpers import same_read
 
@@ -240,6 +243,327 @@ class SchedulesFinishTests(TestCase):
         run = month_books.latest_mapping(self.case, PERIOD)
         self.assertTrue(month_books.is_current(run))
         self.assertFalse(month_books.needs_confirming(self.lead, self.case, run))
+
+    def carry_the_maps(self):
+        """Finance uses the same account maps for the next month: the rules are then set for that month only."""
+        saved = self.save(rule='carry', version=self.page()['maps']['version'], period=LATER)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        self.client.force_login(self.lead)
+
+    def page_body(self, work):
+        """What the Schedules page's confirm button sends for the mapping the work uses."""
+        run = self.parent(work)
+        self.case.refresh_from_db()
+        return {'work_revision': work.revision, 'case_revision': self.case.revision, 'source_head_id': work.source_head_id,
+                **month_books.mapping_review(run)}
+
+    def assert_refused_in_words(self, response, words):
+        self.assertEqual(response.status_code, 422, response.content[:400])
+        said = response.json()['message']
+        self.assertIn(words, said)
+        self.assertNotIn('REVOKED', said)
+        self.assertNotIn('D06', said)
+
+    def test_the_schedules_page_draws_nothing_while_the_maps_are_set_for_another_month(self):
+        work, api = self.started(self.quiet_books())
+        self.carry_the_maps()
+        before = self.recorded()
+        self.assert_refused_in_words(self.press(api, self.page_body(work)),
+                                     'The account maps are set for November 2026, not October 2026.')
+        with self.assertRaisesMessage(ValidationError, 'set for November 2026, not October 2026'):
+            factory_schedules.redraw_before_confirming(self.lead, work.pk)
+        self.assertEqual(before, self.recorded())
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, result__period=LATER).exists())
+
+    def test_the_monthly_page_draws_nothing_while_the_maps_are_set_for_another_month(self):
+        self.prepared()
+        opened = month_books.mapping_review(month_books.latest_mapping(self.case, PERIOD))   # a page opened before the maps were carried
+        self.carry_the_maps()
+        before = self.recorded()
+        self.assert_refused_in_words(self.post('schedules/confirm', **opened), 'The account maps are set for November 2026, not October 2026.')
+        self.assertEqual(before, self.recorded())
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, result__period=LATER).exists())
+
+    def test_neither_page_draws_while_a_mapping_rule_is_withdrawn(self):
+        work, api = self.started(self.quiet_books())
+        sent = self.parent(work)
+        for component in ('D06.source_schema_ref', 'D06.unit_sign_currency_period', 'D06.account_bu_maps'):
+            with self.subTest(component), transaction.atomic():
+                transition(self.f['actor'], resolve(component, self.case).configuration.pk, 'revoked')
+                self.client.force_login(self.lead)
+                offer = self.offer(api)
+                self.assertEqual((offer['can'], offer['redraw']), (False, True))
+                self.assertIn('Set them in Setup › Finance rules › Management accounts.', offer['why'])
+                before = self.recorded()
+                self.assert_refused_in_words(self.redraw(api), 'Set them in Setup › Finance rules › Management accounts.')
+                self.assert_refused_in_words(self.post('schedules/redraw'), 'Set them in Setup › Finance rules › Management accounts.')
+                self.assert_refused_in_words(self.press(api, self.page_body(work)), 'Set them in Setup › Finance rules › Management accounts.')
+                self.assert_refused_in_words(self.post('schedules/confirm', **month_books.mapping_review(sent)),
+                                             'Set them in Setup › Finance rules › Management accounts.')
+                self.assertEqual(before, self.recorded())
+                transaction.set_rollback(True)
+
+    def drawn_for_another_month(self):
+        """October's books drawn on the maps carried to November and stored, as the monthly page could before this was refused."""
+        run = month_books.latest_mapping(self.case, PERIOD)
+        self.carry_the_maps()
+        self.case.refresh_from_db()
+        with patch.object(month_books, 'wrong_month', return_value=None):
+            wrong = analysis.map_source(self.lead, self.case.pk, run.source_id, [], self.case.revision)
+        self.assertEqual(wrong.result['period'], LATER)
+        self.case.refresh_from_db()
+        return run, wrong
+
+    def test_a_mapping_labelled_with_another_month_than_its_books_is_never_confirmed(self):
+        self.prepared()
+        _, wrong = self.drawn_for_another_month()
+        before = self.recorded()
+        with self.assertRaises(month_books.MappingChanged):
+            month_books.confirm(self.lead, self.case, LATER, month_books.mapping_review(wrong))
+        self.assertEqual(before, self.recorded())
+
+    def test_no_caller_maps_the_books_of_one_month_as_another(self):
+        self.prepared()
+        run = month_books.latest_mapping(self.case, PERIOD)
+        self.carry_the_maps()
+        self.case.refresh_from_db()
+        before = self.recorded()
+        response = self.client.post(f'/api/v1/projects/{self.case.pk}/accounting-sources/{run.source_id}/mappings',
+                                    {'adjustment_ids': [], 'case_revision': self.case.revision}, content_type='application/json')
+        self.assert_refused_in_words(response, 'These books were read for October 2026, so they cannot be used for November 2026.')
+        self.assertEqual(before, self.recorded())
+
+    def test_a_stored_wrong_month_mapping_is_passed_over_for_the_months_own(self):
+        self.prepared()
+        own = month_books.latest_mapping(self.case, PERIOD)
+        self.carry_the_maps()
+        read = self.read_later()
+        self.case.refresh_from_db()
+        november = month_books.mapping(self.lead, self.case, read)
+        # back to October's maps, then November's books stored as October, as could happen before this was refused
+        saved = self.save(rule='carry', version=self.page()['maps']['version'], period=PERIOD)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        self.client.force_login(self.lead)
+        self.case.refresh_from_db()
+        with patch.object(month_books, 'wrong_month', return_value=None):
+            wrong = analysis.map_source(self.lead, self.case.pk, november.source_id, [], self.case.revision)
+        self.assertEqual((wrong.result['period'], wrong.pk > own.pk), (PERIOD, True))
+        self.assertEqual(month_books.latest_mapping(self.case, PERIOD).pk, own.pk)
+        self.assertEqual(month_hub._mapping_id(self.case, PERIOD), own.pk)
+        card = item(self.hub(), 'schedules')
+        self.assertEqual((card['action']['kind'], card['needs']['mapping']['mapping_id']), ('confirm', own.pk), card)
+        self.assertEqual(self.confirm().status_code, 200)
+
+    def adjust_the_source(self, run):
+        """An approved reporting adjustment on the month's source, and the mapping drawn with it: the same file, other amounts."""
+        self.case.refresh_from_db()
+        proof = add_evidence(self.lead, self.case.pk, 'finance_adjustment', 'Made-up support for an adjustment.', 'made-up')
+        self.case.refresh_from_db()
+        row = analysis.adjustment(self.f['actor'], self.case.pk, run.source_id, 'ADJ-1', 'additive',
+                                  [{'account': 'sales', 'amount': '-7'}], proof.pk, 'A made-up correction.', self.case.revision)
+        self.case.refresh_from_db()
+        review = add_evidence(self.lead, self.case.pk, 'finance_review', 'Made-up review.', 'made-up-review')
+        self.case.refresh_from_db()
+        analysis.review(self.lead, self.case.pk, 'adjustment', row.pk, 'Finance', 'approve', review.pk, 'Checked.', self.case.revision)
+        self.case.refresh_from_db()
+        return analysis.map_source(self.lead, self.case.pk, run.source_id, [row.pk], self.case.revision)
+
+    def test_a_newer_mapping_with_an_adjustment_is_not_confirmed_from_the_schedules_page(self):
+        work, api = self.started(self.quiet_books())
+        old = self.parent(work)
+        adjusted = self.adjust_the_source(old)
+        self.assertEqual(adjusted.source.batch_id, old.source.batch_id)
+        offer = self.offer(api)
+        self.assertFalse(offer['can'], offer)
+        self.assertIn('The account rows changed', offer['why'])
+        before = self.recorded()
+        body = {**self.page_body(work), **month_books.mapping_review(adjusted)}
+        self.assertEqual(self.press(api, body).status_code, 409)
+        self.assertEqual(before, self.recorded())
+        self.assertEqual(self.parent(work).pk, old.pk)
+
+    def move_an_account(self, period=PERIOD):
+        """A saved rule that puts one balance account on another line, so the rules now give other rows."""
+        version = self.page()['maps']['version']
+        rows = self.map_rows(self.draft(period))
+        next(r for r in rows if r['line'] == 'asset')['line'] = 'liability'
+        saved = self.save(rule='maps', version=version, period=period, rows=rows)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        self.client.force_login(self.lead)
+
+    def offer(self, api, user=None):
+        self.client.force_login(user or self.lead)
+        read = self.client.get(api + '/schedules-stations')
+        self.assertEqual(read.status_code, 200, read.content[:400])
+        return read.json()['confirm']
+
+    def redraw(self, api, user=None):
+        self.client.force_login(user or self.lead)
+        return self.client.post(api + '/schedule-maps/drawing', {}, content_type='application/json')
+
+    def open_and_confirm(self, work, api):
+        """The page's own steps: read the offered mapping's rows, then press. The confirmed rows must be the rows that were read."""
+        offer = self.offer(api)
+        self.assertEqual((offer['can'], offer['redraw']), (True, False), offer)
+        run = FinanceRun.objects.get(pk=offer['review']['mapping_id'])
+        opened = self.shown(run)
+        self.assertEqual(opened.status_code, 200, opened.content[:400])
+        done = self.press(api, dict(offer['review'], **({'fingerprint': offer['fingerprint']} if offer['fingerprint'] else {})))
+        self.assertEqual(done.status_code, 201, done.content[:500])
+        made = self.parent(work)
+        if not offer['fingerprint']:
+            self.assertEqual(made.result['rows'], run.result['rows'])
+        self.assertTrue(month_books.is_current(made))
+        return made
+
+    def drawn_and_reviewed(self):
+        return FinanceRun.objects.count(), FinanceReview.objects.count()
+
+    def test_a_saved_rule_offers_to_draw_the_mapping_again_and_the_new_draft_is_confirmed(self):
+        work, api = self.started(self.year_to_date_books())
+        old = self.parent(work)
+        head = work.source_head_id
+        before_the_rule = self.page_body(work)
+        self.move_an_account()
+        offer = self.offer(api)
+        self.assertEqual((offer['label'], offer['can'], offer['redraw'], offer['why']), ('Draw the mapping again', True, True, None))
+        self.assertIn('Draw it again, then check it', offer['said'])
+        _, queries = same_read(self, api + '/schedules-stations')
+        self.assertLessEqual(queries, 180)
+        runs, reviews = self.drawn_and_reviewed()
+        done = self.redraw(api)
+        self.assertEqual((done.status_code, done.json()), (201, {'drawn': True}), done.content[:400])
+        self.assertEqual(self.drawn_and_reviewed(), (runs + 1, reviews))
+        self.assertEqual(self.parent(work).pk, old.pk)
+        self.assertEqual(work.source_head_id, head)
+        new = month_books.latest_mapping(self.case, PERIOD)
+        self.assertNotEqual(new.result['rows'], old.result['rows'])
+        self.assertTrue(month_books.unconfirmed(self.case, new))
+        # pressing it twice draws one draft, and a page from before the redraw confirms nothing
+        again = self.redraw(api)
+        self.assertEqual(again.json(), {'drawn': False}, again.content[:400])
+        self.assertEqual(self.press(api, before_the_rule).status_code, 409)
+        self.assertEqual(self.drawn_and_reviewed(), (runs + 1, reviews))
+        made = self.open_and_confirm(work, api)
+        self.assertEqual(made.result['rows'], new.result['rows'])
+        self.assertIsNone(self.offer(api))
+        drawn = self.draw(work)
+        self.assertEqual((drawn.result['status'], drawn.result['findings']), ('ready', []))
+
+    def test_a_rule_put_back_before_the_press_draws_nothing_and_the_normal_confirmation_is_offered(self):
+        work, api = self.started(self.quiet_books())
+        self.move_an_account()
+        self.assertTrue(self.offer(api)['redraw'])
+        version = self.page()['maps']['version']
+        rows = self.map_rows(self.draft(PERIOD))
+        next(r for r in rows if r['account'] in {x['account'] for x in self.parent(work).result['rows'] if x['report_line'] == 'asset'}
+             and r['line'] == 'liability')['line'] = 'asset'
+        saved = self.save(rule='maps', version=version, period=PERIOD, rows=rows)
+        self.assertEqual(saved.status_code, 201, saved.content[:400])
+        before = self.recorded()
+        self.assertEqual(self.redraw(api).json(), {'drawn': False})
+        self.assertEqual(self.recorded(), before)
+        self.open_and_confirm(work, api)
+
+    def test_the_same_figures_read_twice_offer_the_newest_mapping_and_then_the_count(self):
+        with patch.object(month_books, 'counted_as_nothing', return_value=set()):
+            work, api = self.started(self.quiet_books())
+            self.read(self.quiet_books())
+            self.case.refresh_from_db()
+            month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+        first = self.offer(api)
+        self.assertEqual((first['fingerprint'], first['redraw']), (None, False))
+        self.open_and_confirm(work, api)
+        self.assertIsNotNone(self.offer(api)['fingerprint'])
+        made = self.open_and_confirm(work, api)
+        self.assertEqual(Decimal(next(r for r in made.result['rows'] if r['account'] == 'cogs-staff')['amount']), 0)
+
+    def test_counting_after_a_saved_rule_draws_again_then_confirms_then_counts(self):
+        for twice in (False, True):
+            with self.subTest(read_twice=twice), transaction.atomic():
+                with patch.object(month_books, 'counted_as_nothing', return_value=set()):
+                    work, api = self.started(self.quiet_books())
+                    if twice:
+                        self.read(self.quiet_books())
+                        self.case.refresh_from_db()
+                        month_books.prepare(self.lead, self.case, PERIOD, 'schedules')
+                self.move_an_account()
+                offer = self.offer(api)
+                self.assertTrue(offer['redraw'], offer)
+                self.assertEqual(self.redraw(api).json(), {'drawn': True})
+                self.open_and_confirm(work, api)
+                self.assertIsNotNone(self.offer(api)['fingerprint'])
+                made = self.open_and_confirm(work, api)
+                self.assertEqual(Decimal(next(r for r in made.result['rows'] if r['account'] == 'cogs-staff')['amount']), 0)
+                transaction.set_rollback(True)
+
+    def test_only_someone_who_may_confirm_and_calculate_draws_the_mapping_again(self):
+        work, api = self.started(self.quiet_books())
+        self.move_an_account()
+        before = self.recorded()
+        member = self.offer(api, self.member)
+        self.assertFalse(member and member['can'], member)
+        refused = self.redraw(api, self.member)
+        self.assertIn((refused.status_code, refused.json().get('drawn')), [(201, False), (403, None), (404, None)], refused.content[:300])
+        self.assertEqual(self.post('schedules/redraw', user=self.member).status_code, 403)
+        stranger = get_user_model().objects.create_user('a-stranger')
+        self.assertIn(self.redraw(api, stranger).status_code, (403, 404))
+        self.assertIn(self.post('schedules/redraw', user=stranger).status_code, (403, 404))
+        allowed = identity.can
+        with patch('apps.core.factory_api.finance_stations.can',
+                   side_effect=lambda actor, case, action, *a, **k: action != 'finance.calculate' and allowed(actor, case, action, *a, **k)):
+            self.assertFalse(self.offer(api)['can'])
+        self.assertEqual(self.recorded(), before)
+
+    def test_the_wrong_month_has_no_working_button_and_neither_redraw_route_draws(self):
+        work, api = self.started(self.quiet_books())
+        self.carry_the_maps()
+        offer = self.offer(api)
+        self.assertEqual((offer['can'], offer['redraw']), (False, True))
+        self.assertIn('Use them for October 2026 in Setup › Finance rules › Management accounts.', offer['why'])
+        self.assertEqual(offer['where'], {'label': 'Open Setup › Finance rules', 'url': '/setup/rules/finance#management-accounts'})
+        before = self.recorded()
+        self.assert_refused_in_words(self.redraw(api), 'set for November 2026, not October 2026')
+        self.assert_refused_in_words(self.post('schedules/redraw'), 'set for November 2026, not October 2026')
+        self.assertEqual(self.recorded(), before)
+        self.assertFalse(FinanceRun.objects.filter(case=self.case, result__period=LATER).exists())
+
+    def test_the_monthly_card_says_the_setup_words_when_the_maps_are_set_for_another_month(self):
+        self.prepared()
+        self.carry_the_maps()
+        shown = item(self.hub(), 'schedules')
+        self.assertEqual((shown['action']['kind'], shown['needs']), ('where', None))
+        self.assertIn('set for November 2026, not October 2026', shown['text'])
+        before = self.recorded()
+        self.assert_refused_in_words(self.post('schedules/redraw'), 'set for November 2026, not October 2026')
+        self.assertEqual(self.recorded(), before)
+
+    def test_the_monthly_card_draws_a_short_or_long_mapping_again_and_confirms_it(self):
+        for extra in (0, 70):
+            with self.subTest(accounts_added=extra), transaction.atomic():
+                data = self.quiet_books()
+                data['accounts'] += [account(f'x{n}', f'extra-{n}', 'Expense', '0.00') for n in range(extra)]
+                self.prepared(data=data)
+                old = month_books.latest_mapping(self.case, PERIOD)
+                self.move_an_account()
+                shown = item(self.hub(), 'schedules')
+                self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['needs']), ('redraw', 'Draw the mapping again', None))
+                same_read(self, self.url())
+                runs, reviews = self.drawn_and_reviewed()
+                done = self.post('schedules/redraw')
+                self.assertEqual((done.status_code, done.json()), (201, {'drawn': True}), done.content[:400])
+                self.assertEqual(self.drawn_and_reviewed(), (runs + 1, reviews))
+                self.assertEqual(self.post('schedules/redraw').json(), {'drawn': False})
+                new = month_books.latest_mapping(self.case, PERIOD)
+                self.assertNotEqual(new.pk, old.pk)
+                mapping = item(self.hub(), 'schedules')['needs']['mapping']
+                self.assertEqual(mapping['mapping_id'], new.pk)
+                self.assertEqual(mapping['total'] > 60, extra > 0)
+                page = self.shown(new, confirming=mapping['review_fingerprint'])
+                self.assertEqual(page.status_code, 200, page.content[:400])
+                self.assertEqual((len(page.json()['rows']), page.json()['has_more_rows']), (len(new.result['rows']), False))
+                self.assertEqual(self.confirm().status_code, 200)
+                transaction.set_rollback(True)
 
     def test_changed_account_rows_cannot_be_confirmed_on_the_old_schedule(self):
         work, api = self.started(self.quiet_books())

@@ -21,9 +21,9 @@ import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type Receip
 
 import { buildAction, Chain, chidi, Fact, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
 import { MappingView } from '../reports/MappingView';
-import { scheduleReview, type ScheduleReview, CONFIRM_MAPS, CORRECT, MONTHLY, RECORD_IDS, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
+import { scheduleReview, type ScheduleReview, CONFIRM_MAPS, CORRECT, MONTHLY, RECORD_IDS, REDRAW, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
 
-const IDS = [...RECORD_IDS, REPLY, REVIEW, CONFIRM_MAPS, CORRECT];
+const IDS = [...RECORD_IDS, REPLY, REVIEW, CONFIRM_MAPS, CORRECT, REDRAW];
 const REQUEST_LIMIT = 1000;
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 
@@ -37,7 +37,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const byId = (id: string) => commands.find((c) => c.id === id);
   // whether the last press counted accounts as ₦0, for the words said afterwards
   const [counted, setCounted] = useState(false);
-  useToastWhen(send.notice?.kind === 'success' ? (send.notice.commandId === CONFIRM_MAPS ? (counted ? 'Counted as ₦0 and confirmed.' : 'Account maps confirmed.') : 'Recorded.') : null);
+  useToastWhen(send.notice?.kind === 'success' ? (send.notice.commandId === CONFIRM_MAPS ? (counted ? 'Counted as ₦0 and confirmed.' : 'Account maps confirmed.') : send.notice.commandId === REDRAW ? 'The mapping is up to date. Check it, then confirm it.' : 'Recorded.') : null);
   const notice = send.notice?.kind === 'error' ? send.notice : null;
   const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
 
@@ -74,7 +74,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
         {st.kind === 'income' && !['review', 'verify', 'export'].includes(station) && (
-          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} correct={byId(CORRECT)} scope={ctx.caseId} onPress={setCounted} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
+          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} redraw={byId(REDRAW)} correct={byId(CORRECT)} scope={ctx.caseId} onPress={setCounted} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
         )}
         {st.kind === 'inventory' && station === 'inventory' && (
           <StationLayout
@@ -255,7 +255,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
 type Send = ReturnType<typeof useWorkCommand>;
 
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
-function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, correct, scope, onPress }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; correct: LineActionsProps<Readback>['commands'][number] | undefined; scope: string; onPress: (counting: boolean) => void }) {
+function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, redraw, correct, scope, onPress }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; redraw: LineActionsProps<Readback>['commands'][number] | undefined; correct: LineActionsProps<Readback>['commands'][number] | undefined; scope: string; onPress: (counting: boolean) => void }) {
   // the accounts one press counts as ₦0 are named with that press, so they are not listed a second time as held
   const counting = st.confirm?.accounts ?? [];
   const holds = st.holds.length + st.fixes.length + (st.confirm ? 1 : 0); // waiting for Finance to confirm the maps is a hold too
@@ -290,10 +290,15 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
                 </FieldRow>
               ))}
               <div className="fls-maps">
-                {confirmMaps ? (
+                {redraw ? (
+                  <Button kind="primary" busy={send.pending === redraw.id} busyLabel="Drawing…" disabled={send.busy} reason={send.lockedReason(redraw.id) ?? undefined} onClick={() => void send.run(redraw)}>{redraw.label}</Button>
+                ) : confirmMaps ? (
                   <MapConfirmation key={JSON.stringify(confirmMaps.tokens)} scope={scope} st={st} send={send} command={confirmMaps} onPress={onPress} />
                 ) : (
-                  <span className="fls-aside">{st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}</span>
+                  <span className="fls-aside">
+                    {st.confirm.why ?? 'Reload to obtain the current mapping before confirming.'}
+                    {st.confirm.where && <> <Link href={st.confirm.where.url} className="psl-link">{st.confirm.where.label}</Link></>}
+                  </span>
                 )}
               </div>
             </>

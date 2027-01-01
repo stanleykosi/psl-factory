@@ -20,7 +20,8 @@ export type SchedulesRead = Station & Partial<MappingTokens> & {
 };
 
 export function scheduleReview(st: SchedulesRead): ScheduleReview | null {
-  if (!st.confirm?.can) return null;
+  // a mapping that has to be drawn again is never confirmed from here: there is nothing on screen to have checked
+  if (!st.confirm?.can || st.confirm.redraw) return null;
   if (st.confirm.accounts?.length && !st.confirm.fingerprint) return null;
   const offer = { ...st.confirm, ...(st.confirm.review ?? {}) };
   for (const key of ['work_revision', 'case_revision', 'source_head_id', 'mapping_id', 'source_version', 'review_fingerprint'] as const) {
@@ -43,6 +44,7 @@ export const REPLY = 'schedules.reply';
 export const REVIEW = 'income-schedules.review';
 export const CONFIRM_MAPS = 'schedules.maps';
 export const CORRECT = 'schedules.correction';
+export const REDRAW = 'schedules.redraw';
 export const RECORD_IDS = [SAVE, SEND, REMIND];
 export const MONTHLY = [
   { value: 'separate', label: 'Handled separately' },
@@ -66,6 +68,8 @@ export function scheduleStationCommands(r: Readback, ctx: LineContext): CommandD
   // the hold on the account maps' review is acted on where it is (the server checks who may record it and refuses in words)
   const tokens = scheduleReview(r.st);
   if (tokens && r.st.confirm) out.push(makeCommand({ id: CONFIRM_MAPS, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/confirmation`, tokens, action: null, successStatuses: [201] }));
+  // a finance rule changed the mapping: drawing it again confirms nothing, so it carries no tokens
+  if (r.st.confirm?.redraw && r.st.confirm.can) out.push(makeCommand({ id: REDRAW, label: r.st.confirm.label, url: `/api/v1/work/${ctx.workId}/schedule-maps/drawing`, tokens: {}, action: null, successStatuses: [201] }));
   // a held schedule is drawn again from the latest records of its month (the server says which)
   if (r.st.correction) {
     out.push(makeCommand({ id: CORRECT, label: r.st.correction.label, url: `/api/v1/work/${ctx.workId}/corrections`, tokens: { expected_revision: r.st.expected_revision, case_revision: r.st.case_revision }, action: null, fixed: { line: 'finance-schedules/v1', source: r.st.correction.source, reason: `${r.st.correction.label}.` }, successStatuses: [200] }));

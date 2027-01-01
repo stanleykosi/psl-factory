@@ -72,7 +72,7 @@ def held_count(work):
     found=re.match(r'Held for (\d+) reasons?, listed below\.$',work.finding or '')
     return int(found[1]) if found and work.status=='waiting' else 0
 
-CHANGED = 'The books, a finance rule or a review changed after this was drawn. Open it to see what to confirm.'
+CHANGED = 'The books, a finance rule or a review changed after this was drawn. Open it to see what to do next.'
 
 def finding(exc):
     """Why the work is held, for the line's banner: one message as it is; several are listed on the station, so the banner only counts them (never full sentences joined by a semicolon)."""
@@ -304,14 +304,15 @@ def correct(actor,work_id,expected,case_expected,kind,parent_id,evidence_id,payl
 
 
 def redraw_before_confirming(actor, work_id):
-    """Kept even when the confirmation that follows is refused: where the rules now give other figures, the page needs the new draft."""
+    """Where the rules now give other figures, draw the mapping again and say so. It confirms nothing, and it is kept even when a
+    confirmation that follows is refused: the page needs the new draft."""
     from apps.finance import month_books
     from .factory import access
     w=Work.objects.select_related('case','source_head','actor').filter(pk=work_id,definition=DEFINITION).first()
-    if not w:return
+    if not w:return False
     access(actor,w.case,'factory.start',DEFINITION)
     data,_,parent,_=source(w,actor,False)
-    if data['kind']=='income' and parent:month_books.redraw_if_changed(actor,w.case,parent.result['period'])
+    return bool(data['kind']=='income' and parent and month_books.redraw_if_changed(actor,w.case,parent.result['period']))
 
 
 @transaction.atomic
@@ -346,7 +347,8 @@ def confirm_maps(actor,work_id,*,work_revision,case_revision,source_head_id,mapp
     current = parent if keys else month_books.latest_mapping(w.case, parent.result['period'])
     if not current or reviewed != month_books.mapping_review(current):
         raise ValidationError(stale)
-    if not keys and not month_books.only_counted(parent,current,set()):
+    # Other rows are accepted only for the same figures (the same file and adjustments under other rules); other figures are not.
+    if not keys and not month_books.same_figures(parent,current):
         raise ValidationError(stale)
     target=parent
     if keys:
