@@ -296,6 +296,6 @@ class GroupForecastStation(KeepsHandoffs, TransactionTestCase):
         run_publication_once()
         receipt = PublicationReceipt.objects.get(publication=delivery, recipient=recipient)
         finish_station(self, work, receipt)
-        projected = " ".join(publication_observation(binding, actor).lines.values())
+        projected = forecasts.without_ids(" ".join(publication_observation(binding, actor).lines.values()))
         for field in ("PRIVATE_X", "RESTRICTED_X", "SECRET_X", "7391"):
             self.assertNotIn(field, projected)

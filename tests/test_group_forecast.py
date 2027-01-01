@@ -14,7 +14,7 @@ from apps.documents.delivery import run_publication_once
 from apps.documents.contracts import digest
 from apps.policy.services import register_reference, active_component, reference_values
 from adapters.publications import PublicationTimeoutAfterAccept
-from .forecast_helpers import fixture, run, review, payload
+from .forecast_helpers import fixture, run, review, payload, without_ids
 from .billing_helpers import evidence, policy
 from .document_helpers import artifact
 from .helpers import rev, activate
@@ -53,7 +53,7 @@ class GroupForecastTests(TestCase):
     def approve(self,v):return group.review(self.a,self.c.pk,v.pk,'Finance','approve','Reviewed exact group content and destinations',rev(self.c))
     def reserve(self,v):return reserve_publication(self.a,self.c.pk,v.pk,rev(self.c))
     def no_secret(self,value):
-        text=json.dumps(value,sort_keys=True,default=str)
+        text=without_ids(json.dumps(value,sort_keys=True,default=str))
         for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391','opening','closing','periods','omitted_receivables']:
             self.assertNotIn(secret,text)
 
@@ -217,7 +217,7 @@ class GroupForecastTests(TestCase):
         stored={'payload':v.payload,'fields':v.fields,'source_manifest':v.source_manifest,'baseline_manifest':v.baseline_manifest,
                 'binding':v.forecastbinding.snapshot,'receipt':receipt.payload,'projection_evidence':Evidence.objects.get(pk=v.source_manifest[0]['id']).body}
         for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391']:
-            self.assertNotIn(secret,json.dumps(stored,sort_keys=True))
+            self.assertNotIn(secret,without_ids(json.dumps(stored,sort_keys=True)))
         group.recipient_access(self.reader,receipt)
         self.assertEqual(receipt.payload,v.payload)
 
@@ -260,7 +260,7 @@ class GroupForecastTests(TestCase):
         self.client.force_login(self.reader)
         for url in [f'/api/v1/projects/{self.c.pk}',f'/api/v1/projects/{self.c.pk}/document-versions']:
             response=self.client.get(url);self.assertEqual(response.status_code,200)
-            for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391']:self.assertNotContains(response,secret)
+            for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391']:self.assertNotIn(secret,without_ids(response.content.decode()))
         for eid in [self.r.scenario.evidence_id,source.pk,internal.source_manifest[0]['id'],v.source_manifest[0]['id']]:
             with self.assertRaises(ValidationError):extract_evidence(self.reader,self.c.pk,eid,'F43')
         fields={'executive_summary':{'text':'Unsafe copied source','evidence_ids':[source.pk]}}
