@@ -211,6 +211,22 @@ it('drafts the mapping from the books, then Finance confirms it in the panel', a
   expect(await submitted.json()).toEqual({ mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64) });
 });
 
+it('draws the mapping again from the card after a rule change, and confirms nothing', async () => {
+  const fetcher = vi.fn(async (r: Request) => reply({ drawn: new URL(r.url).pathname.endsWith('/redraw') }, 201));
+  vi.stubGlobal('fetch', fetcher);
+  const value = hub();
+  const schedules = value.inputs[2];
+  schedules.state = 'needs_you'; schedules.state_label = 'Draw the mapping again';
+  schedules.text = 'A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.';
+  schedules.action = { kind: 'redraw', label: 'Draw the mapping again', url: null, enabled: true, why: null, report: null };
+  const p = props(value);
+  render(<MonthHub {...p} />);
+  fireEvent.click(within(screen.getByRole('article', { name: 'Schedules' })).getByRole('button', { name: 'Draw the mapping again' }));
+  await waitFor(() => expect(p.reload).toHaveBeenCalled());
+  expect(fetcher.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual(['/api/v1/finance/reports/case-1/month/2026-11/hub/schedules/redraw']);
+  expect(await screen.findByText('The mapping is up to date. Check it, then confirm it.')).toBeTruthy();
+});
+
 it('says who may confirm the mapping when the person may not', () => {
   const value = hub();
   const schedules = value.inputs[2];

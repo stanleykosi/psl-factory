@@ -211,6 +211,11 @@ beforeEach(() => {
     if (url.pathname.endsWith('/accounting-mappings/61')) return json(200, { id: 61, period: '2026-11', has_more_rows: false,
       rows: [{ origin: 'import', account: 'Travel', report_line: 'Costs', unit: null }] });
     if (url.pathname.endsWith('/schedule-maps/confirmation')) return json(201, { confirmed: true });
+    if (url.pathname.endsWith('/schedule-maps/drawing')) {
+      // the read that follows offers the new draft with the ordinary confirmation
+      current.read.confirm = { ...(current.read.confirm as Record<string, unknown>), label: 'Confirm the account maps for November 2026', redraw: false, said: null };
+      return json(201, { drawn: true });
+    }
     if (request.method === 'POST') return json(200, {});
     return json(404, { code: 'not_found', message: 'This record is unavailable.' });
   });
@@ -473,6 +478,29 @@ describe('FL5 Schedules, holds you can act on', () => {
     expect((screen.getByRole('button', { name: confirm.label }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('Account maps confirmed.')).toBeNull();
     expect(await body()).toEqual(reviewed);
+  });
+  const drawAgain = { ...confirm, label: 'Draw the mapping again', redraw: true, said: 'A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.' };
+  const income = { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], schedules: [] };
+  it('draws the mapping again first, confirms nothing, and asks for the new draft to be opened', async () => {
+    await open('schedules', /The income schedule/, { ...income, confirm: drawAgain });
+    const press = screen.getByRole('button', { name: drawAgain.label }) as HTMLButtonElement;
+    expect(press.disabled).toBe(false);
+    expect(screen.getByText(drawAgain.said)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open the account mapping' })).toBeNull();
+    expect(screen.queryByText('Open the account mapping first.')).toBeNull();
+    fireEvent.click(press);
+    const next = await screen.findByRole('button', { name: confirm.label });
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(writes().map(([r]) => new URL(r.url).pathname)).toEqual([`/api/v1/work/${ID}/schedule-maps/drawing`]);
+    expect(await body()).toEqual({});
+    expect(await screen.findByText('The mapping is up to date. Check it, then confirm it.')).toBeTruthy();
+  });
+  it('says why the mapping cannot be drawn again, with no button', async () => {
+    const why = 'The account maps are set for December 2026, not November 2026. Use them for November 2026 in Setup › Finance rules › Management accounts.';
+    await open('schedules', /The income schedule/, { ...income, confirm: { ...drawAgain, can: false, why, said: 'The account mapping cannot be confirmed yet.' } });
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: drawAgain.label })).toBeNull();
+    expect(writes()).toHaveLength(0);
   });
   it('says in words who may confirm when this person may not, with no button', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm: { ...confirm, can: false, why: 'Only the Finance Lead confirms them.' }, schedules: [] });

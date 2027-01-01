@@ -733,6 +733,17 @@ def _same_rows(actor, run):
     return _rows_now(actor, run) == run.result['rows']
 
 
+def standing(actor, run):
+    """Where a drafted mapping stands on the rules now in force, for someone who may draw it: 'open' (it can be read and confirmed),
+    'redraw' (the rules now give other rows) or 'blocked' (nothing can be drawn; `why_not_drawn` says why). Reads only."""
+    if _read_month(run) != run.result['period']:
+        return 'blocked'
+    if is_current(run):
+        return 'open'
+    rows = _rows_now(actor, run)
+    return 'blocked' if rows is None else 'open' if rows == run.result['rows'] else 'redraw'
+
+
 def why_not_drawn(case, run):
     """Why a mapping cannot be drawn again, in words a person can act on."""
     month = _read_month(run)
@@ -763,8 +774,9 @@ def ensure_shown(actor, run, confirming=None):
 
 @transaction.atomic
 def redraw_if_changed(actor, case, period):
-    """Called before a confirmation, in its own transaction: when the rules now give different lines or amounts, the new draft is kept, so
-    the page shows it and the next press confirms what is on screen."""
+    """Draw the mapping again, in its own transaction, when the rules now give different lines or amounts: the new draft is kept beside the
+    old one and returned (None when nothing was drawn). It confirms nothing. Also called before a confirmation, so the page then shows
+    the new draft and the next press confirms what is on screen."""
     from apps.identity.services import require
 
     from . import analysis
@@ -773,13 +785,13 @@ def redraw_if_changed(actor, case, period):
     if run is None or not can_confirm(actor, case) or is_current(run):
         return
     require(actor, case, 'finance.calculate')
-    rows = _rows_now(actor, run)
-    if rows is None:
-        raise ValidationError(why_not_drawn(case, run))
-    if rows == run.result['rows']:
+    state = standing(actor, run)
+    if state == 'open':
         return
+    if state == 'blocked':
+        raise ValidationError(why_not_drawn(case, run))
     with _scope(actor, case, run):
-        analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
+        return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
 
 
 def why_again(case, run):

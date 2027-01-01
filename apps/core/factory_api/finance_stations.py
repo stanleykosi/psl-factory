@@ -301,37 +301,52 @@ def count_offer(actor, case, parent, names):
     if not keys:
         return None
     can_do = month_books.can_count(actor, case, parent)
+    if can_do and month_books.standing(actor, parent) != 'open':
+        return None   # the count adopts this mapping, so it is offered only on one that can be opened
     maps = can_do and month_books.maps_unreviewed(case) and bool(month_books.rules_pending(actor, case, parent))
     what = 'this account' if len(keys) == 1 else f'these {len(keys)} accounts'
     return {'label': f'Count {what} as ₦0 and confirm the mapping' + (' and account maps' if maps else ''), 'can': can_do,
             'why': None if can_do else 'Ask the Finance Lead: they can count these as ₦0 and confirm the mapping.',
             'accounts': [names.get(k) or k for k in keys], 'counting': keys, 'covers_maps': maps,
-            'fingerprint': month_books.counted_fingerprint(parent, read, keys), 'said': None}
+            'fingerprint': month_books.counted_fingerprint(parent, read, keys), 'said': None, 'redraw': False}
 
 
 def maps_to_confirm(actor, case, parent, body, names, latest=None):
     """The hold on the mapping has an action where it is (factory_schedules.confirm_maps): confirm the account maps for the month, or, for
-    a mapping still missing figures for accounts with no postings, count them as ₦0 and confirm it, naming each one first."""
+    a mapping still missing figures for accounts with no postings, count them as ₦0 and confirm it, naming each one first. Where a rule
+    now gives other rows than the newest mapping has, the action is to draw it again; nothing is confirmed until the new one is read."""
     month = month_name(body.get('period') or '') or 'the month'
     offer = count_offer(actor, case, parent, names) if parent.kind == 'mapping' else None
     if offer:
         return offer
     latest = latest or month_books.latest_mapping(case, parent.result['period']) or parent
-    if latest.pk != parent.pk and not month_books.only_counted(parent, latest, set()):
+    if latest.source.batch_id != parent.source.batch_id and not month_books.only_counted(parent, latest, set()):
         return {'label': f'Check the account maps for {month}', 'can': False,
                 'why': 'The account rows changed. Review the new mapping on the monthly reports page, then use the newer records.',
-                'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': None}
-    if not (latest.pk != parent.pk or month_books.maps_unreviewed(case) or month_books.unconfirmed(case, latest)):
+                'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': None, 'redraw': False}
+    waiting = latest.pk != parent.pk or month_books.maps_unreviewed(case) or month_books.unconfirmed(case, latest)
+    if not waiting and month_books.is_current(latest):
         return None
-    pending = latest.pk != parent.pk or month_books.rules_pending(actor, case, latest) or month_books.unconfirmed(case, latest)
+    may = month_books.can_confirm(actor, case) and can(actor, case, 'finance.calculate')
+    state = month_books.standing(actor, latest) if may else 'open'
+    if state == 'open' and not waiting:
+        return None
     if reviewers.missing(case, 'accounts'):
         return {'label': f'Confirm the account maps for {month}', 'can': False, 'why': 'No one is named to review this yet. ' + reviewers.ASK,
-                'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': month_books.why_again(case, latest)}
-    can_do = month_books.can_confirm(actor, case) and bool(pending)
+                'accounts': [], 'covers_maps': True, 'fingerprint': None, 'said': month_books.why_again(case, latest), 'redraw': False}
+    if state != 'open':
+        drawable = state == 'redraw'
+        return {'label': 'Draw the mapping again', 'can': drawable,
+                'why': None if drawable else month_books.why_not_drawn(case, latest), 'accounts': [], 'covers_maps': drawable,
+                'fingerprint': None, 'redraw': True,
+                'said': ('A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.'
+                         if drawable else 'The account mapping cannot be confirmed yet.')}
+    pending = latest.pk != parent.pk or month_books.rules_pending(actor, case, latest) or month_books.unconfirmed(case, latest)
+    can_do = may and bool(pending)
     return {'label': f'Confirm the account maps for {month}', 'can': can_do,
             'why': None if can_do else 'Only the Finance Lead, or the reviewer Finance names for the account maps, confirms them.',
             'accounts': [], 'covers_maps': True, 'fingerprint': None,
-            'said': month_books.why_again(case, latest)}
+            'said': month_books.why_again(case, latest), 'redraw': False}
 
 
 @endpoint(response=obj({**VERSIONS, 'kind': choice('income', 'inventory'), 'stage': TEXT, 'investigated': BOOLEAN, 'texts': STATION_WORDS['texts'],
@@ -343,7 +358,7 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
     'correction': nullable(obj({'label': TEXT, 'source': obj({'kind': choice('income', 'inventory'), 'parent_id': nullable(ID), 'evidence_id': ID,
                                                              'payload': nullable(finance_schedules.DETAIL)})})),
     'confirm': nullable(obj({'label': TEXT, 'can': BOOLEAN, 'why': nullable(TEXT), 'accounts': array(TEXT, limit=500), 'covers_maps': BOOLEAN,
-                             'fingerprint': nullable(TEXT), 'said': nullable(TEXT),
+                             'fingerprint': nullable(TEXT), 'said': nullable(TEXT), 'redraw': BOOLEAN,
                              'review': SCHEDULE_CONFIRMATION})), 'schedules': array(SCHEDULE_ROW, limit=100),
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
@@ -694,6 +709,16 @@ def schedule_confirm_maps(request, work_id, *, body):
     factory_schedules.redraw_before_confirming(request.user, work_id)
     factory_schedules.confirm_maps(request.user, work_id, **body)
     return {'confirmed': True}
+
+
+@endpoint(method='POST', request=obj({}), response=obj({'drawn': BOOLEAN}), status=201,
+          summary='Draw the account mapping again where a finance rule now gives other rows, keeping the old draft. Nothing is confirmed')
+def schedule_redraw_maps(request, work_id, *, body):
+    from apps.workflows.models import FactoryWork
+    if not FactoryWork.objects.filter(pk=work_id, definition=factory_schedules.DEFINITION).exists():
+        raise Http404
+    require_line(request.user, work_id, factory_schedules.DEFINITION)
+    return {'drawn': factory_schedules.redraw_before_confirming(request.user, work_id)}
 
 
 @endpoint(method='POST', request=obj({'schedule': TEXT, 'note': {'type': 'string', 'maxLength': records.REPLY_LIMIT}}),

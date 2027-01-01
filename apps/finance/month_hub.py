@@ -22,7 +22,7 @@ from apps.core.read_observation import observed_value
 from apps.core.services import event
 from apps.documents.contracts import validate
 from apps.identity.factory_access import finance_lead_membership, may_start, require_line
-from apps.identity.services import subject_scope
+from apps.identity.services import can, subject_scope
 from apps.identity.team_models import StaffMembership
 from apps.workflows import factory, line_stations
 from apps.workflows.models import FactoryWork
@@ -838,10 +838,26 @@ def _confirming(actor, case, period, item, run, stations):
     need['stations'] = stations_for(actor, case, stations)
     need['mapping'] = month_books.mapping_view(run)
     item['needs'] = need
-    permitted = month_books.can_confirm(actor, case)
+    permitted = month_books.can_confirm(actor, case) and can(actor, case, 'finance.calculate')
+    state = month_books.standing(actor, run) if permitted else 'open'
+    if state != 'open':
+        return _drawn_again(case, item, run, state)
     _set(item, 'needs_you' if permitted else 'attention', 'Confirm the mapping', need['text'])
     item['action'] = _action('confirm', CONFIRM_WORDS, url=f"#mh-needs-{item['key']}", **({} if permitted else {
         'enabled': False, 'why': 'Only the Finance Lead or a Finance reviewer named in the Finance rules confirms the mapping.'}))
+    return item
+
+
+def _drawn_again(case, item, run, state):
+    """The drafted mapping can no longer be read: offer to draw it again, or say what stops that. There is no mapping panel until then."""
+    item['needs'] = None
+    if state == 'redraw':
+        _set(item, 'needs_you', 'Draw the mapping again',
+             'A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.')
+        item['action'] = _action('redraw', 'Draw the mapping again')
+    else:
+        _set(item, 'attention', 'Mapping on hold', month_books.why_not_drawn(case, run))
+        item['action'] = _action('where', 'Open Setup › Finance rules', url=month_books.WHERE['maps'])
     return item
 
 
@@ -1195,6 +1211,17 @@ def confirm(actor, case_id, period, key, reviewed):
     case = _case(actor, case_id)
     month_books.redraw_if_changed(actor, case, period)
     return month_books.confirm(actor, case, period, reviewed)
+
+
+def redraw(actor, case_id, period, key):
+    """Draw the month's account mapping again where a finance rule now gives other rows. It confirms nothing; True when one was drawn."""
+    period_start(period)
+    if key != 'schedules':
+        raise ValidationError('Only the account mapping is drawn again here.')
+    case = _case(actor, case_id)
+    if not month_books.can_confirm(actor, case):
+        raise PermissionDenied
+    return month_books.redraw_if_changed(actor, case, period) is not None
 
 
 UPLOAD_LIMIT = 1_000_000

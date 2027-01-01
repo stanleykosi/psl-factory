@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { Button, buttonClass, Callout, FileUpload, type FileState, Icon, Panel, RadioGroup, Tag, type TagTone, useToastWhen } from '@/components';
 
 import type { Change } from './seen';
-import { coordinate, draftWithBooks, hubConfirm, hubPrepare, hubRemind, hubSource, hubStart, errorText, type Kind, type Month } from './service';
+import { coordinate, draftWithBooks, hubConfirm, hubPrepare, hubRedraw, hubRemind, hubSource, hubStart, errorText, type Kind, type Month } from './service';
 import { NotIn } from './NotIn';
 import './hub.css';
 
@@ -107,6 +107,10 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
       else if (action.kind === 'prepare') {
         await hubPrepare(scope, period, item.key);
         setNotice({ text: `Chidi drafted the ${item.title.toLowerCase()} records from the books.`, problem: false });
+        reload();
+      } else if (action.kind === 'redraw') {
+        await hubRedraw(scope, period, item.key);
+        setNotice({ text: 'The mapping is up to date. Check it, then confirm it.', problem: false });
         reload();
       } else if (action.kind === 'confirm') {
         const current = mappingReview(item.needs?.mapping);
@@ -228,7 +232,7 @@ function Progress({ ready, total }: { ready: number; total: number }) {
 function ActionButton({ item, busy, onAct }: { item: HubItem; busy: boolean; onAct: () => void }) {
   const action = item.action;
   if (!action) return null;
-  const primary = action.kind === 'review' || action.kind === 'draft' || (['start', 'prepare', 'confirm'].includes(action.kind) && item.kind === 'input');
+  const primary = action.kind === 'review' || action.kind === 'draft' || (['start', 'prepare', 'confirm', 'redraw'].includes(action.kind) && item.kind === 'input');
   const kind = primary ? 'primary' : 'secondary';
   if (action.kind === 'report') return <Button kind={kind} block onClick={onAct}>{action.label}</Button>;
   if (action.url && !destination(action.url)) return null;
