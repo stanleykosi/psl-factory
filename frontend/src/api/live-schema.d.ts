@@ -24329,6 +24329,7 @@ export interface operations {
                             hold: string | null;
                         };
                         roll: {
+                            hold: string | null;
                             done: {
                                 by: string;
                                 /** Format: date-time */
@@ -24372,6 +24373,28 @@ export interface operations {
                         }[];
                         hold: string | null;
                         internal_waits: string | null;
+                        approve_again: string | null;
+                        approve_by: string | null;
+                        earlier: {
+                            rows: {
+                                key: string;
+                                label: string;
+                                added: boolean;
+                                direction: ("in" | "out") | null;
+                                book_key: string | null;
+                                amount: string | null;
+                                expected_on: string | null;
+                                why: string;
+                                usable: boolean;
+                            }[];
+                            openings: {
+                                account: string;
+                                label: string;
+                                amount: string | null;
+                                why: string;
+                                usable: boolean;
+                            }[];
+                        };
                         approval_current: boolean;
                         decisions: {
                             approve: string[];
@@ -26773,6 +26796,7 @@ export interface operations {
                     verdict: "approve" | "return" | "reject";
                     evidence_id?: number;
                     reason: string;
+                    gaps_shown?: string[];
                 } | {
                     /** @constant */
                     action: "priority";

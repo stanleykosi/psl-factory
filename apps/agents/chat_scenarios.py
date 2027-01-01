@@ -32,7 +32,10 @@ def _current_parent(run):
     """A standalone scenario needs current approval. Station work also needs its release."""
     from apps.workflows import factory_forecast as native, finance_forecast_records
     from apps.workflows.models import FactoryWork
-    if not forecast.approval_stands(run):
+    # Rolling forward takes the strict check, not only that the approval still stands.
+    try:
+        forecast.approved(run)
+    except (PermissionDenied, ValidationError):
         return False
     works = FactoryWork.objects.filter(case=run.case, definition=native.DEFINITION,
                                        request__scenario_reference=run.scenario.reference)

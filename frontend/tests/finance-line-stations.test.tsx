@@ -783,6 +783,13 @@ describe('FL8 Cash forecast', () => {
     await waitFor(() => expect(writes().length).toBe(1));
     expect(await body()).toMatchObject({ station: 'release' });
   });
+  it('says why a forecast cannot be released, and offers no release', async () => {
+    const hold = 'It can’t be released: the person who prepared its inputs no longer has access to do that.';
+    const release = { configured: true, roles: ['Finance'], approvers: ['Ada Okafor'], done: null, for_this_forecast: false, can_release: false, hold };
+    await open('forecast', /Internal and group versions/, { stage: 'publication', approval_current: true, release, review: { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' } }, 'versions');
+    expect(screen.getByText(hold)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve the internal release' })).toBeNull();
+  });
   it('draws the closing cash by week and leaves a week that cannot be known blank', async () => {
     const weeks = [
       { week: 1, from: '2026-12-07', to: '2026-12-13', inflow: '5', outflow: '2', closing: '10' },
@@ -1218,5 +1225,69 @@ describe('the work page stays put while it is read again (29 Dec 2026)', () => {
     await slow.answer(json(200, tracking()));
     expect(await screen.findByRole('list', { name: /Cash forecast stations in order/ })).toBeTruthy();
     await waitFor(() => expect(gets('/tracking')).toBe(2));
+  });
+});
+
+describe('Cash forecast, an approval that stays and a redraft (Dec 2026)', () => {
+  const review = { verdict: 'approve', role: 'Finance', by: 'Adaeze Nwosu', at: '2026-12-08T09:45:00Z', note: '' };
+  const why = 'It can’t be sent yet: a Setup rule changed since it was approved. Approve it again first.';
+  const release = { configured: true, roles: ['Finance'], approvers: ['Ada Okafor'], done: null, for_this_forecast: false, can_release: false, hold: null };
+
+  it('says why an approved forecast cannot be released yet', async () => {
+    await open('forecast', /Internal and group versions/, { stage: 'publication', approval_current: true, approve_again: why, release, review }, 'versions');
+    expect(screen.getAllByText(why).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Approve the internal release' })).toBeNull();
+  });
+
+  it('offers every line typed before a redraft, though they share a name', async () => {
+    const rent = (key: string, expected_on: string) => ({ key, label: 'Sample rent', added: true, direction: 'out', book_key: null, amount: '250', expected_on, why: 'Under the sample lease', usable: true });
+    await open('forecast', /Chidi’s read of money in and out/, { earlier: { openings: [], rows: [rent('added-1', '2026-12-10'), rent('added-2', '2027-01-10'), rent('added-3', '2027-02-10')] } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use Sample rent again' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Use Sample rent again' })).toHaveLength(2);
+  });
+
+  it('says why a sent forecast can no longer be rolled forward', async () => {
+    const hold = 'This forecast was sent, but a Setup rule changed since. Start next month’s forecast from the monthly page.';
+    const roll = { done: null, start: null, weeks: null, can_roll: false, new_version: null, carried: 0, hold };
+    await open('forecast', /Roll to the next period|The roll to the next period/, { stage: 'complete', approval_current: true, roll, review }, 'roll');
+    expect(screen.getAllByText(hold).length).toBeGreaterThan(0);
+    expect(screen.queryByText('You can’t roll this forecast.')).toBeNull();
+  });
+
+  it('shows the last day to approve while it waits', async () => {
+    await open('forecast', /What you are reviewing/, { stage: 'review', approve_by: '2027-01-31' }, 'review');
+    expect(screen.getByText('31 January 2027')).toBeTruthy();
+  });
+
+  it('names each figure of a month, so that a phone can stack the month as a card', async () => {
+    const serve = fetchStub.getMockImplementation()!;
+    const result = { currency: 'NGN', periods: [{ month: '2026-12', opening: '100', inflow: '20', outflow: '30', closing: '90' }] };
+    fetchStub.mockImplementation(async req => req.url.endsWith('/forecast')
+      ? json(200, { ...tokens, review_roles: [], jobs: [], disclosure: null, result }) : serve(req));
+    await open('forecast', /What you are reviewing/, { stage: 'review' }, 'review');
+    const table = await screen.findByRole('table', { name: 'The months' });
+    await waitFor(() => expect(table.querySelectorAll('td').length).toBe(4));
+    expect(table.classList.contains('fls-table--stack')).toBe(true);
+    expect([...table.querySelectorAll('td')].map((c) => c.getAttribute('data-label'))).toEqual(['Opening', 'In', 'Out', 'Closing']);
+  });
+
+  it('puts a row and an amount typed before a redraft into the draft only when Use again is pressed', async () => {
+    const earlier = { openings: [], rows: [
+      { key: 'added-1', label: 'Sample rent', added: true, direction: 'out', book_key: null, amount: '250', expected_on: '2026-12-10', why: 'Under the sample lease', usable: true },
+      { key: 'RENT-JAN', label: 'RENT-JAN', added: false, direction: null, book_key: null, amount: '31500000', expected_on: null, why: 'The landlord raised it.', usable: true },
+    ] };
+    await open('forecast', /Chidi’s read of money in and out/, { earlier });
+    expect(screen.queryByLabelText('Sample rent, amount')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Sample rent again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use RENT-JAN again' }));
+    expect(screen.queryByRole('button', { name: 'Use Sample rent again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use RENT-JAN again' })).toBeNull();
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(await body()).toMatchObject({ payload: {
+      changes: [{ key: 'RENT-JAN', amount: '31500000', why: 'The landlord raised it.' }],
+      added: [{ direction: 'out', what: 'Sample rent', amount: '250', expected_on: '2026-12-10', why: 'Under the sample lease' }],
+    } });
   });
 });
