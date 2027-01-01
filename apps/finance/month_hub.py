@@ -852,7 +852,7 @@ def _drawn_again(case, item, run, state):
     """The drafted mapping can no longer be read: offer to draw it again, or say what stops that. There is no mapping panel until then."""
     item['needs'] = None
     if state == 'redraw':
-        _set(item, 'needs_you', 'Draw the mapping again',
+        _set(item, 'needs_you', 'Mapping changed',
              'A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.')
         item['action'] = _action('redraw', 'Draw the mapping again')
     else:

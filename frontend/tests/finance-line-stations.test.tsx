@@ -486,7 +486,7 @@ describe('FL5 Schedules, holds you can act on', () => {
     const press = screen.getByRole('button', { name: drawAgain.label }) as HTMLButtonElement;
     expect(press.disabled).toBe(false);
     expect(screen.getByText(drawAgain.said)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open the account mapping' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /account mapping$/ })).toBeNull();
     expect(screen.queryByText('Open the account mapping first.')).toBeNull();
     fireEvent.click(press);
     const next = await screen.findByRole('button', { name: confirm.label });

@@ -216,7 +216,7 @@ it('draws the mapping again from the card after a rule change, and confirms noth
   vi.stubGlobal('fetch', fetcher);
   const value = hub();
   const schedules = value.inputs[2];
-  schedules.state = 'needs_you'; schedules.state_label = 'Draw the mapping again';
+  schedules.state = 'needs_you'; schedules.state_label = 'Mapping changed';
   schedules.text = 'A finance rule changed the account mapping after it was drawn. Draw it again, then check it before you confirm it.';
   schedules.action = { kind: 'redraw', label: 'Draw the mapping again', url: null, enabled: true, why: null, report: null };
   const p = props(value);
