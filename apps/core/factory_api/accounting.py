@@ -234,7 +234,8 @@ MAPPED_ROW = obj({'account': TEXT, 'amount': nullable(AMOUNT), 'source_line': {'
 @endpoint(response=obj({'id': ID, 'source_id': ID, 'entity': TEXT, 'period': PERIOD, 'currency': CCY,
     'unit': {'const': 'major_currency'}, 'status': TEXT, 'findings': array(TEXT), 'finding_details': array(FINDING),
     'rows': array(MAPPED_ROW, limit=100),
-    'has_more_rows': BOOLEAN, 'ledger_posted': {'const': False}}), query={'after_row': {'type': 'integer', 'minimum': 0}},
+    'has_more_rows': BOOLEAN, 'ledger_posted': {'const': False}}),
+    query={'after_row': {'type': 'integer', 'minimum': 0}, 'confirming': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}},
     summary='Read exact current accounting note rows and source evidence without ledger effects')
 def mapping(request, case_id, mapping_id):
     with transaction.atomic(), limit_queries(800):
@@ -243,7 +244,7 @@ def mapping(request, case_id, mapping_id):
         case = lock_case(actor, case_id, 'finance.read')
         row = get_object_or_404(FinanceRun.objects.select_related('source__batch', 'source__case'), pk=mapping_id,
                                 case=case, kind='mapping')
-        month_books.ensure_shown(actor, row)
+        month_books.ensure_shown(actor, row, request.GET.get('confirming'))
         raw = request.GET.get('after_row', '0')
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 9:
             raise ValidationError('Choose a valid accounting note page.')

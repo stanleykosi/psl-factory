@@ -256,10 +256,10 @@ type Send = ReturnType<typeof useWorkCommand>;
 
 /** The income schedule: why it is held in plain words, its rows, and the writes the schedule page offers (settle duplicates, correct a returned row). */
 function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirmMaps, correct, scope, onPress }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; actions: React.ReactNode; send: Send; confirmMaps: LineActionsProps<Readback>['commands'][number] | undefined; correct: LineActionsProps<Readback>['commands'][number] | undefined; scope: string; onPress: (counting: boolean) => void }) {
-  const held = st.holds.length > 0 || st.fixes.length > 0;
   // the accounts one press counts as ₦0 are named with that press, so they are not listed a second time as held
   const counting = st.confirm?.accounts ?? [];
   const holds = st.holds.length + st.fixes.length + (st.confirm ? 1 : 0); // waiting for Finance to confirm the maps is a hold too
+  const held = holds > 0;
   const others = st.accounts;
   const othersTotal = st.accounts_total;
   return (

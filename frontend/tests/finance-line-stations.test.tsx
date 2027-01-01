@@ -455,10 +455,14 @@ describe('FL5 Schedules, holds you can act on', () => {
     await screen.findByText('Travel');
     expect(press.disabled).toBe(false);
     expect(screen.queryByText('Open the account mapping first.')).toBeNull();
+    // It names the mapping it is about to confirm, so it can still be read after a rule changed.
+    const read = fetchStub.mock.calls.map(([r]) => new URL(r.url)).find((u) => u.pathname.endsWith('/accounting-mappings/61'));
+    expect(read?.searchParams.get('confirming')).toBe(confirm.review_fingerprint);
   });
   it('requires fresh inspection after the server replaces a reviewed mapping', async () => {
     await open('schedules', /The income schedule/, { kind: 'income', stage: 'preparation', inventory: null, header: HEADER, holds: [], fixes: [], confirm, schedules: [] });
     expect(screen.getByText('1 reason')).toBeTruthy(); // the confirmation it waits for counts as a hold, never "Nothing"
+    expect(screen.getByText('HELD')).toBeTruthy(); // and the badge says the same as the summary
     fireEvent.click(screen.getByText('Review the account mapping'));
     await screen.findByText('Travel');
     current.read.confirm = { ...confirm, review_fingerprint: 'd'.repeat(64) };

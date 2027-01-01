@@ -35,13 +35,13 @@ export const hubConfirm = (case_id: string, period: string, key: HubKey, { mappi
     return receipt;
   });
 
-/** The hub includes only a preview. Fetch all pages of this exact current run before allowing confirmation. */
-export async function mappedAccounts(case_id: string, period: string | null, mapping_id: number, total: number | null, signal: AbortSignal) {
+/** The hub includes only a preview. Fetch all pages of this exact run before allowing confirmation. Naming it by its fingerprint lets it be read after a rule changed, while its rows are still the same. */
+export async function mappedAccounts(case_id: string, period: string | null, { mapping_id, review_fingerprint }: MappingReview, total: number | null, signal: AbortSignal) {
   const rows: { account: string; line: string | null; unit: string | null }[] = [];
   let offset = 0;
   for (;;) {
     const page = await call(liveApi.GET('/api/v1/projects/{case_id}/accounting-mappings/{mapping_id}', {
-      params: { path: { case_id, mapping_id }, query: { after_row: offset } }, signal, cache: 'no-store',
+      params: { path: { case_id, mapping_id }, query: { after_row: offset, confirming: review_fingerprint } }, signal, cache: 'no-store',
     }));
     expectResponse(page.id === mapping_id && (period === null || page.period === period) && Array.isArray(page.rows) &&
       typeof page.has_more_rows === 'boolean' && (!page.has_more_rows || page.rows.length > 0));

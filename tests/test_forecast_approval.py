@@ -148,6 +148,8 @@ class ForecastApprovalTests(MonthForecastBase):
         self.assertTrue(forecast.approval_stands(run))
 
     def test_an_approved_forecast_reads_as_approved_but_not_ready_on_the_monthly_page(self):
+        # The sample invoice is due yesterday: on the 1st that is before the forecast starts, which is rightly a gap. Here there is none.
+        self.enterContext(patch('apps.finance.signed_billing.due', return_value=START + timedelta(days=4)))
         self.name_releaser()
         self.name_reviewer()
         work, run = self.drafted()

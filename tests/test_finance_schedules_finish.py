@@ -4,12 +4,14 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.core.models import Audit
-from apps.finance import month_books, reviewers
+from apps.finance import analysis, month_books, reviewers
 from apps.finance.models import FinanceRun
 from apps.identity.services import can
+from apps.policy.services import resolve, transition
 from apps.workflows import factory, factory_ppe, factory_schedules
 from apps.workflows.models import FactoryWork
 
@@ -73,9 +75,10 @@ class SchedulesFinishTests(TestCase):
         work = FactoryWork.objects.get(pk=self.post('schedules/start').json()['work_id'])
         return work, f'/api/v1/work/{work.pk}'
 
-    def shown(self, run):
-        """The mapping's own rows, as the page reads them before its button works."""
-        return self.client.get(f'/api/v1/projects/{self.case.pk}/accounting-mappings/{run.pk}')
+    def shown(self, run, **query):
+        """The mapping's own rows, as the page reads them before its button works: it names the mapping it is about to confirm."""
+        query = query or {'confirming': month_books.mapping_review(run)['review_fingerprint']}
+        return self.client.get(f'/api/v1/projects/{self.case.pk}/accounting-mappings/{run.pk}', query)
 
     def draw(self, work):
         """The factory's own steps, up to the next wait for a person; the schedule it drew from the work's current source."""
@@ -119,6 +122,9 @@ class SchedulesFinishTests(TestCase):
         seen = self.shown(old)
         self.assertEqual(seen.status_code, 200, seen.content[:300])
         self.assertEqual([r['account'] for r in seen.json()['rows']], [r['account'] for r in old.result['rows']])
+        # Any other reader of a mapping that is no longer current is refused, as before: without naming it, or naming another one.
+        for other in ({'after_row': 0}, {'confirming': '0' * 64}):
+            self.assertEqual(self.shown(old, **other).status_code, 422, other)
         done = self.press(api, self.offered(api))
         self.assertEqual(done.status_code, 201, done.content[:500])
         self.assertTrue(month_books.is_current(self.parent(work)))
@@ -196,6 +202,33 @@ class SchedulesFinishTests(TestCase):
         self.client.force_login(self.lead)
         refused = self.shown(old)
         self.assertEqual((refused.status_code, refused.json()['code']), (422, 'action_unavailable'))
+
+    def test_a_mapping_is_refused_in_words_when_a_rule_it_was_drawn_with_is_withdrawn(self):
+        work, _ = self.started(self.quiet_books())
+        old = self.parent(work)
+        for component in ('D06.unit_sign_currency_period', 'D06.account_bu_maps'):
+            with self.subTest(component), transaction.atomic():
+                transition(self.f['actor'], resolve(component, self.case).configuration.pk, 'revoked')
+                self.client.force_login(self.lead)
+                refused = self.shown(old)
+                self.assertEqual((refused.status_code, refused.json()['code']), (422, 'action_unavailable'))
+                transaction.set_rollback(True)
+
+    def test_someone_else_who_may_confirm_sees_the_mapping_after_the_person_who_drew_it_left(self):
+        work, _ = self.started(self.quiet_books())
+        old = self.parent(work)
+        self.assertEqual(old.actor, self.lead)
+        self.lead.is_active = False
+        self.lead.save(update_fields=['is_active'])
+        with self.assertRaises(PermissionDenied):
+            analysis.ensure_current(FinanceRun.objects.get(pk=old.pk))
+        other = self.f['actor']
+        self.assertTrue(month_books.can_confirm(other, self.case))
+        self.client.force_login(other)
+        self.assertEqual(self.shown(old).status_code, 200)
+        self.assertEqual(self.shown(old, after_row=0).status_code, 403)   # any other reading of it is refused, as before
+        self.client.force_login(self.member)   # may not confirm it
+        self.assertIn(self.shown(old).status_code, (403, 404))
 
     def test_the_monthly_page_confirms_a_draft_made_before_the_check_was_saved(self):
         self.prepared()
