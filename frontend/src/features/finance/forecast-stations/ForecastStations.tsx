@@ -186,17 +186,30 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : fineOpening ? decimalsError(fineOpening.amount, places, fineOpening.o.label)! : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
   const openingChanges = orows.filter((x) => x.changed).map((x) => ({ account: x.o.account, amount: x.amount, why: x.why.trim() }));
   const rollStart = st.weeks.length > 0 ? addDays(st.weeks[st.weeks.length - 1].to, 1) : '';
+  const rolled = st.roll.done !== null;
+  const newStart = (rolled ? st.roll.start : start) || rollStart;
+  const newWeeks = st.roll.weeks !== null ? String(st.roll.weeks) : horizon;
+  const weeksAllowed = /^\d{1,2}$/.test(newWeeks) && Number(newWeeks) >= 1 && Number(newWeeks) <= 13;
+  const newEnd = weeksAllowed ? addDays(newStart, Number(newWeeks) * 7 - 1) : '';
+  const periodWords = newEnd ? `Choose a date from ${longDay(newStart)} to ${longDay(newEnd)}.` : '';
+  const outsidePeriod = (date: string) => (newEnd && date && (date < newStart || date > newEnd) ? periodWords : undefined);
   const rollRows = st.unsettled.map((u) => {
-    const c = carry[u.key] ?? {};
+    const c = (rolled ? undefined : carry[u.key]) ?? {};
     return { u, on: u.residual !== null && (c.on ?? u.carry !== null), date: c.date ?? u.carry?.new_date ?? '', why: c.why ?? u.carry?.why ?? '' };
   });
+  // Typed for a roll that has since been recorded, or for an item that is no longer owed: said, not dropped.
+  const uncarried = Object.entries(carry)
+    .filter(([key, c]) => (rolled || !st.unsettled.some((u) => u.key === key)) && (c.date || c.why))
+    .map(([key, c]) => ({ key, words: `${c.label ?? key}: ${[c.date ? day(c.date) : null, c.why ? `“${c.why}”` : null].filter(Boolean).join(' · ')}` }));
   const rollHeld = st.roll.hold
     ? st.roll.hold
     : !st.roll.can_roll
     ? st.release.configured ? (st.release.for_this_forecast ? 'You can’t roll this forecast.' : 'Release the forecast first.') : 'Setup names no one to approve the release yet.'
+    : !weeksAllowed ? 'Choose between 1 and 13 weeks.'
     : rollRows.every((r) => !r.on) ? 'Choose at least one item to carry.'
     : rollRows.some((r) => r.on && (r.date === '' || r.why.trim() === '')) ? 'Give each carried item a new date and a reason.'
-    : !(start || rollStart) || !/^\d{1,2}$/.test(horizon) ? 'Choose the new start and the number of weeks.'
+    : !newStart ? 'Choose the new start.'
+    : rollRows.some((r) => r.on && outsidePeriod(r.date)) ? periodWords
     : null;
   type Patch = Omit<Edit, 'base'>;
   const put = (key: string, patch: Patch) => {
@@ -535,7 +548,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 <ColHead title="Unresolved items" note="Original dates are kept" />
                 {st.unsettled.length === 0 && <Fact lead={<strong>Nothing is carried</strong>} />}
                 {st.unsettled.map((u) => {
-                  const c = carry[u.key] ?? {};
+                  const c = (rolled ? undefined : carry[u.key]) ?? {};
                   const saved = u.carry;
                   const on = c.on ?? saved !== null;
                   const date = c.date ?? saved?.new_date ?? '';
@@ -554,9 +567,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       </RowText>
                       {open && (
                         <>
-                          <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked })} disabled={!st.roll.can_roll || st.roll.done !== null} />
-                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
-                          {on && <RowInput label={`${u.label}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
+                          <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked, label: u.label })} disabled={!st.roll.can_roll || st.roll.done !== null} />
+                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v, label: u.label })} readOnly={!st.roll.can_roll || rolled} error={rolled ? undefined : outsidePeriod(date)} unavailable={(iso) => outsidePeriod(iso)} />}
+                          {on && <RowInput label={`${u.label}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v, label: u.label })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                         </>
                       )}
                     </FieldRow>
@@ -564,11 +577,15 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 })}
                 <ColHead title="The horizon" note="Yours to choose" />
                 <FieldRow label="New start" agent="Chidi" whyHeading="why this start." why="The day after the last week of this forecast. Change it if the next period starts on another day.">
-                  <RowDate label="New forecast start" value={start || rollStart} onChange={setStart} readOnly={!st.roll.can_roll || st.roll.done !== null} />
+                  <RowDate label="New forecast start" value={newStart} onChange={setStart} readOnly={!st.roll.can_roll || st.roll.done !== null} />
                 </FieldRow>
-                <FieldRow label="Weeks" bare>
-                  <RowInput label="Weeks in the new forecast" inputMode="numeric" value={st.roll.weeks !== null ? String(st.roll.weeks) : horizon} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || st.roll.done !== null} />
+                <FieldRow label="New horizon">
+                  <span className="fls-horizon">
+                    <RowInput label="New horizon, weeks" inputMode="numeric" value={newWeeks} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || rolled} />
+                    <span>weeks, from {newStart ? longDay(newStart) : UNKNOWN}</span>
+                  </span>
                 </FieldRow>
+                {keptAside(rolled ? 'The roll was recorded without what you had typed' : 'No longer owed, so not carried', uncarried)}
                 {st.approve_again && <Fact tone="held" lead={<strong>{st.approve_again}</strong>} mark="!" />}
                 {st.roll.hold && <Fact tone="held" lead={<strong>{st.roll.hold}</strong>} mark="!" />}
                 {st.roll.new_version && <Fact tone="held" lead={<strong>The new version waits</strong>} mark="!"><span className="fls-aside">{st.roll.new_version}</span></Fact>}
@@ -580,9 +597,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             receipt={
               <Receipt
                 title="Roll · updates as you change"
-                lines={lines(['Rolled', plural(rollRows.filter((r) => r.on).length, 'item', 'items'), known(rollRows.filter((r) => r.on).map((r) => r.u.residual)) !== null ? amountText(known(rollRows.filter((r) => r.on).map((r) => r.u.residual))) : undefined], ['Not rolled', plural(rollRows.filter((r) => !r.on).length, 'item', 'items')], ['Horizon', `${st.roll.weeks ?? (horizon || '?')} weeks`, `from ${day(st.roll.start ?? (start || rollStart))}`])}
+                lines={lines(['Rolled', plural(rollRows.filter((r) => r.on).length, 'item', 'items'), known(rollRows.filter((r) => r.on).map((r) => r.u.residual)) !== null ? amountText(known(rollRows.filter((r) => r.on).map((r) => r.u.residual))) : undefined], ['Not rolled', plural(rollRows.filter((r) => !r.on).length, 'item', 'items')], ['Horizon', `${newWeeks || '?'} weeks`, `from ${day(newStart || null)}`])}
                 card={phone}
-                action={st.roll.done ? undefined : act(ROLL, 'Roll the items', 'primary', rollHeld, () => void send.run(byId(ROLL)!, { payload: { start: start || rollStart, weeks: Number(horizon), items: rollRows.filter((r) => r.on).map((r) => ({ key: r.u.key, new_date: r.date, why: r.why.trim() })) } }).then((o) => o === 'sent' && setCarry({})))}
+                action={st.roll.done ? undefined : act(ROLL, 'Roll the items', 'primary', rollHeld, () => { const sent = carry; void send.run(byId(ROLL)!, { payload: { start: newStart, weeks: Number(newWeeks), items: rollRows.filter((r) => r.on).map((r) => ({ key: r.u.key, new_date: r.date, why: r.why.trim() })) } }).then((o) => accepted(o) && setCarry((now) => withoutSent(now, sent))); })}
                 note={st.roll.done ? `Recorded by ${st.roll.done.by} on ${when(st.roll.done.at)}.` : 'Records you and the time. Nothing is cancelled.'}
                 reference={reference}
               />
