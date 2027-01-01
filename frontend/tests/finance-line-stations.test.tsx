@@ -1285,7 +1285,7 @@ describe('FL8 Cash forecast, typed work is never lost (1 Jan 2027)', () => {
     fireEvent.change(screen.getByLabelText(/, balance$/), { target: { value: '175' } });
     fireEvent.change(screen.getByLabelText(/, your reason$/), { target: { value: 'Bank statement' } });
     await station('Money in and out');
-    serverAfterSave({ expected_revision: 6, case_revision: 41, inputs: { ...inputs() } });
+    serverAfterSave({ expected_revision: 6, case_revision: 41, inputs_saved: { ...saved, at: '2026-12-09T11:00:00Z' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     await station('Opening cash');
