@@ -9,6 +9,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
 from adapters import case_uploads
+from adapters.quickbooks_close import PROFIT
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_gaps as gaps_rules, report_inputs as inputs, report_invoices, report_ledger, revenue
@@ -155,7 +156,7 @@ class Run:
         if self.debt:
             projects.update(self.debt.result.get('invoice_projects', ()))
         report_invoices.check_access(actor, case, protected, projects)
-        self.kind,self.period = kind,period
+        self.kind,self.period,self.case = kind,period,case
         self.start = period_start(period)
         self.months = [period[:4]+f'-{m:02d}' for m in range(1,self.start.month+1)]
         self.horizon = [period_after(self.start,i) for i in range(5)]
@@ -214,6 +215,12 @@ class Run:
             self.ledger[source] = link
         from .ledger_schedules import complete_inventory
         self.complete_sources = {s for s,link in self.ledger.items() if complete_inventory(link,s)}
+        if self.kind in gaps_rules.KINDS and 'costs' in self.ledger:
+            # A month QuickBooks gives no figure for is listed on the saved version too, never left out of a total unsaid.
+            payload = self.ledger['costs'].reading.payload
+            reason = gaps_rules.no_figure(payload, [a for a in payload['accounts'] if a['type'] in PROFIT and a['monthly']], self.months)
+            if reason:
+                self.need('costs', reason)
         if self.ledger:
             self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
                 through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)

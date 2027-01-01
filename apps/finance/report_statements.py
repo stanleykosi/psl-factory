@@ -8,6 +8,7 @@ from .report_layout import col
 from .report_calculations import CASH_SUMS, POSITION_SUMS, money
 from . import report_gaps as gaps, revenue
 from .month_books import NO_POSTINGS_WORDS
+from .ledger_schedules import identity
 
 PL = 'Income statement'
 BU = 'Income stat'
@@ -409,6 +410,10 @@ def units(run,tx):
     # Amounts no unit can be given: (code, amount, is it a shared amount that the unit lines holding it must wait for).
     unsplit = defaultdict(list)
     company_level = set()
+    by_month = gaps.year_rules(run.case, run.period)[0]
+    names = {'GL-'+identity(a): gaps.account_name(a) for link in run.ledger.values() for a in link.reading.payload['accounts']}
+    # One line for each cause, with its months, not one for each amount.
+    unassigned, pool_months, excluded, inexact = defaultdict(set), defaultdict(set), defaultdict(set), defaultdict(set)
     for n,(month,r,amount,ref) in enumerate(tx,2):
         unit = r['unit']
         if r.get('books') and month in run.detail_months.get('pay' if r['code']=='staff_total' else 'sales',()):
@@ -422,7 +427,8 @@ def units(run,tx):
         if quiet and (unit==gaps.UNASSIGNED or unit.startswith('@') and not (weights.get((month, unit)) or run.setup_split.get((month, unit)))):
             continue
         if unit==gaps.UNASSIGNED:
-            run.need('assignment', f"Assign {r['reference']} to a unit, a pool or the company for {month}.")
+            account = r['reference'].removesuffix('-'+month)
+            unassigned[None if account in names and not by_month[month] else names.get(account, r['reference'])].add(month)
             unsplit[month].append((r['code'],amount,False))
             layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,gaps.UNSPLIT])
             continue
@@ -431,14 +437,18 @@ def units(run,tx):
             key = month, unit
             shares = weights.get(key) or run.setup_split.get(key, {})
             if run.excluded_units.get(key, set()).intersection(shares):
-                run.need('split', f'Remove excluded business units from {unit} for {month}.')
+                excluded[unit].add(month)
                 shares = {}
         total = sum_known(shares.values())
         split = ({u:(amount*w/total).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                   for u,w in shares.items()} if unit.startswith('@') and total else {unit:amount} if total else {})
         if not total or sum_known(split.values())!=amount:
             unsplit[month].append((r['code'],amount,True))
-            run.need('split','Supply exact shares for '+unit+' in '+month+' including any rounding difference.')
+            if not total:
+                if month not in excluded.get(unit, ()):
+                    pool_months[unit].add(month)
+            else:
+                inexact[unit].add(month)
             layout.row('Sheet2',n,[r['reference'],*[None]*len(UNITS),amount,month,unit])
             continue
         for u,value in split.items():
@@ -447,6 +457,19 @@ def units(run,tx):
                 ref[0],f'{money(amount)} × {shares[u]} / {total} = {money(value)}')
             assigned[month,u].append((month,r,value,trace))
         layout.row('Sheet2',n,[r['reference'],*[split.get(u) for u in UNITS],amount,month,unit])
+    where = 'Setup › Finance rules › Management accounts.'
+    if None in unassigned:
+        run.need('assignment', f'Account maps are missing for {gaps.months_text(unassigned.pop(None))}. Set them in {where}')
+    for account, months in unassigned.items():
+        run.need('assignment', f'{account} has no business unit for {gaps.months_text(months)}. Choose it in {where}')
+    for pool, months in pool_months.items():
+        run.need('split', gaps.split_missing(pool, months))
+    for pool, months in excluded.items():
+        run.need('split', f'The split of {gaps.pool_name(pool)} gives a share to a business unit that Setup leaves out, for '
+                          f'{gaps.months_text(months)}. Correct the split.')
+    for pool, months in inexact.items():
+        run.need('split', f'The shares of {gaps.pool_name(pool)} don’t add back to the full amount for {gaps.months_text(months)}. '
+                          'Correct the split.')
     layout.row('Sheet2',1,['Source',*UNITS,'Total','Month','Original unit or pool'],True)
     rules = {4:terms(*SALES),5:terms(*DIRECT),7:terms(*PAY[:4]),9:terms('allowances'),10:terms('shared_services'),
              11:terms(*(NOTES[j] for j in range(46,59)),'depreciation','amortisation','finance_charge','impairment')}

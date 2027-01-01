@@ -865,18 +865,22 @@ def _missing_now(case, period, key, found):
     """What a draft made now would list as not in."""
     batches = report_inputs.current(case, period)
     used = found['used'] + found['totals'] if found else []
+    filled, reasons = (found['filled'], dict(found['left'])) if found else ([], {})
     keys = {s for s in ('sales', 'pay', 'cash', 'budget') if key == 'accounts' or s in ('sales', 'pay')}
     keys |= {'costs', 'position'} if key == 'accounts' else {'costs'}
-    keys = {k for k in keys if k not in batches and not (k in ('costs', 'position') and k in used)}
+    keys = {k for k in keys if (k not in batches or k in reasons) and not (k in ('costs', 'position') and k in filled)}
     if key == 'accounts':
         keys |= set(report_gaps.LINE_INPUTS) - set(report_gaps.lines_in(case, period))
-    elif 'split' not in batches and not report_gaps.setup_split(case, [period]):
-        keys.add('split')
+    else:
+        short = report_gaps.unit_gaps(case, period, found)
+        keys |= set(short)
+        reasons.update(short)
+        if 'split' not in batches and not report_gaps.setup_split(case, [period]) and not any(report_gaps.year_rules(case, period)[0].values()):
+            keys.add('split')   # with no account maps at all, no pool is known yet
     rows = report_gaps.missing_items(keys, used=used)
     for row in rows:
-        reason = found['left'].get(row['key']) if found else None
-        if reason:
-            row['instead'] += ' ' + reason
+        if reasons.get(row['key']):
+            row['instead'] += ' ' + reasons[row['key']]
     if key == 'units':
         from .report_models import ReportEdition
         accounts = ReportEdition.objects.filter(case=case, period=period, kind='accounts').order_by('-version').first()
@@ -936,18 +940,24 @@ def _saved_report(actor, case, period, key, item, edition):
     if provisional(edition):
         item['tone'] = 'warning'
     item['edition'] = edition.pk
-    item['missing'] = listed
     item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
     arrived = report_gaps.arrived(case, edition)
     stale = view['stale'] and status in ('draft', 'returned')
+    # The Finance Lead's list keeps the step that closes each gap for as long as it is true; the saved version is never changed.
+    found = report_gaps.plan(actor, case, period, key) if (listed or arrived or stale) and finance_lead_membership(actor, case) else None
+    reasons = dict(found['left']) if found else {}
+    if found and key == 'units':
+        reasons.update(report_gaps.unit_gaps(case, period, found))
+    item['missing'] = [dict(m, instead=' '.join(filter(None, (m['instead'], reasons.get(m['key'])))))
+                       for m in listed if m['key'] not in arrived]
     if not arrived and not stale:
         return item
     names = ' and '.join(report_gaps.WORDS[k][0] for k in arrived)
-    news = f'{names} {"are" if len(arrived) > 1 else "is"} in.' if arrived else 'The records changed since this version.'
+    verb = 'are' if len(arrived) > 1 or set(arrived) & report_gaps.PLURAL else 'is'
+    news = f'{names} {verb} in.' if arrived else 'The records changed since this version.'
     if status == 'submitted':
         item['text'] = f'{words} {news} Return this version to make an updated one.'
         return item
-    found = report_gaps.plan(actor, case, period, key) if finance_lead_membership(actor, case) else None
     item['text'] = f'{words} {news}'
     if found and ledger_checked(actor, case, period, found['read']):
         item['from_books'] = report_gaps.from_books(found)[0]

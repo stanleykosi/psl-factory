@@ -8,9 +8,10 @@ from decimal import Decimal as D
 from django.test import override_settings
 
 from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, ledger_schedules, month_books, report_gaps, report_inputs
-from apps.finance import report_ledger
+from apps.finance import report_ledger, reports
 from apps.finance.report_models import ReportEdition, ReportInput, ReportLedgerLayout
 
+from . import test_finance_generation as fixtures
 from . import test_finance_report_gaps as gaps
 from . import test_intuit_connection as grants
 from .test_finance_report_ledger import account
@@ -317,3 +318,83 @@ class OnlyWhatMatters(YearCase):
                              ('position', dict(books(), issues={'controls': 'unavailable'}))):
             with self.subTest(source=source, issues=data['issues']):
                 self.assertFalse(ledger_schedules.complete_inventory(self.link(self.read_books(data), source), source))
+
+
+class TheCard(YearCase):
+    def balance_accounts(self, closing=('400.00', '400.00'), second=(None, '60.00')):
+        data = books()
+        data['accounts'] += [account('911', 'Other Current Asset', *closing), account('912', 'Other Current Asset', *second)]
+        return finish(data)
+
+    def test_the_card_names_only_what_will_be_filled(self):
+        data = books()
+        next(a for a in data['accounts'] if a['number'] == '403').update(monthly=['-10.00']*9 + [None, '-110.00'])
+        self.read_books(data)
+        card = self.card('accounts')
+        self.assertFalse([w for w in card['from_books'] if w.startswith(('Income', 'Direct costs'))], card['from_books'])
+        why = 'QuickBooks gives no figure for 403 Private account 403 in October 2026, so no total is worked out.'
+        listed = {m['key']: m['instead'] for m in card['missing']}
+        self.assertIn(why, listed['sales'])
+        self.assertIn(why, listed['costs'])
+
+    def test_the_instruction_stays_after_the_press(self):
+        self.read_books(self.balance_accounts(second=('60.00', '60.00')))
+        line = '2 accounts need a report line. Choose it in Connected books.'
+        self.assertIn(line, self.words()['position'])
+        self.draft('accounts')
+        self.assertIn(line, self.words()['position'])
+        self.client.force_login(self.lead)
+        view = self.client.get(self.url('accounts', NOV)).json()['books']
+        selection = [dict(ref=r['ref'], code=r['code'] or 'other_assets', unit='') for r in view['rows'] if r['source'] == 'position']
+        prior = next((i['prior'] for i in self.client.get(self.url('accounts', NOV)).json()['inputs'] if i['source'] == 'position'), '0')
+        done = self.post(self.url('accounts', NOV).replace('/generate/', '/ledger/'), source='position', pin=view['pin'], prior=prior,
+                         selection=selection, confirmed=True, note='Made-up check')
+        self.assertEqual(done.status_code, 201, done.content[:300])
+        card = self.card('accounts')
+        self.assertNotIn('position', [m['key'] for m in card['missing']])
+        self.assertIn('Opening and closing balances are in.', card['text'])
+
+    def test_both_reasons_are_said_together(self):
+        self.read_books(self.balance_accounts())
+        said = self.words()['position']
+        self.assertIn('2 accounts need a report line. Choose it in Connected books.', said)
+        self.assertIn('QuickBooks lists no closing balance for 912 Private account 912, and a missing closing balance is never '
+                      'counted as ₦0.', said)
+
+    def units_setup(self, first):
+        self.map_from(first)
+        self.split_from(first)
+        self.read_books(books())
+
+    def test_units_card_says_which_months_are_missing(self):
+        self.units_setup(NOV)
+        said = self.words('units')
+        self.assertIn('Account maps are missing for January to October 2026.', said['assignment'])
+        self.assertIn('The split of shared costs is missing for January to October 2026.', said['split'])
+        row = self.draft('units')
+        hold = self.act(row, 'submitted').json()['hold']
+        self.assertIn('Account maps are missing for January to October 2026.', hold)
+        self.assertNotIn('not agree', hold)
+
+    def test_units_card_with_the_whole_year_set_lists_neither(self):
+        self.units_setup('2026-01')
+        self.assertFalse({'assignment', 'split'} & set(self.words('units')))
+        row = self.draft('units')
+        wrong = dict(label='January 2026 earned sales less ledger', difference='5.00', passed=False)
+        self.assertIn('1 check does not agree', reports.approval_hold(ReportEdition.objects.get(pk=row['id']), [], [wrong]))
+
+    def test_units_card_counts_accounts_with_no_unit(self):
+        self.split_from('2026-01')
+        self.map_from('2026-01')
+        self.rules['D06.account_bu_maps'] = [r for r in self.rules['D06.account_bu_maps'] if r['account'] not in ('501', '505')]
+        self.read_books(books())
+        self.assertIn('2 accounts have no business unit for January to November 2026.', self.words('units')['assignment'])
+
+    def test_arrived_items_leave_the_list(self):
+        self.read_books(books())
+        self.draft('accounts')
+        self.client.force_login(self.lead)
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-11-04,P,salary,SaaS,200'), period=NOV)
+        card = self.card('accounts')
+        self.assertIn('HR’s payroll is in.', card['text'])
+        self.assertNotIn('pay', [m['key'] for m in card['missing']])
