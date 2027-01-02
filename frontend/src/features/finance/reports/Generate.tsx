@@ -17,9 +17,9 @@ const guidance:Record<string,string> = {
   position:'Use opening and month-end account balances, including bank accounts.',
   cash:'Include cash movements and adjustments for items that did not move cash.',
   budget:'Use the approved monthly targets for the year.',
-  bills:'Include opening debts and invoices. Use the Factory invoice number for issued bills already here.',
-  settlements:'Match receipts and corrections to invoices. Factory allocations are read automatically for linked bills.',
-  control:'Supply the independent customer debt balance from the ledger.',
+  bills:'Add every invoice still unpaid at the month end, old or new, once each.',
+  settlements:'Add each payment and correction against its invoice. For invoices made in the factory, payments are read automatically.',
+  control:'Add the balance of each account that holds what customers owe.',
   banks:'Use the amount available in each bank account on the first day.',
   plan:'Use expected dates and amounts. Linked invoices need the previous month’s approved receivables.',
 };
