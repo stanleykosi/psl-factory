@@ -78,7 +78,8 @@
 
 /* a bar chart of the months' closing cash (the board draws the weekly line; the read gives months) */
 .fls-chart { display: flex; align-items: flex-end; height: 160px; padding: 12px 14px 0; background: var(--surface); border-bottom: 1px solid var(--rule-soft); }
-.fls-chart__bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; font-size: 11px; text-align: center; }
+/* every week has the same bottom border, drawn only under an unknown one, so the zero line stays level */
+.fls-chart__bar { border-bottom: 2px solid transparent; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; font-size: 11px; text-align: center; }
 .fls-chart__plot { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .fls-chart__up { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
 /* the zero line: the bars sit side by side with no gap, so it runs unbroken across the weeks */

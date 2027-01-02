@@ -1,10 +1,12 @@
 // What the person has typed and not saved yet, kept beside what was saved when they typed it. The page is read again after any save (their
 // own of another station, a colleague's, a background refresh): what they typed stays, what they did not touch follows the record, and where
-// both changed the same value theirs is kept and the page says so.
+// both changed the same value theirs is kept and the page says so. A value that reads as they typed it is their own save, not a colleague's.
 import { sameAmount, units, type AddedRow } from './model';
 
 export type Saved = { label: string; amount: string | null; expected_on: string | null; why: string | null };
 export type Edit = { amount?: string; expected_on?: string; why?: string; base: Saved };
+
+export type Theirs = { amount: 'mine' | 'reason' | null; date: 'mine' | 'reason' | null; why: boolean };
 
 /** Two amounts as typed or saved; '' and null are both "no amount". */
 const sameTyped = (a: string | null, b: string | null) => (a ?? '') === (b ?? '') || (units(a) !== null && sameAmount(a, b));
@@ -18,10 +20,12 @@ export function laidOver(edit: Edit | undefined, now: { amount: string | null; e
   const mine = amountMine || dateMine || whyMine;
   const amountMoved = !!edit && mine && !sameTyped(now.amount, edit.base.amount);
   const dateMoved = !!edit && mine && (now.expected_on ?? '') !== (edit.base.expected_on ?? '');
-  const theirs = {
-    amount: amountMoved && (whyMine || (amountMine && !sameTyped(now.amount, amount))),
-    date: dateMoved && (whyMine || (dateMine && (now.expected_on ?? '') !== date)),
-    why: !!edit && mine && (now.why ?? '') !== (edit.base.why ?? '') && (now.why ?? '') !== edit.why,
+  const words = (text: string | null | undefined) => (text ?? '').trim(); // (the server saves words trimmed)
+  // 'mine': the value typed is kept over the one saved since. 'reason': the saved value shows, and only the reason typed for it is kept.
+  const theirs: Theirs = {
+    amount: amountMoved ? (amountMine ? (sameTyped(now.amount, amount) ? null : 'mine') : whyMine ? 'reason' : null) : null,
+    date: dateMoved ? (dateMine ? ((now.expected_on ?? '') === date ? null : 'mine') : whyMine ? 'reason' : null) : null,
+    why: !!edit && mine && words(now.why) !== words(edit.base.why) && (edit.why === undefined || words(now.why) !== words(edit.why)),
   };
   // Their reason belongs to their value: where theirs was set aside, a reason of one's own is asked for.
   const why = edit?.why ?? (theirs.amount || theirs.date || theirs.why ? '' : (now.why ?? ''));

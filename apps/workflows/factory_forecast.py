@@ -42,13 +42,27 @@ def source(work, actor=None, current=True):
     if not audit or scenario.reference != work.request['scenario_reference']:
         raise ValidationError('Exact native scenario intake provenance required')
     if current:
-        # who may have written this intake: the starter; or, for a later source, the person who corrects sources or Finance adding rows on
-        # the forecast page (the database guard knows these two audit actions only)
-        wrote = 'factory.start' if audit.action == 'factory.forecast_intake' else (
-            'factory.manage' if can(audit.actor, work.case, 'factory.manage') else 'finance.forecast.capture')
-        for action in ['case.read', 'finance.read', 'evidence.add', wrote]:
+        for action in _intake_actions(work, audit):
             require(e.created_by, work.case, action)
     return scenario, value
+
+
+def _intake_actions(work, audit):
+    # who may have written this intake: the starter; or, for a later source, the person who corrects sources or Finance adding rows on
+    # the forecast page (the database guard knows these two audit actions only)
+    wrote = 'factory.start' if audit.action == 'factory.forecast_intake' else (
+        'factory.manage' if can(audit.actor, work.case, 'factory.manage') else 'finance.forecast.capture')
+    return ['case.read', 'finance.read', 'evidence.add', wrote]
+
+
+def saver_lost_access(work, scenario):
+    """Whether the person who last saved this forecast may no longer do so: nothing runs on it, and nobody can save over it, until they may."""
+    if not can(scenario.actor, work.case, 'finance.forecast.capture'):
+        return True
+    e = work.source_head
+    audit = Audit.objects.filter(case=work.case, actor_id=e.created_by_id, action__in=['factory.forecast_intake', 'factory.forecast_source'],
+                                 data={'evidence_id': e.pk, 'sha256': e.sha256}).first()
+    return bool(audit) and not all(can(e.created_by, work.case, action) for action in _intake_actions(work, audit))
 
 
 def capture(actor, case, value, action):
@@ -564,6 +578,8 @@ STOPPED = ('blocked', 'configuration_needed', 'owner_needed', 'preparer_needed',
 # A 'waiting' run is held only by these; anything else it says is a person's turn, or left over from an earlier step.
 HELD_WHILE_WAITING = ('Required forecast evidence missing or stale', 'Native calculation changed', 'Who does what')
 NOT_WORKED_OUT = 'The forecast can’t be worked out'
+NOT_APPROVABLE = 'The forecast can’t be approved'
+SAVER_LOST = 'the person who last saved it no longer has access to do that. Give them that access again.'
 ALLOWANCE_USED = ('Chidi has used all that is allowed for this work. Saving the figures again won’t help. '
                   'Ask the set-up account to check Chidi’s working settings.')
 ANSWER_UNKNOWN = 'Chidi’s last answer did not arrive, so it has to be checked before anything else is done. Ask the set-up account to check it.'
@@ -577,49 +593,60 @@ PLAIN_REFUSALS = ('The invoice was not issued at the opening date.',
                   'The balances in the books changed. Prepare the forecast from the corrected reading.')
 
 
-def not_worked_out(actor, work, scenario, stage, issue):
-    """Why the calculation is stopped and where to put it right, in plain words; None while it is being worked out or already is."""
+def not_worked_out(actor, work, scenario, stage, issue, worked_out=False):
+    """(why the calculation is stopped and where to put it right, in plain words; whether that is in the figures on this page). None while it
+    is being worked out or already is. `worked_out`: it has been, and only its records can no longer be used."""
     if stage not in ('source', 'calculate', 'rework') or work.status in ('verified', 'cancelled', 'followup_needed'):
         return None
-    held = work.status in STOPPED or (work.status == 'waiting' and any(words in work.finding for words in HELD_WHILE_WAITING))
-    stored = work.finding if held else ''
-    raw = issue or stored
+    raw = _stop(work, issue)
     if not raw:
         return None
-    raw = raw[2:-2] if raw.startswith("['") and raw.endswith("']") else raw
+    lead = NOT_APPROVABLE if worked_out and stage == 'source' else NOT_WORKED_OUT
     if 'exceeds configured precision' in raw:
         words = _too_fine(actor, work, scenario)
         if words:
-            return words
-    if raw.startswith('Required forecast evidence missing or stale'):
-        return (f'{NOT_WORKED_OUT}: some records it needs are missing or too old. Read them again from the monthly Finance page.')
-    return _stop_words(work, raw)
+            return words, True
+    return _stop_words(work, scenario, raw, lead), False
 
 
-def _stop_words(work, raw):
+def _stop(work, issue):
+    """The stop as recorded, or '': what this read ran into, or the reason the held work keeps. A missing permission recorded by the work
+    names it, so it is used before the bare refusal."""
+    held = work.status in STOPPED or (work.status == 'waiting' and any(words in work.finding for words in HELD_WHILE_WAITING))
+    stored = work.finding if held else ''
+    raw = stored if stored.startswith('Stopped:') else issue or stored
+    return raw[2:-2] if raw.startswith("['") and raw.endswith("']") else raw
+
+
+def _stop_words(work, scenario, raw, lead=NOT_WORKED_OUT):
     """Any other stop, by its cause. Only a cause in the figures sends the person to the figures; an exception's own words are never shown."""
     from apps.core.factory_api.plain_words import SAID
     if 'BUDGET_EXHAUSTED' in raw:
-        return f'{NOT_WORKED_OUT}: {ALLOWANCE_USED}'
+        return f'{lead}: {ALLOWANCE_USED}'
     if work.status == 'waiting_effect':
-        return f'{NOT_WORKED_OUT}: {ANSWER_UNKNOWN}'
+        return f'{lead}: {ANSWER_UNKNOWN}'
+    # Before the recorded permission: that names whoever the work runs as, and it is the saver who lost it.
+    if saver_lost_access(work, scenario):
+        return f'{lead}: {SAVER_LOST}'
     raw = raw.removeprefix('owner_needed: ')
     # These already say who puts them right.
     if raw.startswith('Stopped:') or 'Who does what' in raw:
         return raw
+    if raw.startswith('Required forecast evidence missing or stale'):
+        return f'{lead}: some records it needs are missing or too old. Read them again from the monthly Finance page.'
     if 'D10.forecast_inclusion_rule_id' in raw:
-        return f'{NOT_WORKED_OUT}: the calculation method is not set up. Ask the set-up account to put it in force.'
+        return f'{lead}: the calculation method is not set up. Ask the set-up account to put it in force.'
     if 'policy_changed' in raw or 'settings changed' in raw:
-        return f'{NOT_WORKED_OUT}: {SETTINGS_CHANGED}'
+        return f'{lead}: {SETTINGS_CHANGED}'
     if (work.status == 'configuration_needed' or re.search(r'\b[A-Z]+\d*\.[a-z_]+: [A-Z]+', raw)
             or any(w in raw for w in ('configuration_needed', 'policy_unconfigured', 'Factory execution is disabled', 'coordinator principal'))):
-        return f'{NOT_WORKED_OUT}: {SETTING_OFF}'
+        return f'{lead}: {SETTING_OFF}'
     if work.status in ('owner_needed', 'preparer_needed') or 'lacks current native permissions' in raw:
-        return f'{NOT_WORKED_OUT}: {NOBODY_ABLE}'
+        return f'{lead}: {NOBODY_ABLE}'
     if raw in PLAIN_REFUSALS:
-        return f'{NOT_WORKED_OUT}. {raw}'
+        return f'{lead}. {raw}'
     said = SAID.get(raw)
-    return f'{NOT_WORKED_OUT}. {said}' if said else f'{NOT_WORKED_OUT}: {TRY_AGAIN}'
+    return f'{lead}. {said}' if said else f'{lead}: {TRY_AGAIN}'
 
 
 def approval_held(run):
@@ -700,10 +727,13 @@ def projection(actor, work, *, include_progress=False):
         status={'stage':'publication','finding':'','audience':selected['audience']}
         if why := internal_waits(work, selected):  # the next step says the same reason as the page
             status['waits'] = why
-    if why := not_worked_out(actor, work, scenario, status['stage'], '' if current else issue):
-        status['not_worked_out'] = why
-    if r and status['stage'] == 'review' and (why := approval_held(r)):
-        status['approval_held'] = why
+    if why := not_worked_out(actor, work, scenario, status['stage'], '' if current else issue, bool(r)):
+        status['not_worked_out'], status['fix_in_figures'] = why
+    if r and status['stage'] == 'review':
+        # Worked out, and then the work itself was stopped: nobody is offered a decision, so the page says why.
+        why = approval_held(r) or (None if current else _stop_words(work, scenario, _stop(work, issue), NOT_APPROVABLE))
+        if why:
+            status['approval_held'] = why
     for job in jobs:
         job.can_operate=False;job.can_retry=False
         job.receipts=list(PublicationReceipt.objects.filter(publication=job.publication).order_by('pk'))

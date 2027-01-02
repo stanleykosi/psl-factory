@@ -170,5 +170,7 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
     [begin, busy, end, item, lock, locked, onAccessLost, reload, setUnreadAt],
   );
 
-  return { run, pending, busy, refreshing, notice, lockedReason, clearNotice: () => setNotice(null) };
+  /** The last write was accepted but the page could not be read since: nothing may be pressed until it is. */
+  const unread = unreadAt === readStamp(item);
+  return { run, pending, busy, refreshing, notice, unread, lockedReason, clearNotice: () => setNotice(null) };
 }

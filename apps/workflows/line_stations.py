@@ -216,7 +216,9 @@ def next_step(work, row, current, panels, actor=None):
     stopped = ((row.get('forecast') or {}).get('status') or {}).get('not_worked_out')
     if work.definition == 'finance-forecast/v1' and stopped:
         from . import finance_line_records as records
-        mine = records.may_record(actor, work, 'inputs') if actor else bool(row.get('needs_me'))
+        # Hers only where the figures on this page put it right; a set-up or access stop names who does.
+        mine = bool(row['forecast']['status'].get('fix_in_figures')) and (
+            records.may_record(actor, work, 'inputs') if actor else bool(row.get('needs_me')))
         target = 'forecast-stations' if mine and 'forecast-stations' in panels else None
         return _step(stopped, mine, target, 'Go to the forecast' if target else None)
     # A forecast nobody can approve says why, not "approve or return it".

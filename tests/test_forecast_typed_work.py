@@ -3,6 +3,8 @@ from unittest.mock import patch
 
 from apps.finance import forecast_gaps
 from apps.finance.models import ForecastScenario
+from apps.identity.models import Grant
+from apps.policy.services import active_component, transition
 from apps.workflows import factory_forecast
 
 from .test_finance_month_forecast import MonthForecastBase, books
@@ -51,6 +53,7 @@ class ForecastAmountTests(MonthForecastBase):
         self.assertEqual(self.stations(self.work)['not_worked_out'], why)
         tracking = self.client.get(f'/api/v1/work/{self.work.pk}/tracking').json()
         self.assertEqual(tracking['line']['next_step']['text'], why)
+        self.assertEqual((tracking['line']['next_step']['for_you'], tracking['line']['next_step']['button']), (True, 'Go to the forecast'))
         self.assertEqual(self.card()['text'], why)
         # corrected, it is worked out and the reason goes
         self.assertEqual(self.save_inputs(self.work, {'changes': [], 'added': [
@@ -76,7 +79,8 @@ class ForecastAmountTests(MonthForecastBase):
 
     def words(self, status, finding):
         self.work.status, self.work.finding = status, finding
-        return factory_forecast.not_worked_out(self.lead, self.work, ForecastScenario.objects.get(), 'calculate', '')
+        said = factory_forecast.not_worked_out(self.lead, self.work, ForecastScenario.objects.get(), 'calculate', '')
+        return said and said[0]
 
     def test_each_cause_of_a_stop_says_what_can_put_it_right(self):
         stopped = factory_forecast.NOT_WORKED_OUT
@@ -119,3 +123,62 @@ class ForecastAmountTests(MonthForecastBase):
             card = self.card()
         self.assertEqual(card['text'], forecast_gaps.NO_METHOD)
         self.assertEqual(card['state_label'], 'Needs attention')
+
+    def next_step(self):
+        self.client.force_login(self.lead)
+        return self.client.get(f'/api/v1/work/{self.work.pk}/tracking').json()['line']['next_step']
+
+    def says(self, words):
+        """The next step and the card give the page's reason, and neither says it is the Finance Lead's to put right here."""
+        step = self.next_step()
+        self.assertEqual((step['text'], step['for_you'], step['button']), (words, False, None))
+        card = self.card()
+        self.assertEqual((card['text'], card['state']), (words, 'attention'))
+
+    def colleague_saves(self):
+        from django.contrib.auth import get_user_model
+        colleague = get_user_model().objects.create_user('synthetic-colleague')
+        for action in ('case.read', 'finance.read', 'factory.read', 'evidence.add', 'finance.forecast.capture'):
+            Grant.objects.create(case=self.case, user=colleague, action=action)
+        saved = self.save_inputs(self.work, {'changes': [], 'added': [self.row()]}, user=colleague)
+        self.assertEqual(saved.status_code, 200, saved.content[:500])
+        return Grant.objects.filter(case=self.case, user=colleague, action='finance.forecast.capture')
+
+    def test_the_person_who_saved_it_losing_access_is_said_before_it_is_worked_out(self):
+        access = self.colleague_saves()
+        access.update(active=False)
+        self.run_of(self.work)
+        self.assertEqual(self.work.status, 'blocked', self.work.finding)
+        words = f'{factory_forecast.NOT_WORKED_OUT}: {factory_forecast.SAVER_LOST}'
+        self.assertEqual(self.stations(self.work)['not_worked_out'], words)
+        self.says(words)
+        # given back, the same work runs on and the reason goes
+        access.update(active=True)
+        self.run_of(self.work)
+        self.assertIsNone(self.stations(self.work)['not_worked_out'])
+
+    def test_the_person_who_saved_it_losing_access_is_said_once_it_waits_for_review(self):
+        access = self.colleague_saves()
+        self.assertIsNotNone(self.run_of(self.work))
+        access.update(active=False)
+        words = f'{factory_forecast.NOT_APPROVABLE}: {factory_forecast.SAVER_LOST}'
+        self.assertEqual(self.stations(self.work)['not_worked_out'], words)
+        self.says(words)
+
+    def test_a_setting_withdrawn_while_it_waits_for_review_is_said(self):
+        self.assertEqual(self.save_inputs(self.work, {'changes': []}).status_code, 200)
+        self.run_of(self.work)
+        read = self.stations(self.work)
+        opening = self.client.post(f'/api/v1/work/{self.work.pk}/station-record', {
+            'station': 'opening', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+            'payload': {'changes': []}}, content_type='application/json')
+        self.assertEqual(opening.status_code, 200, opening.content[:500])
+        self.run_of(self.work)
+        self.assertEqual(self.stations(self.work)['stage'], 'review')
+        self.assertIsNone(self.stations(self.work)['hold'])
+        transition(self.admin, active_component('OPS.factory_forecast_execution', self.case).pk, 'revoked')
+        self.run_of(self.work)
+        words = f'{factory_forecast.NOT_APPROVABLE}: {factory_forecast.SETTING_OFF}'
+        read = self.stations(self.work)
+        self.assertEqual((read['hold'], read['decisions']['approve']), (words, []))
+        self.says(words)

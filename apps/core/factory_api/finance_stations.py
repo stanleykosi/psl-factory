@@ -621,6 +621,7 @@ def forecast_read(request, work_id):
     earlier = earlier_typed(actor, work, scenario) if private and inputs is not None and can_record and not stands else {'rows': [], 'openings': []}
     if review and review.verdict == 'approve' and not stands:
         review = None
+    state['hold'] = state['hold'] or status.get('approval_held')
     if stage == 'rework':
         state['hold'] = status.get('finding') or 'Recalculate before approving.'
     may_roll = bool(released and run and forecast_records.released(work, run))

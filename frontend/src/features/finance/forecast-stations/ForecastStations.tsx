@@ -9,7 +9,7 @@
 import { useState } from 'react';
 
 import { positiveId } from '@/api/validate';
-import { Tag, useIsPhone, useToastWhen } from '@/components';
+import { Button, Tag, useIsPhone, useToastWhen } from '@/components';
 import { ActualsForms } from '@/features/forecast/ActualsForms';
 import { DisclosureForm } from '@/features/forecast/DisclosureForm';
 import { IDS as FC, observableJobs, reviewHeld, reviewInputs, showsActuals } from '@/features/forecast/forecastCommands';
@@ -29,7 +29,7 @@ import { money } from '../naira';
 import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
-import { laidOver, rebaseAdded, withoutSent, type AddedDraft, type Edit } from './drafts';
+import { laidOver, rebaseAdded, withoutSent, type AddedDraft, type Edit, type Theirs } from './drafts';
 import { EarlierTyped, type EarlierLine } from './EarlierTyped';
 import { approvalCurrent, bookPlacement, decimalsError, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
 
@@ -55,10 +55,25 @@ const displayMoney = (currency?: string) => (amount: string | null | undefined) 
 
 export function ForecastStations(props: LineActionsProps<Readback>) {
   const send = useWorkCommand({ item: props.ctx, reload: props.reload, onAccessLost: props.onAccessLost });
+  const [reading, setReading] = useState(false);
   useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
   if (!validForecastRead(props.readback)) return <p role="alert">Reload the forecast to check the latest figures.</p>;
   const notice = send.notice?.kind === 'error' ? send.notice : null;
-  const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
+  const stuck = notice !== null && send.pending === null && (send.unread || [SAVE_INPUTS, SAVE_OPENING].some((id) => send.lockedReason(id) !== null));
+  // A save that could not be read back: the page is read again under what was typed, because reloading the browser would lose it.
+  const readAgain = () => {
+    setReading(true);
+    void props.reload().catch(() => null).then((fresh) => {
+      setReading(false);
+      if (fresh && send.unread) send.clearNotice();
+    });
+  };
+  const problem = notice && (stuck ? (
+    <>
+      {send.unread ? 'This was accepted, but the page couldn’t be read again.' : 'We couldn’t confirm that this happened.'} What you typed is still here.{' '}
+      <Button kind="link" busy={reading} busyLabel="Reading…" onClick={readAgain}>Read the page again</Button>
+    </>
+  ) : [notice.text, notice.detail].filter(Boolean).join(' '));
   // One editor for as long as the work is open: a save or a refresh reads the records again under what the person has typed (drafts.ts).
   return (
     <ReceiptProblem.Provider value={problem}>
@@ -119,12 +134,15 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const prep = st.header.preparer ?? 'The preparer';
 
   // what the person has typed, laid over what was saved: the receipts recalculate from this and the save sends only what differs from the source
-  const theySaved = (theirs: { amount: boolean; date: boolean; why: boolean }, now: { amount: string | null; expected_on: string | null; why: string | null }) =>
-    theirs.amount || theirs.date
-      ? `Someone else changed this to ${[theirs.amount ? amountText(now.amount) : null, theirs.date ? day(now.expected_on) : null].filter(Boolean).join(' · ')} while you were typing. Yours is kept.`
-      : theirs.why
-        ? `Someone else changed the reason to “${now.why ?? ''}” while you were typing. Yours is kept.`
-        : undefined;
+  const theySaved = (theirs: Theirs, now: { amount: string | null; expected_on: string | null; why: string | null }) => {
+    const said = (kept: 'mine' | 'reason', words: string) => {
+      const values = [theirs.amount === kept ? amountText(now.amount) : null, theirs.date === kept ? day(now.expected_on) : null].filter(Boolean);
+      return values.length > 0 ? `Someone else changed this to ${values.join(' · ')} while you were typing. ${words}` : null;
+    };
+    const values = [said('mine', 'Yours is kept.'), said('reason', 'Your reason is kept.')].filter(Boolean);
+    if (values.length > 0) return values.join(' ');
+    return theirs.why ? `Someone else changed the reason to “${now.why ?? ''}” while you were typing. Yours is kept.` : undefined;
+  };
   const rows = (inp?.items ?? []).filter((i) => !i.added).map((i) => {
     const baseAmount = i.changed.includes('amount') ? i.was_amount : i.amount;
     const baseDate = i.changed.includes('expected_on') ? i.was_expected_on : i.expected_on;
@@ -652,7 +670,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
         stopped && (st.stage === 'calculate' || st.stage === 'source') ? (
           <>
             <Fact tone="held" lead={<strong>{stopped}</strong>} mark="!" />
-            <Foot>The review opens once the forecast is worked out.</Foot>
+            <Foot>The review opens once this is put right.</Foot>
           </>
         ) : calculating ? (
           <>

@@ -9,7 +9,7 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { AddedRows, addedHeld, additionLimit } from '@/features/finance/forecast-stations/AddedRows';
 import { forecastStationsAdapter } from '@/features/finance/forecast-stations/forecastStationsAdapter';
-import { rebaseAdded } from '@/features/finance/forecast-stations/drafts';
+import { laidOver, rebaseAdded } from '@/features/finance/forecast-stations/drafts';
 import { forecastStationCommands, plainHold, type Readback } from '@/features/finance/forecast-stations/model';
 import { millions } from '@/features/finance/line-stations/common';
 import { financeHeading } from '@/features/finance/line-stations/heading';
@@ -1077,6 +1077,70 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     await waitFor(() => expect(writes()).toHaveLength(2));
   });
 
+  const lostSave = async (answer: () => Promise<Response>) => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Still mine' } });
+    const online = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => {
+      if (request.method === 'POST') return answer();
+      throw new TypeError('offline');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    const again = await screen.findByRole('button', { name: 'Read the page again' });
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(true);
+    // still offline: nothing is lost and the way back stays
+    fireEvent.click(again);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Read the page again' }) as HTMLButtonElement).disabled).toBe(false));
+    fetchStub.mockImplementation(online);
+  };
+
+  it('keeps the typing and can read the page again when both the save and the read failed', async () => {
+    await lostSave(async () => { throw new TypeError('offline'); });
+    expect(screen.getByRole('alert').textContent).toContain('We couldn’t confirm that this happened. What you typed is still here.');
+    fireEvent.click(screen.getByRole('button', { name: 'Read the page again' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('button', { name: 'Read the page again' })).toBeNull();
+    expect(screen.getByDisplayValue('Still mine')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(await body(1)).toMatchObject({ payload: { changes: [{ key: 'RENT-JAN', amount: '150', why: 'Still mine' }] } });
+  });
+
+  it('can read the page again when a save was accepted and could not be read back', async () => {
+    await lostSave(async () => json(200, {}));
+    expect(screen.getByRole('alert').textContent).toContain('This was accepted, but the page couldn’t be read again.');
+    current.read = { ...current.read, expected_revision: 6 };
+    fireEvent.click(screen.getByRole('button', { name: 'Read the page again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  const landed = (base: { amount: string | null; expected_on: string | null; why: string | null }, now: typeof base, typed: { amount?: string; expected_on?: string; why?: string }) =>
+    laidOver({ base: { label: 'Rent', ...base }, ...typed }, now).theirs;
+  const before = { amount: '300', expected_on: '2026-12-09', why: null };
+  it.each([
+    ['her own amount and reason, saved', { ...before, amount: '150.00', why: 'New rent' }, { amount: '150', why: 'New rent ' }, { amount: null, date: null, why: false }],
+    ['her own date, saved', { ...before, expected_on: '2026-12-12', why: 'Later' }, { expected_on: '2026-12-12', why: 'Later' }, { amount: null, date: null, why: false }],
+    ['another amount under hers', { ...before, amount: '275', why: 'Theirs' }, { amount: '150', why: 'Mine' }, { amount: 'mine', date: null, why: true }],
+    ['another date under her amount and reason', { ...before, expected_on: '2026-12-12', why: 'Theirs' }, { amount: '150', why: 'Mine' }, { amount: null, date: 'reason', why: true }],
+  ] as const)('tells her own save from a colleague’s: %s', (_, now, typed, theirs) => {
+    expect(landed(before, now, typed)).toEqual(theirs);
+  });
+
+  it('does not call her own saved balance someone else’s when the answer was lost', async () => {
+    const opening = (patch: Record<string, unknown>) => ({ ...inputs(), openings: [{ account: 'GTBank operating', label: 'GTBank operating', amount: '18000000.00', observed_on: '2026-12-07', changed: false, was_amount: null, why: null, ...patch }] });
+    await open('forecast', /Chidi’s opening cash/, { inputs: opening({}), inputs_saved: { by: 'Ada', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');
+    fireEvent.change(screen.getByLabelText('GTBank operating, balance'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('GTBank operating, your reason'), { target: { value: 'Statement' } });
+    current.read = { ...current.read, expected_revision: 6, inputs: opening({ amount: '150.00', changed: true, was_amount: '18000000.00', why: 'Statement' }) };
+    fetchStub.mockRejectedValueOnce(new TypeError('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('We couldn’t confirm that this happened.');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save the opening cash' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByText(/Someone else changed/)).toBeNull();
+  });
+
   const colleague = (patch: Record<string, unknown>) => {
     const items = inputs().items as { key: string }[];
     current.read = { ...current.read, expected_revision: 6, inputs: { ...inputs(), items: items.map((i) => (i.key === 'RENT-JAN' ? { ...i, ...patch } : i)) } };
@@ -1090,7 +1154,7 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...inputs(), items } });
     fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Why it is 150' } });
     colleague(changedRent('275', 'Why it is 275'));
-    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Yours is kept\./)).toBeTruthy();
+    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Your reason is kept\./)).toBeTruthy();
     expect(screen.getByDisplayValue('Why it is 150')).toBeTruthy();
   });
 
@@ -1110,7 +1174,7 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     current.read = { ...current.read, expected_revision: 6, inputs: opening('275', 'Why it is 275') };
     fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
-    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Yours is kept\./)).toBeTruthy();
+    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Your reason is kept\./)).toBeTruthy();
   });
 
   it('a row that was sent, saved and typed over stays one row, whatever spaces its name ended in', () => {

@@ -530,7 +530,8 @@ def _forecast_item(actor, case, item, work, row, prepared):
     if _in_review(item['station']) and not (status.get('not_worked_out') or held):
         _review_item(actor, case, 'forecast', item, work, row, prepared)
         return
-    state = 'attention' if held else 'needs_you' if row.get('needs_me') else 'attention' if work.status in HOLDS else 'in_progress'
+    elsewhere = held or status.get('not_worked_out') and not status.get('fix_in_figures')
+    state = 'attention' if elsewhere else 'needs_you' if row.get('needs_me') else 'attention' if work.status in HOLDS else 'in_progress'
     _set(item, state, text=_next_words(actor, work, row))
     item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
 
