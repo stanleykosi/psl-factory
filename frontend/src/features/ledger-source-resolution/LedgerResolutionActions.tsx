@@ -35,7 +35,8 @@ export function resolutionCommands(r: Readback, ctx: { workId: number; state?: s
   const url = `/api/v1/work/${ctx.workId}/incumbent-reference`;
   const tokens = { expected_revision: r.expected_revision, case_revision: r.case_revision };
   const out: CommandDescriptor[] = [];
-  if (r.verified !== null) out.push(makeCommand({ id: IDS.recheck, label: 'Re-check', url, tokens, action: RECHECK, successStatuses: [201] }));
+  // an approved month opens again only when QuickBooks' figures change, so there is no re-check for Chidi's whole-month reading
+  if (r.verified !== null && !r.month_reading) out.push(makeCommand({ id: IDS.recheck, label: 'Re-check', url, tokens, action: RECHECK, successStatuses: [201] }));
   if (ctx.state === 'cancelled') out.push(makeCommand({ id: IDS.restart, label: 'Restart', url, tokens, action: RESTART, successStatuses: [201] }));
   return out;
 }

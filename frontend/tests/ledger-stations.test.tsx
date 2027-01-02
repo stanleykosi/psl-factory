@@ -195,6 +195,93 @@ describe('the ledger line’s Check a transaction station when Chidi read the mo
   });
 });
 
+const AGAIN: NonNullable<Readback['check_again']> = {
+  month: 'November 2026', approved: true, approved_by: 'Ada Sample', approved_at: '2026-12-17T10:00:00Z', read_at: '2026-12-17T09:00:00Z',
+  new_read_at: '2026-12-20T09:00:00Z', count: 6, changed: true, can_start: true, why: null, monthly_url: null,
+  heading: 'QuickBooks’ figures for November 2026 changed', words: 'QuickBooks’ figures for November 2026 changed after this was approved.',
+};
+const account = (n: number): NonNullable<NonNullable<Readback['books_changes']>['accounts']>[number] => ({
+  name: `Sample account ${n}`, number: `${n}`, kind: 'Expense', changes: [{ what: 'This month', was: '100.00', now: null, difference: null }], notes: [],
+});
+const CHANGES: NonNullable<Readback['books_changes']> = {
+  approved_read_at: AGAIN.read_at, new_read_at: '2026-12-20T09:00:00Z', approved_by: 'Ada Sample', approved_at: '2026-12-17T10:00:00Z', count: 6,
+  accounts: [1, 2, 3, 4, 5, 6].map(account),
+  profit: [{ what: 'month', was: '500.00', now: '400.00', difference: '-100.00' }, { what: 'year', was: '900.00', now: null, difference: null }],
+};
+const changedMonth = { month_reading: MONTH, check_again: AGAIN, books_changes: CHANGES, viewer_finance_lead: true };
+
+describe('a month whose books changed in QuickBooks', () => {
+  it('shows both dates, the approver, five changes then all, and one button in place of the old confirm', async () => {
+    page(8102, 'observe', changedMonth);
+    expect(screen.getByText(/Ada Sample approved this month on 17 Dec 2026.*again on 20 Dec 2026 and 6 accounts are different/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm November’s books' })).toBeNull();
+    expect(screen.getByText('Profit for November 2026: was ₦500, now ₦400, ₦100 lower.')).toBeTruthy();
+    expect(screen.getByText('Profit for the year to date: was ₦900, now not known.')).toBeTruthy();
+    expect(screen.getAllByText('Not known').length).toBeGreaterThan(0);
+    expect(screen.queryByText('₦0')).toBeNull();
+    expect(screen.queryByText('Sample account 6')).toBeNull();
+    fireEvent.click(button('Show all 6 accounts'));
+    expect(screen.getByText('Sample account 6')).toBeTruthy();
+    fireEvent.click(button('Check the new figures'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].path).toMatch(/\/month\/2026-11\/hub\/ledger\/start$/);
+    expect(await screen.findByText('Checking the new figures. Chidi is reading them.')).toBeTruthy();
+  });
+
+  it('keeps the button off with the reason, and gives someone else the count only', () => {
+    const why = 'The Finance Lead checks the new figures.';
+    const count = { ...CHANGES, accounts: undefined, profit: undefined };
+    page(8102, 'observe', { ...changedMonth, viewer_finance_lead: false, check_again: { ...AGAIN, can_start: false, why }, books_changes: count });
+    expect(button('Check the new figures').disabled).toBe(true);
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(screen.getByText(/The Finance Lead can see which accounts changed/)).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText(/Profit for/)).toBeNull();
+  });
+
+  it('says why a sent-back or old reading waits, and where to read the books again', () => {
+    const again = { ...AGAIN, approved: false, approved_by: null, approved_at: null, count: null, changed: false, can_start: false, new_read_at: null,
+      heading: 'November 2026 needs a new reading', words: 'This check was sent back, and there is no newer reading yet.',
+      why: 'Read the books again from the monthly reports page.', monthly_url: '/finance/reports?case=1&period=2026-11' };
+    const latest_decision = { id: 1, verdict: 'reject' as const, reason: 'Wrong month', reviewer: 'Ada Sample', at: '2026-12-18T10:00:00Z' };
+    page(8102, 'observe', { month_reading: MONTH, check_again: again, books_changes: null, latest_decision });
+    expect(screen.getByText(/sent back, and there is no newer reading yet\. Ada Sample sent it back: “Wrong month”/)).toBeTruthy();
+    expect(button('Check the newest reading').disabled).toBe(true);
+    expect(screen.getByText(again.why)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open monthly reports' })).toBeTruthy();
+    expect(screen.queryByText(/newer reading of November 2026 is ready/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Confirm/ })).toBeNull();
+  });
+
+  it('names the month the list is compared with when the newer reading holds the same figures', () => {
+    page(8102, 'observe', { ...changedMonth, check_again: { ...AGAIN, changed: false, heading: 'A newer reading of November 2026 is ready',
+      words: 'This check was sent back, and Chidi has a newer reading of the same figures.' } });
+    expect(screen.getByRole('region', { name: 'What changed since the month approved on 17 Dec 2026' })).toBeTruthy();
+    expect(screen.getByText('From the month approved on 17 Dec 2026')).toBeTruthy();
+    expect(screen.queryByText('What changed in QuickBooks')).toBeNull();
+  });
+
+  it('station 2 never asks for a second person, and offers no decision', () => {
+    page(8103, 'review', changedMonth);
+    expect(screen.getByText(/Approved by Ada Sample on 17 Dec 2026\. QuickBooks’ figures changed since/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Approve|Send back|Re-check/ })).toBeNull();
+    expect(screen.queryByText(/second Finance person/)).toBeNull();
+  });
+
+  it('shows the list on the new check and above the decision', () => {
+    page(8102, 'observe', { month_reading: MONTH, books_changes: CHANGES });
+    expect(screen.getByRole('heading', { name: 'What changed since the month approved on 17 Dec 2026' })).toBeTruthy();
+    cleanup();
+    page(8103, 'review', { month_reading: MONTH, books_changes: CHANGES });
+    expect(screen.getByRole('heading', { name: 'What changed since the month approved on 17 Dec 2026' })).toBeTruthy();
+  });
+
+  it('offers no re-check on an approved month reading', () => {
+    page(8106, 'review', { month_reading: MONTH });
+    expect(screen.queryByRole('button', { name: 'Re-check' })).toBeNull();
+  });
+});
+
 describe('the ledger line’s Review the check station', () => {
   it('Approve needs no reason; Send back needs one', async () => {
     const r = page(8103, 'review', { review_evidence: [{ id: 71, version: 1, kind: 'quickbooks_verification', reference: null, at: '2026-11-14T09:00:00Z' }] });

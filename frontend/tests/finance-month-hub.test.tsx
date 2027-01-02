@@ -601,3 +601,10 @@ it('offers a new read once the stored one is too old, and reads for an approved 
   expect(await screen.findByText('Chidi is reading the books.')).toBeTruthy();
   expect(sent).toEqual([{ refresh_books: true }, { refresh_books: true, corrects: '4' }]);
 });
+  it('keeps the way to read the books again while one input needs the person', () => {
+    const value = hub({ books: { ...hub().books!, can_read: true } });
+    value.inputs[0] = item({ needs: { title: 'Ledger required', text: 'Missing', choices: [], upload: null, where: null, items: [], stations: [] } });
+    render(<MonthHub {...props(value)} />);
+    expect(screen.getByRole('button', { name: 'Read the books again' })).toBeTruthy();
+  });
+

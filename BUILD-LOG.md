@@ -11,6 +11,27 @@
 - Not built: alerts for received bids ("this bid has no PM", "Tola has read the bid"), Finance lines, new email or WhatsApp sending.
 - One migration (core 0012, two new tables). No API change. Release the migration before or with the code.
 
+## 2 January 2027 - A ledger check to be done again opens where its button is
+
+- A check that was sent back, or whose reading is too old, now opens on station 1 with a link to the monthly reports page; before, it opened on station 2 and the link was missing.
+- When the newer reading holds the same figures as the check sent back, the card and the page say the accounts differ from the month approved earlier.
+- "Read the books again" says why nothing is read while a report version is under review, and what frees it.
+- Tests: `tests/test_finance_month_books.py`, `frontend/tests/ledger-stations.test.tsx`. No API or database change.
+
+## 2 January 2027 - A month whose figures changed says what changed, and the old check is closed
+
+- Once QuickBooks' figures differ, or while the Finance Lead's approval stands, Chidi's whole-month check takes no new confirmation, decision or re-check, on the server as well as the page. Old unit totals cannot be approved on a changed month. A single supplied transaction behaves as before.
+- The Ledger page shows what changed since the approved reading and one button, "Check the new figures", in place of the old reading and its confirm button. The list stays on the new check and at its review. Accounts and amounts are sent to the Finance Lead only; others get the dates and how many accounts differ.
+- A check that was never approved starts again too, when the figures differ or its reading is too old and a newer one exists. Who cannot start it sees why before pressing. The work page says whose turn it is; the work lists are unchanged.
+- After review: a sent-back check, or one past the age rule, says to read the books again and starts again once they are read, and the monthly page offers that read. A finished month still opens after the age. A change that arrives before Chidi finishes can be checked at once.
+- Still to do (steps 7 to 10 of the plan): stations 3 to 5, Schedules, the reports and Chidi's chat. API 1.179.0. No migration.
+
+## 2 January 2027 - After a press that made no draft, the next step is the right one
+
+- Once the changed QuickBooks figures are checked, Chidi and the progress page no longer send the Finance Lead to check them again: they say no draft has been made from them yet and where to make it.
+- A Finance team member is told that the Finance Lead can try again, not to use a button they don't have.
+- Tests: `tests/test_finance_report_gaps.py`, `tests/test_finance_month_books.py`. The cash forecast page test that checked a button before the page had reloaded now waits for it.
+
 ## 2 January 2027 - "Prepare the draft" drafts from books read that day
 
 - The press now only asks, and the report's own background preparation does the work: it reads QuickBooks first when the reading is not from today, then drafts. Before, a draft was made and QuickBooks was read again seconds later by the other report's preparation, so a new draft could be out of date at once.
@@ -39,6 +60,12 @@
 - A project's Money page lets a person who may start an invoice do it from each stage that is ready, which is where the alert "Invoice ready to prepare" leads. It no longer asks for a milestone that is already complete, shows the signed SOW as met, and does not call a milestone planned when the plan has no place for it.
 - The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
 - Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
+
+## 2 January 2027 - A month nobody has read yet says so
+
+- On the monthly Finance page, Ledger checks and Schedules asked for a "supplied reading" and sent the Finance Lead to the project page when a month's books had not been read. They now say to read the books first; the page's own "Read the books" does it. A read too old to use asks for a new one.
+- The month-end reminder opens the month's reports page, which lists the four reports and what is missing.
+- Tests: `tests/test_finance_month_books.py` (two new), `tests/test_finance_month_hub.py`, `tests/test_scheduled_briefings.py`.
 
 ## 2 January 2027 - Income schedule: the reviewer sees what they sign, in words
 

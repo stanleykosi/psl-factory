@@ -9,6 +9,8 @@ import type { LinePage } from '@/features/work-item/live/LineStations';
 /** The station page being looked at; each station's form draws only when it holds that station. */
 export const StationViewContext = createContext<string | null>(null);
 export const useViewedStation = () => useContext(StationViewContext);
+/** The station bar's own setter, for a link on one station's page to another; null where there is no bar. */
+export const StationPickContext = createContext<((key: string) => void) | null>(null);
 
 /** The station on screen and the setter the bar calls: `picked`, else the page's current station, else the last. */
 export function useViewing(page: Pick<LinePage, 'current' | 'stations'> | null, refreshing = false): [string | null, (key: string | null) => void] {

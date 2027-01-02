@@ -12,6 +12,7 @@ from django.utils import timezone
 from apps.agents import finance_preparation as agents
 from apps.core.models import Case
 from apps.core.services import event
+from apps.identity.factory_access import finance_lead_membership
 from . import generation, month_finished, reports, report_gaps, report_inputs, report_ledger, revenue
 from .report_models import ReportPreparation, ReportEdition, ReportInput, ReportLedgerReading
 from .report_calculations import period_start, period_after, TITLES
@@ -26,7 +27,7 @@ def scope(actor, case_id, period, kind, *, lock=False):
     return get_object_or_404(allowed.select_for_update() if lock else allowed,pk=case_id)
 
 
-def describe(job):
+def describe(job,actor):
     if not job:
         return dict(state='idle',edition=None,message='Choose Prepare report to check the records.',priority=[],revision=0)
     state = job.state
@@ -54,10 +55,10 @@ def describe(job):
         messages['failed'] = ('I could not verify the AI response against the source list. '
                               'Your records and checks are saved. Review them before retrying preparation.')
     # a press that made no draft says so in its own words, whichever state the saved version is in
-    press = job.findings.get('press')
+    press = failed_press(job)
     return dict(state=state,edition=job.edition_id if visible else None,
-                message=press['reason'] if press else messages[state],revision=job.revision,
-                **({'pressed': True} if failed_press(job) else {}),
+                message=press_answer(job,press,actor) if press else messages[state],revision=job.revision,
+                **({'pressed': True} if press else {}),
                 **({'refresh_books': True} if state in ('queued','running') and job.findings.get('refresh_books') else {}),
                 priority=[x['source'] for x in job.findings.get('gaps',[])])
 
@@ -72,12 +73,21 @@ def failed_press(job):
     return said if said['reading']==(latest.pk if latest else None) else None
 
 
+def press_answer(job,said,actor):
+    """Why the press made no draft and who can press again. Once the changed figures are checked, nobody is sent to check them again."""
+    words, latest = said['reason'], report_ledger.latest(job.case,job.period,job.kind)
+    if said.get('changed') and latest and month_finished.covers(latest):
+        words = 'The new figures are checked, but no draft has been made from them yet.'
+    lead = finance_lead_membership(actor,job.case) is not None
+    return words+(' To try again, use' if lead else ' The Finance Lead can try again from')+' the report’s card on the monthly Finance page.'
+
+
 def check(actor,case_id,period,kind):
     case = scope(actor,case_id,period,kind)
     job = ReportPreparation.objects.filter(case=case,period=period,kind=kind).first()
     if job and job.edition_id:
         reports.source(actor,case_id,job.edition_id)
-    return describe(job)
+    return describe(job,actor)
 
 
 def log(job,action,**fields):
@@ -153,7 +163,7 @@ def request_draft(actor,case_id,period,kind,pin,read):
     job = ReportPreparation.objects.select_for_update().filter(case=case,period=period,kind=kind).first()
     busy = bool(job and job.state in ('queued','running'))
     if busy and 'draft' in job.findings:
-        return describe(job)
+        return describe(job,actor)
     if busy and job.findings.get('corrects'):
         raise ValidationError('STALE_VERSION: Another check is in progress. Reopen the current report.')
     other = presses(case,period).exclude(kind=kind).first()
@@ -170,7 +180,7 @@ def request_draft(actor,case_id,period,kind,pin,read):
     job.actor = actor
     job.edition = current
     queue(job,'pressed',request=request)
-    return describe(job)
+    return describe(job,actor)
 
 
 class NotDrafted(Exception):
@@ -251,16 +261,20 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False,corrects=None):
         if view['state'] in ('submitted','approved') or (
                 not refresh_books and not view['stale'] and view['state']=='draft'):
             event(actor,case,'finance.preparation_opened',edition=current.pk,state=view['state'])
-            return describe(ReportPreparation(state=view['state'],edition=current,revision=current.version))
+            answer = describe(ReportPreparation(state=view['state'],edition=current,revision=current.version),actor)
+            if refresh_books and view['state']=='submitted':   # nothing is read under a review: say so, and what frees it
+                answer['message'] = (f'The books were not read. Version {current.version} of the {TITLES[kind].lower()} is waiting for '
+                                     'review. Approve or return it first, then read the books again.')
+            return answer
         if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
             raise PermissionDenied()
     if not (refresh_books or corrects) and failed_press(job):
-        return describe(job)
+        return describe(job,actor)
     if job and job.state in ('running','queued'):
         if corrects and (job.findings.get('corrects')!=corrects or job.actor_id!=actor.pk or
                          bool(job.findings.get('refresh_books'))!=refresh_books):
             raise ValidationError('STALE_VERSION: Another check is in progress. Reopen the current report.')
-        return describe(job)
+        return describe(job,actor)
     if corrects and not refresh_books:
         # The signed version is immutable. A new approval requires changed source evidence.
         run = generation.Run(case,period,kind,actor)
@@ -268,7 +282,7 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False,corrects=None):
             raise ValidationError('The approved figures already use these records. Check or update a source first.')
     if job and job.state == 'waiting' and not (refresh_books or corrects):
         if not report_ledger.needs_check(actor, case, period, kind):
-            return describe(job)
+            return describe(job,actor)
     if not job:
         job = ReportPreparation(actor=actor,case=case,period=period,kind=kind,revision=0)
     job.actor = actor
@@ -281,7 +295,7 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False,corrects=None):
         log(job,'correction_requested',edition=current.pk,refresh_only=refresh_books)
     if refresh_books:
         log(job,'books_requested')
-    return describe(job)
+    return describe(job,actor)
 
 
 def _working(case,kinds):

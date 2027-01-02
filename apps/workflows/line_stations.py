@@ -240,6 +240,10 @@ def next_step(work, row, current, panels, actor=None):
             return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
         return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
+    changed = row.get('books_changed')
+    if changed:   # the ledger line's own words; its first station carries the button
+        press = 'Check the new figures.' if changed['changed'] else 'Check the newest reading.'
+        return _step(f'{changed["words"]} {changed["why"] or press}', changed['can_start'])
     state = None
     if work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income' and actor is not None:
         from . import factory_schedules
@@ -951,7 +955,8 @@ def _forecast(work, row):
 def _ledger(work, row):
     stage = (row['ledger'].get('native') or {}).get('stage')
     later = (row.get('ledger_flow') or {}).get('done') or {}
-    return {'observe': stage in ('review', 'complete'), 'review': stage == 'complete', 'trial': bool(later.get('trial')),
+    # a month to be checked again is back at the first station, where the button is, however far the earlier check went
+    return {'observe': stage in ('review', 'complete') and not row.get('books_changed'), 'review': stage == 'complete', 'trial': bool(later.get('trial')),
             'units': bool(later.get('units')), 'unitreview': bool(later.get('unitreview'))}
 
 

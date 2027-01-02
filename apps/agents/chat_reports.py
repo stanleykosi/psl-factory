@@ -36,7 +36,6 @@ SAVED = {'draft': 'Draft', 'approved': 'Approved', 'submitted': 'Awaiting review
 PREVIEW = 'Generate the incomplete draft'
 WATCH = 'Prepare when the records arrive'
 REFRESH = 'Check report inputs again'
-PRESS_AGAIN = 'To try again, use the report’s card on the monthly Finance page.'
 
 
 def matches(conversation, question, previous=None):
@@ -688,8 +687,6 @@ def _progress(case, request, key, progress):
     else:
         status = 'Needs attention' if stage == 'failed' else SAVED.get(stage, 'Waiting for records')
     pressed = progress.get('pressed')
-    if pressed:
-        message += ' ' + PRESS_AGAIN
     return Reply(message, state=state, title=f"{TITLES[state['kind']]} · {month_label(state['period'])}",
                  status=status, links=[link('Open the monthly page', _month_url(state)) if pressed else
                                        link('View preparation', _url(state) + '&prepare=1')],
@@ -704,7 +701,7 @@ def _progress_reply(conversation, case, request, key, progress, *, refreshing=Fa
             raise PermissionDenied
         answer = _edition(case, request, key, reports.read(conversation.actor, row), refreshing=refreshing)
         if progress.get('pressed'):   # why the press made no newer version, and no retry that is not the press
-            answer.answer = f"{progress['message']} {PRESS_AGAIN}\n\n{answer.answer}"
+            answer.answer = f"{progress['message']}\n\n{answer.answer}"
             answer.suggestions = [s for s in answer.suggestions if s not in ('Retry preparation', REFRESH)]
         return answer
     if progress['state'] == 'waiting':
