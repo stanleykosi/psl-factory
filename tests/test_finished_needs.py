@@ -17,20 +17,31 @@ from apps.core.factory_api.work import queue_observations
 from apps.documents.models import PublicationJob
 from apps.identity.models import Grant
 from apps.workflows import factory_views, finished_needs
+from apps.workflows.factory_definitions import DEFINITIONS
 from apps.workflows.models import FactoryActivity, FactoryAttempt, FactoryWork, HumanTask
 from tests import (
     test_factory_accounting,
     test_factory_archive,
+    test_factory_bu,
     test_factory_change,
     test_factory_closure,
     test_factory_commercial,
+    test_factory_delivery,
     test_factory_emergency,
     test_factory_engagement,
+    test_factory_escalation,
+    test_factory_forecast,
+    test_factory_go_live,
+    test_factory_handover,
+    test_factory_hypercare,
     test_factory_issues,
+    test_factory_leadership,
     test_factory_ledger,
+    test_factory_minutes,
     test_factory_payroll,
     test_factory_planning,
     test_factory_ppe,
+    test_factory_reporting,
     test_factory_rfp,
     test_factory_schedules,
     test_psl_sow,
@@ -68,10 +79,20 @@ class Compare:
                     asked.add((item.pk, user.pk))
             cache.clear()
             with no_read_limit():
-                listed = self.listed(user)
+                listed, counted = self.listed(user), self.counted(user)
                 with every_row_prepared():
                     self.assertEqual(listed, self.listed(user), user.username)
+                    self.assertEqual(counted, self.counted(user), user.username)
         return asked
+
+    def counted(self, user):
+        cache.clear()
+        self.client.force_login(user)
+        response = self.client.get('/api/v1/work/counts')
+        value = response.json()
+        value.pop('as_of', None)
+        value.pop('request_id', None)
+        return response.status_code, value
 
     def found_by(self, user):
         return discoverable_work(user)
@@ -86,6 +107,15 @@ class Compare:
         users = get_user_model().objects.filter(is_active=True)
         return {user.pk for user in users for item in queue_observations(discoverable_work(user).filter(status='verified'), user)
                 if item.pk not in finished_needs.nothing_asked(user, [item], deadline=monotonic() + 600)}
+
+    def check(self, *steps):
+        """Verified work as the line left it, then with each permission its finished work asks for taken away."""
+        asked = self.compare()
+        everyone = set(get_user_model().objects.filter(is_active=True).values_list('pk', flat=True))
+        self.assertLess(self.kept(), everyone, 'somebody is spared the full row')
+        for actions in steps:
+            self.without_grants(*actions)
+        return asked
 
     def without_grants(self, *actions):
         """Compare again with these permissions taken away from everyone, then give them back."""
@@ -248,3 +278,81 @@ class Payroll(Compare, borrowed(test_factory_payroll.FactoryPayrollTests)):
         self.assertEqual(self.without_grants('payroll.review'), set())
         self.without_grants('payroll.private.read')
         self.without_grants('payroll.private.read', 'payroll.review')
+
+
+class Units(Compare, borrowed(test_factory_bu.FactoryBUTests)):
+    def found_by(self, user):
+        return factory_views.visible(user)
+
+    def test_published_report(self):
+        test_factory_bu.FactoryBUTests.test_focused_staff_reviews_publication_and_private_recipient_receipt(self)
+        self.check(('bu.review',), ('bu.private.read',), ('bu.private.read', 'bu.review'))
+
+
+class Forecast(Compare, borrowed(test_factory_forecast.ForecastFactoryTests)):
+    def test_verified_forecast(self):
+        test_factory_forecast.ForecastFactoryTests.test_complete_native_review_and_aggregate_receipt_chain(self)
+        self.check(('finance.forecast.review',), ('finance.forecast.calculate',), ('factory.manage',))
+
+
+class Minutes(Compare, borrowed(test_factory_minutes.FactoryMinutesTests)):
+    def test_verified_minutes(self):
+        test_factory_minutes.FactoryMinutesTests.test_cited_extraction_human_confirmation_internal_minutes_and_action_owner(self)
+        self.check(('meeting.record',), ('document.request_review',), ('factory.manage',))
+
+
+class Escalation(Compare, borrowed(test_factory_escalation.FactoryEscalationTests)):
+    def test_verified_note(self):
+        self.ready()
+        self.finish()
+        self.check(('factory.manage',), ('document.publish',))
+
+
+class Weekly(Compare, borrowed(test_factory_reporting.FactoryReportingTests)):
+    def test_verified_report_and_with_a_delivery_to_check(self):
+        test_factory_reporting.FactoryReportingTests.test_full_chain_has_useful_investigation_exact_human_review_and_receipt(self)
+        self.check(('document.review_controlled',), ('factory.manage',), ('evidence.add',))
+        with transaction.atomic():
+            PublicationJob.objects.filter(publication__factory_work__isnull=False).update(status='unknown')
+            self.compare()
+            transaction.set_rollback(True)
+
+
+class Leadership(Compare, borrowed(test_factory_leadership.FactoryLeadershipTests)):
+    def test_verified_report_and_with_a_delivery_to_check(self):
+        test_factory_leadership.FactoryLeadershipTests.test_tuesday_no_extra_approval_and_exact_receipts(self)
+        self.check(('document.review_controlled',), ('factory.manage',), ('evidence.add',))
+        with transaction.atomic():
+            PublicationJob.objects.filter(publication__factory_work__isnull=False).update(status='unknown')
+            self.compare()
+            transaction.set_rollback(True)
+
+
+class Release(Compare, borrowed(test_factory_delivery.FactoryDeliveryTests)):
+    def test_verified_readiness_and_with_the_instruction_author_gone(self):
+        test_factory_delivery.FactoryDeliveryTests.test_agent_waits_for_native_gates_then_prepares_and_verifies_readiness(self)
+        self.check(('factory.manage',), ('factory.start',), ('delivery.read',))
+
+
+class Hypercare(Compare, borrowed(test_factory_hypercare.FactoryHypercareTests)):
+    def test_verified_stability(self):
+        test_factory_hypercare.FactoryHypercareTests.test_agent_waits_for_actual_release_then_assesses_and_verifies_qualified_observations(self)
+        self.check(('factory.manage',), ('factory.start',), ('delivery.release_record', 'delivery.manage'))
+
+
+class Handover(Compare, borrowed(test_factory_handover.FactoryHandoverTests)):
+    def test_verified_handover(self):
+        test_factory_handover.FactoryHandoverTests.test_agent_prepares_and_delivers_then_waits_for_actual_gaps_and_recipient_receipt(self)
+        self.check(('delivery.support_receive',), ('document.review_controlled',), ('factory.manage',), ('evidence.add',))
+
+
+class GoLive(Compare, borrowed(test_factory_go_live.FactoryGoLiveTests)):
+    def test_verified_sign_off(self):
+        test_factory_go_live.FactoryGoLiveTests.test_agent_drafts_reviews_and_publishes_but_only_human_attestation_establishes_native_acceptance(self)
+        self.check(('delivery.manage',), ('document.review_controlled',), ('factory.manage',), ('policy.configure',))
+
+
+class EveryLine(TestCase):
+    def test_every_line_is_decided(self):
+        lines = (finished_needs.INVOICE, *finished_needs.NEVER, *finished_needs.ASKED)
+        self.assertEqual(sorted(lines), sorted(DEFINITIONS), 'say whether a new line\'s finished work can need anyone')

@@ -73,17 +73,19 @@ class Reads:
         self.assertEqual(once['/api/v1/work/counts'][0], 200)
         return once
 
-    def check(self, actor, work, *, at_most, revoke):
+    def check(self, actor, work, *, at_most, revoke, needs_at_most=None):
         cache.clear()
         item = queue_observations(factory_views.visible(actor, work_id=work.pk), actor).get()
         reader = type(actor).objects.get(pk=actor.pk)
         with CaptureQueriesContext(connection) as calls, read_observation.observation_scope():
             factory_views.listed_presentation(reader, item)
         self.assertLessEqual(len(calls), at_most)
-        print('DBG', self.id(), 'row', len(calls), 'limit', at_most, flush=True)
-        with CaptureQueriesContext(connection) as needs, read_observation.observation_scope():
-            context = factory_views.queue_context(type(actor).objects.get(pk=actor.pk), {'queue': 'needs_me'})
-        print('DBG', self.id(), 'needs', len(needs), 'rows', len(context['rows']), 'status', item.status, item.definition, flush=True)
+        if needs_at_most is not None:
+            # The whole "needs me" list where this row is finished work that asks the reader nothing.
+            with CaptureQueriesContext(connection) as needs, read_observation.observation_scope():
+                context = factory_views.queue_context(type(actor).objects.get(pk=actor.pk), {'queue': 'needs_me'})
+            self.assertEqual(context['rows'], [])
+            self.assertLessEqual(len(needs), needs_at_most)
         before = self.assert_same_answers(actor, work)
         # Nothing is kept for the next read: lost access shows at once, and refuses the same way.
         self.assertTrue(Grant.objects.filter(case=work.case, user=actor, action=revoke).update(active=False))
@@ -115,7 +117,8 @@ class ContractWorkReads(Reads, TestCase):
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         # 208 before.
-        self.check(f['actor'], work, at_most=125, revoke='costing.source.read')
+        # The contract's PM is asked about the client's step in full (the row stays unprepared); anyone else is not.
+        self.check(f['actor'], work, at_most=125, needs_at_most=75, revoke='costing.source.read')
 
 
 class SharedCalculatorContractReads(Reads, TestCase):
@@ -163,7 +166,8 @@ class SharedCalculatorContractReads(Reads, TestCase):
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         # 570 with this change's memory off.
-        self.check(actor, work, at_most=155, revoke='costing.source.read')
+        # The contract's PM is asked about the client's step in full (the row stays unprepared); anyone else is not.
+        self.check(actor, work, at_most=155, needs_at_most=100, revoke='costing.source.read')
 
 
 class OneDecisionScopeReads(TestCase):
@@ -233,7 +237,7 @@ class CashForecastReads(Reads, TestCase):
         source.ForecastFactoryTests.advance(self)
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         # 503 before.
-        self.check(self.actor, self.work, at_most=142, revoke='finance.read')
+        self.check(self.actor, self.work, at_most=142, needs_at_most=17, revoke='finance.read')
 
 
 class ScheduleReads(Reads, TestCase):
@@ -247,7 +251,7 @@ class ScheduleReads(Reads, TestCase):
         source.FactorySchedulesTests.advance(self)
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         # 96 before.
-        self.check(self.f['actor'], self.work, at_most=85, revoke='finance.read')
+        self.check(self.f['actor'], self.work, at_most=85, needs_at_most=12, revoke='finance.read')
 
 
 class LedgerReads(Reads, TestCase):
@@ -267,7 +271,7 @@ class LedgerReads(Reads, TestCase):
         self.advance = lambda: source.advance(self)
         source.accepted(self)
         # 75 before.
-        self.check(self.f['actor'], self.work, at_most=62, revoke='ledger.private.read')
+        self.check(self.f['actor'], self.work, at_most=62, needs_at_most=12, revoke='ledger.private.read')
 
 
 class InvoiceReads(Reads, TestCase):
@@ -318,3 +322,21 @@ class LiveMixReads(TestCase):
         self.assertEqual((prepared.call_count, context['limited'], context['candidates'].paginator.num_pages), (1, False, 1))
         # The one row shown (56 above) and the list around it.
         self.assertLessEqual(len(calls), 70)
+        # The counts prepare the row that asks, and the finished schedule: its row also says whether it needs correction.
+        # (These bare records cannot be prepared, so the schedule's row is stood in for.)
+        real, asked = factory_views.listed_presentation, []
+
+        def listed(reader, work):
+            asked.append(work.definition)
+            return {'work': work, 'needs_me': False} if work.status == 'verified' else real(reader, work)
+
+        cache.clear()
+        self.client.force_login(actor)
+        with patch.object(factory_views, 'listed_presentation', listed):
+            response = self.client.get('/api/v1/work/counts')
+        self.assertEqual(response.status_code, 200, response.content)
+        value = response.json()
+        self.assertEqual(sorted(asked), ['finance-schedules/v1', 'pmo-finance/v1'])
+        self.assertEqual((value['evaluated'], value['limited']), (6, False))
+        observed = {row['key']: row['observed'] for row in value['queues']}
+        self.assertEqual((observed['needs_me'], observed['verified']), (1, 5))
