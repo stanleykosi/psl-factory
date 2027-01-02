@@ -1,6 +1,10 @@
 # Build progress log
 
 
+## 2 January 2027 - Connected books opens again
+
+- Once a month's Schedules is approved, Connected books and a saved report check that approval again in full. Outside a read observation that asked for the same rules 192 times and took over 30 seconds on the live books, so the page gave up. The check is now one read (`report_gaps.lines_in`), and the three read-only report endpoints are observations. Measured on the live books, read only: 2.5 seconds, the same answer. No contract change, no migration.
+
 ## 2 January 2027 - Management accounts draft
 
 - Reused the one no-postings rule from the account mapping (`month_books.no_postings`) for reports, Connected books, the chat reviews and the workbook. The stored read and its fingerprint are unchanged.
