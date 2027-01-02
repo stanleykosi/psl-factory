@@ -57,6 +57,7 @@ def _review(sentence, **more):
 SUBSTATIONS = {
     'pmo-weekly-report/v1': {'returned': 'review'},
     'pmo-leadership-report/v1': {'returned': 'review'},
+    'pmo-escalation/v1': {'returned': 'draft'},
     'pmo-change/v1': {'select': 'authorize', 'go_live': 'execution'},
 }
 
@@ -145,6 +146,7 @@ STEPS = {
         'problem': TOLA,
         'decide': Step('Decide whether to escalate a problem to the client.', ((PM,), (PMO_LEAD,))),
         'draft': Step('Check Tola’s draft escalation, then send it for review.', _PM),
+        'returned': Step('An escalation was returned. Change the wording, then ask Tola to write it again.', _PM),
         'review': _review('An escalation is ready for your review.'),
         'send': Step('Send the approved escalation, then record who it went to.', _PM),
     },

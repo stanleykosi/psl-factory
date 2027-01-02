@@ -308,6 +308,9 @@ def next_step(work, row, current, panels, actor=None):
                 return _step('Tola is drafting the communication. Nothing is needed from you now.')
             mine = bool(row.get('needs_me')) and bool(panel.get('can_request_review') or (panel.get('rework') or {}).get('can_write_again'))   # 10 Dec 2026: the PM's turn on this very station
             target = 'escalation' if mine and 'escalation' in panels else None
+            if mine and (panel.get('rework') or {}).get('can_write_again'):
+                return _step('The note was sent back. Change the wording, then ask Tola to write it again.', True, target,
+                             'Go to the draft' if target else None)
             return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
                          mine, target, 'Go to the draft' if target else None)
     if work.definition == 'finance-ledger/v1' and current == 'observe' and ((row.get('ledger') or {}).get('native') or {}).get('stage') == 'capture':

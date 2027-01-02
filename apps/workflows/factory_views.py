@@ -746,6 +746,9 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
             row.update(state='Note drafted', next_action='Send the note to the PMO Lead for review.',
                        needs_me=panel['can_request_review'], department_wait=False, can_advance=False,
                        owner=(actor.get_full_name() or actor.username) if panel['can_request_review'] else 'Communication preparer')
+        if panel['rework'] and panel['rework']['can_write_again']:   # sent back: it is the preparer's again
+            row.update(state='Note sent back', needs_me=True, department_wait=False, can_advance=False,
+                       owner=actor.get_full_name() or actor.username)
         if panel['review_pending']:row['state']='Waiting for the PMO Lead’s review of the note'
         if panel['review_verdicts']:row.update(needs_me=True,department_wait=True,owner=actor.get_full_name() or actor.username)
         if panel['native'].get('stage')=='decision':row.update(owner=', '.join(panel['owner_names']) or 'The project’s PM or a PMO Lead',needs_me=bool(panel['decision_roles']),department_wait=bool(panel['decision_roles']),state='Waiting for the decision to escalate to the client')

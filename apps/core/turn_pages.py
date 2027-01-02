@@ -146,6 +146,12 @@ def _handover(actor, work, row, station, for_you):
     return Answer(station, for_you, row, HANDOVER.get(state) if station == 'ack' else None)
 
 
+def _escalation(actor, work, row, station, for_you):
+    """A note sent back stays on the draft station until someone asks Tola to write it again."""
+    back = (row.get('escalation') or {}).get('rework')
+    return Answer('returned' if station == 'draft' and back and not back['asked'] else station, for_you, row)
+
+
 def _report(actor, work, row, station, for_you):
     """A report sent back stays on the review station with no open review: it is its preparer's again. While Tola has a request
     to write it (weekly only), it is hers: nobody is told until that fails or ends."""
@@ -165,6 +171,7 @@ PAGES = {
     'pmo-issues/v1': _issues,
     'delivery-closure/v1': _closure,
     'delivery-handover/v1': _handover,
+    'pmo-escalation/v1': _escalation,
     'pmo-weekly-report/v1': _report,
     'pmo-leadership-report/v1': _report,
 }

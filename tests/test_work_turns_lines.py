@@ -13,12 +13,15 @@ from django.utils import timezone
 from apps.core import alerts, work_turns
 from apps.core.alert_models import WorkTurn, WorkTurnCheck
 from apps.documents.controlled import review_version
+from apps.identity.models import Grant
 from apps.policy.services import active_component, reference_values
-from apps.workflows import factory_reporting as reporting
+from apps.workflows import factory, factory_reporting as reporting
 from apps.workflows.models import FactoryWork
 
 from . import factory_rfp_helpers, test_delivery, test_factory_change, test_factory_closure, test_factory_delivery
-from . import test_factory_leadership, test_factory_reporting, test_issue_line_end_to_end, test_psl_sow
+from . import test_escalation_line, test_factory_leadership, test_factory_planning, test_factory_reporting
+from . import test_issue_line_end_to_end, test_psl_sow
+from .document_helpers import artifact
 from .helpers import activate, rev
 from .test_work_turns import name_people
 
@@ -270,7 +273,14 @@ class Reports(Turns, test_factory_reporting.FactoryReportingTests):
         self.work.weekly_writing.update(status='failed', finished_at=timezone.now() + work_turns.MARGIN * 3)
         self.assertEqual([work for work, _ in work_turns.due(timezone.now())], [self.work.pk])
         WorkTurnCheck.objects.update(checked_at=timezone.now())
-        self.assertEqual(self.told(self.work), {('returned', 'A weekly report was returned. Correct it and ask for review again.')})
+        returned = {('returned', 'A weekly report was returned. Correct it and ask for review again.')}
+        self.assertEqual(self.told(self.work), returned)
+        alerts.mark_opened(self.actor, self.work.pk)
+        self.work.weekly_writing.update(status='queued', finished_at=None)   # the PM asks Tola by hand, and she fails again
+        self.assertEqual(self.told(self.work), set())
+        self.work.weekly_writing.update(status='failed', finished_at=timezone.now())
+        self.assertEqual(self.told(self.work), returned)
+        self.assertFalse(WorkTurn.objects.get(work=self.work, cleared_at=None).quiet)
 
     def test_a_report_corrected_while_its_review_waits_is_new_again(self):
         self.start_work()
@@ -284,6 +294,60 @@ class Reports(Turns, test_factory_reporting.FactoryReportingTests):
         self.assertEqual((turn.station, turn.round, turn.quiet), ('review', 2, False))
         row = next(row for row in alerts.items(self.actor) if row['target_kind'] == 'work_turn')
         self.assertTrue(row['unread'])
+
+
+class Plan(Turns, TestCase):
+    def test_the_pm_is_told_to_record_a_departments_decision(self):
+        """On the real steps a plan waits for, not a stand-in: the page's short list of them carries no status."""
+        f = test_factory_planning.setup()
+        work, pm = f['work'], f['a']
+        name_people(f['c'], f['e']['policy_decision'], ('PM', pm))
+        factory.run_until_wait(work.pk)
+        self.assertEqual(self.told(work), {('plan', 'Record a department’s decision on a plan.')})
+        [row] = [row for row in alerts.items(pm) if row['target_kind'] == 'work_turn']
+        self.assertTrue(row['unread'])
+
+
+class EscalationReturned(Turns, test_escalation_line.EscalationLineTests):
+    def test_a_returned_note_tells_the_pm_until_tola_is_asked_again(self):
+        from apps.workflows import factory_escalation as native
+
+        artifact(self.a, self.c, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': role, 'actions': ['return']} for role in ('PMO Lead', 'Head of PMO')]}, self.owner)
+        lead = get_user_model().objects.create_user('turns-escalation-lead')
+        held = set(Grant.objects.filter(user=self.a, case=self.c, active=True).values_list('action', flat=True))
+        Grant.objects.bulk_create([Grant(case=self.c, user=lead, action=action) for action in held - {'factory.manage'}])
+        name_people(self.c, self.owner, ('PM', self.a), ('PMO Lead', lead), ('Head of PMO', lead))
+
+        def act(step, actor, *values):
+            self.w.refresh_from_db()
+            step(actor, self.w.pk, self.w.revision, rev(self.c), *values)
+            self.advance()
+
+        with patch('apps.pmo.sow_sent.sending_set_up', return_value=False):
+            self.raise_it()
+            self.advance()
+            act(native.decide, lead, self.r.pk, 'Head of PMO', 'approve', '')
+            self.told(self.w)
+            alerts.mark_opened(self.a, self.w.pk)
+            act(native.request_communication_review, self.a, native.document(self.w).pk)
+            self.assertEqual({station for station, _ in self.told(self.w)}, {'review'})
+            act(native.review, lead, native.document(self.w).pk, 'return', 'Name the missed date')
+            self.assertEqual(self.told(self.w), {('returned', 'An escalation was returned. Change the wording, then ask Tola to write it again.')})
+            turn = WorkTurn.objects.get(work=self.w, cleared_at=None)
+            self.assertEqual((turn.actor_id, turn.quiet), (self.a.pk, False))
+            self.client.force_login(self.a)
+            page = self.client.get(f'/api/v1/work/{self.w.pk}').json()
+            self.assertTrue(page['next_step'].startswith('The PMO Lead sent the note back: Name the missed date.'), page['next_step'])
+            line = self.client.get(f'/api/v1/work/{self.w.pk}/tracking').json()['line']
+            self.assertTrue(line['next_step']['for_you'])
+            self.assertTrue(line['next_step']['text'].startswith('The note was sent back.'), line['next_step'])
+            self.w.refresh_from_db()
+            native.request_redraft(self.a, self.w.pk, self.w.revision, rev(self.c), 'Lead with the missed 4 December date.')
+            self.assertEqual(self.told(self.w), set())   # Tola is writing it again
+            self.advance()
+            self.assertEqual(self.told(self.w), {('draft', 'Check Tola’s draft escalation, then send it for review.')})
+            self.assertFalse(WorkTurn.objects.get(work=self.w, cleared_at=None).quiet)
 
 
 class ReturnedAndCorrected(Turns, TestCase):
@@ -472,6 +536,7 @@ class HeldRow(TransactionTestCase):
 for _case, _source in ((Change, test_factory_change.FactoryChangeTests), (Costing, test_psl_sow.PslLineTests),
                        (IssueClose, test_issue_line_end_to_end.OwnerReportsAfterAcknowledging),
                        (ClosureFinance, test_factory_closure.FactoryClosureTests),
+                       (EscalationReturned, test_escalation_line.EscalationLineTests),
                        (Reports, test_factory_reporting.FactoryReportingTests),
                        (Leadership, test_factory_leadership.FactoryLeadershipTests)):
     only_the_tests_of(_case, _source)

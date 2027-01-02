@@ -175,12 +175,19 @@ def page_for(actor, work_id):
 
 
 def records_for(actor, work):
-    """The work page's own answer to "may this person record a step for someone who cannot sign in?"."""
+    """The line's own answer to "may this person record a step for someone who cannot sign in?"."""
     from apps.core.factory_api import staff_records
 
+    if work.definition not in staff_records.LINES:
+        return False
     with observation_scope():
+        try:
+            # The steps themselves, not the work page's short list of them: that one leaves out the status.
+            steps, _ = staff_records.steps_for(actor, work)
+        except (PermissionDenied, ValidationError):
+            return False
         # can_record stays true for what is already recorded, so only what is still open counts.
-        return any(step['can_record'] and step['status'] in turn_pages.OPEN for step in staff_records.summary(actor, work) or ())
+        return any(step['can_record'] and step['status'] in turn_pages.OPEN for step in steps)
 
 
 # --- one piece of work -------------------------------------------------------------------------------------------------------
@@ -328,10 +335,10 @@ def _stamp(work_id, at, **fields):
     return True
 
 
-def _hands(work, since):
-    """Who has acted on the project since then. The factory's own entries are not a person's step, except a correction, which
-    a person makes (it is logged as "factory.…_corrected")."""
-    return set(Audit.objects.filter(case=work.case, created_at__gt=since)
+def _hands(work, since, until=None):
+    """Who has acted on the project since then, up to `until` if given. The factory's own entries are not a person's step, except
+    a correction, which a person makes (it is logged as "factory.…_corrected")."""
+    return set(Audit.objects.filter(case=work.case, created_at__gt=since, **({'created_at__lte': until} if until else {}))
                .exclude(Q(action__startswith='factory.') & ~Q(action__endswith='_corrected'))
                .values_list('actor_id', flat=True))
 
@@ -346,13 +353,18 @@ def _newer(work, actor_id, since, review, asked_at):
     """Is there something newer here than what this person had at `since`?
 
     At a review that is any newer version or request, whoever made it. Anywhere else the person may have made the newer source by
-    doing their step (saving estimates, acknowledging an issue), so it is news only with somebody else behind it. The name on the
-    source is not enough: what Tola writes again after a return is saved under whoever started the work."""
+    doing their step (saving estimates, acknowledging an issue), so it is news only with somebody else behind it: whoever made it,
+    or whoever acted before it was made. The name on the source is not enough: what Tola writes again after a return is saved under
+    whoever started the work. What came after it (the worker costing it, a colleague adding a file) is not behind it.
+    Tola failing at a report she was asked to write again is news too, whoever asked her."""
     source = work.source_head
     newer_source = bool(source and source.created_at > since)
     if review:
         return newer_source or bool(asked_at and asked_at > since)
-    return newer_source and (source.created_by_id != actor_id or bool(_hands(work, since) - {actor_id}))
+    if newer_source and (source.created_by_id != actor_id or _hands(work, since, source.created_at) - {actor_id}):
+        return True
+    return (work.definition == 'pmo-weekly-report/v1'
+            and work.weekly_writing.filter(status='failed', finished_at__gt=since).exists())
 
 
 def _seen_already(actor_id, work, want, review, asked_at):

@@ -196,8 +196,11 @@ def _turn_rows(actor):
 
 
 def _opened_since(actor, work_id, at):
-    """Did they open this work, on any of its turns, after an alert about it came? Opening reads the turn, not the alert behind it."""
-    keys = [turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id).values_list('pk', flat=True)]
+    """Did they open this work, on any of its turns, after an alert about it came? Opening reads the turn, not the alert behind it.
+
+    "No PM" and "nobody can review" open Setup, so reading one of those is not opening the work."""
+    keys = [turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id, kind=WorkTurn.Kind.TURN)
+            .values_list('pk', flat=True)]
     return bool(at) and AlertRead.objects.filter(actor=actor, key__in=keys, read_at__gte=at).exists()
 
 

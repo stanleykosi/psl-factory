@@ -49,7 +49,8 @@ def name_people(case, evidence, *rows):
             case=case, ref=ref, schema_ref='schema:psl/role-assignment/v1', content=content, evidence=evidence,
             sha256=hashlib.sha256(json.dumps(content, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
         refs.append(ref)
-    activate(get_user_model().objects.get(username='human'), case, 'D05.role_principal_assignments', refs, evidence)
+    human = get_user_model().objects.filter(username='human').first() or evidence.created_by
+    activate(human, case, 'D05.role_principal_assignments', refs, evidence)
 
 
 class TheTable(SimpleTestCase):
@@ -259,15 +260,25 @@ class Rules(TestCase):
         turn = WorkTurn.objects.get(cleared_at=None)
         self.assertEqual((turn.round, turn.quiet), (2, True))
 
+    def test_what_others_do_after_a_save_does_not_make_it_new(self):
+        self.line = 'commercial/v1'
+        self.at('estimates', self.pm)
+        self.run_it()
+        alerts.mark_opened(self.pm, self.work.pk)
+        self.new_source(self.pm)
+        self.did(self.lead, 'costing.calculated')   # the worker costs it in the name of whoever started the work
+        self.did(self.lead, 'evidence.added')
+        self.assertEqual(tuple(self.run_it()), (0, 1, 0))
+
     def test_a_newer_source_with_somebody_else_behind_it_is_new(self):
         self.line = 'commercial/v1'
         for round_, made_by, also in ((2, self.actor, None), (3, self.pm, self.lead)):
             self.at('estimates', self.pm)
             self.run_it()
             alerts.mark_opened(self.pm, self.work.pk)
-            self.new_source(made_by)   # round 3: saved under the PM's own name after a colleague sent it back
-            if also:
+            if also:   # saved under the PM's own name after a colleague sent it back
                 self.did(also, 'costing.returned')
+            self.new_source(made_by)
             self.run_it()
             turn = WorkTurn.objects.get(cleared_at=None)
             self.assertEqual((turn.round, turn.quiet), (round_, False))
@@ -315,10 +326,11 @@ class Rules(TestCase):
         self.patchers['records_for'].stop()
         self.addCleanup(self.patchers['records_for'].start)   # the class cleanup stops it again
         step = {'can_record': True, 'status': 'Approved'}
-        with patch('apps.core.factory_api.staff_records.summary', return_value=[step]):
-            self.assertFalse(work_turns.records_for(self.pm, self.work))
+        work = type('Work', (), {'definition': 'pmo-change/v1'})
+        with patch('apps.core.factory_api.staff_records.steps_for', return_value=([step], [])):
+            self.assertFalse(work_turns.records_for(self.pm, work))
             step['status'] = 'Waiting'
-            self.assertTrue(work_turns.records_for(self.pm, self.work))
+            self.assertTrue(work_turns.records_for(self.pm, work))
 
     def test_a_contract_handover_says_what_the_pm_has_to_do(self):
         for state, said in (('undecided', 'Choose the handover route in the signed contract.'),
@@ -641,6 +653,17 @@ class InTheAlertsList(TestCase):
                                 sentence=self.turn.sentence, arrived_at=timezone.now())
         [row] = self.about_the_work()
         self.assertEqual((row['title'], row['read']), (self.turn.sentence, True))
+
+    def test_reading_that_nobody_can_review_is_not_opening_the_work(self):
+        """That alert opens Setup. When they may review again, the review they never opened is still New."""
+        WorkTurn.objects.filter(pk=self.turn.pk).update(quiet=True, cleared_at=timezone.now())
+        setup = WorkTurn.objects.create(actor=self.actor, work=self.work, station='review', round=2, kind='no_reviewer',
+                                        quiet=False, sentence=words.NO_REVIEWER, arrived_at=timezone.now(), cleared_at=timezone.now())
+        AlertRead.objects.create(actor=self.actor, key=work_turns.turn_key(setup.pk))
+        WorkTurn.objects.create(actor=self.actor, work=self.work, station='review', round=3, kind='turn', quiet=True,
+                                sentence=self.turn.sentence, arrived_at=timezone.now())
+        [row] = self.about_the_work()
+        self.assertEqual((row['title'], row['read']), (self.turn.sentence, False))
 
     def test_a_quiet_turn_is_not_new_when_the_older_alert_was_read(self):
         self.turn.delete()
