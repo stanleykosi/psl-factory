@@ -10,6 +10,12 @@ describe('staff links', () => {
     expect(staffHref('/my-work?queue=unassigned&assign=9')).toBeUndefined();
     expect(staffHref('/projects/' + id + '?assign=' + id)).toBeUndefined();
   });
+  it('opens Who does what on the project an alert names, and no other parameter', () => {
+    const setup = '/setup/who-does-what';
+    expect(staffHref(setup + '?workspace=' + id)).toBe(setup + '?workspace=' + id);
+    expect(staffHref(setup + '?workspace=9')).toBeUndefined();
+    expect(staffHref(setup + '?case=' + id)).toBeUndefined();
+  });
   it('requires both scope and period for an asset schedule', () => {
     const assets = '/finance/reports/assets';
     expect(staffHref(assets)).toBeUndefined();

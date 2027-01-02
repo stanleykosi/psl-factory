@@ -181,5 +181,7 @@
   "tests.test_specialist_reliability.SpecialistEvidenceTests": 1,
   "tests.test_staff_access_api": 8,
   "tests.test_ui_layout": 7,
-  "tests.test_upload_text": 1
+  "tests.test_upload_text": 1,
+  "tests.test_work_turns": 100,
+  "tests.test_work_turns_lines": 200
 }

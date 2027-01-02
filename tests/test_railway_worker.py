@@ -99,8 +99,8 @@ class RailwayWorkerTests(TestCase):
         self.addCleanup(stop)
         return root, worker
 
-    def wait_for(self, path, worker):
-        deadline = monotonic() + 12
+    def wait_for(self, path, worker, seconds=12):
+        deadline = monotonic() + seconds
         while monotonic() < deadline:
             if path.exists():
                 return
@@ -127,6 +127,25 @@ esac
         worker.terminate()
         self.assertEqual(worker.wait(timeout=8), 0)
         self.assertIn('work_invoices exited with status 124', worker.stderr.read())
+
+    def test_a_slow_or_failing_alerts_pass_does_not_stop_the_other_jobs(self):
+        root, worker = self.start_worker("""
+if [ "$1" = -m ]; then shift; fi
+case "$2" in
+    work_turns) exec sleep 60 ;;
+    work_invoices) touch invoices ;;
+    work_assistant|work_specialist_readings|work_finance_reports|work_weekly) exec sleep 60 ;;
+esac
+""", PSL_WORKER_CMD_TIMEOUT='10')   # it covers the worker's start too, which is slow on a busy machine
+        self.wait_for(root / 'progress.last_success', worker, 60)
+        self.wait_for(root / 'effects.last_success', worker, 60)
+        self.wait_for(root / 'turns.failures', worker, 60)
+        self.assertTrue((root / 'invoices').exists())
+        self.assertIsNone(worker.poll())
+        worker.terminate()
+        self.assertEqual(worker.wait(timeout=8), 0)
+        from config.worker import GROUPS
+        self.assertEqual(GROUPS['turns'], ('work_turns',))
 
     def test_unhealthy_group_stops_service(self):
         root, worker = self.start_worker("""

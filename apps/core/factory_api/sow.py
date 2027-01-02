@@ -305,7 +305,11 @@ def prepared_by(case, revision):
     'bid_document': nullable(DOCUMENT), 'bid_outcome': nullable(BID_OUTCOME)}),
     summary="Read the Costing line's scope, estimates, billing split and SOW overview, what still stops the SOW, and its PDF")
 def detail(request, work_id):
-    actor = request.user
+    return read(request.user, work_id)
+
+
+def read(actor, work_id):
+    """The Costing page as this person reads it; the alerts ask it whose turn it is (apps/core/turn_pages)."""
     work = require_line(actor, work_id, factory_commercial.DEFINITION)
     case = work.case
     revision = current_proposal(work)

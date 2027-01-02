@@ -13,6 +13,43 @@ class AlertRead(models.Model):
         constraints = [models.UniqueConstraint(fields=['actor', 'key'], name='factory_alert_read_once')]
 
 
+class WorkTurn(models.Model):
+    """One person's turn on one piece of work at one station. Never deleted: a finished or lost turn is marked cleared."""
+    class Kind(models.TextChoices):
+        TURN = 'turn', 'Your turn'
+        NO_PM = 'no_pm', 'The project has no PM'
+        NO_REVIEWER = 'no_reviewer', 'Nobody can review'
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    work = models.ForeignKey('workflows.FactoryWork', on_delete=models.PROTECT)
+    station = models.CharField(max_length=40)
+    round = models.PositiveIntegerField()
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    sentence = models.CharField(max_length=200)
+    quiet = models.BooleanField()
+    arrived_at = models.DateTimeField()
+    cleared_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['actor', 'work', 'station', 'round'], name='factory_work_turn_round'),
+            models.UniqueConstraint(fields=['actor', 'work', 'station'], condition=models.Q(cleared_at__isnull=True),
+                                    name='factory_work_turn_open'),
+        ]
+        indexes = [models.Index(fields=['actor', 'cleared_at'], name='factory_work_turn_actor')]
+
+
+class WorkTurnCheck(models.Model):
+    """When each piece of work was first and last checked for whose turn it is. The earliest first check is when this was
+    switched on."""
+    # No database constraint: recording a check must never wait on a lock someone holds on the work.
+    work = models.OneToOneField('workflows.FactoryWork', on_delete=models.PROTECT, primary_key=True, db_constraint=False)
+    read = models.BooleanField(default=False)   # read successfully at least once
+    checked_at = models.DateTimeField(db_index=True)
+    failed_at = models.DateTimeField(null=True)   # the last try failed; cleared by the next check that works
+    first_checked_at = models.DateTimeField(auto_now_add=True)
+
+
 class AlertPreference(models.Model):
     actor = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     email_requested = models.BooleanField(default=False)

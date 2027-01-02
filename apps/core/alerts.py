@@ -10,8 +10,9 @@ from apps.documents.contracts import digest
 from apps.workflows.factory_views import visible, work_grant_scope
 from apps.workflows.models import FactoryProgress
 
-from .alert_models import AlertPreference, AlertRead
+from .alert_models import AlertPreference, AlertRead, WorkTurn
 from .presentation import workspace_name
+from .work_turns import turn_key
 from .workbench import work
 
 
@@ -163,6 +164,90 @@ def _month_reminders(actor):
     return waiting
 
 
+def _turn_rows(actor):
+    """This person's saved turns (apps/core/work_turns), with access checked again now.
+
+    A person can open the work, or, where nobody can review, is an admin of the organisation and is sent to Setup."""
+    from apps.identity.team_models import StaffMembership
+
+    turns = list(WorkTurn.objects.filter(actor=actor, cleared_at=None, work__cancel_requested=False)
+                 .exclude(work__status__in=['cancelled', 'followup_needed']).select_related('work__case'))
+    if not turns:
+        return []
+    opens = set(visible(actor, candidates=[turn.work_id for turn in turns]).values_list('pk', flat=True))
+    admin_of = set()
+    if any(turn.kind == WorkTurn.Kind.NO_REVIEWER for turn in turns):
+        admin_of = set(StaffMembership.objects.filter(user=actor, active=True, role='admin', case__kind='project')
+                       .values_list('case__tenant', 'case__synthetic'))
+    rows = []
+    for turn in turns:
+        case = turn.work.case
+        if turn.work_id not in opens and not (turn.kind == WorkTurn.Kind.NO_REVIEWER
+                                              and (case.tenant, case.synthetic) in admin_of):
+            continue
+        # Who does the work is named in Setup, so that is where a missing PM or reviewer is put right.
+        setup = turn.kind != WorkTurn.Kind.TURN
+        rows.append({'key': turn_key(turn.pk), 'label': turn.sentence, 'subject': workspace_name(case), 'detail': '',
+                     'url': f'/setup/who-does-what?workspace={case.pk}' if setup else f'/work/{turn.work_id}',
+                     'api_url': None if setup else f'/api/v1/work/{turn.work_id}', 'group': 'action',
+                     'at': turn.arrived_at, 'target_kind': 'work_turn', 'work_id': turn.work_id, 'quiet': turn.quiet,
+                     'turn': not setup})
+    return rows
+
+
+def _opened_since(actor, work_id, at):
+    """Did they open this work, on any of its turns, after an alert about it came? Opening reads the turn, not the alert behind it.
+
+    "No PM" and "nobody can review" open Setup, so reading one of those is not opening the work."""
+    keys = [turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id, kind=WorkTurn.Kind.TURN)
+            .values_list('pk', flat=True)]
+    return bool(at) and AlertRead.objects.filter(actor=actor, key__in=keys, read_at__gte=at).exists()
+
+
+def _without_older(actor, rows, turns, seen):
+    """Drop the older alert that asks the same person to act on the same work. "Work you asked for has stopped" stays.
+
+    A turn that hides an alert the person has not read yet is not quiet: what was New stays New until they open the work."""
+    from apps.workflows.models import FactoryAttempt
+
+    held = {turn['work_id']: turn for turn in turns if turn['turn']}
+
+    def behind(row):
+        """The works, among those with a turn, that this older row asks about."""
+        if row['group'] != 'action' or row['target_kind'] == 'work':
+            return []
+        if row['url'].startswith('/work/'):
+            named = row['url'].split('/')[2].split('?')[0]
+            return [work_id for work_id in held if str(work_id) == named]
+        # A review opened on the documents page names the version, not the work that holds it.
+        if row['target_kind'] == 'eligible_document_review':
+            return list(FactoryAttempt.objects.filter(
+                activity__work_id__in=held, phase='observed',
+                result__document_version=int(row['url'].rsplit('/', 1)[1])).values_list('activity__work_id', flat=True))
+        return []
+
+    kept = []
+    for row in rows:
+        under = behind(row) if held else []
+        if not under:
+            kept.append(row)
+        elif row['key'] not in seen:
+            for work_id in under:
+                if held[work_id]['quiet'] and not _opened_since(actor, work_id, row.get('at')):
+                    held[work_id]['quiet'] = False
+    return kept
+
+
+def mark_opened(actor, work_id):
+    """Opening the work reads its alert, whether they came from the bell or from a link elsewhere."""
+    keys = {turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id, cleared_at=None)
+            .values_list('pk', flat=True)}
+    if keys:
+        keys -= set(AlertRead.objects.filter(actor=actor, key__in=keys).values_list('key', flat=True))
+    if keys:   # the page re-reads while work runs, so nothing is written once it is read
+        AlertRead.objects.bulk_create([AlertRead(actor=actor, key=key) for key in keys], ignore_conflicts=True)
+
+
 def items(actor):
     from apps.core.briefings import scheduled_alerts
     from apps.pmo.rfp_followup import reminders
@@ -216,9 +301,13 @@ def items(actor):
                      'subject': workspace_name(job.work.case), 'detail': '',
                      'url': f'/work/{job.work_id}', 'group': 'action',
                      'at': job.updated_at, 'target_kind': 'work', 'api_url': f'/api/v1/work/{job.work_id}'})
-    seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in rows]).values_list('key', flat=True))
+    turns = _turn_rows(actor)
+    seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in [*rows, *turns]])
+               .values_list('key', flat=True))
+    rows = _without_older(actor, rows, turns, seen) + turns
     for row in rows:
-        row['unread'] = row['key'] not in seen
+        # A turn that followed the person's own step, or was already waiting when this started, is never New.
+        row['unread'] = row['key'] not in seen and not row.pop('quiet', False)
     # Newest first. The few with no recorded time keep their order at the end.
     rows.sort(key=lambda row: (row['at'].timestamp() if row.get('at') else float('-inf')), reverse=True)
     return rows

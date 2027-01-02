@@ -18,6 +18,18 @@
 - After review: the costing source check is keyed by the one-decision scope, so a pass inside it is not reused outside it.
 - `/work` and `/work/counts` still each work out the rows when asked together: the one-minute row cache is per server process, and waiting on it was left out. No migration, API or wording change. Not measured on the live site.
 
+## 2 January 2027 - Alerts, step 2: "It is your turn" on the PM lines
+
+- A person is now told when work on one of the 17 PM lines reaches them, in one plain sentence with no amount, client name or reason. Only a person who can act is told. The Costing, change, issue-close and closure-Finance steps ask that page's own read or permission (`apps/core/turn_pages.py`); the others ask the work page's next step. Nothing while Tola works (a returned weekly report she is writing again included) or while the client has the document. The alert goes when the step is done, and opening the work marks it read.
+- A step is quiet (listed, not New) only when the same person alone acted since the step before reached them, when it was already waiting at switch-on, or when they had already opened that step and since then the work went nowhere else, nobody else acted and there is no newer version or response. So work that comes back corrected is New. What the person saves themselves (estimates, an issue's acknowledgement) is not news to them; at a review a newer version always is. A turn that hides an older unread alert stays New, until they have opened the work.
+- Who may record a decision for a role with no login is read from the steps themselves; the work page's short list of them has no status, so the PM was never told about a department's decision on a plan. A returned escalation is the PM's turn on the work page and in the alerts. Tola failing at a report she was asked to write again is New, whoever asked.
+- A background job does it, in its own worker group. A pass stops itself after 60 seconds, between people too, waits at most 5 seconds on a held row, and sends a work it could not check to the back. It checks work that changed first, and everything else once an hour.
+- The alerts list checks access again each time, and drops the older alert that asked the same person to act on the same work.
+- Measured on a copy of the local demo data: 44 works in 39 seconds (0.89 s a work), 13 turns raised. At that rate 200 works are about 3 minutes of checking in each hour.
+- PSL to confirm: who is told per emergency and change station; go-live signatures, SOW signature and the recording of a bid's outcome raise nothing while they wait on the client; "close a change" tells the PM although the client's signature is also needed.
+- Not built: alerts for received bids ("this bid has no PM", "Tola has read the bid"), Finance lines, new email or WhatsApp sending. Nobody is told yet after a returned or refused change decision or costing approval, or a returned statement of work (the Costing page still tells the PM to wait); a returned go-live document, handover pack, change notice or emergency report was not checked in use. A returned closure tells nobody yet.
+- Tests: `tests/test_work_turns.py`, `tests/test_work_turns_lines.py` (each line's page answering, and a really held row). One migration (core 0012, two new tables). No API change. Release the migration before or with the code.
+
 ## 2 January 2027 - A ledger check to be done again opens where its button is
 
 - A check that was sent back, or whose reading is too old, now opens on station 1 with a link to the monthly reports page; before, it opened on station 2 and the link was missing.
