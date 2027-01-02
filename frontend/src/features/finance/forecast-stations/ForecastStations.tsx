@@ -9,7 +9,7 @@
 import { useState } from 'react';
 
 import { positiveId } from '@/api/validate';
-import { Button, Tag, useIsPhone, useToastWhen } from '@/components';
+import { Button, Link, Tag, useIsPhone, useToastWhen } from '@/components';
 import { ActualsForms } from '@/features/forecast/ActualsForms';
 import { DisclosureForm } from '@/features/forecast/DisclosureForm';
 import { IDS as FC, observableJobs, reviewHeld, reviewInputs, showsActuals } from '@/features/forecast/forecastCommands';
@@ -31,7 +31,17 @@ import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
 import { laidOver, rebaseAdded, withoutSent, type AddedDraft, type Edit, type Theirs } from './drafts';
 import { EarlierTyped, type EarlierLine } from './EarlierTyped';
-import { approvalCurrent, bookPlacement, decimalsError, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
+import { approvalCurrent, bookPlacement, decimalsError, known, monthsOf, plainHold, plainOf, redraftPage, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type ForecastRead, type Readback } from './model';
+
+/** Said on every station that prepares the draft, not only at the review: what is saved here would have to be used again in the fresh one. */
+function BooksMoved({ st }: { st: ForecastRead }) {
+  const monthly = redraftPage(st);
+  return monthly && (
+    <Fact tone="held" lead={<strong>The balances in the books changed after this draft was made</strong>} mark="!">
+      <span className="fls-aside">Prepare a fresh draft before you go on. What is saved here is offered again in it. <Link href={monthly}>Open the monthly page</Link></span>
+    </Fact>
+  );
+}
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -319,6 +329,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       <span className="fls-aside">“{st.review.note || 'No reason given.'}” · {st.review.by}, {dayOf(st.review.at)}</span>
                     </Fact>
                   )}
+                  <BooksMoved st={st} />
                   {stopped}
                   <Handover lead={`${prep}, here is what Chidi found for ${st.header.period ?? 'the period'}.`}>
                     {st.basis ? `${st.basis} ` : ''}Chidi read the sources and placed each item. Amounts it could not read stay unknown, not zero. Check it, then save the inputs.
@@ -391,6 +402,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             badge={<Tag tone="neutral">Draft</Tag>}
             work={
               <>
+                <BooksMoved st={st} />
                 {stopped}
                 <Handover lead="Here is the cash the forecast starts from.">Each account’s balance is as the source gives it, on the day it was observed. Change a balance if it is wrong, with a reason.</Handover>
                 <ColHead title="Accounts" note={inp ? plural(inp.openings.length, 'account', 'accounts') : ''} />
@@ -681,7 +693,8 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           <>
             <Handover lead={st.inputs_saved ? `${prep} saved the inputs and Chidi worked out the forecast.` : 'Not checked yet: the inputs have not been saved. Chidi worked out the forecast.'}>
               {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
-            {(stopped || st.hold) && <Fact tone="held" lead={<strong>{stopped || plainHold(st.hold)}</strong>} mark="!" />}
+            <BooksMoved st={st} />
+            {(stopped || (st.hold && !redraftPage(st))) && <Fact tone="held" lead={<strong>{stopped || plainHold(st.hold)}</strong>} mark="!" />}
             {st.approve_again && <Fact tone="held" lead={<strong>{st.approve_again}</strong>} mark="!" />}
             {st.provisional && (!approved || st.approve_again) && !st.hold && (
               <Fact tone="held" lead={<strong>Some things are not in yet</strong>} mark="!"><span className="fls-aside">Approving signs this forecast as provisional, with the list below.</span></Fact>

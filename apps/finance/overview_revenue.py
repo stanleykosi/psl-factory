@@ -182,6 +182,19 @@ def _pm_projects(actor, cases, first, last, p_first, p_last, as_of):
     from apps.pmo.models import Baseline
 
     signed_now, signed_before, won, unknown = [], [], 0, False
+    # A contract counts from the day the client's signature is recorded. Until the project's baseline is set from it, its price is
+    # the signed SOW's own total, as the project's Money page shows it.
+    based = set(Baseline.objects.filter(case__in=cases, signed__isnull=False).values_list('case_id', flat=True))
+    for case in cases:
+        value = None if case.pk in based else signed_billing.record(case)[1]
+        if value is None or value['currency'] != CURRENCY:
+            continue
+        when = date.fromisoformat(value['signed_on'])
+        if first <= when <= last:
+            signed_now.append(Decimal(value['total']))
+            won += 1
+        elif p_first <= when <= p_last:
+            signed_before.append(Decimal(value['total']))
     for baseline in Baseline.objects.filter(case__in=cases, signed__isnull=False, signed__created_at__gte=_at(p_first),
                                             signed__created_at__lt=_at(end)).select_related('signed'):
         when = _local(baseline.signed.created_at)
