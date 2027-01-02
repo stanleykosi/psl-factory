@@ -528,3 +528,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - **P161 (not this work):** tests.test_staff_records.test_recording_grants_no_other_rights fails and isn't in GitHub's list of suites; probably out of date since the 9 December rule that lets the PM or a PMO Lead decide a change. To check.
 - **P162 (small):** after an escalation is returned, people other than the PM still read "waiting for the PM to check the draft"; just after the PM asks Tola to rewrite it, the page briefly says "Review the communication".
 - The laptop is at 14% on battery; all work is pushed.
+- 2 Jan 18:58 **Battery at 6%, pausing.** Decided: **hold #523 (turn alerts)** although all 25 checks are green (head e3092a31f). It adds two tables on the live database and nobody could watch it land. Merge it first when the laptop is charging: gh pr ready 523, then squash at that head.
+- **#525 (Chidi starts by himself):** second review done, main merged in. Its two wording points (no "Resume" advice where Resume only stops again; the monthly card gives the same reason as the page) are written and pushed as work in progress. **One test in tests.test_reopened_work still fails; not looked at yet.** Don't merge before that is settled.
+- **My work (P156):** built (802b47a61), its first review was running.
