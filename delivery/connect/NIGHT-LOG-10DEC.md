@@ -464,3 +464,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 05:18 My work speed fix (P136) started, on fix/my-work-speed.
 - 2 Jan 05:32 **#516 is live and checked**, reading only: the Money page offers "Prepare an invoice" on the ready stage; the Overview counts both signed contracts; the cash forecast says the books changed and links to the monthly page; Connected books shows months and dates in words.
 - 2 Jan 05:32 Next alerts step ("It's your turn" on the PM lines) is written up and starts when a build finishes.
+- 2 Jan 05:41 **#513 merged** (income schedule page) and **#515 merged** (alerts step 1), after I read both changes. Going live now; each changed link gets a live check after that. To undo either: revert it.
+- 2 Jan 05:41 #517 (Receivables words) passed its checks, then needed the two merges brought in. Checks running again.
+- 2 Jan 05:41 Report draft fix (P124): built, now in review.
