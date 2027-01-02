@@ -390,3 +390,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 02:10 Ten new cash forecast boards are on the Finance lines canvas, page FL8: record the actuals by month (part filled, and recorded) and the forecast not sent, not confirmed and cancelled. The weekly board stays beside the monthly one. The phone row moved down so nothing overlaps. Nothing is built: they wait for the design engineer's look.
   - **I decided: the boards show the Finance Lead recording actuals, and three sample recipients** as board 4 already does. Who really receives it is PSL's to name.
   - Not drawn yet: the proof box after "It was delivered", the reason box after "Send it again" or "Cancel delivery", and the not-sent board as seen by someone who can't send again.
+- 2 Jan 02:24 Alerts plan ready: [ALERTS-PLAN-2JAN.md](ALERTS-PLAN-2JAN.md), 13 steps, with what I decided and what only PSL can give. Main finding: the app never tells anyone when Tola or Chidi finishes and it's their turn. Email and WhatsApp aren't switched on.
+  - **I decided: step 1 starts as soon as a builder is free.** It touches no Finance file and needs no database change.
+  - **I decided: two test runs at a time instead of one,** each with its own database. All three Finance builders were waiting in one queue. Back to one if the laptop struggles.
