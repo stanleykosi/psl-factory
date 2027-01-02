@@ -376,3 +376,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - **Sending:** after a cancelled, failed or uncertain delivery there is always a next step, and it never sends twice without a clear yes. These states aren't on any board.
   - Boards for both are being drawn for the design engineer to judge. Nothing is built.
   - Questions kept for later: proof required or optional; who may cancel a delivery; who may raise Chidi's allowance for one piece of work; tax a customer deducts; whether Chidi should later read each dated bank line.
+- 2 Jan 01:29 **Design engineer decided: "Yes, use November's".** The Business-unit report uses November's account-to-unit matching for January to October 2026, which have none of their own, so the year's totals by unit can be filled in. It doesn't cover approving or preparing any report.
