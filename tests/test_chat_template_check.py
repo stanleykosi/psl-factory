@@ -320,7 +320,7 @@ class TemplateCheckChat(TestCase):
     def test_refresh_keeps_the_original_as_of_values_and_missing_income_is_not_zero(self):
         original = self.match()
         self.payload.pop('sales')
-        self.payload['accounts'][1].update(closing=None, monthly=[None])
+        self.payload['accounts'][1].update(closing='-1000.00', monthly=[None])   # a year figure with no month: unknown, never ₦0
         missing = self.match(REFRESH)
         book = self.download(missing)
         self.assertIsNone(book.value('Monthly checks', 'B4'))

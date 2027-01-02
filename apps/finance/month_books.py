@@ -314,7 +314,7 @@ NO_POSTINGS_WORDS = 'No postings in QuickBooks this month'
 PROFIT_TYPES = {'Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense'}
 
 
-def no_postings(data):
+def no_postings(data, index=None):
     """The ids of the income and cost accounts with no posting in the read's month: their month is ₦0 activity, not unknown (design
     engineer, 22 Dec 2026). Only a complete company read whose trial balance and month-by-month profit and loss came back, and reach the
     month, says so; then an account the profit and loss leaves out or leaves blank had nothing posted (the read reconciles that to the
@@ -322,7 +322,7 @@ def no_postings(data):
     if (data.get('lane') != 'company' or not data.get('complete') or {'chart', 'closing', 'income'} & set(data.get('issues') or ())
             or not (data.get('counts') or {}).get('profit')):
         return set()
-    index = int(data['period'][5:7]) - 1
+    index = int(data['period'][5:7]) - 1 if index is None else index   # an earlier month of the same read, by index
     # The adapter uses [] for an account absent from the report. A non-empty
     # series that ends early is incomplete, even when another account reaches this month.
     if not any(a['type'] in PROFIT_TYPES and len(a.get('monthly') or []) > index for a in data['accounts']):

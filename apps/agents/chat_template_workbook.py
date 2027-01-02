@@ -155,7 +155,7 @@ def _account_rows(book, read, matches, layout):
     book.note(ACCOUNTS, 'Month P&L covers this month only. Reference codes describe template rows and require Finance review.')
     book.add(ACCOUNTS, 'GL number', 'QuickBooks account', 'Account type', 'Opening NGN', 'Closing NGN',
              'Month P&L NGN', 'TB row', 'Reference code', 'Reference check', 'About the opening', header=True)
-    openings = ledger_schedules.openings(data)
+    openings, figures = ledger_schedules.openings(data), ledger_schedules.monthly_figures(data)
     for account, (row, comparison) in zip(data['accounts'], matches):
         code = ledger_layout.INCOME_ROWS.get(row) or ledger_layout.POSITION_ROWS.get(row)
         if not account['number']:
@@ -172,7 +172,9 @@ def _account_rows(book, read, matches, layout):
             status = 'April balance matches' if comparison == 'matches' else 'April balance differs'
         else:
             status = 'Number matched'
-        month = account['monthly'][-1] if account['monthly'] else None
+        month, quiet = figures[account['id']][-1] if figures[account['id']] else (None, '')
+        if quiet:
+            status += f' · {quiet}'
         book.add(ACCOUNTS, account['number'] or None, account['name'], account['type'],
                  amount(openings[account['id']][0]), amount(account['closing']), amount(month), str(row) if row else None, code, status,
                  openings[account['id']][2] or None)
@@ -198,6 +200,8 @@ def _monthly(book, data):
     book.add(MONTHS, 'Month', 'Sales NGN', 'Profit NGN', 'Coverage', header=True)
     for row in report_ledger.monthly_summary(data):
         status = 'No reported income value' if row['sales'] is None else 'Income reported'
+        if row.get('note'):
+            status = row['note']
         if row['month'] == data['period'] and not data['complete']:
             status += ' · Open month'
         book.add(MONTHS, row['month'], amount(row['sales']), amount(row['profit']), status)

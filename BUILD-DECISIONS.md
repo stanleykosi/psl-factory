@@ -1,5 +1,15 @@
 # Build decisions
 
+
+## 2 January 2027 - Management accounts draft
+
+Open questions for the design engineer, none decided in code:
+
+1. May November's business units be used for January to October? Units stay month by month until then.
+2. The reported month's report line also wins over a different line an earlier month had. Confirm.
+3. May a missing closing balance in a complete, balanced read count as ₦0? It never does today; the card names the account.
+4. Income and cost account names now appear in the shared Finance draft (number and name). Balance sheet accounts show number and type only. Confirm.
+
 ## 26 December 2026 - Final five High findings
 
 - Validate incoming dates strictly. Parse historical ISO dates when reading them and preserve the original evidence. Apply the forecast cutoff after calendar conversion for legacy rows. Use the same local day as Month End for verified cash.

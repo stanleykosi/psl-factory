@@ -39,7 +39,7 @@ def figures(payload):
     return rows
 
 
-def _same(before, after):
+def same(before, after):
     return figures(before) == figures(after)
 
 
@@ -72,7 +72,7 @@ def _changed_since(read):
     latest = (ReportLedgerReading.objects.filter(case_id=read.case_id, period=read.period, lane='company', pk__gt=read.pk, payload__complete=True)
               .exclude(payload__has_key='error').order_by('-pk')
               .annotate(accounts=KeyTransform('accounts', 'payload')).defer('payload').first())
-    return latest if latest and not _same(read.payload, {'accounts': latest.accounts}) else None
+    return latest if latest and not same(read.payload, {'accounts': latest.accounts}) else None
 
 
 def require_unchanged(lineage):
@@ -110,4 +110,4 @@ def covers(read):
     """This read is the approved one, or a later one with the same figures."""
     approved = finished_read(read.case, read.period) if read.lane == 'company' else None
     return bool(approved and (approved.pk == read.pk or read.payload.get('complete') and 'error' not in read.payload
-                              and _same(approved.payload, read.payload)))
+                              and same(approved.payload, read.payload)))
