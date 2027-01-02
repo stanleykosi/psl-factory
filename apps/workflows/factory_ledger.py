@@ -113,7 +113,7 @@ def verify(work,actor):
     return _once('factory-ledger-verify',work,actor,lambda:_verify(work,actor))
 
 def _verify(work,actor):
-    w=match(work,lineage(work),actor);result=native.report(actor,work.case_id,w.pk,work.status=='verified');x=w.checks.latest('pk');r=x.decisions.latest('pk')
+    w=match(work,lineage(work),actor);result=native.report(actor,work.case_id,w.pk,work.status=='verified');x=native.latest_check(w);r=native.latest_decision(x)
     # 19 Dec 2026: the current Finance Lead's own review counts; native.report re-derives the recorded self_review as current.
     if r.actor_id in [w.actor_id,x.actor_id] and r.authority.get('self_review') is not True:raise ValidationError('Independent Finance review required for factory verification')
     return {'verified':True,'verification_scope':'selected_supplied_incumbent_reference','head':work.source_head_id,'lineage':w.pk,'source_evidence':w.evidence_id,'check':x.pk,'review':r.pk,'report_sha256':digest(result),'verification_mode':'supplied_read_only','posting_performed':False,'native_authenticity_verified':False,'financial_completeness_verified':False}
@@ -125,9 +125,9 @@ def _report(work,actor):
     source(work,actor,work.status!='verified');w=lineage(work);n={'lineage':w.pk if w else None,'stage':'capture','finding':'','check':None,'review':None}
     if not w:return n
     try:
-        match(work,w,actor);n['stage']='observation';x=w.checks.order_by('-pk').first()
+        match(work,w,actor);n['stage']='observation';x=native.latest_check(w)
         if not x:return n
-        n['check']=x.pk;native.current(x,work.status=='verified');n['stage']='review';r=x.decisions.order_by('-pk').first();n['review']=r.pk if r else None
+        n['check']=x.pk;native.current(x,work.status=='verified');n['stage']='review';r=native.latest_decision(x);n['review']=r.pk if r else None
         verify(work,actor);n['stage']='complete'
     except (ValidationError,PermissionDenied) as exc:n['finding']=finding(exc)
     return n

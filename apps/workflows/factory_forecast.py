@@ -45,7 +45,10 @@ def _source(work, actor, current):
         value = json.loads(e.body)
     except (TypeError, ValueError):
         raise ValidationError('Typed forecast intake required') from None
-    audit = Audit.objects.filter(case=work.case, actor_id=e.created_by_id, action__in=['factory.forecast_intake', 'factory.forecast_source'], data={'evidence_id':e.pk, 'sha256':e.sha256}).first()
+    # Read as current and as history in one page: the intake's provenance is the same row both times.
+    audit = observed_value(('forecast.intake-audit', work.case_id, e.pk, e.sha256, e.created_by_id), lambda: Audit.objects.filter(
+        case=work.case, actor_id=e.created_by_id, action__in=['factory.forecast_intake', 'factory.forecast_source'],
+        data={'evidence_id': e.pk, 'sha256': e.sha256}).first())
     scenario, rows = sources.selection(actor, work.case, value, current=current)
     if not audit or scenario.reference != work.request['scenario_reference']:
         raise ValidationError('Exact native scenario intake provenance required')

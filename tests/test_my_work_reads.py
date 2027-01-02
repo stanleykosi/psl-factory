@@ -7,13 +7,16 @@ from contextlib import contextmanager, nullcontext
 from unittest.mock import patch
 
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 
 from apps.core import read_observation
 from apps.core.factory_api.work import queue_observations
+from apps.core.read_budget import ReadLimit
 from apps.identity.models import Grant
+from apps.identity.services import subject_actions
 from apps.workflows import factory, factory_views
 
 
@@ -108,7 +111,103 @@ class ContractWorkReads(Reads, TestCase):
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
         # 208 before.
-        self.check(f['actor'], work, at_most=126, revoke='costing.source.read')
+        self.check(f['actor'], work, at_most=125, revoke='costing.source.read')
+
+
+class SharedCalculatorContractReads(Reads, TestCase):
+    """Contract work priced with the organisation's calculator: the path the live list repeated most."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from tests.test_costing_studio import StudioCostingTests
+
+        StudioCostingTests.setUpTestData.__func__(cls)
+
+    def test_verified_contract_work_priced_with_the_shared_calculator(self):
+        from apps.documents.controlled import reserve_publication
+        from apps.documents.delivery import run_publication_once
+        from apps.pmo import commercial
+        from apps.policy.services import register_reference
+        from apps.workflows import factory_commercial
+        from tests import test_factory_commercial as source
+        from tests.helpers import activate, rev
+        from tests.test_costing_studio import StudioCostingTests
+
+        project, studio = self.project, self.studio
+        actor, case = project['actor'], project['case']
+        proof = project['sources']['policy_decision']
+        roles = [register_reference(actor, case.pk, 'role:' + role.replace(' ', '-'), 'schema:psl/role-assignment/v1',
+                                    {'role': role, 'user_id': actor.pk}, proof.pk).ref
+                 for role in ('PM', 'Head of PMO', 'CEO', 'PMO Lead', 'Finance')]
+        activate(actor, case, 'D05.role_principal_assignments', roles, proof)
+        StudioCostingTests.apply(self)
+        shared = {**project, **{key: studio[key] for key in ('rule', 'oracle', 'owner', 'tester')}}
+        with patch.object(source, 'costing_fixture', lambda **kwargs: shared):
+            f = source.setup()
+        work = f['work']
+        factory.run_until_wait(work.pk)
+        for role in commercial.ROLES:
+            work.refresh_from_db()
+            factory_commercial.decide(actor, work.pk, work.revision, 'commercial', role, 'approve', 0, 'Reviewed')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        version = factory_commercial.document(work)
+        factory_commercial.decide(actor, work.pk, work.revision, 'document', str(version.pk), 'approve', 0, 'Reviewed')
+        reserve_publication(actor, case.pk, version.pk, rev(case))
+        run_publication_once()
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertEqual(work.status, 'verified', work.finding)
+        # 570 with this change's memory off.
+        self.check(actor, work, at_most=155, revoke='costing.source.read')
+
+
+class OneDecisionScopeReads(TestCase):
+    """A source check passed inside a one-decision scope is asked again outside it."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from tests.test_costing_proposals import CostingProposalTests
+
+        CostingProposalTests.setUpTestData.__func__(cls)
+
+    def configure(self, *args, **kwargs):
+        from tests.test_costing_proposals import CostingProposalTests
+
+        return CostingProposalTests.configure(self, *args, **kwargs)
+
+    def test_a_pass_inside_the_scope_does_not_pass_outside_it(self):
+        from apps.pmo import costing
+        from tests.test_costing_proposals import CostingProposalTests
+
+        self.configure()
+        rule = CostingProposalTests.decision(self, CostingProposalTests.proposal(self)).rule
+        actor, case = self.data['actor'], self.data['case']
+        self.assertTrue(Grant.objects.filter(case=case, user=actor, action='costing.source.read').update(active=False))
+        with read_observation.observation_scope():
+            with subject_actions(actor, case, ('rfp.read', 'costing.read', 'costing.source.read')):
+                costing.current_source(costing.rule_for(case, rule.pk))
+            with self.assertRaises(PermissionDenied):
+                costing.current_source(costing.rule_for(case, rule.pk))
+
+
+class SpentReadBudget(SimpleTestCase):
+    """One row running out of its read budget says nothing about the record: the next row asks again."""
+
+    def test_a_read_limit_is_not_remembered(self):
+        for ask in (read_observation.observed_value, read_observation.observed_check):
+            with self.subTest(ask=ask.__name__), read_observation.observation_scope():
+                calls = []
+
+                def compute():
+                    calls.append(1)
+                    if len(calls) == 1:
+                        raise ReadLimit('this row spent its reads')
+
+                with self.assertRaises(ReadLimit):
+                    ask(('test.read-limit', ask.__name__), compute)
+                self.assertIsNone(ask(('test.read-limit', ask.__name__), compute))
+                self.assertEqual(len(calls), 2)
 
 
 class CashForecastReads(Reads, TestCase):
@@ -121,7 +220,7 @@ class CashForecastReads(Reads, TestCase):
 
     def test_forecast_waiting_for_review(self):
         # 145 before.
-        self.check(self.actor, self.work, at_most=99, revoke='finance.forecast.calculate')
+        self.check(self.actor, self.work, at_most=86, revoke='finance.forecast.calculate')
 
     def test_verified_forecast(self):
         from tests import test_factory_forecast as source
@@ -130,7 +229,7 @@ class CashForecastReads(Reads, TestCase):
         source.ForecastFactoryTests.advance(self)
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         # 503 before.
-        self.check(self.actor, self.work, at_most=156, revoke='finance.read')
+        self.check(self.actor, self.work, at_most=142, revoke='finance.read')
 
 
 class ScheduleReads(Reads, TestCase):
@@ -144,7 +243,7 @@ class ScheduleReads(Reads, TestCase):
         source.FactorySchedulesTests.advance(self)
         self.assertEqual(self.work.status, 'verified', self.work.finding)
         # 96 before.
-        self.check(self.f['actor'], self.work, at_most=86, revoke='finance.read')
+        self.check(self.f['actor'], self.work, at_most=85, revoke='finance.read')
 
 
 class LedgerReads(Reads, TestCase):
@@ -164,7 +263,7 @@ class LedgerReads(Reads, TestCase):
         self.advance = lambda: source.advance(self)
         source.accepted(self)
         # 75 before.
-        self.check(self.f['actor'], self.work, at_most=71, revoke='ledger.private.read')
+        self.check(self.f['actor'], self.work, at_most=62, revoke='ledger.private.read')
 
 
 class InvoiceReads(Reads, TestCase):
@@ -174,4 +273,4 @@ class InvoiceReads(Reads, TestCase):
         f = fixture()
         factory.run_until_wait(f['work'].pk)
         # 94 before.
-        self.check(f['actor'], f['work'], at_most=68, revoke='finance.read')
+        self.check(f['actor'], f['work'], at_most=56, revoke='finance.read')

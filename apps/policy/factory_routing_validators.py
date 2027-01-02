@@ -29,7 +29,8 @@ def _principal(case,pk,governance):
     from django.contrib.auth import get_user_model
     from apps.identity.services import require
     from django.core.exceptions import PermissionDenied
-    user=get_user_model().objects.filter(pk=pk,is_active=True).first() if pk is not None else None
+    # One person is often both an owner and the resolver: their account is read once, their access checked for each.
+    user=copy(observed_value(('routing.user',pk),lambda:get_user_model().objects.filter(pk=pk,is_active=True).first())) if pk is not None else None
     if not user:return None
     try:
         for action in ['case.read','finance.read','factory.read']+(['policy.configure'] if governance else []):require(user,case,action)

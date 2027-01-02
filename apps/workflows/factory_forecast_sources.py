@@ -26,13 +26,18 @@ def selection(actor, case, value, *, current=True):
     try:
         chosen = json.dumps(value, sort_keys=True, allow_nan=False)
     except (ValueError, TypeError):
-        return _selection(actor, case, value, current)
-    scenario, rows = observed_value(('forecast.selection', actor.pk, case.pk, chosen, current, subject_scope()),
-                                    lambda: _selection(actor, case, value, current))
+        scenario, rows = _selection(actor, case, value)
+    else:
+        scenario, rows = observed_value(('forecast.selection', actor.pk, case.pk, chosen, subject_scope()),
+                                        lambda: _selection(actor, case, value))
+    if current:
+        require(scenario.actor, case, 'finance.forecast.capture')
+        if forecast.revised(scenario):
+            raise ValidationError('Scenario revised; explicitly select its new source inventory and horizon')
     return copy(scenario), list(rows)
 
 
-def _selection(actor, case, value, current):
+def _selection(actor, case, value):
     require(actor, case, 'case.read')
     require(actor, case, 'finance.read')
     if not isinstance(value, dict) or set(value) != FIELDS or value['protocol'] != PROTOCOL:
@@ -57,10 +62,6 @@ def _selection(actor, case, value, current):
         raise ValidationError('Select this case exact Finance template for the chosen audience')
     if value['audience'] not in ['internal', 'management', 'group']:
         raise ValidationError('Choose an explicit internal, management or separate group audience')
-    if current:
-        require(scenario.actor, case, 'finance.forecast.capture')
-        if ForecastScenario.objects.filter(case=case, reference=scenario.reference, number__gt=scenario.number).exists():
-            raise ValidationError('Scenario revised; explicitly select its new source inventory and horizon')
     return scenario, rows
 
 
@@ -68,7 +69,9 @@ def selected_run(actor, case, value, run_id, *, current=True):
     scenario, rows = selection(actor, case, value, current=current)
     if type(run_id) is not int:
         raise ValidationError('Select an exact calculation pin')
-    run = ForecastRun.objects.select_related('case', 'scenario').filter(case=case, scenario=scenario, pk=run_id).first()
+    # The page reads the same calculation several times; its people come with it for the checks that ask for them.
+    run = copy(observed_value(('forecast.selected-run', case.pk, scenario.pk, run_id), lambda: ForecastRun.objects.select_related(
+        'case', 'scenario', 'actor', 'scenario__actor').filter(case=case, scenario=scenario, pk=run_id).first()))
     if run is None:
         raise ValidationError('Calculation pin must belong to the exact selected scenario')
     if current:

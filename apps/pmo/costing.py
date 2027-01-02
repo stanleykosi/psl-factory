@@ -70,7 +70,7 @@ def finance_only(v):
     return by_role(v) and v['owner_role']==v['oracle_role']
 
 def current_source(r,o=None,kept=False):
-    observed_check(('costing.current-source',r.pk,r.sha256,getattr(o,'pk',None),getattr(o,'sha256',None),kept),lambda:_current_source(r,o,kept))
+    observed_check(('costing.current-source',r.pk,r.sha256,getattr(o,'pk',None),getattr(o,'sha256',None),kept,subject_scope()),lambda:_current_source(r,o,kept))
 
 def _current_source(r,o,kept):
     # kept: a priced project's own version after the organisation put a newer one in use (6 Dec 2026, costing_studio.kept)

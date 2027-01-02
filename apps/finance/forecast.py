@@ -390,7 +390,7 @@ def ensure_current(run):
 
 def _ensure_current(run):
     require(run.actor,run.case,'finance.forecast.calculate');require(run.scenario.actor,run.case,'finance.forecast.capture')
-    if ForecastScenario.objects.filter(case=run.case,reference=run.scenario.reference,number__gt=run.scenario.number).exists():raise ValidationError('A newer forecast scenario revision exists')
+    if revised(run.scenario):raise ValidationError('A newer forecast scenario revision exists')
     manifest,result=calculate(run.scenario)
     if run.sha256!=digest({'manifest':manifest,'result':result}):raise ValidationError('Forecast sources, actuals, matches, date or policy changed; calculate and review current evidence')
 
@@ -460,8 +460,10 @@ NEEDS_ACCESS = (SAVE_AGAIN, GIVE_ACCESS_BACK)
 GAPS_CHANGED = 'What is not in this forecast has changed. Read the list on the review page, then approve again.'
 
 
-def _revised(s):
-    return ForecastScenario.objects.filter(case=s.case, reference=s.reference, number__gt=s.number).exists()
+def revised(s):
+    """A later revision of this forecast exists."""
+    return observed_value(('forecast.revised', s.case_id, s.reference, s.number), lambda: ForecastScenario.objects.filter(
+        case_id=s.case_id, reference=s.reference, number__gt=s.number).exists())
 
 
 def _same_gaps(signed, missing):
@@ -513,7 +515,7 @@ def approval_stands(run):
         return False
     from . import forecast_gaps
     try:
-        if _revised(run.scenario):
+        if revised(run.scenario):
             return False
         check_sources(run)
         if not _same_gaps(signed_for(r), forecast_gaps.missing(run)):
@@ -687,7 +689,7 @@ def _approved(run,current):
         require(run.actor, run.case, 'finance.forecast.calculate')
         require(run.scenario.actor, run.case, 'finance.forecast.capture')
         if (r.snapshot.get('run_hash') != run.sha256 or
-                ForecastScenario.objects.filter(case=run.case, reference=run.scenario.reference, number__gt=run.scenario.number).exists()
+                revised(run.scenario)
                 or signed['inputs'] != approval_inputs(run.scenario, run=run)):
             raise ValidationError('The forecast’s records changed after this was approved. Approve the updated forecast.')
     elif r.snapshot!=review_snapshot(run):raise ValidationError('Exact current forecast review is stale')

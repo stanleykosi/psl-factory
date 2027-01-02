@@ -12,6 +12,7 @@ project access as the receivables schedule (`report_register.project_scope`). Ea
 """
 import json
 import uuid
+from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -20,6 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core.models import Evidence
+from apps.core.read_observation import observed_value
 from apps.core.services import add_evidence, event
 from apps.identity.services import require
 
@@ -255,6 +257,10 @@ def asks(payload, labels):
 
 def added_rows(scenario):
     """{item key: what Finance said it is} for the rows Finance added."""
+    return deepcopy(observed_value(('forecast.added-rows', scenario.pk), lambda: _added_rows(scenario)))
+
+
+def _added_rows(scenario):
     ids = {i['evidence_id']: i['key'] for i in scenario.payload['items']}
     out = {}
     for proof in Evidence.objects.filter(case=scenario.case, pk__in=ids, kind=ADDED_KIND):

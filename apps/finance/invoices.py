@@ -1,11 +1,13 @@
+from copy import deepcopy
 from datetime import date
 from decimal import Decimal
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from apps.core.models import Audit
+from apps.core.read_observation import observed_value
 from apps.core.services import lock_case,event,bump
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.policy.services import active_component,reference_values,decision_authority,resolve
 from apps.pmo.services import subject
 from apps.identity.factory_access import finance_lead_membership as invoice_lead
@@ -139,6 +141,12 @@ def reviewed(invoice):
 
 def review_packet(invoice):
     """One exact packet for native UI, agents and dispatch; old empty packets need fresh review."""
+    # A page compares it with the open task and again with the completed reviews: once per read.
+    key=('invoice.review-packet',invoice.pk,invoice.version,invoice.sha256,invoice.preparation_id,subject_scope())
+    return deepcopy(observed_value(key,lambda:_review_packet(invoice)))
+
+
+def _review_packet(invoice):
     bindings={k:resolve(k,invoice.case) for k in ['D08.adapter_contract_ref','D08.duplicate_correction_rules']}
     policies={k:r.configuration.pk if r.configuration is not None else None for k,r in bindings.items()}
     adapter=reference_values(bindings['D08.adapter_contract_ref'].configuration)[0] if bindings['D08.adapter_contract_ref'].status=='ACTIVE' else None
@@ -148,7 +156,7 @@ def review_packet(invoice):
         'adapter_readiness':{k:r.status for k,r in bindings.items()},
         'preparation':invoice.preparation_id,'sources':invoice.preparation.snapshot}
     from apps.workflows.models import FactoryWork
-    work=FactoryWork.objects.filter(invoice=invoice).select_related('policy').first()
+    work=FactoryWork.objects.filter(invoice=invoice).select_related('policy','case').first()
     # Attaching an explicitly selected native invoice does not rewrite its reviewed
     # publication packet. Factory send guards still check their own current sources.
     preserve_native = work and work.request.get('mode') == 'existing-preparation/v1' and work.request.get('existing_invoice') == invoice.pk
