@@ -338,6 +338,24 @@ def counted_as_nothing(data):
             and all(v is None for v in a.get('monthly') or [])}
 
 
+def read_period(case_id, source_origin):
+    """The month of the stored read that a source names as its origin, or None for a source that did not come from the books."""
+    if not source_origin.startswith(ORIGIN):
+        return None
+    key = source_origin[len(ORIGIN):].split(':', 1)[0]
+    return observed_value(('month-books.read-period', case_id, key), lambda: ReportLedgerReading.objects.filter(
+        case_id=case_id, pk=key).values_list('period', flat=True).first())
+
+
+def wrong_month(source, period):
+    """Why books read for one month may not be mapped as `period`, in words, or None."""
+    month = read_period(source.case_id, source.evidence.source)
+    if month in (None, period):
+        return None
+    return (f'These books were read for {month_label(month)}, so they cannot be used for {month_label(period)}. '
+            'Check which month the account maps are set for in Setup › Finance rules › Management accounts.')
+
+
 def read_of(run):
     """The stored read a mapping was drawn from (named by its own source context), or None for one that did not come from the books."""
     source = run.source.evidence.source
@@ -430,6 +448,20 @@ def only_counted(old, new, keys):
                     fields.update(amount='0', raw_amount='0')
             yield (item['source_line'] is None, json.dumps(fields, sort_keys=True))
     return sorted(signatures(old, True)) == sorted(signatures(new, False))
+
+
+def same_figures(old, new):
+    """Whether `new` holds `old`'s figures, so that only where an account sits (line, business unit) may differ: the same draft read again,
+    or the same imported file with the same reporting adjustments and every account's amount unchanged."""
+    if only_counted(old, new, set()):
+        return True
+
+    def figures(run):  # a mapped account the file does not have carries no figure
+        return sorted(json.dumps([r['account'], r['origin'], r['raw_amount'], r['amount']])
+                      for r in run.result['rows'] if r['origin'] != 'missing_source')
+    return (old.source.batch_id == new.source.batch_id
+            and all(old.result[k] == new.result[k] for k in ('entity', 'period', 'currency', 'sign_convention', 'reporting_adjustment_ids'))
+            and figures(old) == figures(new))
 
 
 def can_count(actor, case, run):
@@ -698,12 +730,23 @@ def is_current(run):
 
 
 def latest_mapping(case, period):
-    return FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
-        'source__batch__evidence', 'actor').order_by('-pk').first()
+    """The month's newest mapping. One labelled with this month although its books were read for another is passed over."""
+    runs = FinanceRun.objects.filter(case=case, kind='mapping', result__period=period).select_related(
+        'source__batch__evidence', 'source__evidence', 'actor').order_by('-pk')
+    newest = runs.first()
+    if newest is None or _read_month(newest) == period:
+        return newest
+    return next((run for run in runs.exclude(pk=newest.pk) if _read_month(run) == period), None)
 
 
-def _same_rows(actor, run):
-    """Whether drawing the run again from its source on the rules now in force would give every account the same line, unit and amount."""
+def _read_month(run):
+    """The month the books behind a mapping were read for (a source a person supplied has only the mapping's own month)."""
+    return read_period(run.case_id, run.source.evidence.source) or run.result['period']
+
+
+def _rows_now(actor, run):
+    """The rows the rules now in force give from the run's own source, or None when nothing may be drawn: a rule is missing, the source was
+    replaced, this person may not calculate, or the mapping would be labelled with another month than the books were read for."""
     from adapters.finance_analysis import LocalFinanceSourceAdapter
 
     from . import analysis
@@ -711,11 +754,45 @@ def _same_rows(actor, run):
     try:
         _, configs = analysis.stage_snapshot(actor, run.source, 'mapping', None, run.request)
         if any(component not in configs for component in analysis.MAP_COMPONENTS):
-            return False   # a rule was withdrawn or ended: nothing can be drawn on the rules in force
+            return None   # a rule was withdrawn or ended: nothing can be drawn on the rules in force
         result = map_rows(run.source, LocalFinanceSourceAdapter().read(run.source), configs, run.request['adjustment_ids'])
     except (ValidationError, PermissionDenied):
-        return False
-    return json.loads(json.dumps(result['rows'])) == run.result['rows']
+        return None
+    month = _read_month(run)
+    if result['period'] != month or run.result['period'] != month:
+        return None
+    return json.loads(json.dumps(result['rows']))
+
+
+def _same_rows(actor, run):
+    """Whether drawing the run again from its source on the rules now in force would give every account the same line, unit and amount."""
+    return _rows_now(actor, run) == run.result['rows']
+
+
+def standing(actor, run):
+    """Where a drafted mapping stands on the rules now in force, for someone who may draw it: 'open' (it can be read and confirmed),
+    'redraw' (the rules now give other rows) or 'blocked' (nothing can be drawn; `not_drawn` says why). Reads only."""
+    if _read_month(run) != run.result['period']:
+        return 'blocked'
+    if is_current(run):
+        return 'open'
+    rows = _rows_now(actor, run)
+    return 'blocked' if rows is None else 'open' if rows == run.result['rows'] else 'redraw'
+
+
+def not_drawn(case, run):
+    """Why a mapping cannot be drawn again, in words a person can act on, and the page where they put it right."""
+    month = _read_month(run)
+    monthly = {'label': 'Open the monthly reports page', 'url': f"/finance/reports?case={case.pk}&period={run.result['period']}"}
+    if month != run.result['period']:
+        label = month_label(run.result['period'])
+        return (f'This mapping was drawn from the books for {month_label(month)}, not {label}, so it cannot be used. '
+                f'Read the books for {label} and draft the mapping again.'), monthly
+    try:
+        mapping_settings(case, month)
+    except Held as held:
+        return ' '.join(text for _, text in held.items), {'label': 'Open Setup › Finance rules', 'url': held.where or WHERE['maps']}
+    return 'This mapping cannot be drawn again. Read the books again on the monthly reports page, then check the new mapping.', monthly
 
 
 def ensure_shown(actor, run, confirming=None):
@@ -734,15 +811,24 @@ def ensure_shown(actor, run, confirming=None):
 
 @transaction.atomic
 def redraw_if_changed(actor, case, period):
-    """Called before a confirmation, in its own transaction: when the rules now give different lines or amounts, the new draft is kept, so
-    the page shows it and the next press confirms what is on screen."""
+    """Draw the mapping again, in its own transaction, when the rules now give different lines or amounts: the new draft is kept beside the
+    old one and returned (None when nothing was drawn). It confirms nothing. Also called before a confirmation, so the page then shows
+    the new draft and the next press confirms what is on screen."""
+    from apps.identity.services import require
+
     from . import analysis
     case = Case.objects.select_for_update().get(pk=case.pk)
     run = latest_mapping(case, period)
-    if run is None or not can_confirm(actor, case) or is_current(run) or _same_rows(actor, run):
+    if run is None or not can_confirm(actor, case) or is_current(run):
         return
+    require(actor, case, 'finance.calculate')
+    state = standing(actor, run)
+    if state == 'open':
+        return
+    if state == 'blocked':
+        raise ValidationError(not_drawn(case, run)[0])
     with _scope(actor, case, run):
-        analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
+        return analysis.map_source(actor, case.pk, run.source_id, run.request['adjustment_ids'], case.revision)
 
 
 def why_again(case, run):

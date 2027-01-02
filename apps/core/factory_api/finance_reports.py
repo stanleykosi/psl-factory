@@ -239,7 +239,7 @@ HUB_KEY = choice(*month_hub.INPUTS,*month_hub.REPORTS)
 HUB_STATE = choice(*month_hub.STATES)
 HUB_TONE = choice('positive','danger','warning','info','neutral')
 HUB_PERSON = nullable(obj(dict(by=nullable(TEXT),prepared_by=nullable(TEXT),at=DATETIME)))
-HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload','prepare','confirm','draft','read'),label=TEXT,url=nullable(TEXT),
+HUB_ACTION = nullable(obj(dict(kind=choice('open','start','remind','review','setup','where','report','pick','upload','prepare','confirm','redraw','draft','read'),label=TEXT,url=nullable(TEXT),
                                enabled=BOOLEAN,why=nullable(TEXT),report=nullable({'type':'integer','minimum':0}))))
 HUB_NEED = nullable(obj(dict(title=TEXT,text=TEXT,items=array(obj(dict(state=choice('missing','confirm','finance','have'),title=TEXT,text=TEXT,url=TEXT),optional=('url',))),
                              where=nullable(obj(dict(label=TEXT,url=TEXT))),
@@ -301,6 +301,12 @@ def hub_source(request,case_id,period,key):
           summary='Chidi makes a monthly input’s starting records from the month’s stored QuickBooks read (nothing is read again or written to QuickBooks)')
 def hub_prepare(request,case_id,period,key,*,body):
     return dict(prepared=month_hub.prepare(request.user,case_id,period,key))
+
+
+@endpoint(method='POST',request=obj({}),path_parameters=HUB_PATH,response=obj(dict(drawn=BOOLEAN)),status=201,
+          summary='Draw the month’s account mapping again where a finance rule now gives other rows, keeping the old draft. Nothing is confirmed')
+def hub_redraw(request,case_id,period,key,*,body):
+    return dict(drawn=month_hub.redraw(request.user,case_id,period,key))
 
 
 @endpoint(method='POST',request=obj(MAPPING_REVIEW),path_parameters=HUB_PATH,response=obj(dict(mapping_id=ID)),
