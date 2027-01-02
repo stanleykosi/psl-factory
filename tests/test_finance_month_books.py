@@ -1166,7 +1166,8 @@ class PressReadsFirst(TestCase):
             day = timezone.localtime(shown.created_at)
             words = (f'QuickBooks’ figures for October 2026 changed since they were read on {day.day} {day:%B %Y}. '
                      'Check the new figures first, under Ledger checks.')
-            self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'], 'No draft was made. ' + words)
+            self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'],
+                             'No draft was made. ' + words + ' To try again, use the report’s card on the monthly Finance page.')
             card = self.card()
             self.assertEqual((card['text'], card['action']), (words, None))
             self.assertEqual(self.card('ledger')['action']['label'], 'Check the new figures')

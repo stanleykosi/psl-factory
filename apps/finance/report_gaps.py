@@ -846,7 +846,7 @@ def press(actor, case_id, period, kind, pin):
     ledger.grant(actor, case)
     running = preparation.presses(case, period, [kind]).first()
     if running:
-        return preparation.describe(running)
+        return preparation.describe(running, actor)
     _, found = ready(actor, case, period, kind, pin)
     return preparation.request_draft(actor, case_id, period, kind, pin, found['read'])
 

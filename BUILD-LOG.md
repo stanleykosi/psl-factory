@@ -1,6 +1,12 @@
 # Build progress log
 
 
+## 2 January 2027 - After a press that made no draft, the next step is the right one
+
+- Once the changed QuickBooks figures are checked, Chidi and the progress page no longer send the Finance Lead to check them again: they say no draft has been made from them yet and where to make it.
+- A Finance team member is told that the Finance Lead can try again, not to use a button they don't have.
+- Tests: `tests/test_finance_report_gaps.py`, `tests/test_finance_month_books.py`. The cash forecast page test that checked a button before the page had reloaded now waits for it.
+
 ## 2 January 2027 - "Prepare the draft" drafts from books read that day
 
 - The press now only asks, and the report's own background preparation does the work: it reads QuickBooks first when the reading is not from today, then drafts. Before, a draft was made and QuickBooks was read again seconds later by the other report's preparation, so a new draft could be out of date at once.

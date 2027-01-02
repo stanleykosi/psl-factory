@@ -32,7 +32,6 @@ it.each([[true,0],[undefined,1]])('offers no retry after a press that made no dr
   render(<Generate monitor scope="test" period="2026-01" kind="accounts" prior={0} submitted={false} open={vi.fn()}/>);
   expect(await screen.findByText(/No draft was made\./)).toBeTruthy();
   expect(screen.queryAllByRole('button',{name:'Retry preparation'})).toHaveLength(buttons);
-  expect(!!screen.queryByText(/use the report’s card on this page/)).toBe(!!pressed);
 });
 
 it('directs the preparer to the missing record in context and keeps manual upload optional',async()=>{
