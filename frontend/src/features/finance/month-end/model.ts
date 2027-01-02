@@ -3,6 +3,7 @@
 // or picks a month. Money is read from the decimal string (never a float) and unknown stays Unknown, never 0 (INV-UNKNOWN).
 import { formatAmount, formatClock, groupDigits, STATE_TAGS, type TagTone } from '@/components';
 
+import { NONE_RECORDED } from '@/features/finance/payments/model';
 import { staffHref } from '@/shell/staffHref';
 
 import type { MonthEnd, MonthEndCash, MonthEndWork } from './types';
@@ -106,7 +107,8 @@ export function cashView(body: Pick<MonthEnd, 'cash' | 'workspaces' | 'more_cash
     .forEach((w, i) => lines.push({ key: `u${i}`, workspace: w.workspace.title, text: UNKNOWN, unknown: true }));
   const single = body.cash.length === 1 && !body.more_cash_groups && !anyUnavailable;
   if (single) return { cell: lines[0].text, cellUnknown: lines[0].unknown, lines: [], more: false };
-  if (lines.length === 0 && !body.more_cash_groups) return { cell: UNKNOWN, cellUnknown: true, lines: [], more: false };
+  // every project was read and none has a payment for the month; with no project to read it stays Unknown
+  if (lines.length === 0 && !body.more_cash_groups) return { cell: body.workspaces.length > 0 ? NONE_RECORDED : UNKNOWN, cellUnknown: true, lines: [], more: false };
   return { cell: 'By project', cellUnknown: false, lines, more: body.more_cash_groups };
 }
 

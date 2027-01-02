@@ -5,6 +5,7 @@ A report can use it only at that organisation's home, in a Finance Lead's
 own scope. Reading the books does not approve a mapping or change an input.
 """
 import logging
+from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -136,8 +137,16 @@ def needs_check(actor, case, period, kind):
     return bool(current and not current_today(current[2], current[1]))
 
 
+def _connected(cfg):
+    """An Intuit outage while renewing access is not a reason to send anyone to an Admin."""
+    row = conn.IntuitConnection.objects.filter(home=conn.home_for(cfg)).first()
+    return conn.live_status(row, cfg) == 'connected'
+
+
 def obtain(job):
-    """No DB lock over an Intuit request. A superseded worker cannot publish a reply."""
+    """No DB lock over an Intuit request. A superseded worker cannot publish a reply. Returns why the books could not be read.
+
+    A press of "Prepare the draft" never stores a failed read over a usable one: the other reports go on working from that."""
     current = inspect_current(job.actor,job.case,job.period,job.kind)
     if not current:
         return
@@ -158,7 +167,7 @@ def obtain(job):
         else:
             result = adapter.capture(company, token, job.period, lane, today)
     except (qb.Unavailable, ValidationError) as exc:
-        reason = str(exc) if isinstance(exc,qb.Unavailable) else 'reconnect'
+        reason = str(exc) if isinstance(exc,qb.Unavailable) else 'unavailable' if _connected(cfg) else 'reconnect'
         result = {'error':reason if reason in ERRORS else 'unavailable'}
     with transaction.atomic():
         home = Case.objects.select_for_update().get(pk=job.case_id)
@@ -173,13 +182,19 @@ def obtain(job):
         if tag != after or latest(home,job.period,job.kind) != previous:
             event(job.actor,home,'finance.ledger_read_discarded',period=job.period,report=job.kind)
             return
+        if 'error' in result and 'draft' in job.findings and usable(previous,tag):
+            event(job.actor,home,'finance.ledger_read_failed',report=job.kind,period=job.period,reading=None,
+                  error=result['error'])
+            return result['error']
         signature = fingerprint(home,job.period,lane,tag,result)
         read = ReportLedgerReading.objects.create(case=home,actor=job.actor,period=job.period,
             lane=lane,grant=tag,fingerprint=signature,payload=result)
         event(job.actor,home,'finance.ledger_read_failed' if 'error' in result else 'finance.ledger_read',
               report=job.kind,period=job.period,reading=read.pk,signature=signature,
               through=result.get('through'),error=result.get('error'))
-    if lane == 'company' and 'error' not in result:
+    if 'error' in result:
+        return result['error']
+    if lane == 'company':
         # 18 Dec 2026: Chidi makes the month's starting records for the Finance lines from this read. They never stop the report.
         from . import month_books
         try:
@@ -263,12 +278,45 @@ def previous_choices(case,period,grant_tag,sources):
     return choices
 
 
+def receivables_advice(counts, start, end):
+    """What Finance adds for the receivables report, beside what QuickBooks holds. A count that was not read is said, never shown as 0."""
+    from .report_gaps import months_text
+    month, last = months_text([start[:7]]), date.fromisoformat(end)
+    day = f'{last.day} {last:%B %Y}'
+
+    def many(key, one):
+        found = counts[key]
+        return f"{found or 'no'} {one}{'' if found == 1 else 's'}"
+
+    if 'Invoice' not in counts:
+        bills = f"I couldn't read how many customer invoices QuickBooks has for {month}. "
+    else:
+        bills = f"QuickBooks has {many('Invoice', 'customer invoice')} for {month}. "
+        if not counts['Invoice']:
+            bills += "That doesn't mean nobody owes money. "
+    if 'ageRows' not in counts:
+        bills += "I couldn't read its list of unpaid customer entries. "
+    elif counts['ageRows']:
+        bills += f"Its list of what customers owe at {day} has {many('ageRows', 'line')}, and I have only that number, not the details. "
+    else:
+        bills += f'Its list of what customers owe at {day} is empty. '
+    if 'Payment' in counts and 'CreditMemo' in counts:
+        paid = (f"QuickBooks has {many('Payment', 'customer payment')} and {many('CreditMemo', 'credit note')} for {month}, "
+                "but I can't see which invoice each one belongs to. ")
+    else:
+        paid = f"I couldn't read all the customer payments and credit notes QuickBooks has for {month}. "
+    return {
+        'control': 'Choose only the accounts that hold what customers owe. Leave out staff loans and other balances.',
+        'bills': bills + (f'Add every invoice still unpaid at {day}, old or new, once each, with the customer, invoice number, amount and '
+                          'due date.'),
+        'settlements': paid + 'Add each payment, correction and amount of tax a customer held back, against its invoice.',
+    }
+
+
 def advice(read, kind):
     data = read.payload
     counts = data['counts']
     start, end = data['start'], data['through']
-    def amount(key):
-        return str(counts[key]) if key in counts else 'unconfirmed'
     if kind in ('accounts','units'):
         monthly = monthly_summary(data)
         uncovered = ', '.join(row['month'] for row in monthly if row['sales'] is None or row.get('note'))
@@ -297,17 +345,7 @@ def advice(read, kind):
             messages['sales'] += ' No journal lines this month identify a business unit. Include the approved team for each sale.'
         return messages
     if kind=='receivables':
-        return {
-            'control': 'Choose only the accounts Finance uses to check outstanding customer debt. '
-                       'Exclude staff loans and unrelated balances.',
-            'bills': (f"From {start} to {end} I found {amount('Invoice')} invoice records. "
-                      f"The ageing report returned {amount('ageRows')} detail rows. "
-                      "Supply unpaid opening invoices and new bills by customer, bill number and due date. "
-                      "Use existing Factory bills only once."),
-            'settlements': (f"From {start} to {end} I found {amount('Payment')} payment records and "
-                            f"{amount('CreditMemo')} credit notes. Match receipts, withholding, reversals "
-                            "and corrections to each bill. A journal entry alone cannot prove that match."),
-        }
+        return receivables_advice(counts, start, end)
     return {
         'banks': f'Review bank balances at {end}. Include only money available to spend at the start of the plan.',
         'plan': 'Provide expected amounts and dates for five months, including spending and payments already made. '

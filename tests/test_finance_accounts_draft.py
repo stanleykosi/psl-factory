@@ -8,8 +8,9 @@ from decimal import Decimal as D
 from unittest.mock import patch
 
 from django.test import override_settings
+from django.utils import timezone
 
-from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, ledger_schedules, month_books, report_gaps, report_inputs
+from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, ledger_schedules, month_books, month_finished, report_gaps, report_inputs
 from apps.finance import report_ledger, reports
 from apps.finance.report_models import ReportEdition, ReportInput, ReportLedgerLayout
 
@@ -892,6 +893,46 @@ class StaysCurrent(YearCase):
         self.client.force_login(self.lead)
         view = self.client.get(self.url('accounts', NOV)).json()['books']
         self.assertTrue(all(s['accepted'] for s in view['schedules']))
+
+    def behind(self, row):
+        return self.detail(row).get('behind')
+
+    def test_a_draft_that_fell_behind_says_why_and_what_to_do(self):
+        from apps.agents import chat_reports
+        from apps.agents.assistant_models import AssistantConversation
+        from uuid import uuid4
+        # the report page asks whether the month's approval covers the latest reading; here it follows the card's stand-in
+        self.enterContext(patch.object(month_finished, 'covers', side_effect=lambda read: self.checked.return_value))
+        self.read_books(books())
+        row = self.draft('accounts')
+        self.assertIsNone(self.behind(row))
+        moved = books()
+        moved['accounts'][0]['closing'] = money(D(moved['accounts'][0]['closing']) + D('10.00'))
+        read = self.read_books(moved)
+        today = timezone.localtime(read.created_at)
+        changed = (f'QuickBooks’ figures for November 2026 changed since this version. They were read again on '
+                   f'{today.day} {today:%B %Y}.')
+        self.assertEqual(self.behind(row), f'{changed} Make an updated version to use them.')
+        self.assertIn(f'Version 1, draft. {changed} Make an updated version to use them.', self.card('accounts')['text'])
+        self.checked.return_value = False
+        self.assertIn(f'{changed} Check the new figures first, then make an updated version.', self.card('accounts')['text'])
+        self.checked.return_value = True
+        conversation = AssistantConversation.objects.create(case=self.case, actor=self.lead, persona='chidi')
+        reply = chat_reports.handle(conversation, 'Show November 2026 management accounts', {}, str(uuid4()))
+        self.assertIn(f'{changed} Make an updated version to use them. I’ve withheld its figures.', reply.answer)
+        self.read_books(books())   # the figures moved back
+        self.assertIsNone(self.behind(row))
+
+    def test_only_the_records_changed(self):
+        self.enterContext(patch.object(month_finished, 'covers', return_value=True))
+        self.read_books(books())
+        row = self.draft('accounts')
+        self.supply('budget', '\n'.join(f'2026-{m:02d}-01,Plan{m},baas,200' for m in range(1, 13)), NOV)
+        self.assertEqual(self.behind(row), 'The records changed since this version. Make an updated version to use them.')
+        self.assertIn('Approved budget for the year is in.', self.card('accounts')['text'])   # what arrived is named on the card
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get(f"{self.base}/edition/{row['id']}").json()['behind'],
+                         'The records changed since this version. The Finance Lead can make an updated version.')
 
     def test_any_changed_amount_makes_it_out_of_date(self):
         def bump(number, key, index=None):

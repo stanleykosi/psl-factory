@@ -99,9 +99,9 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     try {
       if (action.kind === 'start') await begin(item, source);
       else if (action.kind === 'draft') {
-        const row = await draftWithBooks(scope, period, item.key as Kind, item.pin ?? '');
-        setNotice({ text: `Draft of the ${item.title.toLowerCase()} prepared, version ${row.version}.`, problem: false });
-        onReport(item.key, row.id);
+        // the press only asks; the card shows Chidi preparing, and turns into the draft or the reason by itself
+        await draftWithBooks(scope, period, item.key as Kind, item.pin ?? '');
+        setNotice({ text: `Chidi is preparing the ${item.title.toLowerCase()}. You can leave this page.`, problem: false });
         reload();
       } else if (action.kind === 'read') await read(item.key as Kind);
       else if (action.kind === 'prepare') {
@@ -145,7 +145,10 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
-    {focus ? <Glance inputCard={inputCard} hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /> : <>
+    {focus ? <>
+    {/* the books panel is folded away here, so the way to read them again stays */}
+    {hub.books?.can_read && <div><Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>{hub.books.state === 'ready' ? 'Read the books again' : 'Read the books'}</Button></div>}
+    <Glance inputCard={inputCard} hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /></> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
         {hub.books.state === 'ready' && hub.books.checked_at && <Tag tone="done">Checked {when(hub.books.checked_at)}</Tag>}</span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
@@ -160,7 +163,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
         {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books again</Button>}
       </> : <div className="mh-cell"><p>{hub.books.message}</p>
         {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books</Button>}</div>}
-      <p className="mh-note">Chidi reads the month’s books once and every report below uses the same reading. Read again if {hub.books.provider} changes.</p>
+      <p className="mh-note">Chidi reads the month’s books once, and the reports below use the same reading. Receivables has a reading of its own. Read again if {hub.books.provider} changes.</p>
     </Panel>}
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">
@@ -339,7 +342,7 @@ function Needs({ scope, period, item, hub, monthName, busy, onPick, onFile, onCo
           if (await onFile(f)) setFile({ status: 'uploaded', name: f.name, size: f.size });
         }} onRemove={() => setFile({ status: 'empty' })} /></div>}
       {needs.mapping && <MappingView scope={scope} period={period} onReviewed={setReviewed} mapping={needs.mapping} />}
-      <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
+      <ul className="mh-needs">{needs.items.map((row, n) => <li key={n}>
         <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>
         <span><strong>{destination(row.url) ? <Link href={destination(row.url)!} className="psl-link">{row.title}</Link> : row.title}</strong><small>{row.text}</small></span></li>)}</ul>
       {needs.where && destination(needs.where.url) && (needs.choices.length > 0 || needs.upload) && <p className="mh-small"><Link href={destination(needs.where.url)!} className="psl-link">{needs.where.label}</Link></p>}

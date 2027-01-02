@@ -6,7 +6,9 @@ from django.utils import timezone
 
 from apps.core.design_views import discoverable_work
 from apps.documents.contracts import digest
-from apps.finance import overview_revenue
+from apps.finance import month_hub, overview_revenue, reports, revenue
+from apps.finance.models import FinanceMonthWork, ForecastScenario
+from apps.finance.report_models import ReportEdition
 from apps.identity.factory_access import project_cases
 from apps.identity.role_work import workspace_positions
 
@@ -71,6 +73,33 @@ def _revenue_summary(actor):
     return ' · '.join(parts) if parts else None
 
 
+# Engineering proposal, not a PSL rule: a month is closed once these reports are finished for it (the receivables report has no
+# work to finish). The next month's reminder takes over on the 25th either way.
+CLOSE_REPORTS = ('accounts', 'units', 'forecast')
+
+
+def _month_closed(actor, period, *, include_synthetic=False):
+    """Every workspace with any of these reports for the month has all of them finished. One workspace never makes up for another.
+
+    As on the monthly page, a saved report version decides for Management accounts and the Business-unit report, and the work where
+    none is saved. The forecast is finished when its work is, found as that page finds it: by its link to the month, or else by the month on
+    its own record. Sample workspaces never decide for a real one."""
+    cases = revenue.finance_cases(actor)
+    if not include_synthetic:
+        cases = cases.filter(synthetic=False)
+    works = FinanceMonthWork.objects.filter(case__in=cases, period=period, input__in=CLOSE_REPORTS)
+    finished = {(case, key): state == 'verified' for case, key, state in works.values_list('case_id', 'input', 'work__status')}
+    for case in cases.filter(pk__in=ForecastScenario.objects.values('case')).exclude(pk__in=[pk for pk, key in finished if key == 'forecast']):
+        work = month_hub.work_for(case, period, 'forecast')
+        if work:
+            finished[(case.pk, 'forecast')] = work.status == 'verified'
+    saved = ReportEdition.objects.filter(case__in=cases, period=period, kind__in=('accounts', 'units')).order_by(
+        'version').defer('result').prefetch_related('actions')
+    # Oldest first, so the current version of each report is the one that stays.
+    finished.update({(row.case_id, row.kind): reports.status(row) == 'approved' for row in saved})
+    return bool(finished) and all(finished.get((case, key)) for case, _ in finished for key in CLOSE_REPORTS)
+
+
 def scheduled_alerts(actor, *, now=None, include_synthetic=False):
     """Return role-scoped scheduled weekly briefings and month-end nudges for the Notifications inbox."""
     if actor is None or not getattr(actor, 'is_authenticated', False) or not getattr(actor, 'is_active', False):
@@ -101,7 +130,7 @@ def scheduled_alerts(actor, *, now=None, include_synthetic=False):
             parts.append(money_note)
         rows.append({
             'key': digest(['scheduled_briefing', 'executive', actor.pk, monday.isoformat()]),
-            'label': 'Executive Weekly Pulse',
+            'label': 'Your weekly company summary is ready',
             'subject': week_label,
             'detail': ' · '.join(parts),
             'url': '/overview',
@@ -114,11 +143,11 @@ def scheduled_alerts(actor, *, now=None, include_synthetic=False):
     if flags['pmo_lead']:
         rows.append({
             'key': digest(['scheduled_briefing', 'pmo_lead', actor.pk, monday.isoformat()]),
-            'label': 'PMO Weekly Risk Digest',
+            'label': 'Your weekly project summary is ready',
             'subject': week_label,
             'detail': (
                 f'{projects_count} active project{"s" if projects_count != 1 else ""} · '
-                f'{open_count} open work · {waiting_count} waiting. Open Tola and run /digest for the full breakdown.'
+                f'{open_count} open work · {waiting_count} waiting. Ask Tola for the full breakdown.'
             ),
             'url': '/assistant?agent=tola',
             'api_url': None,
@@ -131,11 +160,11 @@ def scheduled_alerts(actor, *, now=None, include_synthetic=False):
     if flags['finance_lead']:
         money_note = _revenue_summary(actor)
         detail = (f'{money_note} · ' if money_note else '') + (
-            f'{open_count} open Finance work · {waiting_count} waiting. Open Chidi and run /close for full close status.'
+            f'{open_count} open Finance work · {waiting_count} waiting. Ask Chidi how the month-end close stands.'
         )
         rows.append({
             'key': digest(['scheduled_briefing', 'finance_lead', actor.pk, monday.isoformat()]),
-            'label': 'Finance Weekly Pulse',
+            'label': 'Your weekly Finance summary is ready',
             'subject': week_label,
             'detail': detail,
             'url': '/assistant?agent=chidi',
@@ -146,22 +175,22 @@ def scheduled_alerts(actor, *, now=None, include_synthetic=False):
             'at': anchor,
         })
 
-        # Month-end close nudge activates from the 25th through month-end.
-        if local_day.day >= 25:
-            month_key = local_day.strftime('%Y-%m')
-            month_label = local_day.strftime('%B %Y')
+        # The month-end reminder starts on the 25th and stays into the next month until the close is done.
+        closing = local_day if local_day.day >= 25 else local_day.replace(day=1) - timedelta(days=1)
+        month_key = closing.strftime('%Y-%m')
+        if not _month_closed(actor, month_key, include_synthetic=include_synthetic):
+            month_label = closing.strftime('%B %Y')
             nudge_at = timezone.make_aware(
-                datetime.combine(local_day.replace(day=25), time(8, 0)),
+                datetime.combine(closing.replace(day=25), time(8, 0)),
                 timezone.get_current_timezone(),
             )
             rows.append({
                 'key': digest(['month_end_close_nudge', actor.pk, month_key]),
-                'label': 'Month-End Close Nudge',
+                'label': f'Month end for {month_label} needs closing',
                 'subject': month_label,
-                'detail': f'Month-end close window for {month_label} is open. Run /close in Chidi to check all 4 monthly reports and missing inputs.',
-                'url': '/assistant?agent=chidi',
+                'detail': 'Check the four monthly reports and anything still missing.',
+                'url': f'/finance/reports?period={month_key}',   # the page that lists the four reports and what is missing
                 'api_url': None,
-                'agent': 'chidi',
                 'target_kind': 'month_end_nudge',
                 'group': 'action',
                 'at': nudge_at,

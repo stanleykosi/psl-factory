@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.176.0",
+    "version": "1.179.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -1198,6 +1198,32 @@
                                               "unmapped": {
                                                 "type": "integer",
                                                 "minimum": 0
+                                              },
+                                              "absent": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "why": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "why"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "maxItems": 30
+                                              },
+                                              "absent_total": {
+                                                "type": "integer",
+                                                "minimum": 0
                                               }
                                             },
                                             "required": [
@@ -1206,7 +1232,9 @@
                                               "review_fingerprint",
                                               "rows",
                                               "total",
-                                              "unmapped"
+                                              "unmapped",
+                                              "absent",
+                                              "absent_total"
                                             ],
                                             "additionalProperties": false
                                           },
@@ -2192,6 +2220,32 @@
                                               "unmapped": {
                                                 "type": "integer",
                                                 "minimum": 0
+                                              },
+                                              "absent": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "why": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "why"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "maxItems": 30
+                                              },
+                                              "absent_total": {
+                                                "type": "integer",
+                                                "minimum": 0
                                               }
                                             },
                                             "required": [
@@ -2200,7 +2254,9 @@
                                               "review_fingerprint",
                                               "rows",
                                               "total",
-                                              "unmapped"
+                                              "unmapped",
+                                              "absent",
+                                              "absent_total"
                                             ],
                                             "additionalProperties": false
                                           },
@@ -3134,6 +3190,9 @@
                       }
                     },
                     "hold": {
+                      "type": "string"
+                    },
+                    "behind": {
                       "type": "string"
                     },
                     "approve_as": {
@@ -8540,6 +8599,9 @@
                     "hold": {
                       "type": "string"
                     },
+                    "behind": {
+                      "type": "string"
+                    },
                     "approve_as": {
                       "type": "string",
                       "enum": [
@@ -8759,6 +8821,9 @@
                     },
                     "refresh_books": {
                       "type": "boolean"
+                    },
+                    "pressed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -8904,6 +8969,9 @@
                     },
                     "refresh_books": {
                       "type": "boolean"
+                    },
+                    "pressed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -8991,7 +9059,7 @@
     },
     "/api/v1/finance/reports/{case_id}/month/{period}/draft/{kind}": {
       "post": {
-        "summary": "Use the books\u2019 figures and prepare the management accounts or unit draft in one press as Finance Lead",
+        "summary": "As Finance Lead, ask for the management accounts or unit draft from the books shown, prepared in the background",
         "operationId": "finance_reports_draft_with_books",
         "parameters": [
           {
@@ -9032,347 +9100,67 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "id": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 9223372036854775807
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "accounts",
-                        "units",
-                        "receivables",
-                        "forecast"
-                      ]
-                    },
-                    "period": {
-                      "type": "string",
-                      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
-                    },
-                    "version": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 9223372036854775807
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1
-                    },
                     "state": {
                       "type": "string",
-                      "minLength": 1
+                      "enum": [
+                        "idle",
+                        "queued",
+                        "running",
+                        "waiting",
+                        "failed",
+                        "draft",
+                        "submitted",
+                        "approved",
+                        "returned"
+                      ]
                     },
-                    "created": {
-                      "type": "string",
-                      "format": "date-time"
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
                     },
-                    "sha256": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "provisional": {
-                      "type": "boolean"
-                    },
-                    "case_id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "current": {
-                      "type": "boolean"
-                    },
-                    "stale": {
-                      "type": "boolean"
-                    },
-                    "figures": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "label": {
-                            "type": "string"
-                          },
-                          "section": {
-                            "type": "string"
-                          },
-                          "amount": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "basis": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "source": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "trace": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "gap": {
-                            "type": "string"
-                          },
-                          "support": {
-                            "type": "string"
-                          },
-                          "note": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "label",
-                          "section",
-                          "amount",
-                          "basis",
-                          "source",
-                          "trace",
-                          "gap",
-                          "support"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "checks": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "label": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "difference": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "passed": {
-                            "type": "boolean"
-                          },
-                          "action": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "difference",
-                          "passed",
-                          "action"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "sheets": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "activity": {
+                    "edition": {
                       "anyOf": [
                         {
-                          "type": "string"
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9223372036854775807
                         },
                         {
                           "type": "null"
                         }
                       ]
                     },
-                    "pending": {
-                      "type": "integer"
-                    },
-                    "allowed": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "pin": {
+                    "message": {
                       "type": "string",
                       "minLength": 1
                     },
-                    "history": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "action": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "note": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "at": {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          "key": {
-                            "type": "string"
-                          },
-                          "actor": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 9223372036854775807
-                          }
-                        },
-                        "required": [
-                          "action",
-                          "note",
-                          "at",
-                          "key",
-                          "actor"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "preparation_steps": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "step": {
-                            "type": "string",
-                            "enum": [
-                              "evidence",
-                              "calculation"
-                            ]
-                          },
-                          "records": {
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        },
-                        "required": [
-                          "step",
-                          "records"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "not_in": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "key": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "what": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "instead": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "who": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "required": [
-                          "key",
-                          "what",
-                          "instead",
-                          "who"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "hold": {
-                      "type": "string"
-                    },
-                    "approve_as": {
-                      "type": "string",
-                      "enum": [
-                        "provisional"
-                      ]
-                    },
-                    "no_postings": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "account": {
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "months": {
-                            "type": "string",
-                            "minLength": 1
-                          }
-                        },
-                        "required": [
-                          "account",
-                          "months"
-                        ],
-                        "additionalProperties": false
-                      }
-                    },
-                    "month_notes": {
+                    "priority": {
                       "type": "array",
                       "items": {
                         "type": "string",
                         "minLength": 1
                       }
+                    },
+                    "refresh_books": {
+                      "type": "boolean"
+                    },
+                    "pressed": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "id",
-                    "kind",
-                    "period",
-                    "version",
-                    "name",
                     "state",
-                    "created",
-                    "sha256",
-                    "case_id",
-                    "current",
-                    "stale",
-                    "figures",
-                    "checks",
-                    "sheets",
-                    "activity",
-                    "pending",
-                    "allowed",
-                    "pin",
-                    "history"
+                    "revision",
+                    "edition",
+                    "message",
+                    "priority"
                   ],
                   "additionalProperties": false
                 }
@@ -9758,6 +9546,9 @@
                       }
                     },
                     "hold": {
+                      "type": "string"
+                    },
+                    "behind": {
                       "type": "string"
                     },
                     "approve_as": {
@@ -10178,6 +9969,9 @@
                       }
                     },
                     "hold": {
+                      "type": "string"
+                    },
+                    "behind": {
                       "type": "string"
                     },
                     "approve_as": {
@@ -60960,12 +60754,22 @@
                           "kind": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
                           }
                         },
                         "required": [
                           "id",
                           "version",
-                          "kind"
+                          "kind",
+                          "label",
+                          "at"
                         ],
                         "additionalProperties": false
                       },
@@ -63297,6 +63101,106 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "account": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "journal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "line": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "day": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "currency": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "unit": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "group": {
+                                    "type": "string",
+                                    "enum": [
+                                      "breakdown",
+                                      "added",
+                                      "moved"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "account",
+                                  "journal",
+                                  "line",
+                                  "day",
+                                  "amount",
+                                  "currency",
+                                  "unit",
+                                  "group"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -63311,7 +63215,8 @@
                           "request",
                           "reminded",
                           "delivery",
-                          "reply"
+                          "reply",
+                          "line"
                         ],
                         "additionalProperties": false
                       },
@@ -63532,6 +63437,211 @@
                     },
                     "replies": {
                       "type": "integer"
+                    },
+                    "income": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quickbooks_total": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "label": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "difference": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "allowed": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "result": {
+                              "type": "string",
+                              "enum": [
+                                "same",
+                                "within",
+                                "apart",
+                                "unknown"
+                              ]
+                            },
+                            "total_after": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "unit": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "by_account": {
+                              "type": "boolean"
+                            },
+                            "line_label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "total",
+                            "quickbooks_total",
+                            "label",
+                            "difference",
+                            "allowed",
+                            "result",
+                            "total_after",
+                            "currency",
+                            "unit",
+                            "by_account",
+                            "line_label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drawn_from_books": {
+                      "type": "boolean"
+                    },
+                    "decision": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "by",
+                            "at",
+                            "note"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "check": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "not_reviewed",
+                                "checking",
+                                "not_running",
+                                "checked",
+                                "changed",
+                                "withdrawn"
+                              ]
+                            },
+                            "at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -63566,7 +63676,11 @@
                     "can_review",
                     "links",
                     "mine",
-                    "replies"
+                    "replies",
+                    "income",
+                    "drawn_from_books",
+                    "decision",
+                    "check"
                   ],
                   "additionalProperties": false
                 }
@@ -70500,6 +70614,25 @@
                           "origin": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "account_name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "line_label": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "unit_label": {
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": [
@@ -70509,7 +70642,10 @@
                           "source_evidence_id",
                           "report_line",
                           "unit",
-                          "origin"
+                          "origin",
+                          "account_name",
+                          "line_label",
+                          "unit_label"
                         ],
                         "additionalProperties": false
                       },
@@ -93285,6 +93421,306 @@
                         }
                       ]
                     },
+                    "check_again": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "month": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "approved": {
+                              "type": "boolean"
+                            },
+                            "approved_by": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "approved_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "new_read_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "heading": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "words": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "count": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "changed": {
+                              "type": "boolean"
+                            },
+                            "can_start": {
+                              "type": "boolean"
+                            },
+                            "why": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "monthly_url": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "month",
+                            "approved",
+                            "approved_by",
+                            "approved_at",
+                            "read_at",
+                            "new_read_at",
+                            "heading",
+                            "words",
+                            "count",
+                            "changed",
+                            "can_start",
+                            "why",
+                            "monthly_url"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "books_changes": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "approved_read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "new_read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "approved_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "approved_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "accounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "number": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "what": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "was": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "now": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "difference": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "what",
+                                        "was",
+                                        "now",
+                                        "difference"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "notes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "number",
+                                  "kind",
+                                  "changes",
+                                  "notes"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "profit": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "what": {
+                                    "type": "string",
+                                    "enum": [
+                                      "month",
+                                      "year"
+                                    ]
+                                  },
+                                  "was": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "now": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "difference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "what",
+                                  "was",
+                                  "now",
+                                  "difference"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 2
+                            }
+                          },
+                          "required": [
+                            "approved_read_at",
+                            "new_read_at",
+                            "approved_by",
+                            "approved_at",
+                            "count"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "finance_lead": {
                       "anyOf": [
                         {
@@ -93330,6 +93766,8 @@
                     "month_reading",
                     "observation_basis",
                     "changed",
+                    "check_again",
+                    "books_changes",
                     "finance_lead",
                     "viewer_finance_lead",
                     "self_review"

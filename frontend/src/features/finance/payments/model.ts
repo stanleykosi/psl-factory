@@ -40,6 +40,7 @@ export function figureText(amount: string | null | undefined, currency: string, 
 
 export type StripValue = { key: string; text: string; unknown: boolean; note?: string };
 
+export const NONE_RECORDED = 'None recorded';
 const unknownValue = (key: string): StripValue => ({ key, text: UNKNOWN, unknown: true });
 
 /** OWED TO PSL, one value per returned total: `owed`; when it is null "<known part> + Unknown" with the count of invoices
@@ -66,9 +67,13 @@ export function overdueValues(totals: InvoiceTotal[]): StripValue[] {
   });
 }
 
-/** RECEIVED THIS MONTH, one value per returned total. No totals reads Unknown, never 0 (the API gives no confirmed zero). */
+/** RECEIVED THIS MONTH, one value per returned total. No totals: "None recorded" when every project was read, else Unknown.
+ *  Never 0, because a payment that reached the bank may not be recorded yet. */
 export function receivedValues(received: InvoiceList['received_this_month']): StripValue[] {
-  if (received.totals.length === 0) return [unknownValue('none')];
+  if (received.totals.length === 0) {
+    const allRead = received.workspaces_read > 0 && received.workspaces_unknown === 0;
+    return [allRead ? { key: 'none', text: NONE_RECORDED, unknown: true } : unknownValue('none')];
+  }
   return received.totals.map((total, i) => {
     const text = figureText(total.amount, total.currency, total.basis);
     return text === undefined ? unknownValue(`${i}`) : { key: `${i}`, text, unknown: false };

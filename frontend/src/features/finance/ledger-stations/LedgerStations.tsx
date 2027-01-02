@@ -5,20 +5,23 @@
 // Review the check: a read-only view of the confirmed check and the reviewer's Approve or Send back; the person who confirmed it sees the
 // same page with Approve off and why. Sending, the press lock and the error words are the existing ledger writes (useLedgerWrites);
 // "confirmed" and "approved" are said only from the re-read. Nothing is posted to QuickBooks from here.
-import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useContext, useState, type ReactNode } from 'react';
 
-import { AgentAvatar, Button, Callout, FileUpload, formatDate, formatDayTime, PROOF_MAX_BYTES, Tag, TextArea, useIsPhone } from '@/components';
+import { AgentAvatar, Button, Callout, FileUpload, formatDate, formatDayTime, PROOF_MAX_BYTES, Tag, TextArea, useIsPhone, useToast } from '@/components';
 import { PROOF_ACCEPT, evidenceLabel, postedBy, type Readback, type State } from '@/features/ledger-source/labels';
 import { useLedgerWrites } from '@/features/ledger-source/LedgerSourcePanel';
 import { LedgerResolutionActions } from '@/features/ledger-source-resolution/LedgerResolutionActions';
 import { ChoiceGroup, ColHead, FieldRow, RowText } from '@/features/stations/rows';
 import { useReference } from '@/features/stations/useReference';
-import { useViewedStation } from '@/features/stations/viewing';
+import { StationPickContext, useViewedStation } from '@/features/stations/viewing';
+import { errorText, hubStart } from '@/features/finance/reports/service';
 import type { LineActionsProps } from '@/features/workspace/adapter';
 import { Receipt, ReceiptProblem, StationLayout, type ReceiptLine } from '@/features/work-item/live/StationLayout';
 
 import { usePersonName } from '../who';
 import { naira } from '@/features/finance/naira';
+import { accountsDiffer, BooksChanges } from './BooksChanges';
 import { confirmHeld, decideHeld, finished, FOUND_CHOICES, FOUND_WORDS, NOT_RECORDED, onlyEvidence, OUTCOME_WORDS, PSL_TO_CONFIRM, stationOf, working, type Station } from './model';
 
 import '@/features/stations/stations.css';
@@ -117,10 +120,12 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
   return (
     <ReceiptProblem.Provider value={null}>
       <div className="wr-actions lg">
-        {station === 'observe' && (
+        {station === 'observe' && r.check_again && <AgainStation {...props} again={r.check_again} phone={phone} references={references.links} />}
+        {station === 'review' && r.check_again && <EarlierStation r={r} again={r.check_again} phone={phone} references={references.links} />}
+        {station === 'observe' && !r.check_again && (
           <CheckStation r={r} w={w} found={found} setFound={setFound} file={file} setFile={setFile} phone={phone} references={references.links} problem={problem} duplicate={duplicate} />
         )}
-        {station === 'review' && (
+        {station === 'review' && !r.check_again && (
           <ReviewStation r={r} w={w} evidence={evidence} setChosen={setChosen} reason={reason} setReason={setReason} phone={phone} references={references.links} problem={problem} />
         )}
         {more}
@@ -202,12 +207,10 @@ function CheckStation({ r, w, found, setFound, file, setFile, phone, references,
           <FieldRow label="Logged before?" why={duplicate ? 'Another capture uses this reference. The comparison is below the check.' : 'No other capture in this case uses this reference.'}>
             <RowText label="Logged before?">{duplicate ? 'Logged before' : 'Not logged before'}</RowText>
           </FieldRow>
-          <FieldRow label="What changed" why="A correction extends the capture it replaces. Each field that differs from that capture is listed.">
-            <RowText label="What changed">{changedWords(r)}</RowText>
-          </FieldRow>
           <FieldRow label="Reported as" why="Uncertain means QuickBooks did not give the whole month. Complete books are reported as posted. Chidi has not marked anything complete that QuickBooks did not give.">
             <RowText label="Reported as">{OUTCOME_WORDS[s.outcome] ?? NOT_RECORDED}</RowText>
           </FieldRow>
+          {r.books_changes && <BooksChanges changes={r.books_changes} month={month.month} title={`What changed since the month approved on ${formatDate(r.books_changes.approved_at)}`} />}
             </>
           ) : (
             <>
@@ -370,6 +373,7 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           <FieldRow label="Account and treatment">
             <RowText label="Account and treatment">Finance’s choice. Not part of this check.</RowText>
           </FieldRow>
+          {month && r.books_changes && <BooksChanges changes={r.books_changes} month={month.month} title={`What changed since the month approved on ${formatDate(r.books_changes.approved_at)}`} />}
           {canDecide && r.review_evidence.length > 1 && (
             <FieldRow label="Reviewed against" why={suggested ? 'The owner decision behind who reviews ledger checks is picked for you. Choose another only if your decision rests on a different one.' : 'The evidence your decision rests on.'}>
               <ChoiceGroup label="Reviewed against" choices={listed.map((e) => ({ value: String(e.id), label: evidenceLabel(e) }))} value={evidence || null} onChange={setChosen} />
@@ -402,6 +406,108 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           reference={references}
         />
       }
+    />
+  );
+}
+
+type Again = NonNullable<Readback['check_again']>;
+
+function againWords(a: Again): string {
+  if (!a.changed) return a.words;
+  if (!a.approved || !a.approved_at || !a.new_read_at || a.count === null) return `QuickBooks’ figures for ${a.month} changed after Chidi read them for this check.${a.new_read_at ? ` Chidi read them again on ${formatDate(a.new_read_at)}.` : ''}`;
+  return `${a.approved_by} approved this month on ${formatDate(a.approved_at)}, from the books as Chidi read them on ${formatDate(a.read_at)}. Chidi read them again on ${formatDate(a.new_read_at)} and ${accountsDiffer(a.count)}. The approved check is kept in the history.`;
+}
+/** The reviewer's own words when the check was sent back. */
+const sentBack = (r: Readback) => {
+  const d = r.latest_decision;
+  return d?.verdict === 'reject' ? ` ${d.reviewer} sent it back${d.reason ? `: “${d.reason}”` : '.'}` : '';
+};
+const againLines = (a: Again): ReceiptLine[] => [
+  { key: 'read', label: a.approved ? 'Approved reading' : 'Reading on this check', value: formatDate(a.read_at) },
+  ...(a.new_read_at ? [{ key: 'new', label: 'Newer reading', value: formatDate(a.new_read_at) }] : []),
+  ...(a.count === null ? [] : [{ key: 'count', label: 'Accounts that differ', value: String(a.count), ...(!a.changed && a.approved_at ? { sub: `From the month approved on ${formatDate(a.approved_at)}` } : {}) }]),
+  { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
+];
+
+/** Station 1 once the books have moved on: the old reading's rows and confirm button give way to what changed and one press. */
+function AgainStation({ readback: r, ctx, reload, again, phone, references }: LineActionsProps<Readback> & { again: Again; phone: boolean; references: ReactNode }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  async function start() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await hubStart(ctx.caseId, r.month_reading!.period, 'ledger');
+      toast.show(again.changed ? 'Checking the new figures. Chidi is reading them.' : 'Checking the newest reading. Chidi is reading it.');
+      await reload();
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const monthly = again.monthly_url && <Link className="psl-link cmp-target" href={again.monthly_url}>Open monthly reports</Link>;
+  return (
+    <StationLayout
+      id="station-incumbent-reference"
+      label="Check a transaction"
+      title={chidi(again.heading)}
+      badge={again.can_start ? <Tag tone="person">YOUR TURN</Tag> : <Tag tone="waiting">WAITING</Tag>}
+      work={
+        <>
+          <div className="lg-again">
+            <Callout kind="warning" announce={false}>
+              {againWords(again)}
+              {!again.changed && sentBack(r)}
+              {again.approved && !r.viewer_finance_lead && ' The Finance Lead can see which accounts changed and checks the new figures.'}
+              {monthly && <> {monthly}</>}
+            </Callout>
+          </div>
+          {r.books_changes?.accounts && <BooksChanges changes={r.books_changes} month={again.month} title={again.changed ? 'What changed in QuickBooks' : `What changed since the month approved on ${formatDate(r.books_changes.approved_at)}`} />}
+        </>
+      }
+      receipt={
+        <Receipt
+          title={again.changed ? 'New figures' : 'Check again'}
+          lines={againLines(again)}
+          card={phone}
+          action={{ label: again.changed ? 'Check the new figures' : 'Check the newest reading', reason: again.can_start ? null : again.why, busy, busyLabel: 'Working…', onClick: () => void start() }}
+          problem={problem}
+          note="This starts the check again on the new reading. Nothing is changed in QuickBooks."
+          reference={references}
+        />
+      }
+    />
+  );
+}
+
+/** Station 2 while the month waits to be checked again: the earlier decision as a record, and the way to station 1. */
+function EarlierStation({ r, again, phone, references }: { r: Readback; again: Again; phone: boolean; references: ReactNode }) {
+  const pick = useContext(StationPickContext);
+  const words = again.approved && again.approved_at
+    ? `Approved by ${again.approved_by} on ${formatDate(again.approved_at)}. QuickBooks’ figures changed since, so the month is checked again at station 1.`
+    : `${again.heading}${again.changed ? ' after Chidi read them for this check' : ''}. The month is checked again at station 1.`;
+  return (
+    <StationLayout
+      id="station-incumbent-reference"
+      label="Review the check"
+      title={chidi('The earlier check · read only')}
+      badge={<Tag tone="waiting">CHECK AGAIN</Tag>}
+      work={
+        <div className="lg-again">
+          <Callout kind="warning" announce={false}>
+            {words}
+            {!again.changed && sentBack(r)}
+          </Callout>
+          {pick && (
+            <Button kind="text" onClick={() => pick('observe')}>
+              Go to station 1
+            </Button>
+          )}
+        </div>
+      }
+      receipt={<Receipt title="The earlier check" lines={againLines(again)} card={phone} note={r.latest_decision ? 'The earlier decision is kept in the history. Nothing is posted.' : 'Nothing is posted.'} reference={references} />}
     />
   );
 }

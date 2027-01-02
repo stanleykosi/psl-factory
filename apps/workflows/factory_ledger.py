@@ -242,12 +242,35 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     if kind=='ACT13':result=verify(work,actor);work.status='verified';return result
     raise ValidationError('Ledger posting and human decisions are not agent capabilities')
 
+def approval_stands(work,actor):
+    """The Finance Lead's approval of this check still holds (what verify() asks), whatever the work's own status says."""
+    try:verify(work,actor)
+    except (ValidationError,PermissionDenied):return False
+    return True
+
+def month_reading_of(work):
+    """(lineage, the stored read behind it) for Chidi's whole-month check; (None, None) for a supplied transaction or before capture."""
+    from apps.finance import month_finished
+    w=lineage(work);read=month_finished.reviewed(w) if w else None
+    return (w,read) if read else (None,None)
+
+def refuse_old_reading(work,actor):
+    """A whole-month reading takes no new check or decision once QuickBooks' figures differ, or while its approval stands."""
+    from apps.finance import month_finished
+    from apps.finance.month_books import month_label
+    _,read=month_reading_of(work)
+    if read is None:return
+    month=month_label(read.period)
+    if month_finished.reopened(work):raise ValidationError(f'QuickBooks’ figures for {month} changed after this reading. Check the new figures first.')
+    if approval_stands(work,actor):raise ValidationError(f'{month} is approved. It opens again only if QuickBooks’ figures change.')
+
 @transaction.atomic
 def command(actor,work_id,expected,case_expected,action,target=None,evidence=None,verdict=None,*,outcome=None,reason=''):
     from .factory import access
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION);access(actor,w.case,'factory.read',DEFINITION)
     if type(expected) is not int or w.revision!=expected or w.cancel_requested or w.status in ['cancelled','followup_needed']:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w);s=match(w,lineage(w),actor)
+    if action in ('observe','review'):refuse_old_reading(w,actor)
     if action=='observe':
         if target!=s.pk:raise ValidationError('Exact selected lineage required')
         if outcome is not None:
@@ -273,7 +296,11 @@ def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reas
     w=Work.objects.select_for_update(of=('self',)).select_related('case','source_head','actor').get(pk=work_id,definition=DEFINITION);access(actor,w.case,'factory.start' if reopened else 'factory.manage',DEFINITION);c=native.locked(actor,w.case_id,'evidence.add',case_expected);w.case=c
     if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w)
-    if reopened and not (w.status=='verified' and month_finished.reopened(w)):raise ValidationError('QuickBooks’ figures have not changed since this month was approved.')
+    if reopened:
+        # an approval that no longer stands starts over from any later complete reading: changed figures, or a reading grown too old
+        _,read=month_reading_of(w)
+        if read is None or not month_finished.reopened(w) and approval_stands(w,actor):raise ValidationError('QuickBooks’ figures have not changed since this month was approved.')
+        if not month_finished.newer(read):raise ValidationError('There is no newer reading of these books. Read them again from the monthly reports page.')
     if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Bounded correction rationale required')
     old=source(w,actor,False)[0];new,e,body=inputs(actor,c,evidence_id,predecessor_id);s=lineage(w)
     if native.identity(c,body)!=w.request['identity']:raise ValidationError('Correction retains original source identity')
@@ -322,7 +349,7 @@ def recheck(actor,work_id,expected,case_expected,reason):
     if type(expected) is not int or w.revision!=expected or w.cancel_requested:raise ValidationError('This work changed or was stopped since you opened the page. Refresh the page and try again.')
     settled(w)
     if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Say why the check needs to be done again, in up to 2,000 characters.')
-    source(w,actor);w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,w.case,'factory.ledger_recheck',work=w.pk,reason=reason);return w
+    source(w,actor);refuse_old_reading(w,actor);w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,w.case,'factory.ledger_recheck',work=w.pk,reason=reason);return w
 
 @transaction.atomic
 def restart(actor,work_id,expected,case_expected,reason):

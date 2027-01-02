@@ -194,7 +194,7 @@ it('drafts the mapping from the books, then Finance confirms it in the panel', a
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
   schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping. 1 account is not mapped.', choices: [], upload: null, where: null,
     items: [{ state: 'finance', title: 'travel', text: 'Not mapped. Finance to confirm.' }], stations: [{ label: 'Prepare', role: 'Finance', status: 'current' }],
-    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 2, unmapped: 1, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
+    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 2, unmapped: 1, absent: [], absent_total: 0, rows: [{ account: 'travel', line: null, unit: null }, { account: 'sales', line: 'Revenue', unit: 'SaaS' }] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs', enabled: true, why: null, report: null };
   render(<MonthHub {...p} />);
   expect(screen.getByText('Finance to confirm')).toBeTruthy();
@@ -397,7 +397,7 @@ it('shows each input’s own needs panel when two inputs need the person, and th
   const schedules = value.inputs[2];
   schedules.state = 'needs_you'; schedules.state_label = 'Confirm the mapping';
   schedules.needs = { title: 'Confirm the account mapping for November 2026', text: 'Chidi drafted the account mapping.', choices: [], upload: null, where: null, items: [], stations: [],
-    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 0, unmapped: 0, rows: [] } };
+    mapping: { mapping_id: 11, source_version: 4, review_fingerprint: 'a'.repeat(64), total: 0, unmapped: 0, absent: [], absent_total: 0, rows: [] } };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: '#mh-needs-schedules', enabled: true, why: null, report: null };
   render(<MonthHub {...props(value)} />);
   const ppe = document.getElementById('mh-needs-ppe')!;
@@ -428,13 +428,13 @@ it('says when the forecast starts beside its one button, and offers none while i
 it('requires another review after polling changes the fingerprint and loads every imported account', async () => {
   const value = hub();
   const schedules = value.inputs[2];
-  const mapping = { mapping_id: 7, source_version: 1, review_fingerprint: 'a'.repeat(64), total: 61, unmapped: 0, rows: [] };
+  const mapping = { mapping_id: 7, source_version: 1, review_fingerprint: 'a'.repeat(64), total: 61, unmapped: 0, absent: [], absent_total: 0, rows: [] };
   schedules.needs = { title: 'Review', text: 'Check the mapping', choices: [], upload: null, where: null, items: [], stations: [], mapping };
   schedules.action = { kind: 'confirm', label: 'Confirm the account mapping', url: null, enabled: true, why: null, report: null };
   const fetcher = vi.fn(async (request: Request) => {
     const offset = Number(new URL(request.url).searchParams.get('after_row'));
     return reply({ id: 7, period: '2026-11', has_more_rows: offset === 0,
-      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'Account ' + (i + offset + 1), report_line: 'Sales', unit: offset ? 'IT Services' : null })) });
+      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'qbo-' + (i + offset + 1), account_name: 'Account ' + (i + offset + 1), report_line: 'revenue', line_label: 'Sales', unit: offset ? 'it_services' : null, unit_label: offset ? 'IT Services' : 'Not set' })) });
   });
   vi.stubGlobal('fetch', fetcher);
   const view = render(<MonthHub {...props(value)} />);
@@ -458,7 +458,7 @@ const goAhead = (over: Partial<HubItem> = {}): Hub => hub({ reports: [item({ key
   action: { kind: 'draft', label: 'Prepare the draft', url: null, enabled: true, why: null, report: null }, ...over })] });
 
 it('says what the books fill and what is not in yet, then prepares the draft in one press', async () => {
-  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ id: 12, version: 1 }, 201); });
+  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ state: 'queued', revision: 1, edition: null, message: 'Queued.', priority: [] }); });
   vi.stubGlobal('fetch', fetcher);
   const shared = props(goAhead());
   render(<MonthHub {...shared} />);
@@ -470,11 +470,24 @@ it('says what the books fill and what is not in yet, then prepares the draft in 
   expect(within(card).getByText(gaps[0].instead)).toBeTruthy();
   expect(within(card).getByText('HR supplies it')).toBeTruthy();
   fireEvent.click(within(card).getByRole('button', { name: 'Prepare the draft' }));
-  await waitFor(() => expect(shared.onReport).toHaveBeenCalledWith('accounts', 12));
+  await waitFor(() => expect(shared.reload).toHaveBeenCalled());
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(shared.onReport).not.toHaveBeenCalled();   // the page stays; the card shows Chidi preparing
   const request = fetcher.mock.calls[0][0];
   expect(new URL(request.url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/draft/accounts');
   expect(await request.json()).toEqual({ pin: 'pin-1' });
-  expect(await screen.findByText('Draft of the management accounts prepared, version 1.')).toBeTruthy();
+  expect(await screen.findByText('Chidi is preparing the management accounts. You can leave this page.')).toBeTruthy();
+});
+
+it('keeps the saved version open, with no second press, while an updated one is prepared', () => {
+  const shared = props(goAhead({ state: 'in_progress', state_label: 'Preparing', edition: 4, pin: null, from_books: [],
+    text: 'Version 1, draft. Chidi is preparing an updated version.',
+    action: { kind: 'report', label: 'Open the accounts', url: null, enabled: true, why: null, report: 4 } }));
+  render(<MonthHub {...shared} />);
+  expect(screen.getByText('Version 1, draft. Chidi is preparing an updated version.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Prepare the draft|updated version/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open the accounts' }));
+  expect(shared.onReport).toHaveBeenCalledWith('accounts', 4);
 });
 
 it('keeps the saved version open beside “Make an updated version”', () => {
@@ -588,3 +601,10 @@ it('offers a new read once the stored one is too old, and reads for an approved 
   expect(await screen.findByText('Chidi is reading the books.')).toBeTruthy();
   expect(sent).toEqual([{ refresh_books: true }, { refresh_books: true, corrects: '4' }]);
 });
+  it('keeps the way to read the books again while one input needs the person', () => {
+    const value = hub({ books: { ...hub().books!, can_read: true } });
+    value.inputs[0] = item({ needs: { title: 'Ledger required', text: 'Missing', choices: [], upload: null, where: null, items: [], stations: [] } });
+    render(<MonthHub {...props(value)} />);
+    expect(screen.getByRole('button', { name: 'Read the books again' })).toBeTruthy();
+  });
+

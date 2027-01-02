@@ -9,13 +9,14 @@ from types import SimpleNamespace
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
+from django.utils import timezone
 
 from apps.core.read_budget import ReadLimit
-from apps.core.read_observation import read_observation
+from apps.core.read_observation import observation_scope, read_observation
 from apps.core.services import event
 from apps.documents.contracts import digest
-from . import report_inputs as inputs
-from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
+from . import month_finished, report_inputs as inputs, revenue
+from .report_models import ReportEdition, ReportLedgerReading, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
 RULES = 'listed-gaps/v4'   # v3: a month with no postings in QuickBooks counts as ₦0; v4: earlier months use the reported month's units
@@ -615,8 +616,10 @@ def plan(actor, case, period, kind):
                                   and schedules.assignments_current(old, by_month, pools=pools))
     active = generation.active_inputs(case, period, kind, gap_rules=RULES)
     edition = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').values_list('pk', flat=True).first()
-    pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
-                  {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period)])
+    # The reading itself is not named: a later one holding the same money is the same draft. What the card says about it is.
+    pin = digest(['finance-gap-draft/v3', edition, month_finished.figures(read.payload), by_month, layout.pk if layout else None, accept,
+                  records, {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period), used, left, filled, totals,
+                  other_short])
     return dict(pin=pin, read=read, layout=layout, accept=accept, left=left, used=used, filled=filled, totals=totals,
                 other_short=other_short, withheld=[s for s in linked if s not in used],
                 posted=records if post else None, rows=rows, by_month=by_month, pools=pools)
@@ -756,14 +759,69 @@ def from_books(found):
     return words, through
 
 
-@transaction.atomic
-def draft(actor, case_id, period, kind, pin):
-    """One press by the Finance Lead: record that they used the books' figures, then prepare the draft."""
-    from . import generation, ledger_schedules as schedules, preparation, reports, report_ledger as ledger
-    if kind not in KINDS:
-        raise ValidationError('This report is not prepared this way.')
-    case = preparation.scope(actor, case_id, period, kind, lock=True)
-    ledger.grant(actor, case, lock=True)
+def other_running(kind):
+    """Why one report is not pressed while the other is being prepared: both save the same schedules."""
+    from .report_calculations import TITLES
+    return f'Chidi is preparing the {TITLES[kind].lower()} from the same figures. Press this when it is done.'
+
+
+def _day(at):
+    at = at.astimezone(revenue.ZONE)
+    return f'{at.day} {at:%B %Y}'
+
+
+def _month(period):
+    from .books_rules import month_label
+    return month_label(period)
+
+
+def figures_changed(period, read):
+    """QuickBooks' figures are no longer those of `read`, said before anything is drafted from them."""
+    return (f'QuickBooks’ figures for {_month(period)} changed since they were read on {_day(read.created_at)}. '
+            'Check the new figures first, under Ledger checks.')
+
+
+def unread(error, kept):
+    """A press that could not read QuickBooks again: when, why in the app's words, and that the earlier reading stays."""
+    from .report_ledger import ERRORS
+    now = timezone.now().astimezone(revenue.ZONE)
+    words = f'Chidi could not read QuickBooks on {now.day} {now:%B} at {now:%H:%M}. {ERRORS[error]}'
+    return f'{words} The reading of {_day(kept.created_at)} is kept.' if kept else words
+
+
+def behind(edition, *, checked, lead):
+    """Why a saved version has fallen behind, and the next step: (what changed, what to do). The card, the report page and Chidi say
+    these words. Whether a version is behind is decided by `generation.outdated`, never here."""
+    from . import report_ledger as ledger
+    readings = {v['reading'] for v in edition.result.get('ledger_sources', {}).values()}
+    last = ledger.latest(edition.case, edition.period, edition.kind)
+    # a read that failed after the draft's own changed no figure and no record: reading again is what helps
+    if readings and last and last.pk > max(readings) and 'error' in last.payload:
+        why = ledger.ERRORS.get(last.payload['error'], ledger.ERRORS['unavailable'])
+        return (f'The last read of QuickBooks for {_month(edition.period)}, on {_day(last.created_at)}, failed. {why}',
+                'Read the books again.' if lead else 'The Finance Lead can read the books again.')
+    newer = None
+    for read in ReportLedgerReading.objects.filter(case_id=edition.case_id, pk__in=readings).order_by('-pk'):
+        newer = month_finished.changed_since(read)
+        if newer:
+            break
+    news = (f'QuickBooks’ figures for {_month(edition.period)} changed since this version. They were read again on '
+            f'{_day(newer.created_at)}.' if newer else 'The records changed since this version.')
+    if not lead:
+        step = 'The Finance Lead can make an updated version.'
+    elif checked:
+        step = 'Make an updated version to use them.'
+    elif newer:
+        step = 'Check the new figures first, then make an updated version.'
+    else:
+        step = 'Finish the ledger checks, then make an updated version.'
+    return news, step
+
+
+@read_observation   # the plan and the ledger check ask for the same rules and access over and over; nothing is saved inside
+def ready(actor, case, period, kind, pin):
+    """What a press may draft from, as (the latest version, the plan), or why not."""
+    from . import reports
     from .month_hub import ledger_checked
     old = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').first()
     if old and reports.status(old) == 'submitted':
@@ -773,9 +831,34 @@ def draft(actor, case_id, period, kind, pin):
         raise ValidationError('Read the books for the whole month first.')
     if found['pin'] != pin:
         raise ValidationError('STALE_VERSION: The books or the records changed. Look at the latest before preparing.')
-    read, layout = found['read'], found['layout']
-    if not ledger_checked(actor, case, period, read):
+    if not ledger_checked(actor, case, period, found['read']):
         raise ValidationError('Finish the ledger checks for this reading of the books first.')
+    return old, found
+
+
+def press(actor, case_id, period, kind, pin):
+    """The Finance Lead's one press: a quick look, then the report's own preparation does the work. Reading QuickBooks and drafting
+    never sit inside the press, which the site gives up on after 30 seconds."""
+    from . import preparation, report_ledger as ledger
+    if kind not in KINDS:
+        raise ValidationError('This report is not prepared this way.')
+    case = preparation.scope(actor, case_id, period, kind)
+    ledger.grant(actor, case)
+    running = preparation.presses(case, period, [kind]).first()
+    if running:
+        return preparation.describe(running, actor)
+    _, found = ready(actor, case, period, kind, pin)
+    return preparation.request_draft(actor, case_id, period, kind, pin, found['read'])
+
+
+@transaction.atomic
+def draft(actor, case_id, period, kind, pin):
+    """The draft a press asked for: record that they used the books' figures, then prepare it. Their rights are checked again here."""
+    from . import generation, ledger_schedules as schedules, preparation, reports, report_ledger as ledger
+    case = preparation.scope(actor, case_id, period, kind, lock=True)
+    ledger.grant(actor, case, lock=True)
+    old, found = ready(actor, case, period, kind, pin)
+    read, layout = found['read'], found['layout']
     batches = inputs.current(case, period)
 
     def use(source, raw, selection):

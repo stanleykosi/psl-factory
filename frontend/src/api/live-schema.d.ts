@@ -374,7 +374,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Use the books’ figures and prepare the management accounts or unit draft in one press as Finance Lead */
+        /** As Finance Lead, ask for the management accounts or unit draft from the books shown, prepared in the background */
         post: operations["finance_reports_draft_with_books"];
         delete?: never;
         options?: never;
@@ -7497,6 +7497,11 @@ export interface operations {
                                         }[];
                                         total: number;
                                         unmapped: number;
+                                        absent: {
+                                            account: string;
+                                            why: string;
+                                        }[];
+                                        absent_total: number;
                                     } | null;
                                 } | null;
                                 review: {
@@ -7647,6 +7652,11 @@ export interface operations {
                                         }[];
                                         total: number;
                                         unmapped: number;
+                                        absent: {
+                                            account: string;
+                                            why: string;
+                                        }[];
+                                        absent_total: number;
                                     } | null;
                                 } | null;
                                 review: {
@@ -7839,6 +7849,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -9331,6 +9342,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -9391,6 +9403,7 @@ export interface operations {
                         message: string;
                         priority: string[];
                         refresh_books?: boolean;
+                        pressed?: boolean;
                     };
                 };
             };
@@ -9451,6 +9464,7 @@ export interface operations {
                         message: string;
                         priority: string[];
                         refresh_books?: boolean;
+                        pressed?: boolean;
                     };
                 };
             };
@@ -9499,77 +9513,20 @@ export interface operations {
         };
         responses: {
             /** @description Success */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        id: number;
                         /** @enum {string} */
-                        kind: "accounts" | "units" | "receivables" | "forecast";
-                        period: string;
-                        version: number;
-                        name: string;
-                        state: string;
-                        /** Format: date-time */
-                        created: string;
-                        sha256: string;
-                        provisional?: boolean;
-                        /** Format: uuid */
-                        case_id: string;
-                        current: boolean;
-                        stale: boolean;
-                        figures: {
-                            key: string;
-                            label: string;
-                            section: string;
-                            amount: string | null;
-                            basis: string;
-                            source: string;
-                            trace: string[];
-                            gap: string;
-                            support: string;
-                            note?: string;
-                        }[];
-                        checks: {
-                            label: string;
-                            difference: string | null;
-                            passed: boolean;
-                            action: string;
-                        }[];
-                        sheets: string[];
-                        activity: string | null;
-                        pending: number;
-                        allowed: string[];
-                        pin: string;
-                        history: {
-                            action: string;
-                            note: string;
-                            /** Format: date-time */
-                            at: string;
-                            key: string;
-                            actor: number;
-                        }[];
-                        preparation_steps?: {
-                            /** @enum {string} */
-                            step: "evidence" | "calculation";
-                            records: string[];
-                        }[];
-                        not_in?: {
-                            key: string;
-                            what: string;
-                            instead: string;
-                            who: string;
-                        }[];
-                        hold?: string;
-                        /** @enum {string} */
-                        approve_as?: "provisional";
-                        no_postings?: {
-                            account: string;
-                            months: string;
-                        }[];
-                        month_notes?: string[];
+                        state: "idle" | "queued" | "running" | "waiting" | "failed" | "draft" | "submitted" | "approved" | "returned";
+                        revision: number;
+                        edition: number | null;
+                        message: string;
+                        priority: string[];
+                        refresh_books?: boolean;
+                        pressed?: boolean;
                     };
                 };
             };
@@ -9673,6 +9630,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -9792,6 +9750,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -23683,6 +23642,9 @@ export interface operations {
                             id: number;
                             version: number;
                             kind: string;
+                            label: string;
+                            /** Format: date-time */
+                            at: string;
                         }[];
                         exports: {
                             id: number;
@@ -24134,6 +24096,17 @@ export interface operations {
                                 note: string;
                                 evidence_id: number;
                             } | null;
+                            line: {
+                                account: string;
+                                journal: string | null;
+                                line: string | null;
+                                day: string | null;
+                                amount: string | null;
+                                currency: string | null;
+                                unit: string | null;
+                                /** @enum {string} */
+                                group: "breakdown" | "added" | "moved";
+                            } | null;
                         }[];
                         people: {
                             id: number;
@@ -24177,6 +24150,34 @@ export interface operations {
                             answered: boolean;
                         }[];
                         replies: number;
+                        income: {
+                            count: number;
+                            total: string | null;
+                            quickbooks_total: string | null;
+                            label: string | null;
+                            difference: string | null;
+                            allowed: string | null;
+                            /** @enum {string} */
+                            result: "same" | "within" | "apart" | "unknown";
+                            total_after: string | null;
+                            currency: string | null;
+                            unit: string | null;
+                            by_account: boolean;
+                            line_label: string;
+                        } | null;
+                        drawn_from_books: boolean;
+                        decision: {
+                            verdict: string;
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        check: {
+                            /** @enum {string} */
+                            state: "not_reviewed" | "checking" | "not_running" | "checked" | "changed" | "withdrawn";
+                            at: string | null;
+                        } | null;
                     };
                 };
             };
@@ -26098,6 +26099,9 @@ export interface operations {
                             report_line: string | null;
                             unit: string | null;
                             origin: string;
+                            account_name: string;
+                            line_label: string | null;
+                            unit_label: string;
                         }[];
                         has_more_rows: boolean;
                         /** @constant */
@@ -31868,6 +31872,51 @@ export interface operations {
                             was: string;
                             now: string;
                         }[] | null;
+                        check_again: {
+                            month: string;
+                            approved: boolean;
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            /** Format: date-time */
+                            read_at: string;
+                            new_read_at: string | null;
+                            heading: string;
+                            words: string;
+                            count: number | null;
+                            changed: boolean;
+                            can_start: boolean;
+                            why: string | null;
+                            monthly_url: string | null;
+                        } | null;
+                        books_changes: {
+                            /** Format: date-time */
+                            approved_read_at: string;
+                            /** Format: date-time */
+                            new_read_at: string;
+                            approved_by: string;
+                            /** Format: date-time */
+                            approved_at: string;
+                            count: number;
+                            accounts?: {
+                                name: string;
+                                number: string;
+                                kind: string;
+                                changes: {
+                                    what: string;
+                                    was: string | null;
+                                    now: string | null;
+                                    difference: string | null;
+                                }[];
+                                notes: string[];
+                            }[];
+                            profit?: {
+                                /** @enum {string} */
+                                what: "month" | "year";
+                                was: string | null;
+                                now: string | null;
+                                difference: string | null;
+                            }[];
+                        } | null;
                         finance_lead: string | null;
                         viewer_finance_lead: boolean;
                         self_review: boolean;

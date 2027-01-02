@@ -276,6 +276,11 @@ def listed_presentation(actor,work,*,decision_marker=None):
     release = work.definition == 'delivery-release/v1'
     uses_project_sources = release or work.definition in ('pmo-weekly-report/v1', 'pmo-minutes/v1')
     source_revision = repr((work.case_id, work.case.revision, work.status, decision_marker)) if uses_project_sources else ''
+    if work.definition == 'finance-schedules/v1':
+        # A schedule's review changes neither the work's revision nor its time: its own id stops the card offering "Remind" after it.
+        from apps.finance.schedule_models import ScheduleReview
+        source_revision = repr(ScheduleReview.objects.filter(work__case_id=work.case_id, work__reference=(work.request or {}).get('reference'))
+                               .order_by('-pk').values_list('pk', flat=True).first())
     key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)
@@ -670,6 +675,13 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
         if panel['readiness_changed']:row['state']='Supplied incumbent verification needs revalidation'
         elif panel['native']['stage']=='review':row.update(state='Awaiting independent Finance review',owner=', '.join(panel['reviewer_names']) or 'Unassigned',needs_me=panel['can_review'],department_wait=panel['can_review'])
         elif panel['native']['stage']=='observation':row.update(state='Awaiting current supplied incumbent observation',needs_me=permitted(actor,work,'ledger.verify'),department_wait=permitted(actor,work,'ledger.verify'))
+        # The work page only: newer books to check say so and whose turn it is. Lists stay as they are (10 Dec 2026).
+        if not queue:
+            from apps.finance import month_hub
+            again = month_hub.again(actor, work)
+            if again:
+                row.update(state='QuickBooks’ figures changed' if again['changed'] else 'The books need checking again', blocker='', needs_me=again['can_start'],
+                           department_wait=again['can_start'], books_changed=again)
     if work.definition=='finance-schedules/v1':
         from .factory_schedules import projection
         row['schedules']=projection(actor,work,include_progress=include_progress);panel=row['schedules']

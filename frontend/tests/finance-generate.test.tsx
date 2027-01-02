@@ -25,6 +25,15 @@ it('opens the prepared edition from the worker without starting a second calcula
   expect(methods.every(method=>method==='GET')).toBe(true);
 });
 
+it.each([[true,0],[undefined,1]])('offers no retry after a press that made no draft (pressed %s)',async(pressed,buttons)=>{
+  vi.stubGlobal('fetch',async (req:Request)=>reply(req.url.includes('/coordinate/') ?
+    {state:'failed',edition:null,revision:2,priority:[],message:'No draft was made.',pressed} :
+    {pin:'p',inputs:[],checks:[]}));
+  render(<Generate monitor scope="test" period="2026-01" kind="accounts" prior={0} submitted={false} open={vi.fn()}/>);
+  expect(await screen.findByText(/No draft was made\./)).toBeTruthy();
+  expect(screen.queryAllByRole('button',{name:'Retry preparation'})).toHaveLength(buttons);
+});
+
 it('directs the preparer to the missing record in context and keeps manual upload optional',async()=>{
   vi.stubGlobal('fetch',async (req:Request)=>reply(req.url.includes('/coordinate/') ?
     {state:'waiting',edition:null,revision:2,priority:['pay'],message:'Waiting for payroll'} :
@@ -32,7 +41,7 @@ it('directs the preparer to the missing record in context and keeps manual uploa
       help:'Staff totals',version:0,status:'missing'}],checks:[]}));
   render(<Generate monitor scope="test" period="2026-01" kind="units" prior={0} submitted={false} open={vi.fn()}/>);
   expect(await screen.findByText('Waiting for payroll')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from hr'}));
+  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from HR'}));
   expect(await screen.findByText('Download column headings')).toBeTruthy();
   expect(screen.queryByText('Generate draft')).toBeNull();
 });
@@ -82,6 +91,8 @@ it('carries only the reviewed invoice selection and coverage into receivables', 
   fireEvent.click(await screen.findByText(/Use issued invoices/));
   fireEvent.click(await screen.findByRole('checkbox',{name:'PSL-INV-2026-0001'}));
   expect(screen.getByText('Already included')).toBeTruthy();
+  expect(screen.getAllByText('Issued 10 Jan 2026 · Due 28 Jan 2026')).toHaveLength(3);
+  expect(screen.getByText(/up to the end of January 2026/)).toBeTruthy();
   expect(screen.queryByRole('checkbox',{name:'PSL-INV-2026-0002'})).toBeNull();
   const add=screen.getByRole('button',{name:'Add selected invoices'}) as HTMLButtonElement;
   expect(add.disabled).toBe(true);
@@ -172,6 +183,14 @@ it.each([
     state,stale:true,current,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,not_in:[],figures:[]}));
   render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
   expect(await screen.findByText(words)).toBeTruthy();
+});
+
+it('says why a draft fell behind and what to do',async()=>{
+  const behind = 'QuickBooks’ figures for January 2026 changed since this version. They were read again on 2 February 2026. Make an updated version to use them.';
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state:'draft',stale:true,current:true,behind,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,not_in:[],figures:[]}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect(await screen.findByText(behind)).toBeTruthy();
 });
 
 it('lists the accounts whose quiet months count as nothing',async()=>{

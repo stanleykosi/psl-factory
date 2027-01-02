@@ -140,7 +140,10 @@ describe('model', () => {
     const total = { currency: 'NGN', basis: 'gross', owed: null, overdue: null, known_owed: null, unknown_owed_count: 0 };
     expect([...owedValues([total]), ...overdueValues([total]), ...owedValues([]), ...overdueValues([])].map((v) => v.text)).toEqual(['Unknown', 'Unknown', 'Unknown', 'Unknown']);
     const received = { month: '2026-11', scope: 'workspaces_in_results' as const, workspaces_read: 2, workspaces_unknown: 0, last_received_at: null, last_verified_at: null };
-    expect(receivedValues({ ...received, totals: [] }).map((v) => v.text)).toEqual(['Unknown']);
+    // every project was read and holds no payment for the month; one unread project makes it Unknown again
+    expect(receivedValues({ ...received, totals: [] })).toMatchObject([{ text: 'None recorded', unknown: true }]);
+    expect(receivedValues({ ...received, workspaces_unknown: 1, totals: [] }).map((v) => v.text)).toEqual(['Unknown']);
+    expect(receivedValues({ ...received, workspaces_read: 0, totals: [] }).map((v) => v.text)).toEqual(['Unknown']);
     expect(receivedValues({ ...received, totals: [{ currency: 'NGN', basis: 'gross', amount: 'x' }] }).map((v) => v.text)).toEqual(['Unknown']);
   });
 

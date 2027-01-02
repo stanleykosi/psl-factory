@@ -696,6 +696,8 @@ def review_units(actor, work, case_revision, verdict, note):
     require(actor, case, 'bu.read')
     if not reviews_units(actor, case):
         raise PermissionDenied
+    if not ready_for_stations(work, actor):
+        raise ValidationError('The reference check has to be finished first.')
     _, proposal, review = units_state(work)
     if proposal is None or review is not None:
         raise ValidationError('There are no unit totals waiting for review.')

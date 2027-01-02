@@ -67,12 +67,124 @@ def changed_since(read):
     return copy(found)
 
 
-def _changed_since(read):
+def newer(read):
+    """The month's latest complete read made after `read`, else None. A partial or failed read proves nothing either way."""
     # Only the accounts are compared, so only they are loaded: the rest of a read (its sales lines above all) is large.
-    latest = (ReportLedgerReading.objects.filter(case_id=read.case_id, period=read.period, lane='company', pk__gt=read.pk, payload__complete=True)
-              .exclude(payload__has_key='error').order_by('-pk')
-              .annotate(accounts=KeyTransform('accounts', 'payload')).defer('payload').first())
+    return observed_value(('month-finished.newer', read.case_id, read.period, read.pk), lambda: (
+        ReportLedgerReading.objects.filter(case_id=read.case_id, period=read.period, lane='company', pk__gt=read.pk, payload__complete=True)
+        .exclude(payload__has_key='error').order_by('-pk')
+        .annotate(accounts=KeyTransform('accounts', 'payload')).defer('payload').first()))
+
+
+def _changed_since(read):
+    latest = newer(read)
     return latest if latest and not same(read.payload, {'accounts': latest.accounts}) else None
+
+
+COMPARED = ('accounts', 'issues', 'counts', 'complete', 'lane', 'period')
+
+
+def compared(read):
+    """The parts of a stored read that differences() uses, without the sales lines."""
+    def _load():
+        row = (ReportLedgerReading.objects.filter(pk=read.pk)
+               .annotate(**{f'part_{name}': KeyTransform(name, 'payload') for name in COMPARED})
+               .values(*(f'part_{name}' for name in COMPARED)).get())
+        return {name: row[f'part_{name}'] for name in COMPARED}
+    return observed_value(('month-finished.compared', read.case_id, read.pk), _load)
+
+
+OWED_OR_EARNED = {'Income', 'Other Income', 'Equity', 'Accounts Payable', 'Credit Card', 'Long Term Liability', 'Other Current Liability'}
+KINDS = {'Cost of Goods Sold': 'Cost of sales'}
+NOT_BEFORE = 'Not in the approved reading'
+NOT_NOW = 'No longer in QuickBooks’ answer'
+
+
+def _side(data):
+    """One read's accounts as a person is shown them: {id: (account, this month, year to date or balance)}. Unknown stays None."""
+    from .ledger_schedules import monthly_figures
+    from .month_books import PROFIT_TYPES, counted_as_nothing, no_postings
+    months, quiet, nothing = monthly_figures(data), no_postings(data), counted_as_nothing(data)
+    index = int(data['period'][5:7]) - 1
+    rows = {}
+    for a in data['accounts']:
+        if a['type'] in PROFIT_TYPES:
+            cells = months[a['id']]
+            month = cells[index][0] if index < len(cells) else '0.00' if a['id'] in quiet else None
+            end = '0.00' if a['closing'] is None and a['id'] in nothing else a['closing']
+        else:
+            month, end = None, a['closing']
+        rows[a['id']] = (a, month, end)
+    return rows
+
+
+def _shown(value, kind):
+    """The books store debits as positive, so income and what is owed are turned round for reading."""
+    if value is None:
+        return None
+    amount = Decimal(value)
+    return format(-amount if kind in OWED_OR_EARNED and amount else amount, 'f')
+
+
+def _change(what, was, now, kind):
+    was, now = _shown(was, kind), _shown(now, kind)
+    return {'what': what, 'was': was, 'now': now,
+            'difference': None if was is None or now is None else format(Decimal(now) - Decimal(was), 'f')}
+
+
+def _profit(side, at):
+    """The profit for the month (at=1) or the year (at=2): minus the sum of the income and cost accounts; None when one is unknown."""
+    from .month_books import PROFIT_TYPES
+    values = [row[at] for row in side.values() if row[0]['type'] in PROFIT_TYPES]
+    return None if any(v is None for v in values) else -sum((Decimal(v) for v in values), Decimal())
+
+
+def differences(before, after):
+    """What differs between two reads of one month. An account is listed exactly when its figures() row differs, so the list is empty
+    exactly when same() is true. Every amount comes from the read itself, never from figures(), which turns a blank into 0."""
+    from .month_books import PROFIT_TYPES
+    old, new, compare_old, compare_new = _side(before), _side(after), figures(before), figures(after)
+    index = int(after['period'][5:7]) - 1
+    accounts = []
+    for key in compare_old.keys() | compare_new.keys():
+        if compare_old.get(key) == compare_new.get(key):
+            continue
+        was, now = old.get(key), new.get(key)
+        account = (now or was)[0]
+        kind = account['type']
+        changes, notes = [], []
+        # an account one read does not list holds nothing there, as figures() reads it
+        absent = (None, '0.00', '0.00')
+        a, b = was or absent, now or absent
+        if was is None:
+            notes.append(NOT_BEFORE)
+        if now is None:
+            notes.append(NOT_NOW)
+        if was and now and was[0]['type'] != kind:
+            notes.append('Kind of account changed')
+        profit = kind in PROFIT_TYPES
+        for what, at in (('This month', 1), ('Year to date', 2)) if profit else (('Balance', 2),):
+            if (a[at] is None) != (b[at] is None) or (a[at] is not None and _amount(a[at]) != _amount(b[at])):
+                changes.append(_change(what, a[at], b[at], kind))
+        if was and now:
+            if _amount(was[0]['opening']) != _amount(now[0]['opening']):
+                notes.append('Opening balance changed')
+            months = [[_amount(v) for v in side[0].get('monthly') or []] for side in (was, now)]
+            size = max(map(len, months))
+            first, second = (row + ['0'] * (size - len(row)) for row in months)
+            if any(x != y for n, (x, y) in enumerate(zip(first, second)) if not (profit and n == index)):
+                notes.append('An earlier month changed' if profit else 'A month’s figure changed')
+        if not changes and not notes:
+            notes.append('Its monthly figures changed')
+        accounts.append({'name': account.get('name') or '', 'number': account.get('number') or '', 'kind': KINDS.get(kind, kind),
+                         'changes': changes, 'notes': notes})
+    accounts.sort(key=lambda row: (-max((abs(Decimal(c['difference'] or 0)) for c in row['changes']), default=Decimal(-1)), row['name']))
+    profits = []
+    for what, at in (('month', 1), ('year', 2)):
+        was, now = _profit(old, at), _profit(new, at)
+        profits.append({'what': what, 'was': None if was is None else format(was, 'f'), 'now': None if now is None else format(now, 'f'),
+                        'difference': None if was is None or now is None else format(now - was, 'f')})
+    return {'accounts': accounts, 'profit': profits}
 
 
 def require_unchanged(lineage):

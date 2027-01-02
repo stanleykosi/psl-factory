@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Callout, Checkbox, Disclosure, FileUpload, Panel, Select, Table, Tag, TextField } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, FileUpload, formatDate, formatDateTime, Panel, Select, Table, Tag, TextField } from '@/components';
 import { confirmBooks, installLayout, errorText, naira, type Books, type LedgerApproval, type Kind, type Source } from './service';
 import { SalesReview } from './SalesReview';
-import { monthName } from './words';
+import { midSentence, monthName } from './words';
 import './ledger.css';
 
 type Account = NonNullable<Books['rows']>[number];
@@ -130,7 +130,7 @@ function Review({books,schedule,scope,period,kind,disabled,input,saved,corrects}
         {notice && <Callout kind="problem">{notice}</Callout>}
         <div className="fr-account-confirm">
           <Button kind="primary" disabled={busy || !checked || !!remaining || !!held || !note.trim() || !Object.keys(choices).length}
-            onClick={()=>void submit()}>{working ? 'Saving…' : 'Confirm '+schedule.title.toLowerCase()}</Button>
+            onClick={()=>void submit()}>{working ? 'Saving…' : 'Confirm '+midSentence(schedule.title)}</Button>
           {!working && <small>{[
             held ? 'Held until every balance is in.' : '',
             remaining ? (remaining===1 ? '1 account still needs ' : remaining+' accounts still need ')+
@@ -175,8 +175,8 @@ export function LedgerPanel(props:Props) {
       <Button kind="secondary" disabled={checking || disabled} onClick={()=>void refresh()}>
         {checking ? 'Checking…' : ready ? 'Refresh books' : 'Check books'}</Button></span>} headingLevel={3}>
     <div className="fr-stack">
-    {books.observed && <small>Checked {new Date(books.observed).toLocaleString('en-NG',{timeZone:'Africa/Lagos'})} · Lagos</small>}
-    <Callout kind={books.state==='failed'?'problem':'info'} announce={false}>{books.message}</Callout>
+    {books.observed && <small>Checked {formatDateTime(books.observed)}</small>}
+    <Callout kind={books.state==='failed'?'problem':'info'} announce={false}>{books.message.replace(/\b\d{4}-\d{2}-\d{2}\b/g,day=>formatDate(day))}</Callout>
     {ready && <>
       <small>This is a read-only check. Confirmed schedules are saved in Finance. Nothing is posted back.</small>
       <Disclosure summary="See what Chidi found">

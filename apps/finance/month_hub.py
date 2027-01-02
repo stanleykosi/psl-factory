@@ -34,6 +34,7 @@ from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSou
                      PayrollRun, ScheduleReview, ScheduleWork)
 from .ledger_station_models import LedgerStationRecord
 from .report_calculations import period_start
+from .report_models import ReportPreparation
 
 PROVIDER = 'QuickBooks'
 REMINDER = 'finance.month_hub_reminder'
@@ -74,6 +75,8 @@ AREA = {'ledger': 'Ledger', 'ppe': 'Fixed assets', 'schedules': 'Schedules', 'pa
 START_WORDS = {'ledger': 'Check the ledger', 'ppe': 'Prepare it', 'schedules': 'Prepare the schedules', 'accounts': 'Start the accounts',
                'units': 'Start the report', 'forecast': 'Start the forecast', 'receivables': 'Prepare the report'}
 OPEN_WORDS = {'accounts': 'Open the accounts', 'units': 'Open the report', 'forecast': 'Open the forecast', 'receivables': 'Open the report'}
+WAITS_FOR = {'receivables': 'Chidi needs the unpaid invoices, the payments against them and the accounts that hold what customers owe. '
+                            'Open it to see what is still missing.'}
 SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
 PREPARE_WORDS = {'schedules': 'Draft the mapping'}   # 18 Dec 2026: Chidi drafts the schedules' records from the books; the ledger's start makes its own
 CONFIRM_WORDS = 'Confirm the account mapping'
@@ -286,7 +289,7 @@ def candidates(case, period, key):
 
 
 MISSING = {
-    'ledger': lambda label: ('A ledger reading for ' + label, f'No supplied reading of the books for {label} has been added yet.',
+    'ledger': lambda label: ('A ledger reading for ' + label, f'Chidi has no reading of the books for {label} yet.',
                              'The supplied read of the books for the month, with its treatment and posting evidence.'),
     'ppe': lambda label: ('A fixed asset register for ' + label, f'There is no fixed asset register for {label} yet, so Chidi cannot work out depreciation.',
                           'What PSL owns, what each item cost, when it was bought and anything sold or scrapped.'),
@@ -339,7 +342,7 @@ def _reviewed(work):
         if work.definition == 'finance-ledger/v1':
             from apps.workflows import factory_ledger
             lineage = factory_ledger.lineage(work)
-            row = LedgerDecision.objects.filter(verification__lineage=lineage, verdict='approve').select_related('actor').order_by('-pk').first() if lineage else None
+            row = _approval_row(lineage) if lineage else None
         elif work.definition in ('finance-schedules/v1', 'finance-ppe/v1'):
             from apps.workflows import factory_ppe, factory_schedules
             version = (factory_ppe if work.definition == 'finance-ppe/v1' else factory_schedules).schedule(work)
@@ -349,6 +352,127 @@ def _reviewed(work):
     except (ValidationError, PermissionDenied, ValueError, KeyError, AttributeError, TypeError):
         row = None
     return (name(row.actor), row.created_at) if row else (None, None)
+
+
+def _approval_row(lineage):
+    return LedgerDecision.objects.filter(verification__lineage=lineage, verdict='approve').select_related('actor').order_by('-pk').first()
+
+
+def approved_before(lineage):
+    """(the approval, the month reading approved) for this source or the latest one before it that was approved; None for a month never
+    approved. It still finds it after the check was started again more than once."""
+    while lineage is not None:
+        row = _approval_row(lineage)
+        read = month_finished.reviewed(lineage) if row else None
+        if read:
+            return row, read
+        lineage = lineage.predecessor
+    return None
+
+
+def day(at):
+    at = timezone.localtime(at)
+    return f'{at.day} {at:%b %Y}'
+
+
+def again(actor, work):
+    """Whether the month's ledger check has newer books to be checked against, and who can start it; None when nothing needs it.
+
+    One answer for the monthly page, the Ledger page and the start itself. It must not use _row: the work page asks this from inside
+    the presentation that _row reads. Names and amounts are not in it (the accounts that differ are counted only)."""
+    from apps.workflows import factory_ledger
+    from . import ledger as checks
+    if work.definition != 'finance-ledger/v1' or work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
+        return None
+    try:
+        factory_ledger.source(work, actor, False)
+        lineage, read = factory_ledger.month_reading_of(work)
+    except (ValidationError, PermissionDenied):
+        return None
+    if read is None:
+        return None
+    latest = month_finished.changed_since(read)
+    changed, sent_back, too_old = latest is not None, False, False
+    if not changed:
+        # the same figures: only a check that can no longer be confirmed or approved on its own reading starts over from a newer one
+        try:
+            _, rules = checks.config(work.case, checks.RULES)
+        except (ValidationError, PermissionDenied):
+            return None
+        stale = lambda row: (timezone.now() - row.created_at).total_seconds() > rules['max_age_seconds']
+        check = lineage.checks.order_by('-pk').first()
+        # a sent-back reading is never accepted again, however fresh it is
+        sent_back = bool(check) and check.decisions.order_by('-pk').values_list('verdict', flat=True).first() == 'reject'
+        if not sent_back and (not stale(read) or factory_ledger.approval_stands(work, actor)):
+            return None
+        latest = month_finished.newer(read)
+        too_old = latest is not None and stale(latest)
+    case, period = work.case, read.period
+    month, start, why, reread = month_books.month_label(period), None, None, False
+    mine = work_for(case, period, 'ledger')
+    elsewhere = mine is None or mine.pk != work.pk
+    if elsewhere:
+        why = f'The monthly reports page holds another ledger check for {month}.'
+    elif not (may_start(actor, LINE['ledger']) and finance_lead_membership(actor, case)):
+        why = 'The Finance Lead checks the new figures.' if changed else 'The Finance Lead checks this month again.'
+    elif not changed and (latest is None or too_old):
+        seen = f'The books were last read on {day(latest.created_at)}. ' if too_old else ''
+        why, reread = f'{seen}Read the books again from the monthly reports page.', True
+    else:
+        try:
+            found = month_books.newest_to_check(actor, case, period)
+        except ValidationError as exc:
+            why, reread = exc.messages[0], True
+        else:
+            if found is None or found[1].pk <= read.pk or changed and month_finished.same(read.payload, found[1].payload):
+                why, reread = 'Read the books again to check the new figures.', True
+            else:
+                start, latest = found, found[1]
+    url = f'/finance/reports?case={case.pk}&period={period}' if reread or elsewhere else None   # wherever she is sent there
+    approved = approved_before(lineage)
+    after = latest or read
+    accounts = len(month_finished.differences(month_finished.compared(approved[1]), month_finished.compared(after))['accounts']) if approved else 0
+    heading = f'QuickBooks’ figures for {month} changed'
+    if changed:
+        words = (f'QuickBooks’ figures for {month} changed after this was approved.' if accounts
+                 else f'QuickBooks’ figures for {month} changed after Chidi read them for this check.')
+    else:
+        ready = latest is not None and not too_old and not reread
+        spent = latest is not None and not too_old and reread   # read before QuickBooks was connected again, for one
+        heading = f'A newer reading of {month} is ready' if ready else f'{month} needs a new reading'
+        old = 'This reading is older than the ledger rules allow'
+        if sent_back:
+            words = ('This check was sent back, and Chidi has a newer reading of the same figures.' if ready
+                     else 'This check was sent back, and the newer reading is older than the ledger rules allow.' if too_old
+                     else 'This check was sent back, and the newer reading can’t be used.' if spent
+                     else 'This check was sent back, and there is no newer reading yet.')
+        else:
+            words = (f'{old}, and Chidi has a newer one.' if ready
+                     else f'Both readings of {month} are older than the ledger rules allow.' if too_old
+                     else f'{old}, and the newer one can’t be used.' if spent
+                     else f'{old}, and there is no newer one.')
+    return {'month': month, 'period': period, 'approved': bool(accounts), 'approved_by': name(approved[0].actor) if accounts else None,
+            'approved_at': approved[0].created_at if accounts else None, 'read_at': (approved[1] if accounts else read).created_at,
+            'new_read_at': latest and latest.created_at, 'count': accounts or None, 'changed': changed, 'can_start': start is not None,
+            'why': why, 'monthly_url': url, 'heading': heading, 'words': words, 'reread': reread, 'start': start,
+            'before': approved[1] if accounts else None, 'after': after}
+
+
+def _again(item, work, found):
+    """The ledger card when the month has newer books to be checked."""
+    label = 'Check the new figures' if found['changed'] else 'Check the newest reading'
+    text = f'{found["words"]} {label}.' if found['changed'] or found['can_start'] else found['words']
+    if found['count'] and found['new_read_at']:
+        n = found['count']
+        differ = f'{n} account{"s are" if n != 1 else " is"} different'
+        # the same figures as the check sent back still differ from the month approved before it, so say which is meant
+        text += (f' Read on {day(found["read_at"])} and again on {day(found["new_read_at"])}: {differ}.' if found['changed']
+                 else f' {differ} from the month approved on {day(found["approved_at"])}.')
+    if found['count'] or not found['changed']:
+        item['also'] = {'label': 'See what changed' if found['count'] else 'Open the check', 'url': f'/work/{work.pk}'}
+    _set(item, 'attention', text=text)
+    item['action'] = _action('start', label, **({} if found['can_start'] else {'enabled': False, 'why': found['why']}))
+    return item
 
 
 def _verified_at(work):
@@ -452,6 +576,8 @@ def _work_item(actor, case, period, key, item, work):
         return item
     item['station'] = _station(work, row)
     prepared = name(work.actor)
+    if key == 'schedules' and _schedules_now(actor, work, row, item):
+        return item
     if key == 'forecast' and _needs_redraft(actor, work, period):
         _set(item, 'attention', text='The books changed. Prepare a fresh draft and review the previous adjustments again.')
         item['action'] = _action('start', 'Redraft from corrected books', **(
@@ -462,13 +588,11 @@ def _work_item(actor, case, period, key, item, work):
         item['finished'] = {'by': by, 'prepared_by': prepared, 'at': at}
         _set(item, 'ready', text=(f'Reviewed by {by}, {_stamp(at)}. Prepared by {prepared}.' if by else f'Verified {_stamp(at)}. Prepared by {prepared}.'))
         item['action'] = _action('open', OPEN_WORDS.get(key, 'Open'), url=f'/work/{work.pk}')
+    elif key == 'ledger' and (found := again(actor, work)):
+        _again(item, work, found)
     elif work.status == 'verified':
-        if key == 'ledger' and month_finished.reopened(work):
-            _set(item, 'attention', text=f'QuickBooks’ figures for {month_label(period)} changed after this was approved. Check the new figures.')
-            item['action'] = _action('start', 'Check the new figures', **({} if may_start(actor, LINE[key]) else {'enabled': False, 'why': NOT_YOURS}))
-        else:
-            _set(item, 'attention', text='The records changed after verification. Check the updated sources.')
-            item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+        _set(item, 'attention', text='The records changed after verification. Check the updated sources.')
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif work.status == 'cancelled':
         _set(item, 'stopped', text='This work was stopped.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
@@ -477,20 +601,35 @@ def _work_item(actor, case, period, key, item, work):
     elif _in_review(item['station']):
         _review_item(actor, case, key, item, work, row, prepared)
     elif row.get('needs_me'):
-        _set(item, 'needs_you', text=row.get('next_action') or row.get('state') or '')
+        _set(item, 'needs_you', text=plain(row.get('next_action') or row.get('state') or ''))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif work.status in HOLDS:
-        _set(item, 'attention', text=row.get('next_action') or row.get('state') or '')
+        _set(item, 'attention', text=plain(row.get('next_action') or row.get('state') or ''))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif key == 'schedules' and (held := _held(work)):
         _set(item, 'attention', text=f'Held for {held} reason{"" if held == 1 else "s"}. Open it to see what each one needs.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     else:
-        _set(item, 'in_progress', text=row.get('state') or 'Chidi is working on it.')
+        _set(item, 'in_progress', text=plain(row.get('state') or 'Chidi is working on it.'))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     if key == 'forecast' and work.status == 'verified':
         _say_provisional(actor, work, item)
     return item
+
+
+def _schedules_now(actor, work, row, item):
+    """A returned or withdrawn schedule says so; an income schedule whose next step is the app's own says that, never "Needs you"."""
+    from apps.workflows import factory_schedules
+    from apps.workflows.factory_execution import can_control
+    state, review = factory_schedules.now(work, actor)
+    income = (work.request or {}).get('kind') == 'income'
+    if state is None or (state in ('working', 'stopped') and not income):
+        return False
+    words = factory_schedules.now_words(state, review) or _next_words(actor, work, row, 'Chidi is working on it.')
+    _set(item, 'in_progress' if state == 'working' else 'needs_you' if state == 'stopped' and can_control(actor, work) else 'attention',
+         text=words)
+    item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    return True
 
 
 def _approval(actor, work):
@@ -506,14 +645,14 @@ def _approval(actor, work):
         return None
 
 
-def _next_words(actor, work, row):
+def _next_words(actor, work, row, unread='Open the forecast to see where it is.'):
     """The line's own plain sentence for what happens now. The factory's status text is never shown on the card."""
     from apps.workflows import line_stations
     try:
         walked = line_stations.progress(work, row)
         return line_stations.next_step(work, row, walked[1], [], actor)['text']
     except (ValidationError, PermissionDenied, ReadLimit):
-        return 'Open the forecast to see where it is.'
+        return unread
 
 
 def _forecast_item(actor, case, item, work, row, prepared):
@@ -787,16 +926,23 @@ def _unstarted(actor, case, period, key, item):
     if inputs is None:
         if need['upload'] and not structured(actor, case, key):
             need['upload'] = None
-        books = None if need['choices'] else month_books.offer(actor, case, period, key)
-        if books and books['ready']:
-            return _from_books(item, key, books['read'], where, permitted)
+        offered = None if need['choices'] else month_books.offer(actor, case, period, key)
+        if offered and offered['ready']:
+            return _from_books(item, key, offered['read'], where, permitted)
+        if offered is None and key in month_books.KEYS and not need['choices'] and not need['upload']:
+            shown = books(actor, case, period)
+            if shown:   # connected, with no read that serves: the page's own "Read the books" comes first, so nothing is asked for here
+                label = month_label(period)
+                _set(item, 'not_started', text=f'Read the books for {label} first. Chidi prepares this from them.' if shown['state'] == 'none'
+                     else f'Chidi needs a new read of the books for {label}. Read them again first.')
+                return item
         _set(item, 'not_started', text=need['text'])
-        if books:
+        if offered:
             # Chidi has the books but a rule PSL sets is missing: say which and link straight to where it is set.
             need['text'] = (f'Chidi has read the books for {month_label(period)}, but cannot make {UPLOADS[key]} from them until '
                             'these are set.')
-            link = books['where'] or month_books.SETUP
-            need['items'] = [{'state': 'confirm', 'title': title, 'text': text, 'url': link} for title, text in books['items']] + need['items']
+            link = offered['where'] or month_books.SETUP
+            need['items'] = [{'state': 'confirm', 'title': title, 'text': text, 'url': link} for title, text in offered['items']] + need['items']
             need['where'] = {'label': 'Open Setup › Finance rules', 'url': link}
             item['text'] = need['text']
         need['stations'] = stations_for(actor, case, stations)
@@ -835,6 +981,7 @@ def _from_books(item, key, read, where, permitted):
 def _confirming(actor, case, period, item, run, stations):
     """The mapping Chidi drafted waits for Finance to confirm it (the mapping service's source review) before the schedules start."""
     rows, total = month_books.unmapped(run)
+    say = month_books.account_words(actor, run)
     label = month_label(period)
     first = month_books.unconfirmed(case, run)
     need = _need(f'Confirm the account mapping for {label}',
@@ -842,9 +989,9 @@ def _confirming(actor, case, period, item, run, stations):
                   f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
                   if first else f'The review of the account maps is not recorded for {label}. Check the mapping, then confirm it so the schedules can start.')
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
-                 [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
+                 [{'state': 'finance', 'title': say(r['account']), 'text': 'Not mapped. Finance to confirm.'} for r in rows])
     need['stations'] = stations_for(actor, case, stations)
-    need['mapping'] = month_books.mapping_view(run)
+    need['mapping'] = month_books.mapping_view(actor, run)
     item['needs'] = need
     permitted = month_books.can_confirm(actor, case) and can(actor, case, 'finance.calculate')
     state = month_books.standing(actor, run) if permitted else 'open'
@@ -934,11 +1081,13 @@ def _go_ahead(actor, case, period, key, item, ready):
     held = [TITLES[k] for k in SETTING['needs'][key] if not ready[k]]
     if lead and found and not held and not ledger_checked(actor, case, period, found['read']):
         held.append('Ledger checks for the latest reading')
+    # only the Finance Lead is told since when: the reading behind the approval is theirs to check
+    changed = _reopened_words(case, period) if lead and held else None
     text = [f'the {t.lower()}' for t in held]
     if lead and not found:
         text.append(f'a complete read of {month_label(period)} from {PROVIDER}')
     if text:
-        _set(item, 'waiting_inputs', text=f'Needs {" and ".join(text)}.')
+        _set(item, 'waiting_inputs', text=changed if changed and len(text) == 1 else f'Needs {" and ".join(text)}.')
         item['holds'] = held
         item['progress'] = {'ready': len(SETTING['needs'][key]) - len(held), 'total': len(SETTING['needs'][key])}
         if lead and not found:
@@ -957,6 +1106,15 @@ def _go_ahead(actor, case, period, key, item, ready):
     _set(item, 'can_go_ahead', text=' '.join([f'From the books, checked through {_through(through)}.', *notes]))
     item['action'] = _action('draft', 'Prepare the draft')
     return item
+
+
+def _reopened_words(case, period):
+    """What reopened an approved month: QuickBooks' figures, and since which reading. None when that is not why."""
+    from apps.workflows import factory_ledger
+    work = work_for(case, period, 'ledger')
+    if not work or work.status != 'verified' or not month_finished.reopened(work):
+        return None
+    return report_gaps.figures_changed(period, month_finished.reviewed(factory_ledger.lineage(work)))
 
 
 def _saved_report(actor, case, period, key, item, edition):
@@ -979,7 +1137,8 @@ def _saved_report(actor, case, period, key, item, edition):
     item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
     stale = view['stale'] and status in ('draft', 'returned')
     # The Finance Lead's list keeps the step that closes each gap for as long as it is true; the saved version is never changed.
-    found = report_gaps.plan(actor, case, period, key) if (listed or stale) and finance_lead_membership(actor, case) else None
+    lead = finance_lead_membership(actor, case) is not None
+    found = report_gaps.plan(actor, case, period, key) if (listed or stale) and lead else None
     arrived = report_gaps.arrived(case, edition, found, changed=view['stale'])
     reasons = dict(found['left']) if found else {}
     if found and key == 'units':
@@ -988,14 +1147,21 @@ def _saved_report(actor, case, period, key, item, edition):
                        for m in listed if m['key'] not in arrived]
     if not arrived and not stale:
         return item
+    checked = bool(found and ledger_checked(actor, case, period, found['read']))
     names = ' and '.join(report_gaps.WORDS[k][0] for k in arrived)
     verb = 'are' if len(arrived) > 1 or set(arrived) & report_gaps.PLURAL else 'is'
-    news = f'{names} {verb} in.' if arrived else 'The records changed since this version.'
+    news, step = f'{names} {verb} in.' if arrived else '', ''
+    if stale:   # what moved and what to do; an input that arrived is said by name unless QuickBooks' own figures moved
+        why, step = report_gaps.behind(edition, checked=checked, lead=lead)
+        if not arrived or why.startswith(('QuickBooks', 'The last read')):
+            news = why
+        else:
+            step = ''
     if status == 'submitted':
         item['text'] = f'{words} {news} Return this version to make an updated one.'
         return item
-    item['text'] = f'{words} {news}'
-    if found and ledger_checked(actor, case, period, found['read']):
+    item['text'] = ' '.join(filter(None, (words, news, step)))
+    if checked:
         item['from_books'] = report_gaps.from_books(found)[0]
         item['pin'] = found['pin']
         item['action'] = _action('draft', 'Make an updated version')
@@ -1006,8 +1172,19 @@ def _books_report(actor, case, period, key, ready, editions, preparations):
     """Management accounts and the Business-unit report: the saved report's own state wins, and nothing waiting hides the press."""
     item = _item(key, 'report')
     edition = editions.get(key)
+    # the job itself, not the page's list: what the press asked for is private, and that list is not
+    press = ReportPreparation.objects.filter(case=case, period=period, kind=key).first()
+    running = press is not None and press.state in ('queued', 'running') and 'draft' in press.findings
     if edition is not None:
-        return _saved_report(actor, case, period, key, item, edition)
+        item = _saved_report(actor, case, period, key, item, edition)
+        if running:   # the saved version stays openable; there is no second press
+            _set(item, 'in_progress', {'queued': 'Queued', 'running': 'Preparing'}[press.state],
+                 f'Version {edition.version}, {"approved as provisional" if provisional(edition) else reports_status(edition)}. '
+                 'Chidi is preparing an updated version.')
+            item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
+            item.update(pin=None, from_books=[])
+            return item
+        return _after_press(actor, case, period, key, item, press, edition)
     job = next((p for p in preparations if p['kind'] == key), None)
     if job is not None and job['state'] in ('queued', 'running'):
         _set(item, 'in_progress', {'queued': 'Queued', 'running': 'Preparing'}[job['state']],
@@ -1018,7 +1195,28 @@ def _books_report(actor, case, period, key, ready, editions, preparations):
     # a stuck or stopped station work never takes the report away
     if work is not None and work.status not in HOLDS | {'cancelled'}:
         return _work_item(actor, case, period, key, item, work)
-    return _go_ahead(actor, case, period, key, item, ready)
+    return _after_press(actor, case, period, key, _go_ahead(actor, case, period, key, item, ready), press)
+
+
+def _after_press(actor, case, period, key, item, press, edition=None):
+    """Why the last press made no draft, while the reading it ended on is still the latest; and no press while the other report's
+    runs. That QuickBooks' figures changed is said from the stored readings (`_reopened_words`, `behind`), not from the job, except
+    on an approved version, which has neither: there the job says it until the new figures are checked."""
+    from .preparation import failed_press, presses
+    lead = finance_lead_membership(actor, case) is not None
+    said = failed_press(press) if lead else None
+    if said and said['changed']:
+        approved = edition is not None and reports_status(edition) == 'approved'
+        if not approved or month_finished.covers(report_ledger.latest(case, period, key)):
+            said = None
+    if said:
+        item['text'] = f"{item['text']} {said['reason']}"
+    action = item['action']
+    if action and action['kind'] == 'draft':
+        other = presses(case, period).exclude(kind=key).first()
+        if other:
+            item['action'] = _action('draft', action['label'], enabled=False, why=report_gaps.other_running(other.kind))
+    return item
 
 
 def report_item(actor, case, period, key, ready, editions, preparations):
@@ -1047,7 +1245,7 @@ def report_item(actor, case, period, key, ready, editions, preparations):
         words = {'queued': 'Queued', 'running': 'Preparing', 'waiting': 'Waiting for records', 'failed': 'Needs attention'}[job['state']]
         # 18 Dec 2026: only a preparation that is queued or running is "preparing"; one that waits names what it waits for.
         text = {'queued': 'Chidi is preparing this from the available records.', 'running': 'Chidi is preparing this from the available records.',
-                'waiting': f'Waiting for the {" and the ".join(m.lower() for m in missing)}.' if missing else 'Waiting for the records Chidi asked for.',
+                'waiting': f'Waiting for the {" and the ".join(m.lower() for m in missing)}.' if missing else WAITS_FOR.get(key, 'Waiting for the records Chidi asked for.'),
                 'failed': 'Chidi stopped preparing this. Open it to see why.'}[job['state']]
         _set(item, 'attention' if job['state'] == 'failed' else 'in_progress', words, text)
         item['holds'] = missing
@@ -1106,9 +1304,11 @@ def books(actor, case, period):
                 'message': report_ledger.ERRORS.get(read.payload.get('error'), report_ledger.ERRORS['unavailable'])}
     data = read.payload
     totals = data['counts']
-    # A read past the age the rules allow no longer serves, so the page offers a new one.
-    again = {} if month_books.current(actor, case, period) else {'can_read': True}
-    return {**again, 'state': 'ready', 'provider': PROVIDER, 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
+    # A read past the age the rules allow no longer serves, so the page offers a new one; so does a ledger check waiting for one.
+    work = work_for(case, period, 'ledger')
+    waits = work is not None and (again(actor, work) or {}).get('reread')
+    offer = {} if month_books.current(actor, case, period) and not waits else {'can_read': True}
+    return {**offer, 'state': 'ready', 'provider': PROVIDER, 'company': case.title, 'message': '', 'checked_at': read.created_at, 'through': data['through'],
             'accounts': totals.get('trial'), 'entries': totals.get('JournalEntry'), 'complete': bool(data['complete'])}
 
 
@@ -1158,8 +1358,9 @@ def start(actor, case_id, period, key, chosen=None):
             work = factory_forecast.redraft_month(actor, existing, period)
             intake.progress_result(actor, work, False)
             return work, False
-        if key == 'ledger' and existing.status == 'verified' and month_finished.reopened(existing):
-            return _check_again(actor, case, period, line, existing), False
+        # a verified month that cannot start says why; an open one just opens, and its page says why
+        if key == 'ledger' and (found := again(actor, existing)) and (found['can_start'] or existing.status == 'verified'):
+            return _check_again(actor, case, period, line, existing, found), False
         with transaction.atomic():
             _remember(actor, case, period, key, existing)
         return existing, False
@@ -1175,22 +1376,21 @@ def start(actor, case_id, period, key, chosen=None):
     return work, True
 
 
-def _check_again(actor, case, period, line, work):
-    """QuickBooks' figures changed after the approval: the same line starts over from Chidi's new reading. The approved check stays as history."""
+def _check_again(actor, case, period, line, work, found):
+    """QuickBooks' figures changed, or the reading grew too old: the same line starts over from Chidi's newer reading. Earlier checks stay
+    as history."""
     from apps.core.factory_api import intake
     from apps.workflows import factory_ledger
     require_line(actor, line)
+    if not found['can_start']:
+        raise ValidationError(found['why'])
     try:
-        found = month_books.newest_to_check(actor, case, period)
-        prepared = month_books.prepare(actor, case, period, 'ledger', found)
+        prepared = month_books.prepare(actor, case, period, 'ledger', found['start'])
     except month_books.Held as held:
         raise ValidationError(' '.join(text for _, text in held.items)) from None
-    source = prepared.get('ledger_source') if prepared else None
-    if source is None:
-        raise ValidationError('Read the current month’s ledger again before reopening the check.')
     case.refresh_from_db(fields=['revision'])
-    work = factory_ledger.correct(actor, work.pk, work.revision, case.revision, source.pk, factory_ledger.lineage(work).pk,
-                                  f'QuickBooks’ figures for {month_label(period)} changed after the approval.', reopened=True)
+    work = factory_ledger.correct(actor, work.pk, work.revision, case.revision, prepared['ledger_source'].pk,
+                                  factory_ledger.lineage(work).pk, f'{found["words"]} Checked again from a newer reading.', reopened=True)
     intake.progress_result(actor, work, False)
     return work
 

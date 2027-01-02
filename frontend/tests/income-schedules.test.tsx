@@ -64,7 +64,7 @@ const ALL = ['Approve', 'Return', 'Reject', 'Withdraw approval'];
 const evidenceBox = () => within(screen.getByRole('region', { name: 'Your decision' })).getByRole('combobox', { name: /Evidence/ });
 const choose = () => {
   fireEvent.click(evidenceBox());
-  fireEvent.click(screen.getByRole('option', { name: /^document/ }));
+  fireEvent.click(screen.getByRole('option', { name: /^Finance review note/ }));
 };
 const note = (text: string) => fireEvent.change(screen.getByLabelText(/Note/), { target: { value: text } });
 const schedule = (id: number, patch: object = {}) => ({ ...(incomeSchedulesLive({ method: 'get', url: new URL(`/api/v1/work/${id}/finance-schedule`, 'http://m.local'), csrfOk: true, persona: 'finance_lead' }) as [number, LiveSchedule])[1], ...patch }) as LiveSchedule;
@@ -254,7 +254,7 @@ describe('the page', () => {
     fireEvent.click(btn('Return')!);
     await screen.findByText(/This schedule changed while you were reading it, so nothing was recorded\./);
     expect((screen.getByLabelText(/Note/) as HTMLTextAreaElement).value).toBe('keep me');
-    expect(evidenceBox().textContent).toMatch(/document/);
+    expect(evidenceBox().textContent).toMatch(/Finance review note/);
     expect(posts()).toHaveLength(1);
   });
   it('a dropped connection or a 503 never sends twice and says it could not confirm', async () => {

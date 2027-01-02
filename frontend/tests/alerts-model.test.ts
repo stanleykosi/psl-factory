@@ -84,6 +84,15 @@ describe('alertHref (the typed link)', () => {
     expect(href(null, '/assistant?agent=zainab&project=' + id)).toBe('/assistant?agent=zainab&project=' + id);
   });
 
+  it('keeps an overdue invoice link on its own project only, and the link that names a PM on a bid', () => {
+    const id = '6c2f1d3e-1a4b-4b8e-9d0a-0a1b2c3d4e5f';
+    const other = '96000000-0000-4000-8000-000000009607';
+    const api = '/api/v1/projects/' + id;
+    expect(href(api, '/finance/invoices/' + id + '/12')).toBe('/finance/invoices/' + id + '/12');
+    expect(href(api, '/finance/invoices/' + other + '/12')).toBe('/projects/' + id);
+    expect(href(null, '/my-work?queue=unassigned&assign=' + id)).toBe('/my-work?queue=unassigned&assign=' + id);
+  });
+
   it('maps work, project and conversation api_url to the app routes', () => {
     expect(href('/api/v1/work/abc123')).toBeUndefined();
     expect(href('/api/v1/work/4103')).toBe('/work/4103');
