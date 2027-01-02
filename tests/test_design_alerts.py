@@ -10,6 +10,7 @@ from apps.core.workbench import work
 from apps.documents.contracts import digest
 from apps.identity.models import Grant
 from apps.workflows import factory_reporting as reporting
+from apps.workflows.models import FactoryWork
 from tests.helpers import setup_case
 from tests import test_factory_reporting as reporting_tests   # the module, so its own tests are not run again here
 
@@ -105,6 +106,14 @@ class WeeklyReportAlertTests(TestCase):
                          ('The weekly report is ready for your review', f'/work/{self.work.pk}', f'/api/v1/work/{self.work.pk}'))
         self.assertEqual((alert['id'], alert['read']), (earlier, True))
         self.assertIsNotNone(alert['at'])
+        # Stopped work cannot be approved, so its review asks nobody.
+        self.work.refresh_from_db()
+        for change in ({'cancel_requested': True}, {'status': 'followup_needed'}):
+            before = {field: getattr(self.work, field) for field in change}
+            FactoryWork.objects.filter(pk=self.work.pk).update(**change)
+            kinds = [item['target_kind'] for item in self.client.get('/api/v1/notifications').json()['items']]
+            self.assertNotIn('eligible_document_review', kinds, change)
+            FactoryWork.objects.filter(pk=self.work.pk).update(**before)
         # Without access to the weekly report, the alert does not point at it.
         Grant.objects.filter(user=self.actor, case=self.case, action='factory.read').update(active=False)
         kinds = [item['target_kind'] for item in self.client.get('/api/v1/notifications').json()['items']]

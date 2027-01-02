@@ -69,7 +69,8 @@ def _sources(assignments):
 def _review_page(actor, case_id, version_id):
     """The page where this person can open a document waiting for review: ('documents', None), ('work', work), or None.
 
-    The documents page opens only plain status reports and closure reports. Any other document is reviewed on the work that holds it."""
+    The documents page opens plain status reports, closure reports and escalation messages. Any other document is reviewed on the work
+    that holds it, and nobody can review on work that was stopped."""
     from apps.core.factory_api import documents
     from apps.documents.models import Version
     from apps.identity.role_factory_decisions import document_handlers
@@ -91,6 +92,8 @@ def _review_page(actor, case_id, version_id):
     holders = {**document_handlers()[0], factory_commercial.DEFINITION: factory_commercial.document,
                factory_rfp.DEFINITION: factory_rfp.review_document}
     for found in visible(actor, candidates=list(ids)):
+        if found.cancel_requested or found.status in ('cancelled', 'followup_needed'):
+            continue
         source = holders.get(found.definition)
         held = source(found) if source else None
         if any(version and version.pk == version_id for version in (held if isinstance(held, list) else [held])):

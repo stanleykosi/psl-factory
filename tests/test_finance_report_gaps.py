@@ -758,14 +758,13 @@ class MonthEndReminder(GapCase):
     """The Finance Lead's month-end reminder follows the reports as the monthly page approves them."""
 
     def test_reports_approved_as_saved_versions_close_the_month_workspace_by_workspace(self):
-        flags = briefings._role_flags
-        self.enterContext(patch.object(briefings, '_role_flags', lambda actor, **_: flags(actor, include_synthetic=True)))
         # The forecast is finished by its work, which this case does not run.
         needed = self.enterContext(patch.object(briefings, 'CLOSE_REPORTS', ('accounts', 'units')))
 
         def reminded():
             now = datetime(2026, 2, 20, 9, tzinfo=dt_tz.utc)
-            return 'month_end_nudge' in [row['target_kind'] for row in briefings.scheduled_alerts(self.lead, now=now)]
+            return 'month_end_nudge' in [row['target_kind'] for row in briefings.scheduled_alerts(
+                self.lead, now=now, include_synthetic=True)]
 
         self.finances()
         with patch.object(report_gaps, 'lines_in', return_value=['register', 'schedules']):
@@ -777,12 +776,18 @@ class MonthEndReminder(GapCase):
         with patch.object(briefings, 'CLOSE_REPORTS', ('accounts', 'units', 'forecast')):
             self.assertTrue(reminded())   # no forecast work for the month yet
         # A second workspace with only one of them saved keeps the month open; its report never counts towards the first.
-        other = Case.objects.create(tenant=self.case.tenant, title='Second workspace', kind='project', synthetic=self.case.synthetic)
+        other = Case.objects.create(tenant=self.case.tenant, title='Second workspace', kind='project', synthetic=False)
         done = ReportEdition.objects.filter(case=self.case, kind='units').latest('version')
         ReportEdition.objects.create(case=other, actor=self.lead, period=done.period, kind='units', version=1, name=done.name,
                                      key=done.key, sha256=done.sha256, size=done.size, result=done.result)
-        with patch.object(briefings.revenue, 'finance_cases', return_value=Case.objects.filter(pk__in=[self.case.pk, other.pk])):
+        both = Case.objects.filter(pk__in=[self.case.pk, other.pk])
+        with patch.object(briefings.revenue, 'finance_cases', return_value=both):
             self.assertTrue(reminded())
+            # A sample workspace never keeps the month of a real one open.
+            with patch.object(briefings, 'CLOSE_REPORTS', ('units',)), \
+                    patch.object(briefings.reports, 'status', lambda row: 'approved' if row.case_id == other.pk else 'draft'):
+                self.assertTrue(briefings._month_closed(self.lead, done.period))
+                self.assertFalse(briefings._month_closed(self.lead, done.period, include_synthetic=True))
 
 
 class AllocationResolutionTests(SimpleTestCase):

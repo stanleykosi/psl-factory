@@ -6,8 +6,8 @@ from django.utils import timezone
 
 from apps.core.design_views import discoverable_work
 from apps.documents.contracts import digest
-from apps.finance import overview_revenue, reports, revenue
-from apps.finance.models import FinanceMonthWork
+from apps.finance import month_hub, overview_revenue, reports, revenue
+from apps.finance.models import FinanceMonthWork, ForecastScenario
 from apps.finance.report_models import ReportEdition
 from apps.identity.factory_access import project_cases
 from apps.identity.role_work import workspace_positions
@@ -78,14 +78,21 @@ def _revenue_summary(actor):
 CLOSE_REPORTS = ('accounts', 'units', 'forecast')
 
 
-def _month_closed(actor, period):
+def _month_closed(actor, period, *, include_synthetic=False):
     """Every workspace with any of these reports for the month has all of them finished. One workspace never makes up for another.
 
     As on the monthly page, a saved report version decides for Management accounts and the Business-unit report, and the work where
-    none is saved. The forecast is finished when its work is."""
-    cases = revenue.finance_cases(actor).values('pk')
+    none is saved. The forecast is finished when its work is, found as that page finds it: by its link to the month, or else by the month on
+    its own record. Sample workspaces never decide for a real one."""
+    cases = revenue.finance_cases(actor)
+    if not include_synthetic:
+        cases = cases.filter(synthetic=False)
     works = FinanceMonthWork.objects.filter(case__in=cases, period=period, input__in=CLOSE_REPORTS)
     finished = {(case, key): state == 'verified' for case, key, state in works.values_list('case_id', 'input', 'work__status')}
+    for case in cases.filter(pk__in=ForecastScenario.objects.values('case')).exclude(pk__in=[pk for pk, key in finished if key == 'forecast']):
+        work = month_hub.work_for(case, period, 'forecast')
+        if work:
+            finished[(case.pk, 'forecast')] = work.status == 'verified'
     saved = ReportEdition.objects.filter(case__in=cases, period=period, kind__in=('accounts', 'units')).order_by(
         'version').defer('result').prefetch_related('actions')
     # Oldest first, so the current version of each report is the one that stays.
@@ -171,7 +178,7 @@ def scheduled_alerts(actor, *, now=None, include_synthetic=False):
         # The month-end reminder starts on the 25th and stays into the next month until the close is done.
         closing = local_day if local_day.day >= 25 else local_day.replace(day=1) - timedelta(days=1)
         month_key = closing.strftime('%Y-%m')
-        if not _month_closed(actor, month_key):
+        if not _month_closed(actor, month_key, include_synthetic=include_synthetic):
             month_label = closing.strftime('%B %Y')
             nudge_at = timezone.make_aware(
                 datetime.combine(closing.replace(day=25), time(8, 0)),

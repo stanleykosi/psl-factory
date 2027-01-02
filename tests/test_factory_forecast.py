@@ -2,11 +2,14 @@
 from tests import current_factory_checks as factory_api
 import json
 from pathlib import Path
+from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, DatabaseError, transaction
 from django.utils import timezone
 from adapters.publications import InternalPublicationAdapter
+from apps.core import briefings
+from apps.core.models import Case
 from apps.workflows import factory, factory_forecast as service
 from apps.workflows.factory_forecast_sources import PROTOCOL
 from apps.workflows.models import FactoryWork
@@ -89,6 +92,18 @@ class ForecastFactoryTests(TestCase):
             grant.update(active=True)
         grants.filter(action='finance.read').update(active=False)
         self.assertEqual(self.client.get(f'{url}/forecast').status_code, 404)
+
+    def test_a_finished_forecast_closes_its_month_although_the_monthly_page_never_started_it(self):
+        self.start()
+        self.advance()
+        month = self.selected['months'][0]
+        with patch.object(briefings, 'CLOSE_REPORTS', ('forecast',)), \
+                patch.object(briefings.revenue, 'finance_cases', return_value=Case.objects.filter(pk=self.case.pk)):
+            self.assertFalse(briefings._month_closed(self.actor, month, include_synthetic=True))
+            review(self.actor, self.case, service.calculation(self.work, self.actor))
+            self.advance()
+            self.assertEqual(self.work.status, 'verified', self.work.finding)
+            self.assertTrue(briefings._month_closed(self.actor, month, include_synthetic=True))
 
     def approve_again_through_another_work(self, change):
         """The sent forecast's calculation, and the one the group work shows after `change` and an approval through that work."""
