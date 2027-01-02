@@ -158,8 +158,9 @@ def work(actor,limit=25):
     for task in tasks[:100]:
         try:
             current_version(task.case,task.version_id)
-            try:decision_authority(actor,task.case,'PMO Lead')
-            except PermissionDenied:decision_authority(actor,task.case,'PMO Lead',delegated=True)
+            # Only the role this review was set for (a leadership report can have another reviewer).
+            try:decision_authority(actor,task.case,task.required_role)
+            except PermissionDenied:decision_authority(actor,task.case,task.required_role,delegated=True)
         except (ValidationError,PermissionDenied):continue
         rows.append(_row('eligible_document_review',task.case,task.pk,'Document version #'+str(task.version_id),'open',f'/projects/{task.case_id}/documents/{task.version_id}'));count+=1
         if count>=limit:break

@@ -7,17 +7,19 @@ from django.test import TestCase
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import DatabaseError,transaction,connection
 from django.utils import timezone
+from django.contrib.auth import get_user_model
+from apps.core import alerts
 from apps.identity.models import Grant
 from apps.documents.models import Publication,PublicationReceipt,PublicationJob
 from apps.documents.controlled import reserve_publication,publication_requirements
 from adapters.publications import PublicationTimeoutAfterAccept
 from apps.policy.operator_drafts import draft_operator_policy
-from apps.policy.services import transition,active_component
+from apps.policy.services import transition,active_component,register_reference
 from apps.workflows import factory,factory_leadership as reporting
 from apps.workflows.models import FactoryWork,FactoryAttempt,HumanTask
 from tests import test_leadership_reporting as native_tests
 from tests.document_helpers import artifact
-from tests.helpers import rev
+from tests.helpers import activate,rev
 
 class FactoryLeadershipTests(TestCase):
     configure=native_tests.LeadershipReportTests.configure
@@ -57,6 +59,32 @@ class FactoryLeadershipTests(TestCase):
         self.start_work();self.advance();v=reporting.document(self.work);self.assertEqual(HumanTask.objects.get(version=v).required_role,'Head of PMO')
         self.review();self.advance();self.assertEqual(self.work.status,'verified',self.work.finding)
         self.assertIn('performance',v.fields);self.assertIn('critical_incidents',v.fields)
+
+    def test_the_review_alert_goes_to_the_role_the_report_was_set_for_and_opens_its_work(self):
+        head = get_user_model().objects.create_user('head-of-pmo-reviewer')
+        for action in ['case.read', 'factory.read', 'document.read', 'document.review_controlled', 'report.read', 'meeting.read']:
+            Grant.objects.get_or_create(case=self.case, user=head, action=action)
+        refs = [register_reference(self.actor, self.case.pk, 'split-' + role, 'schema:psl/role-assignment/v1',
+                                   {'role': role, 'user_id': user.pk}, self.owner.pk).ref
+                for user, role in ((self.actor, 'PMO Lead'), (head, 'Head of PMO'))]
+        activate(self.actor, self.case, 'D05.role_principal_assignments', refs, self.owner)
+        artifact(self.actor, self.case, 'OPS.leadership_review_authority', 'schema:psl/leadership-review-authority/v1',
+                 {'role': 'Head of PMO'}, self.owner)
+        self.start_work(); self.advance()
+        self.assertTrue(HumanTask.objects.filter(version=reporting.document(self.work), status='open').exists(), self.work.finding)
+
+        def reviews(user):
+            return [(row['url'], row['api_url']) for row in alerts.items(user) if row['target_kind'] == 'eligible_document_review']
+
+        self.assertEqual(reviews(self.actor), [])
+        self.assertEqual(reviews(head), [(f'/work/{self.work.pk}', f'/api/v1/work/{self.work.pk}')])
+        self.client.force_login(head)
+        self.assertEqual(self.client.get(f'/api/v1/work/{self.work.pk}').status_code, 200)
+        # Without one of the report's sources, or without the work itself, nothing would open, so there is no alert.
+        for action in ('meeting.read', 'factory.read'):
+            Grant.objects.filter(case=self.case, user=head, action=action).update(active=False)
+            self.assertEqual(reviews(head), [], action)
+            Grant.objects.filter(case=self.case, user=head, action=action).update(active=True)
 
     def test_api_cited_monthly_report_returns_for_fresh_review_and_records_receipt(self):
         artifact(self.actor, self.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
