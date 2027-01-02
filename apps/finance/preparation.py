@@ -481,6 +481,9 @@ def finish(claimed,pin,routing):
         job.save(update_fields=['state','findings'])
         log(job,'failed',error='unverified_provider',**job.findings)
         return
+    if correction and old and reports.provisional(old):
+        correct_with_gaps(job,run,old,pin)
+        return
     job.findings = {**correction, 'gaps':[{'source':x['source']} for x in result['gaps']]}
     job.state = 'waiting'
     if not result['gaps'] and any(run.batches.values()):
@@ -493,6 +496,27 @@ def finish(claimed,pin,routing):
             log(job,'correction_drafted',edition=row.pk,previous=old.pk)
     job.save()
     log(job,job.state,edition=job.edition_id,pin=pin)
+
+
+def correct_with_gaps(job,run,old,pin):
+    """A correction of a version signed as provisional is drafted now with what is not in listed, as "Prepare the draft" drafts it. It
+    never waits for those records. Where the books can't be used yet it says why, and the signed version stays."""
+    from .month_hub import ledger_checked
+    found = report_gaps.plan(job.actor,job.case,job.period,job.kind)
+    checked = found and ledger_checked(job.actor,job.case,job.period,found['read'])
+    if not checked and (old.result.get('ledger_sources') or run.withheld_ledger):
+        news, step = report_gaps.behind(old,checked=False,lead=True)
+        not_drafted(job,NotDrafted(f'{news} {step}',changed=news.startswith('QuickBooks')))
+        return
+    if checked:   # it records the edition and the job's new state itself
+        row = report_gaps.draft(job.actor,job.case_id,job.period,job.kind,found['pin'])
+    else:
+        row = generation.generate(job.actor,job.case_id,job.period,job.kind,{'pin':pin,'prior':str(old.pk)})
+        ReportPreparation.objects.filter(pk=job.pk).update(state=reports.status(row),edition=row,findings={})
+    job.state, job.edition = reports.status(row), row
+    if row.pk!=old.pk:
+        log(job,'correction_drafted',edition=row.pk,previous=old.pk)
+    log(job,job.state,edition=row.pk,pin=row.result['source_pin'])
 
 
 def process():

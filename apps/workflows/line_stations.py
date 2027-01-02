@@ -225,6 +225,13 @@ def next_step(work, row, current, panels, actor=None):
     held = ((row.get('forecast') or {}).get('status') or {}).get('approval_held')
     if work.definition == 'finance-forecast/v1' and held and current == 'review':
         return _step(held)
+    if work.definition == 'finance-forecast/v1' and current == 'review':
+        from . import factory_forecast, finance_line_records as records
+        back = factory_forecast.returned_words(work, actor)
+        if back:
+            mine = records.may_record(actor, work, 'inputs') if actor else False
+            target = 'forecast-stations' if mine and 'forecast-stations' in panels else None
+            return _step(back, mine, target, 'Go to the forecast' if target else None)
     check = invoice_check(work)
     if check == 'review':
         return _step('Invoice preparation is paused until the billing evidence is checked.')

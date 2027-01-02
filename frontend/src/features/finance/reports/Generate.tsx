@@ -61,6 +61,11 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
           setNotice('The approved copy is unchanged. Check the status of the books below.');
           return;
         }
+        // a correction that made no draft says why here, where it was pressed, instead of reopening the signed copy
+        if (result.pressed && result.state==='approved' && result.edition===prior) {
+          setWatch(false); setJob(result); reload();
+          return;
+        }
         setJob(result);
         const completed = result.state==='waiting' || result.state==='failed';
         const marker = [scope,period,kind,result.revision,result.state].join('/');

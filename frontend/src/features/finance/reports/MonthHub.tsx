@@ -213,7 +213,7 @@ function Glance({ hub, shown, busy, onAct, onOpen, inputCard }: { inputCard: (it
   };
   const group = (title: string, note: string, items: HubItem[]) => <>
     <h3 className="mh-group"><strong>{title}</strong> <span>{note}</span></h3>
-    <div className="mh-grid">{items.map(item => item.key === 'ppe' && (item.register || item.reading || item.also) && !shown.includes(item) ? inputCard(item) : <article key={item.key} className="mh-cell" aria-label={item.title}>
+    <div className="mh-grid">{items.map(item => item.key === 'ppe' && (item.register || item.reading || item.also) && !shown.includes(item) ? inputCard(item) : <article key={item.key} className="mh-cell" aria-label={item.title} id={item.key === 'ledger' ? 'mh-inputs' : undefined}>
       <Tag tone={TONES[item.tone]}>{item.state_label}</Tag><h3>{item.title}</h3><p>{item.missing?.length || item.pin ? item.text : short(item)}</p>
       <Gaps item={item} />
       {item.action?.enabled && !shown.includes(item) && <ActionButton item={item} busy={busy === item.key} onAct={() => onAct(item)} />}

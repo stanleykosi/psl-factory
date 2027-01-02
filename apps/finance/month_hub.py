@@ -471,7 +471,9 @@ def _again(item, work, found):
     if found['count'] or not found['changed']:
         item['also'] = {'label': 'See what changed' if found['count'] else 'Open the check', 'url': f'/work/{work.pk}'}
     _set(item, 'attention', text=text)
-    item['action'] = _action('start', label, **({} if found['can_start'] else {'enabled': False, 'why': found['why']}))
+    # this card is on the monthly page, where "Read the books again" is
+    why = found['why'] and found['why'].replace('Read the books again from the monthly reports page.', 'Press Read the books again above.')
+    item['action'] = _action('start', label, **({} if found['can_start'] else {'enabled': False, 'why': why}))
     return item
 
 
@@ -666,6 +668,13 @@ def _forecast_item(actor, case, item, work, row, prepared):
     status = (row.get('forecast') or {}).get('status') or {}
     # Only at the review itself: while an earlier station is still the person's to do, the card asks for that.
     held = status.get('approval_held') if _in_review(item['station']) else None
+    back = _in_review(item['station']) and not (status.get('not_worked_out') or held) and _returned(actor, work)
+    if back:
+        from apps.workflows import finance_line_records
+        mine = finance_line_records.may_record(actor, work, 'inputs')
+        _set(item, 'needs_you' if mine else 'in_progress', 'Returned', back)
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+        return
     if _in_review(item['station']) and not (status.get('not_worked_out') or held):
         _review_item(actor, case, 'forecast', item, work, row, prepared)
         return
@@ -673,6 +682,14 @@ def _forecast_item(actor, case, item, work, row, prepared):
     state = 'attention' if elsewhere else 'needs_you' if row.get('needs_me') else 'attention' if work.status in HOLDS else 'in_progress'
     _set(item, state, text=_next_words(actor, work, row))
     item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+
+
+def _returned(actor, work):
+    from apps.workflows import factory_forecast
+    try:
+        return factory_forecast.returned_words(work, actor)
+    except (ValidationError, PermissionDenied):
+        return None
 
 
 def _approved_item(actor, item, work, row, run, review):
@@ -1058,7 +1075,8 @@ def _missing_now(case, period, key, found):
         reasons.update(short)
         if 'split' not in batches and not report_gaps.setup_split(case, [period]) and not any(report_gaps.year_rules(case, period)[0].values()):
             keys.add('split')   # with no account maps at all, no pool is known yet
-    rows = report_gaps.missing_items(keys, used=used)
+    bank = 'books' if 'position' in filled else 'file' if 'position' in batches and 'position' not in reasons else None
+    rows = report_gaps.missing_items(keys, used=used, bank=bank)
     for row in rows:
         if reasons.get(row['key']):
             row['instead'] += ' ' + reasons[row['key']]
@@ -1135,7 +1153,8 @@ def _saved_report(actor, case, period, key, item, edition):
         item['tone'] = 'warning'
     item['edition'] = edition.pk
     item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
-    stale = view['stale'] and status in ('draft', 'returned')
+    # A version signed with gaps can be made again; one signed in full is left as signed until something it waited for arrives.
+    stale = view['stale'] and (status in ('draft', 'returned') or provisional(edition))
     # The Finance Lead's list keeps the step that closes each gap for as long as it is true; the saved version is never changed.
     lead = finance_lead_membership(actor, case) is not None
     found = report_gaps.plan(actor, case, period, key) if (listed or stale) and lead else None
@@ -1207,7 +1226,9 @@ def _after_press(actor, case, period, key, item, press, edition=None):
     said = failed_press(press) if lead else None
     if said and said['changed']:
         approved = edition is not None and reports_status(edition) == 'approved'
-        if not approved or month_finished.covers(report_ledger.latest(case, period, key)):
+        # a provisional version made from the books says itself that it fell behind
+        behind = approved and provisional(edition) and edition.result.get('ledger_sources')
+        if not approved or behind or month_finished.covers(report_ledger.latest(case, period, key)):
             said = None
     if said:
         item['text'] = f"{item['text']} {said['reason']}"
