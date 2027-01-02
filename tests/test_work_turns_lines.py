@@ -18,7 +18,7 @@ from apps.workflows import factory_reporting as reporting
 from apps.workflows.models import FactoryWork
 
 from . import factory_rfp_helpers, test_delivery, test_factory_change, test_factory_closure, test_factory_delivery
-from . import test_factory_reporting, test_issue_line_end_to_end, test_psl_sow
+from . import test_factory_leadership, test_factory_reporting, test_issue_line_end_to_end, test_psl_sow
 from .helpers import activate, rev
 from .test_work_turns import name_people
 
@@ -370,6 +370,36 @@ class ReturnedAndCorrected(Turns, TestCase):
         self.again(f.work, f.actor, 'decision')
 
 
+class Leadership(Turns, test_factory_leadership.FactoryLeadershipTests):
+    RETURNED = ('returned', 'A leadership report was returned. Correct it and ask for review again.')
+
+    def returned(self, *people):
+        from .document_helpers import artifact
+
+        artifact(self.actor, self.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': 'PMO Lead', 'actions': ['return']}]}, self.owner)
+        name_people(self.case, self.owner, *people)
+        self.start_work()
+        self.advance()
+        self.review('return')
+        self.advance()
+        self.assertEqual(self.told(self.work), {self.RETURNED})
+        self.assertEqual(WorkTurn.objects.get(work=self.work, cleared_at=None).actor_id, self.actor.pk)
+
+    def test_a_returned_report_tells_the_pmo_lead_when_no_pm_is_named(self):
+        self.returned(('PMO Lead', self.actor))
+
+    def test_a_returned_report_tells_the_pmo_lead_when_the_pm_cannot_correct_it(self):
+        from apps.identity.models import Grant
+
+        pm = get_user_model().objects.create_user('turns-reading-pm')
+        Grant.objects.bulk_create([Grant(case=self.case, user=pm, action=action)
+                                   for action in ('case.read', 'factory.read', 'report.read', 'meeting.read')])
+        self.returned(('PM', pm), ('PMO Lead', self.actor))
+        page = work_turns.page_for(pm, self.work.pk)
+        self.assertEqual((page.current, page.for_you), ('returned', False))
+
+
 class HeldRow(TransactionTestCase):
     """A row someone holds and never lets go (a forgotten database session) must not hold up the pass."""
     setUp_base = test_factory_reporting.FactoryReportingTests.setUp
@@ -406,6 +436,7 @@ class HeldRow(TransactionTestCase):
 for _case, _source in ((Change, test_factory_change.FactoryChangeTests), (Costing, test_psl_sow.PslLineTests),
                        (IssueClose, test_issue_line_end_to_end.OwnerReportsAfterAcknowledging),
                        (ClosureFinance, test_factory_closure.FactoryClosureTests),
-                       (Reports, test_factory_reporting.FactoryReportingTests)):
+                       (Reports, test_factory_reporting.FactoryReportingTests),
+                       (Leadership, test_factory_leadership.FactoryLeadershipTests)):
     only_the_tests_of(_case, _source)
 del _case, _source

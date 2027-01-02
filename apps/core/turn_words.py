@@ -106,7 +106,8 @@ STEPS = {
         'draft': TOLA,
         'review': _review('A leadership report is ready for your review.', when=_panel('reporting', 'review_verdicts'),
                           record='Record the review of a monthly leadership report.'),
-        'returned': Step('A leadership report was returned. Correct it and ask for review again.', _PM),
+        # Whoever started it corrects it, and a PMO Lead may start this one: the page says which of the two can.
+        'returned': Step('A leadership report was returned. Correct it and ask for review again.', ((PM,), (PMO_LEAD,))),
         'publish': FACTORY,
     },
     'pmo-minutes/v1': {
