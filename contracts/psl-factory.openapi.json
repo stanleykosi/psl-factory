@@ -65208,6 +65208,27 @@
                         }
                       ]
                     },
+                    "decimals": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "not_worked_out": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "approve_again": {
                       "anyOf": [
                         {
@@ -65515,6 +65536,8 @@
                     "not_in",
                     "hold",
                     "internal_waits",
+                    "decimals",
+                    "not_worked_out",
                     "approve_again",
                     "approve_by",
                     "earlier",
@@ -65735,7 +65758,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65765,7 +65788,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65814,7 +65837,7 @@
                                     {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     {
                                       "type": "null"

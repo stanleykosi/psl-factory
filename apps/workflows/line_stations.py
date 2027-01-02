@@ -213,6 +213,18 @@ def next_step(work, row, current, panels, actor=None):
         return _step('This work was stopped. Its history is kept below.')
     if work.status == 'followup_needed':
         return _step('This work was stopped after its result went out. Follow it up from the delivered record.')
+    stopped = ((row.get('forecast') or {}).get('status') or {}).get('not_worked_out')
+    if work.definition == 'finance-forecast/v1' and stopped:
+        from . import finance_line_records as records
+        # Hers only where the figures on this page put it right; a set-up or access stop names who does.
+        mine = bool(row['forecast']['status'].get('fix_in_figures')) and (
+            records.may_record(actor, work, 'inputs') if actor else bool(row.get('needs_me')))
+        target = 'forecast-stations' if mine and 'forecast-stations' in panels else None
+        return _step(stopped, mine, target, 'Go to the forecast' if target else None)
+    # A forecast nobody can approve says why, not "approve or return it".
+    held = ((row.get('forecast') or {}).get('status') or {}).get('approval_held')
+    if work.definition == 'finance-forecast/v1' and held and current == 'review':
+        return _step(held)
     check = invoice_check(work)
     if check == 'review':
         return _step('Invoice preparation is paused until the billing evidence is checked.')

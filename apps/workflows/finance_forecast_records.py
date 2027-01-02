@@ -49,6 +49,42 @@ def _amount(value, *, signed=False):
     return number(decimal(value))
 
 
+def amount_rule(case):
+    """The forecast method Setup holds, whose decimal places are the most a calculation can use; None while none is active."""
+    from apps.finance.forecast import METHOD
+    from apps.policy.services import reference_values, resolve
+    found = resolve(METHOD, case)
+    return reference_values(found.configuration)[0] if found.status == 'ACTIVE' else None
+
+
+def decimals_words(places):
+    return 'whole amounts' if places == 0 else f'at most {places} decimal{"" if places == 1 else "s"}'
+
+
+def usable(amount, rule):
+    """Whether the calculation can take this amount as it is written. Nothing is ever rounded for the person."""
+    from apps.finance.forecast import precise
+    if rule is None:
+        return True
+    try:
+        precise(amount, rule)
+    except ValidationError:
+        return False
+    return True
+
+
+def usable_text(amount, rule, *, signed=False):
+    """False only for a plain decimal, of any length, with more decimals than the method can use."""
+    plain = r'-?[0-9]{1,23}\.[0-9]+' if signed else r'[0-9]{1,23}\.[0-9]+'
+    return not (isinstance(amount, str) and re.fullmatch(plain, amount)) or usable(amount, rule)
+
+
+def _fits(amount, rule, name, *, signed=False):
+    # Asked before `_amount`, which would refuse a ninth decimal without the row's name or the method's real limit.
+    if not usable_text(amount, rule, signed=signed):
+        raise ValidationError(f'Use {decimals_words(rule["decimal_places"])} for {name}.')
+
+
 def _why(row):
     why = row.get('why')
     if not isinstance(why, str) or not why.strip() or len(why) > WHY_LIMIT:
@@ -82,6 +118,8 @@ def inputs_payload(actor, work, given):
     if not isinstance(given, dict) or set(given) - {'changes', 'added'}:
         raise ValidationError('Send the changes you made.')
     out, seen, scheduled = [], set(), []
+    rule = amount_rule(work.case)
+    labels = None
     for row in _rows({k: v for k, v in given.items() if k == 'changes'}, 'changes', ITEM_KEYS):
         key = row.get('key')
         if not isinstance(key, str) or key not in items or key in seen:
@@ -91,6 +129,9 @@ def inputs_payload(actor, work, given):
         if 'amount' in row:
             if row['amount'] is None:
                 raise ValidationError('An amount you do not know stays as the source gives it; leave it unchanged.')
+            if not usable_text(row['amount'], rule):
+                labels = labels or month_forecast.item_labels(actor, scenario)
+                _fits(row['amount'], rule, labels.get(key, key))
             amount = _amount(row['amount'])
             if amount != items[key]['amount']:
                 change['amount'] = amount
@@ -109,7 +150,7 @@ def inputs_payload(actor, work, given):
     if scheduled:
         saved['scheduled'] = scheduled
     if 'added' in given:
-        saved['added'] = _added(given['added'], added, months)
+        saved['added'] = _added(given['added'], added, months, rule)
         if any('book_key' in r for r in saved['added']):
             from .factory_ledger import readable
             readable(actor, work.case)
@@ -119,7 +160,7 @@ def inputs_payload(actor, work, given):
     return saved
 
 
-def _added(rows, current, months):
+def _added(rows, current, months, rule):
     """The rows Finance adds: what it is, money in or out, the amount or not known yet, the date it is expected and why."""
     if not isinstance(rows, list) or len(rows) > ADDED_LIMIT or any(not isinstance(r, dict) or set(r) - ADDED_KEYS for r in rows):
         raise ValidationError(f'Add up to {ADDED_LIMIT} rows, each with its own fields.')
@@ -135,6 +176,7 @@ def _added(rows, current, months):
             raise ValidationError(f'Say what each row is (up to {WHAT_LIMIT} characters).')
         amount = None
         if row.get('amount') is not None:
+            _fits(row['amount'], rule, what.strip())
             amount = _amount(row['amount'])
         on = _day(row.get('expected_on'))
         if on.isoformat()[:7] not in months:
@@ -155,8 +197,11 @@ def _month(value):
 
 
 def opening_payload(actor, work, given):
-    openings = {o['account']: o for o in original(work, scenario_of(work, actor))['openings']}
+    from apps.finance import month_forecast
+    scenario = scenario_of(work, actor)
+    openings = {o['account']: o for o in original(work, scenario)['openings']}
     out, seen = [], set()
+    rule = amount_rule(work.case)
     for row in _rows(given, 'changes', OPENING_KEYS):
         account = row.get('account')
         if isinstance(account, (list, dict)):
@@ -164,6 +209,8 @@ def opening_payload(actor, work, given):
         if account not in openings or account in seen or row.get('amount') is None:
             raise ValidationError('Change each account of the opening cash once, to an amount.')
         seen.add(account)
+        if not usable_text(row['amount'], rule, signed=True):
+            _fits(row['amount'], rule, month_forecast.account_labels(scenario).get(account, account), signed=True)
         amount = _amount(row['amount'], signed=True)
         if amount == openings[account]['amount']:
             raise ValidationError('Each listed account must change its amount.')

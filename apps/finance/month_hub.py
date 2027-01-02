@@ -540,10 +540,15 @@ def _forecast_item(actor, case, item, work, row, prepared):
     if approval:
         _approved_item(actor, item, work, row, *approval)
         return
-    if _in_review(item['station']):
+    # A forecast that can't be worked out waits for nobody's review: the card says why, as the work page does.
+    status = (row.get('forecast') or {}).get('status') or {}
+    # Only at the review itself: while an earlier station is still the person's to do, the card asks for that.
+    held = status.get('approval_held') if _in_review(item['station']) else None
+    if _in_review(item['station']) and not (status.get('not_worked_out') or held):
         _review_item(actor, case, 'forecast', item, work, row, prepared)
         return
-    state = 'needs_you' if row.get('needs_me') else 'attention' if work.status in HOLDS else 'in_progress'
+    elsewhere = held or status.get('not_worked_out') and not status.get('fix_in_figures')
+    state = 'attention' if elsewhere else 'needs_you' if row.get('needs_me') else 'attention' if work.status in HOLDS else 'in_progress'
     _set(item, state, text=_next_words(actor, work, row))
     item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
 

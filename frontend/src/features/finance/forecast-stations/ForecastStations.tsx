@@ -9,7 +9,7 @@
 import { useState } from 'react';
 
 import { positiveId } from '@/api/validate';
-import { Tag, useIsPhone, useToastWhen } from '@/components';
+import { Button, Tag, useIsPhone, useToastWhen } from '@/components';
 import { ActualsForms } from '@/features/forecast/ActualsForms';
 import { DisclosureForm } from '@/features/forecast/DisclosureForm';
 import { IDS as FC, observableJobs, reviewHeld, reviewInputs, showsActuals } from '@/features/forecast/forecastCommands';
@@ -29,8 +29,9 @@ import { money } from '../naira';
 import { NotIn } from '../reports/NotIn';
 import { AddedRows, addedHeld, addedPayload, additionLimit } from './AddedRows';
 import { BooksOwed } from './BooksOwed';
+import { laidOver, rebaseAdded, withoutSent, type AddedDraft, type Edit, type Theirs } from './drafts';
 import { EarlierTyped, type EarlierLine } from './EarlierTyped';
-import { approvalCurrent, bookPlacement, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
+import { approvalCurrent, bookPlacement, decimalsError, known, monthsOf, plainHold, plainOf, RELEASE, remainder, ROLL, SAVE_INPUTS, SAVE_OPENING, sameAmount, STATIONS, stationOf, units, validDate, validForecastRead, type AddedRow, type BookPlacement, type FcStation, type ForecastInputs, type Readback } from './model';
 
 const lines = (...rows: [string, React.ReactNode, React.ReactNode?][]): ReceiptLine[] => rows.map(([label, value, sub]) => ({ key: label, label, value, sub }));
 const monthWord = (m: string) => {
@@ -42,8 +43,7 @@ const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en
 const KIND: Record<string, string> = { receivable: 'Customer money owed', other_inflow: 'Other money in', outflow: 'Money out' };
 const WHY_LIMIT = 500;
 const NO_PAYMENTS = 'Chidi has no record of planned payments yet';
-type Edit = { amount?: string; expected_on?: string; why?: string };
-type Carry = { on?: boolean; date?: string; why?: string };
+type Carry = { on?: boolean; date?: string; why?: string; label?: string };
 const addDays = (iso: string, n: number) => {
   if (!validDate(iso)) return '';
   const d = new Date(`${iso}T00:00:00Z`);
@@ -54,18 +54,30 @@ const addDays = (iso: string, n: number) => {
 const displayMoney = (currency?: string) => (amount: string | null | undefined) => money(amount, currency ?? UNKNOWN, UNKNOWN);
 
 export function ForecastStations(props: LineActionsProps<Readback>) {
-  const { forecast, st } = props.readback;
   const send = useWorkCommand({ item: props.ctx, reload: props.reload, onAccessLost: props.onAccessLost });
+  const [reading, setReading] = useState(false);
   useToastWhen(send.notice?.kind === 'success' ? 'Recorded.' : null);
   if (!validForecastRead(props.readback)) return <p role="alert">Reload the forecast to check the latest figures.</p>;
   const notice = send.notice?.kind === 'error' ? send.notice : null;
-  const problem = notice ? [notice.text, notice.detail].filter(Boolean).join(' ') : null;
-  // Bind every draft to the records it was edited against, independently of case activity. A calculation finishing in the background
-  // changes no record the person is typing over; the decision draft below is bound to its own calculation.
-  const source = JSON.stringify([props.ctx.workId, forecast?.scenario_id, forecast?.version_id, st.inputs, st.inputs_saved, st.opening_saved]);
+  const stuck = notice !== null && send.pending === null && (send.unread || [SAVE_INPUTS, SAVE_OPENING].some((id) => send.lockedReason(id) !== null));
+  // A save that could not be read back: the page is read again under what was typed, because reloading the browser would lose it.
+  const readAgain = () => {
+    setReading(true);
+    void props.reload().catch(() => null).then((fresh) => {
+      setReading(false);
+      if (fresh && send.unread) send.clearNotice();
+    });
+  };
+  const problem = notice && (stuck ? (
+    <>
+      {send.unread ? 'This was accepted, but the page couldn’t be read again.' : 'We couldn’t confirm that this happened.'} What you typed is still here.{' '}
+      <Button kind="link" busy={reading} busyLabel="Reading…" onClick={readAgain}>Read the page again</Button>
+    </>
+  ) : [notice.text, notice.detail].filter(Boolean).join(' '));
+  // One editor for as long as the work is open: a save or a refresh reads the records again under what the person has typed (drafts.ts).
   return (
     <ReceiptProblem.Provider value={problem}>
-      <ForecastEditor key={source} {...props} send={send} />
+      <ForecastEditor key={props.ctx.workId} {...props} send={send} />
     </ReceiptProblem.Provider>
   );
 }
@@ -78,7 +90,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const station: FcStation = STATIONS.find((s) => s === viewed) ?? stationOf(st);
   const [pressed, setPressed] = useState('');
   const [decision, setDecision] = useState({ run: f?.run_id, role: '', chosen: '', note: '' });
-  const { role, chosen, note } = decision.run === f?.run_id ? decision : { role: '', chosen: '', note: '' };
+  // A new calculation takes the choices back, never the words typed.
+  const movedUnder = decision.run !== f?.run_id && decision.note !== '';
+  const { role, chosen, note } = decision.run === f?.run_id ? decision : { role: '', chosen: '', note: decision.note };
   const decide = (patch: Partial<typeof decision>) => setDecision({ run: f?.run_id, role, chosen, note, ...patch });
   const setRole = (v: string) => decide({ role: v });
   const setChosen = (v: string) => decide({ chosen: v });
@@ -86,7 +100,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const [edit, setEdit] = useState<Record<string, Edit>>({});
   const [openEdit, setOpenEdit] = useState<Record<string, Edit>>({});
   const [carry, setCarry] = useState<Record<string, Carry>>({});
-  const [addedDraft, setAddedDraft] = useState<AddedRow[] | null>(null);
+  const [addedDraft, setAddedDraft] = useState<AddedDraft | null>(null);
   const [start, setStart] = useState('');
   const [horizon, setHorizon] = useState('13');
   const byId = (id: string) => commands.find((c) => c.id === id);
@@ -120,19 +134,30 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const prep = st.header.preparer ?? 'The preparer';
 
   // what the person has typed, laid over what was saved: the receipts recalculate from this and the save sends only what differs from the source
+  const theySaved = (theirs: Theirs, now: { amount: string | null; expected_on: string | null; why: string | null }) => {
+    const said = (kept: 'mine' | 'reason', words: string) => {
+      const values = [theirs.amount === kept ? amountText(now.amount) : null, theirs.date === kept ? day(now.expected_on) : null].filter(Boolean);
+      return values.length > 0 ? `Someone else changed this to ${values.join(' · ')} while you were typing. ${words}` : null;
+    };
+    const values = [said('mine', 'Yours is kept.'), said('reason', 'Your reason is kept.')].filter(Boolean);
+    if (values.length > 0) return values.join(' ');
+    return theirs.why ? `Someone else changed the reason to “${now.why ?? ''}” while you were typing. Yours is kept.` : undefined;
+  };
   const rows = (inp?.items ?? []).filter((i) => !i.added).map((i) => {
-    const e = edit[i.key] ?? {};
     const baseAmount = i.changed.includes('amount') ? i.was_amount : i.amount;
     const baseDate = i.changed.includes('expected_on') ? i.was_expected_on : i.expected_on;
-    const amount = e.amount ?? i.amount ?? '';
-    const date = e.expected_on ?? i.expected_on ?? '';
-    return { i, amount, date, baseAmount, baseDate, amountChanged: !sameAmount(amount, baseAmount), dateChanged: date !== (baseDate ?? ''), why: e.why ?? i.why ?? '' };
+    const { amount, date, why, theirs } = laidOver(edit[i.key], i);
+    return { i, amount, date, baseAmount, baseDate, amountChanged: !sameAmount(amount, baseAmount), dateChanged: date !== (baseDate ?? ''), why, note: theySaved(theirs, i) };
   });
-  const added: AddedRow[] =
-    addedDraft ??
-    (inp?.items ?? [])
-      .filter((i) => i.added)
-      .map((i) => ({ id: i.key, key: i.key, book_key: i.book_key ?? undefined, direction: i.kind === 'outflow' ? 'out' : 'in', what: i.label, amount: i.amount ?? '', unknown: i.amount === null, expected_on: i.expected_on ?? '', why: i.why ?? '' }));
+  const savedAdded: AddedRow[] = (inp?.items ?? [])
+    .filter((i) => i.added)
+    .map((i) => ({ id: i.key, key: i.key, book_key: i.book_key ?? undefined, direction: i.kind === 'outflow' ? 'out' : 'in', what: i.label, amount: i.amount ?? '', unknown: i.amount === null, expected_on: i.expected_on ?? '', why: i.why ?? '' }));
+  const merged = addedDraft && inp ? rebaseAdded(addedDraft, savedAdded) : addedDraft;
+  // While a save is on its way the boxes hold still: what is typed then would be read against the figures just sent.
+  const saving = send.pending !== null;
+  const closed = !st.can_record || saving;
+  const added: AddedRow[] = merged?.rows ?? savedAdded;
+  const editAdded = (next: AddedRow[]) => setAddedDraft({ base: savedAdded, rows: next, notes: merged?.notes ?? {}, sent: addedDraft?.sent });
   const group = (kinds: string[]) => {
     const part = [
       ...rows.filter((x) => kinds.includes(x.i.kind)).map((x) => x.amount),
@@ -142,12 +167,12 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     return { count: part.length, unknown: amounts.filter((a) => a === null).length, total: known(amounts) };
   };
   const live = { receivable: group(['receivable']), other: group(['other_inflow']), outflow: group(['outflow']) };
-  const books = (st.in_books ?? []).map(item => bookPlacement(item, addedDraft));
+  const books = (st.in_books ?? []).map(item => bookPlacement(item, addedDraft ? added : null));
   const owedInBooks = books.some(b => b.group === 'owed' && b.direction === 'in' && !b.added && !b.draft);
   const addFromBooks = (item: BookPlacement) => {
     const left = remainder(item);
     if (!item.direction || !left || item.added || item.excess || item.draft) return;
-    setAddedDraft([...added, { id: crypto.randomUUID(), book_key: item.key, key: null, direction: item.direction, what: item.account, amount: plainOf(left), unknown: false, expected_on: '', why: '' }]);
+    editAdded([...added, { id: crypto.randomUUID(), book_key: item.key, key: null, direction: item.direction, what: item.account, amount: plainOf(left), unknown: false, expected_on: '', why: '' }]);
   };
   const groups = [['Customer money owed', live.receivable], ['Other money in', live.other], ['Money out', live.outflow]] as const;
   const liveIn = known([live.receivable.total, live.other.total]);
@@ -155,40 +180,86 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const liveNet = liveIn === null && liveOut === null ? null : plainOf((units(liveIn) ?? 0n) - (units(liveOut) ?? 0n));
   const badRow = rows.find((x) => (x.amountChanged || x.dateChanged) && (x.why.trim() === '' || (x.amountChanged && units(x.amount) === null) || (x.dateChanged && x.date === '')));
   const addedLimit = additionLimit(rows.length);
-  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
+  const places = st.decimals;
+  // With the method's limit known, the box takes what was typed and says that limit; its own would name another one.
+  const boxDecimals = places === null || places === undefined ? 8 : 30;
+  const fineRow = rows.find((x) => x.amountChanged && decimalsError(x.amount, places))?.i.label ?? added.find((x) => !x.unknown && decimalsError(x.amount, places))?.what;
+  const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : fineRow !== undefined ? decimalsError('', places, fineRow.trim() || 'the added row')! : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
   const inputChanges: ForecastInputs['changes'] = rows
     .filter((x) => x.amountChanged || x.dateChanged)
     .map((x) => ({
       key: x.i.key, why: x.why.trim(),
       ...(x.amountChanged ? { amount: x.amount, ...(x.dateChanged ? { expected_on: x.date } : {}) } : { expected_on: x.date }),
     }));
-  const inputPayload: ForecastInputs = { changes: inputChanges, ...(addedDraft ? { added: addedPayload(addedDraft) } : {}) };
+  const inputPayload: ForecastInputs = { changes: inputChanges, ...(addedDraft ? { added: addedPayload(added) } : {}) };
   const orows = (inp?.openings ?? []).map((o) => {
-    const e = openEdit[o.account] ?? {};
     const baseAmount = o.changed ? o.was_amount : o.amount;
-    const amount = e.amount ?? o.amount ?? '';
-    return { o, amount, baseAmount, changed: !sameAmount(amount, baseAmount), why: e.why ?? o.why ?? '' };
+    const now = { amount: o.amount, expected_on: null, why: o.why };
+    const { amount, why, theirs } = laidOver(openEdit[o.account], now);
+    return { o, amount, baseAmount, changed: !sameAmount(amount, baseAmount), why, note: theySaved(theirs, now) };
   });
+  // Typed against a row the forecast no longer has: it cannot be saved, and it is not dropped without a word.
+  const gone = (typed: Record<string, Edit>, present: string[]) => Object.entries(typed)
+    .filter(([key]) => inp && !present.includes(key))
+    .map(([key, e]) => ({ key, words: `${e.base.label}: ${[e.amount !== undefined ? amountText(e.amount || null) : null, e.expected_on ? day(e.expected_on) : null, e.why ? `“${e.why}”` : null].filter(Boolean).join(' · ')}` }));
+  const goneRows = gone(edit, rows.map((x) => x.i.key));
+  const goneOpenings = gone(openEdit, orows.map((x) => x.o.account));
   const openingsIneligible = !!inp && inp.opening_total === null && inp.openings.length > 0 && inp.accounts.every((account) => inp.openings.some((o) => o.account === account && o.amount !== null));
   const openingTotal = !openingsIneligible && orows.length > 0 && inp?.accounts.every(account => orows.some(x => x.o.account === account)) && orows.every((x) => units(x.amount) !== null) ? known(orows.map((x) => x.amount)) : null;
   const badOpening = orows.find((x) => x.changed && (x.why.trim() === '' || units(x.amount) === null));
-  const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
+  const fineOpening = orows.find((x) => x.changed && decimalsError(x.amount, places));
+  const openingHeld = !st.inputs_saved ? 'Save the inputs first.' : fineOpening ? decimalsError(fineOpening.amount, places, fineOpening.o.label)! : badOpening ? (badOpening.why.trim() === '' ? `Give a reason for ${badOpening.o.label}.` : `Write a whole amount for ${badOpening.o.label}.`) : null;
   const openingChanges = orows.filter((x) => x.changed).map((x) => ({ account: x.o.account, amount: x.amount, why: x.why.trim() }));
   const rollStart = st.weeks.length > 0 ? addDays(st.weeks[st.weeks.length - 1].to, 1) : '';
+  const rolled = st.roll.done !== null;
+  const newStart = (rolled ? st.roll.start : start) || rollStart;
+  const newWeeks = st.roll.weeks !== null ? String(st.roll.weeks) : horizon;
+  const weeksAllowed = /^\d{1,2}$/.test(newWeeks) && Number(newWeeks) >= 1 && Number(newWeeks) <= 13;
+  const newEnd = weeksAllowed ? addDays(newStart, Number(newWeeks) * 7 - 1) : '';
+  const periodWords = newEnd ? `Choose a date from ${longDay(newStart)} to ${longDay(newEnd)}.` : '';
+  const outsidePeriod = (date: string) => (newEnd && date && (date < newStart || date > newEnd) ? periodWords : undefined);
   const rollRows = st.unsettled.map((u) => {
-    const c = carry[u.key] ?? {};
+    const c = (rolled ? undefined : carry[u.key]) ?? {};
     return { u, on: u.residual !== null && (c.on ?? u.carry !== null), date: c.date ?? u.carry?.new_date ?? '', why: c.why ?? u.carry?.why ?? '' };
   });
+  // Typed for a roll that has since been recorded, or for an item that is no longer owed: said, not dropped.
+  const uncarried = Object.entries(carry)
+    .filter(([key, c]) => (rolled || !st.unsettled.some((u) => u.key === key)) && (c.date || c.why))
+    .map(([key, c]) => ({ key, words: `${c.label ?? key}: ${[c.date ? day(c.date) : null, c.why ? `“${c.why}”` : null].filter(Boolean).join(' · ')}` }));
   const rollHeld = st.roll.hold
     ? st.roll.hold
     : !st.roll.can_roll
     ? st.release.configured ? (st.release.for_this_forecast ? 'You can’t roll this forecast.' : 'Release the forecast first.') : 'Setup names no one to approve the release yet.'
+    : !weeksAllowed ? 'Choose between 1 and 13 weeks.'
     : rollRows.every((r) => !r.on) ? 'Choose at least one item to carry.'
     : rollRows.some((r) => r.on && (r.date === '' || r.why.trim() === '')) ? 'Give each carried item a new date and a reason.'
-    : !(start || rollStart) || !/^\d{1,2}$/.test(horizon) ? 'Choose the new start and the number of weeks.'
+    : !newStart ? 'Choose the new start.'
+    : rollRows.some((r) => r.on && outsidePeriod(r.date)) ? periodWords
     : null;
-  const put = (key: string, patch: Edit) => setEdit((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
-  const putOpen = (key: string, patch: Edit) => setOpenEdit((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
+  type Patch = Omit<Edit, 'base'>;
+  const put = (key: string, patch: Patch) => {
+    const i = inp!.items.find((x) => x.key === key)!;
+    setEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: i.label, amount: i.amount, expected_on: i.expected_on, why: i.why ?? null } }), ...patch } }));
+  };
+  const putOpen = (key: string, patch: Patch) => {
+    const o = inp!.openings.find((x) => x.account === key)!;
+    setOpenEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: o.label, amount: o.amount, expected_on: null, why: o.why ?? null } }), ...patch } }));
+  };
+  // A save clears its own entries and nothing else. It was accepted even when the page could not be read again.
+  const accepted = (outcome: string) => outcome === 'sent' || outcome === 'pending_verification';
+  const saveInputs = () => {
+    const [sent, sentRows] = [edit, addedDraft && { ...addedDraft, sent: added }];
+    setAddedDraft(sentRows);
+    void send.run(byId(SAVE_INPUTS)!, { payload: inputPayload }).then((o) => {
+      if (!accepted(o)) return;
+      setEdit((now) => withoutSent(now, sent));
+      setAddedDraft((now) => (now === sentRows ? null : now));
+    });
+  };
+  const saveOpening = () => {
+    const sent = openEdit;
+    void send.run(byId(SAVE_OPENING)!, { payload: { changes: openingChanges } }).then((o) => accepted(o) && setOpenEdit((now) => withoutSent(now, sent)));
+  };
   const putCarry = (key: string, patch: Carry) => setCarry((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
 
   // What was typed before a redraft; a line already in the draft on screen is not offered again.
@@ -203,7 +274,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
       if (!e.direction || same >= 0) return [];
       const direction = e.direction;
       return [{ ...line, detail: `${direction === 'out' ? 'Money out' : 'Money in'} · ${detail}`, held: added.length >= addedLimit ? 'This forecast holds no more rows.' : undefined,
-        use: () => setAddedDraft([...added, { id: crypto.randomUUID(), book_key: e.book_key ?? undefined, key: null, direction, what: e.label, amount: e.amount ?? '', unknown: e.amount === null, expected_on: e.expected_on ?? '', why: e.why }]) }];
+        use: () => editAdded([...added, { id: crypto.randomUUID(), book_key: e.book_key ?? undefined, key: null, direction, what: e.label, amount: e.amount ?? '', unknown: e.amount === null, expected_on: e.expected_on ?? '', why: e.why }]) }];
     }
     const now = rows.find((x) => x.i.key === e.key);
     if (now && (e.amount === null || sameAmount(now.amount, e.amount)) && (e.expected_on === null || now.date === e.expected_on)) return [];
@@ -221,6 +292,14 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
       <Foot>Chidi reads and checks. Nothing is needed from you until it has finished.</Foot>
     </>
   );
+
+  const stopped = st.not_worked_out ? <Fact tone="held" lead={<strong>{st.not_worked_out}</strong>} mark="!" /> : null;
+  const keptAside = (title: string, list: { key: string; words: string }[]) =>
+    list.length > 0 && (
+      <Fact tone="held" lead={<strong>{title}</strong>} mark="!">
+        <span className="fls-aside">{list.map((x) => x.words).join('; ')}</span>
+      </Fact>
+    );
 
   return (
     <div className="wr-actions fls">
@@ -240,6 +319,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       <span className="fls-aside">“{st.review.note || 'No reason given.'}” · {st.review.by}, {dayOf(st.review.at)}</span>
                     </Fact>
                   )}
+                  {stopped}
                   <Handover lead={`${prep}, here is what Chidi found for ${st.header.period ?? 'the period'}.`}>
                     {st.basis ? `${st.basis} ` : ''}Chidi read the sources and placed each item. Amounts it could not read stay unknown, not zero. Check it, then save the inputs.
                   </Handover>
@@ -265,18 +345,21 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                         agent="Chidi"
                         whyHeading="why this amount."
                         changed={changed ? { was } : null}
+                        note={x.note}
                         why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
-                        <MoneyBox maxDecimals={8} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
-                        <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
+                        <MoneyBox maxDecimals={boxDecimals} error={decimalsError(x.amount, places)} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={closed} placeholder={UNKNOWN} />
+                        <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={closed} />
                         <span className="fls-aside">{[KIND[i.kind] ?? i.kind, i.owner].filter(Boolean).join(' · ')}</span>
-                        {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
+                        {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={closed} />}
                       </FieldRow>
                     );
                   })}
-                  <AddedRows currency={inp.currency} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={setAddedDraft} />
-                  <BooksOwed items={books} amountText={amountText} full={added.length >= addedLimit} readOnly={!st.can_record} onAdd={addFromBooks} />
-                  <EarlierTyped lines={earlierRows} readOnly={!st.can_record} />
+                  <AddedRows currency={inp.currency} places={places} notes={merged?.notes ?? {}} limit={addedLimit} rows={added} months={inp.months} readOnly={closed} onChange={editAdded} />
+                  {keptAside('No longer in this forecast, so not saved', goneRows)}
+                  {keptAside('Changed by someone else', Object.entries(merged?.notes ?? {}).filter(([id]) => id.startsWith('removed:')).map(([key, words]) => ({ key, words })))}
+                  <BooksOwed items={books} amountText={amountText} full={added.length >= addedLimit} readOnly={closed} onAdd={addFromBooks} />
+                  <EarlierTyped lines={earlierRows} readOnly={closed} />
                   {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
                       <span className="fls-aside">{inp.omissions.filter((o) => !o.startsWith(NO_PAYMENTS)).join(' ')}</span>
@@ -291,7 +374,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 title="Inputs · updates as you change"
                 lines={inp ? lines(['Money in, known', amountText(liveIn)], ['Money out, known', amountText(liveOut), live.outflow.count === 0 && inp.outflows === 'unknown' ? NO_PAYMENTS : undefined], ['Net, known', amountText(liveNet), 'Before the unknown amounts'], ['Unknown amounts', live.receivable.unknown + live.other.unknown + live.outflow.unknown], ['Changed', rows.filter((x) => x.amountChanged || x.dateChanged).length], ['Added', added.length]) : []}
                 card={phone}
-                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, () => void send.run(byId(SAVE_INPUTS)!, { payload: inputPayload }).then((o) => o === 'sent' && (setEdit({}), setAddedDraft(null))))}
+                action={act(SAVE_INPUTS, 'Save the inputs', 'primary', inputsHeld, saveInputs)}
                 note={st.inputs_saved ? `Saved by ${st.inputs_saved.by} on ${when(st.inputs_saved.at)}.` : 'Records you and the time. Saves a new version of the inputs. No cash moves and nothing is approved. Opening cash comes next.'}
                 reference={reference}
               >
@@ -308,6 +391,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             badge={<Tag tone="neutral">Draft</Tag>}
             work={
               <>
+                {stopped}
                 <Handover lead="Here is the cash the forecast starts from.">Each account’s balance is as the source gives it, on the day it was observed. Change a balance if it is wrong, with a reason.</Handover>
                 <ColHead title="Accounts" note={inp ? plural(inp.openings.length, 'account', 'accounts') : ''} />
                 {orows.map((x) => (
@@ -317,14 +401,16 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     agent="Chidi"
                     whyHeading="why this balance."
                     changed={x.changed ? { was: amountText(x.baseAmount) } : null}
+                    note={x.note}
                     why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
-                    <MoneyBox allowNegative maxDecimals={8} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                    <MoneyBox allowNegative maxDecimals={boxDecimals} error={decimalsError(x.amount, places)} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={closed} placeholder={UNKNOWN} />
                     <span className="fls-aside">{st.basis ? `At close of ${day(addDays(x.o.observed_on, -1))}` : `Observed ${day(x.o.observed_on)}`}</span>
-                    {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
+                    {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={closed} />}
                   </FieldRow>
                 ))}
-                <EarlierTyped lines={earlierOpenings} readOnly={!st.can_record} />
+                <EarlierTyped lines={earlierOpenings} readOnly={closed} />
+                {keptAside('No longer in this forecast, so not saved', goneOpenings)}
                 <FieldRow label="Currency scope" bare agent="Chidi" whyHeading="why I leave this to you." why="Whether balances in other currencies are in or out of this forecast is a PSL decision. Chidi does not choose it.">
                   <RowText label="Currency scope">
                     <strong>{inp?.currency ?? UNKNOWN} only</strong> <span className="fls-aside">Other currencies are left out until PSL sets the scope.</span>
@@ -339,7 +425,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 title="Opening cash · updates as you change"
                 lines={lines(['Opening cash', amountText(openingTotal), inp ? plural(inp.openings.length, 'account', 'accounts') : undefined], ['Changed', orows.filter((x) => x.changed).length], ['Currency', inp?.currency ?? UNKNOWN, 'Other currencies: PSL to confirm'])}
                 card={phone}
-                action={act(SAVE_OPENING, 'Save the opening cash', 'primary', openingHeld, () => void send.run(byId(SAVE_OPENING)!, { payload: { changes: openingChanges } }).then((o) => o === 'sent' && setOpenEdit({})))}
+                action={act(SAVE_OPENING, 'Save the opening cash', 'primary', openingHeld, saveOpening)}
                 note={st.opening_saved ? `Saved by ${st.opening_saved.by} on ${when(st.opening_saved.at)}.` : 'Records you and the time. The forecast is then worked out.'}
                 reference={reference}
               >
@@ -374,6 +460,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                           {f.review_roles.length > 1 && <Select label="Role" placeholder="Choose your role" options={f.review_roles.map((x) => ({ value: x, label: x }))} value={role || undefined} onChange={setRole} />}
                           {evidence.status === 'ready' && evidence.choices.length > 0 ? <Select label="Another record (optional)" placeholder="Choose a record" options={evidence.choices.map((c) => ({ value: String(c.id), label: c.label }))} value={chosen || undefined} onChange={setChosen} /> : null}
                           <p className="st-foot">The forecast’s own calculation is kept as the record for this decision.</p>
+                          {movedUnder && <p className="st-foot">The forecast was worked out again while you were typing. Check the figures before you decide.</p>}
                           <TextArea label="Reason, needed for every decision" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
                         </section>
                       ),
@@ -487,7 +574,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 <ColHead title="Unresolved items" note="Original dates are kept" />
                 {st.unsettled.length === 0 && <Fact lead={<strong>Nothing is carried</strong>} />}
                 {st.unsettled.map((u) => {
-                  const c = carry[u.key] ?? {};
+                  const c = (rolled ? undefined : carry[u.key]) ?? {};
                   const saved = u.carry;
                   const on = c.on ?? saved !== null;
                   const date = c.date ?? saved?.new_date ?? '';
@@ -506,9 +593,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       </RowText>
                       {open && (
                         <>
-                          <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked })} disabled={!st.roll.can_roll || st.roll.done !== null} />
-                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
-                          {on && <RowInput label={`${u.label}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
+                          <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked, label: u.label })} disabled={!st.roll.can_roll || st.roll.done !== null} />
+                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v, label: u.label })} readOnly={!st.roll.can_roll || rolled} error={rolled ? undefined : outsidePeriod(date)} unavailable={(iso) => outsidePeriod(iso)} keepTyped />}
+                          {on && <RowInput label={`${u.label}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v, label: u.label })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                         </>
                       )}
                     </FieldRow>
@@ -516,11 +603,15 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                 })}
                 <ColHead title="The horizon" note="Yours to choose" />
                 <FieldRow label="New start" agent="Chidi" whyHeading="why this start." why="The day after the last week of this forecast. Change it if the next period starts on another day.">
-                  <RowDate label="New forecast start" value={start || rollStart} onChange={setStart} readOnly={!st.roll.can_roll || st.roll.done !== null} />
+                  <RowDate label="New forecast start" value={newStart} onChange={setStart} readOnly={!st.roll.can_roll || st.roll.done !== null} />
                 </FieldRow>
-                <FieldRow label="Weeks" bare>
-                  <RowInput label="Weeks in the new forecast" inputMode="numeric" value={st.roll.weeks !== null ? String(st.roll.weeks) : horizon} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || st.roll.done !== null} />
+                <FieldRow label="New horizon">
+                  <span className="fls-horizon">
+                    <RowInput label="New horizon, weeks" inputMode="numeric" value={newWeeks} maxLength={2} onChange={setHorizon} readOnly={!st.roll.can_roll || rolled} />
+                    <span>weeks, from {newStart ? longDay(newStart) : UNKNOWN}</span>
+                  </span>
                 </FieldRow>
+                {keptAside(rolled ? 'The roll was recorded without what you had typed' : 'No longer owed, so not carried', uncarried)}
                 {st.approve_again && <Fact tone="held" lead={<strong>{st.approve_again}</strong>} mark="!" />}
                 {st.roll.hold && <Fact tone="held" lead={<strong>{st.roll.hold}</strong>} mark="!" />}
                 {st.roll.new_version && <Fact tone="held" lead={<strong>The new version waits</strong>} mark="!"><span className="fls-aside">{st.roll.new_version}</span></Fact>}
@@ -532,9 +623,9 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
             receipt={
               <Receipt
                 title="Roll · updates as you change"
-                lines={lines(['Rolled', plural(rollRows.filter((r) => r.on).length, 'item', 'items'), known(rollRows.filter((r) => r.on).map((r) => r.u.residual)) !== null ? amountText(known(rollRows.filter((r) => r.on).map((r) => r.u.residual))) : undefined], ['Not rolled', plural(rollRows.filter((r) => !r.on).length, 'item', 'items')], ['Horizon', `${st.roll.weeks ?? (horizon || '?')} weeks`, `from ${day(st.roll.start ?? (start || rollStart))}`])}
+                lines={lines(['Rolled', plural(rollRows.filter((r) => r.on).length, 'item', 'items'), known(rollRows.filter((r) => r.on).map((r) => r.u.residual)) !== null ? amountText(known(rollRows.filter((r) => r.on).map((r) => r.u.residual))) : undefined], ['Not rolled', plural(rollRows.filter((r) => !r.on).length, 'item', 'items')], ['Horizon', `${newWeeks || '?'} weeks`, `from ${day(newStart || null)}`])}
                 card={phone}
-                action={st.roll.done ? undefined : act(ROLL, 'Roll the items', 'primary', rollHeld, () => void send.run(byId(ROLL)!, { payload: { start: start || rollStart, weeks: Number(horizon), items: rollRows.filter((r) => r.on).map((r) => ({ key: r.u.key, new_date: r.date, why: r.why.trim() })) } }).then((o) => o === 'sent' && setCarry({})))}
+                action={st.roll.done ? undefined : act(ROLL, 'Roll the items', 'primary', rollHeld, () => { const sent = carry; void send.run(byId(ROLL)!, { payload: { start: newStart, weeks: Number(newWeeks), items: rollRows.filter((r) => r.on).map((r) => ({ key: r.u.key, new_date: r.date, why: r.why.trim() })) } }).then((o) => accepted(o) && setCarry((now) => withoutSent(now, sent))); })}
                 note={st.roll.done ? `Recorded by ${st.roll.done.by} on ${when(st.roll.done.at)}.` : 'Records you and the time. Nothing is cancelled.'}
                 reference={reference}
               />
@@ -553,9 +644,17 @@ type Decide = { form: React.ReactNode; approve?: PrimaryAction; back?: PrimaryAc
 
 function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, st_f }: { st: Readback['st']; months: ReturnType<typeof monthsOf>; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; prep: string; decide: Decide; st_f: Readback['forecast'] }) {
   const amountText = displayMoney(st.inputs?.currency);
-  const calculating = st.stage === 'calculate' || st.stage === 'source';
+  const stopped = st.not_worked_out;
+  const calculating = !stopped && (st.stage === 'calculate' || st.stage === 'source');
   const approved = approvalCurrent(st);
-  const peakWeek = Math.max(0, ...st.weeks.map((w) => Math.abs(Number(w.closing ?? 0))));
+  // The plot is shared between cash in hand above the zero line and overdrawn cash below it, on one scale.
+  const closings = st.weeks.map((w) => Number(w.closing ?? 0));
+  const above = Math.max(0, ...closings);
+  const below = Math.max(0, ...closings.map((c) => -c));
+  const upShare = above + below > 0 ? (above / (above + below)) * 100 : 100;
+  const share = (value: number, of: number) => `${of > 0 ? Math.round((value / of) * 100) : 0}%`;
+  const overdrawn = st.weeks.filter((w) => w.closing !== null && Number(w.closing) < 0).map((w) => w.week);
+  const overdrawnWords = overdrawn.length === 0 ? '' : `Overdrawn: ${overdrawn.length === 1 ? 'week' : 'weeks'} ${[overdrawn.slice(0, -1).join(', '), overdrawn.at(-1)].filter(Boolean).join(' and ')}.`;
   const chain: ChainRow[] = [
     { key: 'prep', mark: st.inputs_saved ? 'done' : 'next', who: <>Prepared by · {prep}</>, what: st.inputs_saved ? `Inputs saved · ${when(st.inputs_saved.at)}` : 'Not checked yet' },
     { key: 'rev', mark: approved && !st.approve_again ? 'done' : decide ? 'you' : 'next', who: <>Reviewer of the forecast{decide ? ' · you' : ''}</>, what: approved ? `Approved · ${st.review?.by}, ${dayOf(st.review!.at)}` : decide ? 'Your review is needed' : 'Waiting for the reviewer' },
@@ -566,9 +665,14 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
       id="station-review"
       label="Review the forecast"
       title={plain(phone ? 'The cash forecast' : 'What you are reviewing · the cash forecast')}
-      badge={calculating ? <Tag tone="agent" pulse>CALCULATING</Tag> : st.provisional ? <Tag tone="waiting">PROVISIONAL</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : undefined}
+      badge={stopped ? <Tag tone="waiting">HELD</Tag> : calculating ? <Tag tone="agent" pulse>CALCULATING</Tag> : st.provisional ? <Tag tone="waiting">PROVISIONAL</Tag> : approved ? <Tag tone="done">APPROVED</Tag> : undefined}
       work={
-        calculating ? (
+        stopped && (st.stage === 'calculate' || st.stage === 'source') ? (
+          <>
+            <Fact tone="held" lead={<strong>{stopped}</strong>} mark="!" />
+            <Foot>The review opens once this is put right.</Foot>
+          </>
+        ) : calculating ? (
           <>
             <Steps label="What the factory is doing" steps={[{ text: 'Placing each item in its month', state: 'Done' }, { text: 'Working out each month’s closing cash', detail: st.method === 'confirmed' ? 'With the calculation chain in Setup' : `Calculation chain: ${PSL_TO_CONFIRM}`, state: 'Working' }, { text: 'Finding the lowest month', state: 'Not yet' }]} />
             <Foot>You can leave this page. The forecast reviewer is told when it is ready.</Foot>
@@ -577,7 +681,7 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
           <>
             <Handover lead={st.inputs_saved ? `${prep} saved the inputs and Chidi worked out the forecast.` : 'Not checked yet: the inputs have not been saved. Chidi worked out the forecast.'}>
               {st.basis ? `${st.basis} ` : ''}Chidi explains the calculation; the factory does it. Unknown amounts are left out of the totals and listed.</Handover>
-            {st.hold && <Fact tone="held" lead={<strong>{plainHold(st.hold)}</strong>} mark="!" />}
+            {(stopped || st.hold) && <Fact tone="held" lead={<strong>{stopped || plainHold(st.hold)}</strong>} mark="!" />}
             {st.approve_again && <Fact tone="held" lead={<strong>{st.approve_again}</strong>} mark="!" />}
             {st.provisional && (!approved || st.approve_again) && !st.hold && (
               <Fact tone="held" lead={<strong>Some things are not in yet</strong>} mark="!"><span className="fls-aside">Approving signs this forecast as provisional, with the list below.</span></Fact>
@@ -586,16 +690,23 @@ function ReviewStation({ st, months, phone, reference, toConfirm, prep, decide, 
             <ColHead title="Closing cash by week" note={st.weeks.length > 0 ? `${st.inputs?.currency ?? UNKNOWN} · ${plural(st.weeks.length, 'week', 'weeks')} from ${day(st.weeks[0].from)}` : `${st.inputs?.currency ?? UNKNOWN} · read only`} />
             {st.weeks.length > 0 && (
               <>
-                <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${amountText(st.lowest_week.closing)}` : UNKNOWN}`}>
+                <div className="fls-chart" role="img" aria-label={`Weekly closing cash. Lowest: ${st.lowest_week ? `week ${st.lowest_week.week}, ${amountText(st.lowest_week.closing)}` : UNKNOWN}${overdrawnWords ? `. ${overdrawnWords}` : ''}`}>
                   {st.weeks.map((w) => (
                     <div key={w.week} className="fls-chart__bar" data-low={st.lowest_week?.week === w.week} data-unknown={w.closing === null}>
-                      {w.closing !== null && <div className="fls-chart__fill" style={{ height: `${peakWeek > 0 ? Math.round((Math.abs(Number(w.closing)) / peakWeek) * 100) : 0}%` }} />}
+                      <div className="fls-chart__plot">
+                        <div className="fls-chart__up" style={{ height: `${upShare}%` }}>
+                          {w.closing !== null && Number(w.closing) >= 0 && <div className="fls-chart__fill" style={{ height: share(Number(w.closing), above) }} />}
+                        </div>
+                        <div className="fls-chart__down" style={{ height: `${100 - upShare}%` }}>
+                          {w.closing !== null && Number(w.closing) < 0 && <div className="fls-chart__fill" data-over="true" style={{ height: share(-Number(w.closing), below) }} />}
+                        </div>
+                      </div>
                       <span>{w.week}</span>
                     </div>
                   ))}
                 </div>
                 <Foot>
-                  Week 1 starts {day(st.weeks[0].from)}. Weeks and months include verified actuals and the remaining expected amounts. {st.weeks.some((w) => w.closing === null) ? 'A week that cannot be known yet is left blank, and so is every week after it.' : 'Every week is known.'}
+                  Week 1 starts {day(st.weeks[0].from)}. Weeks and months include verified actuals and the remaining expected amounts. {st.weeks.some((w) => w.closing === null) ? 'A week that cannot be known yet is left blank, and so is every week after it.' : 'Every week is known.'} {overdrawnWords && `${overdrawnWords} These are drawn below the zero line.`}
                 </Foot>
               </>
             )}
