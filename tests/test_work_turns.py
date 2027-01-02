@@ -491,7 +491,7 @@ class ThePass(FromRealRecords):
         Audit.objects.create(case=self.case, actor=self.actor, action='test.changed')
         self.assertEqual(len(work_turns.due(timezone.now())), 1)
 
-    def test_work_already_waiting_when_switched_on_is_not_new(self):
+    def test_work_already_waiting_when_switched_on_is_saved_quietly(self):
         self.start_work()
         self.advance()
         self.assertFalse(WorkTurnCheck.objects.exists())
@@ -499,8 +499,9 @@ class ThePass(FromRealRecords):
         self.assertEqual(work_turns.due(timezone.now()), [(self.work.pk, True)])
         self.run_job()
         self.assertEqual(self.turns(), [(self.actor.pk, 'review', True, True)])
-        row = next(row for row in alerts.items(self.actor) if row['target_kind'] == 'work_turn')
-        self.assertFalse(row['unread'])
+        # Here the documents page already had an unread alert for this review, so the row that takes its place stays New.
+        [row] = [row for row in alerts.items(self.actor) if row['target_kind'] in ('work_turn', 'eligible_document_review')]
+        self.assertEqual((row['target_kind'], row['unread']), ('work_turn', True))
 
     def test_a_work_that_cannot_be_checked_does_not_stop_the_rest(self):
         first = self.start_work()
