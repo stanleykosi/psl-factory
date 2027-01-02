@@ -142,10 +142,10 @@ class SchedulesLineTests(TestCase):
         mapping = need['mapping']
         self.assertGreater(mapping['total'], 0)
         self.assertGreaterEqual(mapping['unmapped'], 1)
-        travel = next(r for r in mapping['rows'] if r['account'] == 'travel')
+        travel = next(r for r in mapping['rows'] if r['account'] == 'Account travel')
         self.assertIsNone(travel['line'])
-        self.assertEqual(mapping['rows'][0]['account'], 'travel')   # unmapped first
-        placed = next(r for r in mapping['rows'] if r['account'] == 'sales')
+        self.assertEqual(mapping['rows'][0]['account'], 'Account travel')   # unmapped first
+        placed = next(r for r in mapping['rows'] if r['account'] == 'Account sales')
         self.assertEqual(placed['line'], 'Revenue')
 
     def test_confirming_the_mapping_also_reviews_the_account_maps_it_was_drawn_with(self):

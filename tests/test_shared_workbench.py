@@ -78,7 +78,9 @@ class SharedWorkbenchTests(TransactionTestCase):
         self.assertTrue(links['assigned_action']['read'])
         self.assertEqual(links['assigned_action']['id'], earlier)
         self.assertEqual(links['assigned_action']['django_url'],f'/projects/{c.pk}/actions')
-        self.assertEqual(links['eligible_document_review']['django_url'],f'/projects/{c.pk}/documents/{task.version_id}')
+        # Minutes written outside a minutes work have no page that opens them, so there is no alert that would lead nowhere.
+        self.assertEqual(client.get(f'/api/v1/projects/{c.pk}/document-reviews/{task.version_id}').status_code,404)
+        self.assertNotIn('eligible_document_review',links)
         self.assertNotContains(response, '/cases/')
         review_version(a,c.pk,binding.version_id,'approve','Actual current PMO quality review',rev(c))
         self.assertFalse(any(r['kind']=='eligible_document_review' for r in d.work(a)['rows']))

@@ -7,12 +7,25 @@
 - The monthly page says what a waiting receivables report needs. The invoice list shows written dates. The note on the monthly page no longer says Receivables uses the same reading as the other reports.
 - Words only: no API change, migration or calculation change. Filling the report from QuickBooks is not built: PSL is asked first where it keeps what customers owe.
 
+## 2 January 2027 - Alerts, step 1: each alert opens the right page and reaches the right person
+
+- A document waiting for review is an alert only for the role it was set for, and only when a page opens for that person: the documents page, or the work that holds it (weekly report, leadership report, minutes, SOW, bid, change, go-live, handover). Stopped work asks for no review.
+- An overdue invoice opens the invoice. Finance reminders end when the work is finished, cancelled or no longer open to the person.
+- The month-end reminder opens that month and stays until Management accounts, the Business-unit report and the cash forecast are finished in every workspace that has any of them, as the monthly page sees it. Sample workspaces never keep a real month open. Which reports close a month is an engineering proposal; PSL to confirm.
+- Plain titles, newest first; alerts already read stay read. No API change or migration.
+
 ## 2 January 2027 - Finance re-test: small faults on the Finance pages
 
 - The Overview counts a contract from the day the client's signature is recorded, at the signed SOW's total, and once only: a project whose baseline is set still uses its current signed price. Before, a signed project with no baseline yet was left out of Signed and of "signed not yet invoiced".
 - A project's Money page lets a person who may start an invoice do it from each stage that is ready, which is where the alert "Invoice ready to prepare" leads. It no longer asks for a milestone that is already complete, shows the signed SOW as met, and does not call a milestone planned when the plan has no place for it.
 - The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
 - Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
+
+## 2 January 2027 - Income schedule: the reviewer sees what they sign, in words
+
+- Review and held pages show the income total against QuickBooks first, then each line with its account, journal and date; an amount that is missing is "Not known yet", never zero. The decision is only on Review, and withdrawing an approval is behind its own link. Verify says where the last check stands.
+- Mapping lists, evidence and held lines use names in place of references, also in a month with too many lines to list one by one. Someone who may not open the books still sees no account name or journal.
+- The Schedules card says when the app is working and when a schedule was returned or withdrawn. API 1.177.0, additions only. No migration; saved schedules, fingerprints and approvals are unchanged.
 
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 

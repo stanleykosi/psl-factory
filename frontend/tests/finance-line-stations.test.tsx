@@ -210,7 +210,7 @@ beforeEach(() => {
       return json(200, { expected_revision, case_revision, review_roles: [], jobs: [], disclosure: null, result: null });
     }
     if (url.pathname.endsWith('/accounting-mappings/61')) return json(200, { id: 61, period: '2026-11', has_more_rows: false,
-      rows: [{ origin: 'import', account: 'Travel', report_line: 'Costs', unit: null }] });
+      rows: [{ origin: 'import', account: 'travel', account_name: 'Travel', report_line: 'opex', line_label: 'Operating expenses', unit: null, unit_label: 'Shared costs' }] });
     if (url.pathname.endsWith('/schedule-maps/confirmation')) return json(201, { confirmed: true });
     if (url.pathname.endsWith('/schedule-maps/drawing')) {
       // the read that follows offers the new draft with the ordinary confirmation

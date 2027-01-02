@@ -127,7 +127,7 @@ export function ToConfirm({ items }: { items: { what: string; state: string }[] 
   );
 }
 
-export type Step = { text: string; detail?: string; state: 'Done' | 'Working' | 'Not yet' };
+export type Step = { text: string; detail?: string; state: 'Done' | 'Working' | 'Not yet'; /** The board's own word for the state, when it differs. */ says?: string };
 
 /** The working state's step list: what the factory or Chidi is doing, each Done, Working or Not yet. */
 export function Steps({ label, steps }: { label: string; steps: Step[] }) {
@@ -142,7 +142,7 @@ export function Steps({ label, steps }: { label: string; steps: Step[] }) {
             <strong>{s.text}</strong>
             {s.detail && <small>{s.detail}</small>}
           </span>
-          <span className="fls-steps__state">{s.state}</span>
+          <span className="fls-steps__state">{s.says ?? s.state}</span>
         </li>
       ))}
     </ol>

@@ -3,6 +3,7 @@
 Real services and PostgreSQL; the month's books are stored as the report preparation stores them, all figures made up. The ledger check
 line has its own tests, so here its one predicate (`month_hub.ledger_checked` / the card's `ledger` input) is stood in for.
 """
+from datetime import datetime, timezone as dt_tz
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -10,7 +11,8 @@ from unittest.mock import patch
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
-from apps.core.models import Audit
+from apps.core import briefings
+from apps.core.models import Audit, Case
 from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, month_hub, report_gaps, report_ledger, reports
 from apps.finance.report_books import Book
 from apps.finance.report_models import (ReportEdition, ReportInput, ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource,
@@ -750,6 +752,42 @@ class TheMonthIsNotTheYearSoFar(GapCase):
         rows_changed = list(csv.DictReader(io.StringIO(raw_changed.decode('utf-8'))))
         self.assertEqual([(r['date'], r['unit']) for r in rows_changed], [('2026-01-01', '@unassigned'), ('2026-02-01', '@unassigned')])
         self.assertEqual(chosen_changed[0]['unit'], '@unassigned')
+
+
+class MonthEndReminder(GapCase):
+    """The Finance Lead's month-end reminder follows the reports as the monthly page approves them."""
+
+    def test_reports_approved_as_saved_versions_close_the_month_workspace_by_workspace(self):
+        # The forecast is finished by its work, which this case does not run.
+        needed = self.enterContext(patch.object(briefings, 'CLOSE_REPORTS', ('accounts', 'units')))
+
+        def reminded():
+            now = datetime(2026, 2, 20, 9, tzinfo=dt_tz.utc)
+            return 'month_end_nudge' in [row['target_kind'] for row in briefings.scheduled_alerts(
+                self.lead, now=now, include_synthetic=True)]
+
+        self.finances()
+        with patch.object(report_gaps, 'lines_in', return_value=['register', 'schedules']):
+            self.client.force_login(self.member)
+            self.review(self.generate('accounts'))
+            self.assertTrue(reminded())
+            self.review(self.generate('units'))
+        self.assertFalse(reminded())
+        with patch.object(briefings, 'CLOSE_REPORTS', ('accounts', 'units', 'forecast')):
+            self.assertTrue(reminded())   # no forecast work for the month yet
+        # A second workspace with only one of them saved keeps the month open; its report never counts towards the first.
+        other = Case.objects.create(tenant=self.case.tenant, title='Second workspace', kind='project', synthetic=False)
+        done = ReportEdition.objects.filter(case=self.case, kind='units').latest('version')
+        ReportEdition.objects.create(case=other, actor=self.lead, period=done.period, kind='units', version=1, name=done.name,
+                                     key=done.key, sha256=done.sha256, size=done.size, result=done.result)
+        both = Case.objects.filter(pk__in=[self.case.pk, other.pk])
+        with patch.object(briefings.revenue, 'finance_cases', return_value=both):
+            self.assertTrue(reminded())
+            # A sample workspace never keeps the month of a real one open.
+            with patch.object(briefings, 'CLOSE_REPORTS', ('units',)), \
+                    patch.object(briefings.reports, 'status', lambda row: 'approved' if row.case_id == other.pk else 'draft'):
+                self.assertTrue(briefings._month_closed(self.lead, done.period))
+                self.assertFalse(briefings._month_closed(self.lead, done.period, include_synthetic=True))
 
 
 class AllocationResolutionTests(SimpleTestCase):
