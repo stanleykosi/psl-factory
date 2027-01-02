@@ -451,3 +451,9 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - Invoice line: the paid Ogun invoice reads correctly from approval to paid. Finance can start the UAT passed invoice from Start work: the signed SOW and the milestone are both offered. I opened the form and sent nothing; that invoice is left for the design engineer's own test.
   - P141, for the alerts work: the Notifications page is full of old "Assistant reply" lines, still lists invoice alerts from mid December, and one weekly message tells people to type a command ("run /close").
   - Left to re-test: the income schedule page (after #513), the Ledger page (after its fix) and My work (after its fix).
+- 2 Jan 05:09 #516: one GitHub check failed on a code note that named QuickBooks where the project's rule doesn't allow it. Reworded and sent back through the checks.
+- 2 Jan 05:09 Ledger page fix (P125) started, on fix/ledger-books-changes.
+- 2 Jan 05:09 Alerts step 1 (#515): the second review found nothing that must be fixed and two smaller points, both corrected, tests running: the month-end reminder now also ends when the cash forecast was started outside the monthly page, and stopped work no longer asks for a review.
+  - I decided: sample workspaces never keep a real month open in that reminder. To undo: revert #515.
+  - For the design engineer to confirm: on the 25th the new month's reminder replaces the old one, even if the old month is still open.
+- 2 Jan 05:09 Receivables (P135): new words written, on fix/receivables-words, tests running. Chidi says what QuickBooks has for the month and exactly which invoices, payments and accounts to add. Words only.
