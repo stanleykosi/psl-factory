@@ -21,6 +21,7 @@ import hashlib
 import io
 import json
 import re
+from types import SimpleNamespace
 from collections import Counter, defaultdict
 from datetime import datetime
 from decimal import Decimal
@@ -283,6 +284,15 @@ def month_reading(lineage):
     The source must be Chidi's own record, name the month and no single posting, and point at Chidi's stored copy of that read."""
     found = observed_value(('month-books.reading', lineage.case_id, lineage.pk), lambda: _month_reading(lineage))
     return dict(found) if found else None
+
+
+def awaited_reading(case, evidence, source, predecessor_id=None):
+    """Chidi's month source before the line has recorded it: what `month_reading` will say, and the capture it replaces."""
+    from .models import LedgerLineage
+    before = LedgerLineage.objects.filter(case=case, pk=predecessor_id).first() if predecessor_id else None
+    pending = SimpleNamespace(pk=None, case=case, case_id=case.pk, payload=source, evidence=evidence,
+                              predecessor=before, predecessor_id=before and before.pk)
+    return (_month_reading(pending), pending)
 
 
 def _month_reading(lineage):

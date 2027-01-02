@@ -314,10 +314,15 @@ def projection(actor,work,*,include_progress=False):
     from .factory_progress import current_plan_step
 
     readable(actor,work.case);source(work,actor,False);n={'stage':'held'};options=[];message='';changed=False
-    progress = None
+    progress = None; books = None
     try:
         _,v=profile(work,recovery=True);state,latest,missing,stale,tasks,jobs=snapshot(work,v,reader=actor);n=state['native'];options,message=eligible(work,v,state,latest,missing,stale,tasks,jobs)
         if work.status=='verified':verify(work,actor)
+        if n['stage']=='capture':
+            from apps.finance.month_books import awaited_reading
+            data,e,body=source(work,actor,False)
+            reading,_=awaited_reading(work.case,e,body,data['predecessor_id'])
+            books=reading and {'month':reading['month'],'again':bool(data['predecessor_id'])}
         if include_progress and current_plan_step(work, state['hash'], options) == 'ACT04':
             worker = available_actor(work)
             if worker is not None:
@@ -338,7 +343,7 @@ def projection(actor,work,*,include_progress=False):
             try:readable(reviewer,work.case);native.authority(reviewer,x)
             except (ValidationError,PermissionDenied):continue
             names.append(reviewer.get_full_name() or reviewer.username);can_review=can_review or reviewer.pk==actor.pk
-    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':message if not options else '', 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress}
+    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':message if not options else '', 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress,'books':books}
 
 @transaction.atomic
 def recheck(actor,work_id,expected,case_expected,reason):

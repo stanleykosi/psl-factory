@@ -392,7 +392,7 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
     if not work.cancel_requested and work.status not in ['verified','cancelled','followup_needed'] and permitted(actor,work,'factory.manage') and permitted(actor,work,'policy.activate') and not (work.lease_until and work.lease_until>timezone.now()):
         try:
             config=active_component(definition(work.definition)['component'],work.case);value=reference_values(config)[0]
-            if work.policy_id is not None and config.pk!=work.policy_id and value['enabled']:
+            if work.policy_id is not None and config.pk!=work.policy_id and value['enabled'] and not d._follows(work):
                 adoption={'id':config.pk,'revision':config.revision,'value':value,'effective_allowance':min(work.budget_limit,value['max_tokens']) if work.budget_limit else value['max_tokens']}
         except ValidationError:pass
     last_observation=work.activities.filter(attempts__phase='started').order_by('-attempts__created_at').values_list('attempts__created_at',flat=True).first()

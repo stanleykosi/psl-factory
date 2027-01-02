@@ -140,7 +140,9 @@ def detail(request, work_id):
         attachment = None
         basis = None
         amount = facts.amount(work.case, lineage)
-        reading = month_books.month_reading(lineage) if lineage else None
+        # Before the line has recorded Chidi's month source, the page still says which month he is reading.
+        reading, subject = (month_books.month_reading(lineage), lineage) if lineage else month_books.awaited_reading(
+            work.case, evidence, source, data['predecessor_id'])
         active = not work.cancel_requested and work.status not in ('cancelled', 'followup_needed')
         # 19 Dec 2026: the current Finance Lead may review a check she captured or confirmed herself.
         viewer_lead = finance_lead_membership(actor, work.case) is not None
@@ -187,7 +189,7 @@ def detail(request, work_id):
                 'supplied': facts.supplied(evidence), 'amount': amount, 'proof_required': amount is None and reading is None,
                 'month_reading': reading and {key: value for key, value in reading.items() if key != 'evidence'}, 'observation_basis': basis, 'changed': facts.changes(lineage),
                 'check_again': again and {key: again[key] for key in CHECK_AGAIN['properties']},
-                'books_changes': books_changes(lineage, again, viewer_lead),
+                'books_changes': books_changes(subject if reading else lineage, again, viewer_lead),
                 'finance_lead': facts.name(lead) if lead is not None and finance_lead_membership(lead, work.case) else None,
                 'stage': 'duplicate' if conflict else 'rejected' if rejected else 'recheck_open' if reopened else panel['native']['stage'],
                 'finding': panel['finding'], 'source_id': evidence.pk, 'source': source,
