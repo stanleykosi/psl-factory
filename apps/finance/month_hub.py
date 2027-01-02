@@ -525,7 +525,8 @@ def _forecast_item(actor, case, item, work, row, prepared):
         return
     # A forecast that can't be worked out waits for nobody's review: the card says why, as the work page does.
     status = (row.get('forecast') or {}).get('status') or {}
-    held = status.get('approval_held')
+    # Only at the review itself: while an earlier station is still the person's to do, the card asks for that.
+    held = status.get('approval_held') if _in_review(item['station']) else None
     if _in_review(item['station']) and not (status.get('not_worked_out') or held):
         _review_item(actor, case, 'forecast', item, work, row, prepared)
         return
