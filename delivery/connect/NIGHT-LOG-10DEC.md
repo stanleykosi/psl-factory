@@ -462,3 +462,5 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 05:18 Alerts step 1 (#515): both corrections tested and pushed; checks running.
 - 2 Jan 05:18 Receivables words (#517) opened; checks running.
 - 2 Jan 05:18 My work speed fix (P136) started, on fix/my-work-speed.
+- 2 Jan 05:32 **#516 is live and checked**, reading only: the Money page offers "Prepare an invoice" on the ready stage; the Overview counts both signed contracts; the cash forecast says the books changed and links to the monthly page; Connected books shows months and dates in words.
+- 2 Jan 05:32 Next alerts step ("It's your turn" on the PM lines) is written up and starts when a build finishes.
