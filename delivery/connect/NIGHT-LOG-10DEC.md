@@ -472,3 +472,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - P143 (fixing now): the month-end reminder says "check the four monthly reports" but opened Month-end progress, which doesn't list them. It will open the month's reports page.
 - P144 (for the My work redesign): "1 ITEMS", "2+", a code instead of the workspace's name ("PRJ-1BECD2C0"), the cash forecast named twice, its station and state saying different things, and the reopened ledger check missing from the list.
 - P145 (small, later): the invoice form opened from a stage on the Money page doesn't pre-choose that stage.
+- 2 Jan 06:01 **#517 merged** (Receivables wording), going live now. To undo: revert it.
+- 2 Jan 06:01 P142 and P143 are in #519, in checks.
+- 2 Jan 06:01 Report draft fix (#518): the review found three must-fix points (no reason shown when an approved report's update finds changed figures; a wrong reason after a failed QuickBooks read; main to be brought in). Being corrected, then a second review.
