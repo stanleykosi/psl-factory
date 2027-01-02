@@ -22,6 +22,7 @@ from apps.core.read_observation import assert_command_allowed, observation_scope
 from apps.documents.contracts import digest
 from apps.identity.services import can
 from apps.identity.team_models import StaffMembership
+from apps.pmo.weekly_writing_model import WeeklyWritingRequest
 from apps.workflows import line_stations
 from apps.workflows.models import FactoryWork, HumanTask
 
@@ -416,17 +417,19 @@ Pass = namedtuple('Pass', 'checked failed left raised kept cleared')
 def due(now):
     """[(work id, quiet as already waiting)] to check, most pressing first. One query; asks nobody's page.
 
-    Changed since its last check comes first (never checked, a new status, a new audit entry on its project, or a background
-    request a decision woke), then whatever was checked longest ago once FULL_EVERY has passed. Stopped work is looked at only
+    Changed since its last check comes first (never checked, a new status, a new audit entry on its project, a background
+    request a decision woke, or a writing request of Tola's that failed, which touches neither the work nor the trail), then whatever was checked longest ago once FULL_EVERY has passed. Stopped work is looked at only
     while someone still has an open turn on it. Work that was already waiting at switch-on stays quiet until it has been read."""
     switched_on = WorkTurnCheck.objects.aggregate(at=Min('first_checked_at'))['at'] or now
     latest = Audit.objects.filter(case=OuterRef('case')).order_by('-pk')
+    failed_writing = WeeklyWritingRequest.objects.filter(work=OuterRef('pk'), status='failed').order_by('-pk')
     rows = FactoryWork.objects.filter(definition__in=words.STEPS).exclude(lease_until__gt=now).annotate(
         audited_at=Subquery(latest.values('created_at')[:1]),
+        writing_failed_at=Subquery(failed_writing.values('finished_at')[:1]),
         has_turn=Exists(WorkTurn.objects.filter(work=OuterRef('pk'), cleared_at=None)),
     ).values('pk', 'status', 'cancel_requested', 'updated_at', 'status_changed_at', 'audited_at', 'has_turn',
              'workturncheck__checked_at', 'workturncheck__read', 'workturncheck__failed_at', 'background_progress__updated_at',
-             'background_progress__observation')
+             'background_progress__observation', 'writing_failed_at')
     changed, stale = [], []
     for row in rows.iterator():
         if not row['has_turn'] and (row['cancel_requested'] or row['status'] in STOPPED):
@@ -442,7 +445,8 @@ def due(now):
                 stale.append((failed, row['pk'], quiet))
             continue
         woken = row['background_progress__updated_at'] if row['background_progress__observation'] == '' else None
-        if any(at and at > checked - MARGIN for at in (row['updated_at'], row['status_changed_at'], row['audited_at'], woken)):
+        if any(at and at > checked - MARGIN for at in (
+                row['updated_at'], row['status_changed_at'], row['audited_at'], row['writing_failed_at'], woken)):
             changed.append((checked, row['pk'], quiet))
         elif checked <= now - FULL_EVERY:
             stale.append((checked, row['pk'], quiet))

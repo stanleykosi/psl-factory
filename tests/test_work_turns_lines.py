@@ -1,5 +1,6 @@
 """Whose turn it is, with each line's own page answering (no page stood in): the lines whose page offers its actions from its own
 read or permission, on the real services."""
+import os
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -216,6 +217,27 @@ class Reports(Turns, test_factory_reporting.FactoryReportingTests):
         self.advance()
         self.assertEqual(self.told(self.work), {('review', 'A weekly report is ready for your review.')})
         self.assertFalse(WorkTurn.objects.get(work=self.work, cleared_at=None).quiet)
+
+    def test_nothing_while_tola_writes_a_returned_report_again_and_a_failed_request_tells_the_pm(self):
+        from .test_factory_reporting import artifact
+
+        artifact(self.actor, self.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': 'PMO Lead', 'actions': ['return']}]}, self.owner)
+        name_people(self.case, self.owner, ('PM', self.actor), ('PMO Lead', self.actor))
+        self.start_work()
+        self.advance()
+        self.told(self.work)
+        with patch.dict(os.environ, {'OPENROUTER_MODEL': 'synthetic', 'OPENROUTER_API_KEY': 'synthetic'}):
+            self.review('return')
+        for status in ('queued', 'writing'):
+            self.work.weekly_writing.update(status=status)
+            self.assertEqual(self.told(self.work), set(), status)
+        WorkTurnCheck.objects.update(checked_at=timezone.now() + work_turns.MARGIN * 2)
+        self.assertEqual(work_turns.due(timezone.now()), [])
+        self.work.weekly_writing.update(status='failed', finished_at=timezone.now() + work_turns.MARGIN * 3)
+        self.assertEqual([work for work, _ in work_turns.due(timezone.now())], [self.work.pk])
+        WorkTurnCheck.objects.update(checked_at=timezone.now())
+        self.assertEqual(self.told(self.work), {('returned', 'A weekly report was returned. Correct it and ask for review again.')})
 
     def test_a_report_corrected_while_its_review_waits_is_new_again(self):
         self.start_work()

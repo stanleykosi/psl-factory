@@ -147,7 +147,12 @@ def _handover(actor, work, row, station, for_you):
 
 
 def _report(actor, work, row, station, for_you):
-    """A report sent back stays on the review station with no open review: it is its preparer's again."""
+    """A report sent back stays on the review station with no open review: it is its preparer's again. While Tola has a request
+    to write it (weekly only), it is hers: nobody is told until that fails or ends."""
+    from apps.agents.weekly_writer import ACTIVE
+
+    if work.weekly_writing.filter(status__in=ACTIVE).exists():
+        return Answer('update', False, row)
     panel = row.get('reporting') or {}
     if station == 'review' and panel.get('return_review') and not panel.get('review_verdicts'):
         station = 'returned'
