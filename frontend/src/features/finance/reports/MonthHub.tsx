@@ -160,7 +160,7 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
         {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books again</Button>}
       </> : <div className="mh-cell"><p>{hub.books.message}</p>
         {hub.books.can_read && <Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>Read the books</Button>}</div>}
-      <p className="mh-note">Chidi reads the month’s books once and every report below uses the same reading. Read again if {hub.books.provider} changes.</p>
+      <p className="mh-note">Chidi reads the month’s books once, and the reports below use the same reading. Receivables has a reading of its own. Read again if {hub.books.provider} changes.</p>
     </Panel>}
     <Panel head={<span className="mh-head">Inputs this month<Tag tone="agent">{hub.ready.inputs} of {hub.inputs.length} ready</Tag></span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">

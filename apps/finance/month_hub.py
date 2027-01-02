@@ -74,6 +74,8 @@ AREA = {'ledger': 'Ledger', 'ppe': 'Fixed assets', 'schedules': 'Schedules', 'pa
 START_WORDS = {'ledger': 'Check the ledger', 'ppe': 'Prepare it', 'schedules': 'Prepare the schedules', 'accounts': 'Start the accounts',
                'units': 'Start the report', 'forecast': 'Start the forecast', 'receivables': 'Prepare the report'}
 OPEN_WORDS = {'accounts': 'Open the accounts', 'units': 'Open the report', 'forecast': 'Open the forecast', 'receivables': 'Open the report'}
+WAITS_FOR = {'receivables': 'Chidi needs the unpaid invoices, the payments against them and the accounts that hold what customers owe. '
+                            'Open it to see what is still missing.'}
 SELF_STARTED = {'payroll'}   # HR's line: Finance never starts it from the hub
 PREPARE_WORDS = {'schedules': 'Draft the mapping'}   # 18 Dec 2026: Chidi drafts the schedules' records from the books; the ledger's start makes its own
 CONFIRM_WORDS = 'Confirm the account mapping'
@@ -1047,7 +1049,7 @@ def report_item(actor, case, period, key, ready, editions, preparations):
         words = {'queued': 'Queued', 'running': 'Preparing', 'waiting': 'Waiting for records', 'failed': 'Needs attention'}[job['state']]
         # 18 Dec 2026: only a preparation that is queued or running is "preparing"; one that waits names what it waits for.
         text = {'queued': 'Chidi is preparing this from the available records.', 'running': 'Chidi is preparing this from the available records.',
-                'waiting': f'Waiting for the {" and the ".join(m.lower() for m in missing)}.' if missing else 'Waiting for the records Chidi asked for.',
+                'waiting': f'Waiting for the {" and the ".join(m.lower() for m in missing)}.' if missing else WAITS_FOR.get(key, 'Waiting for the records Chidi asked for.'),
                 'failed': 'Chidi stopped preparing this. Open it to see why.'}[job['state']]
         _set(item, 'attention' if job['state'] == 'failed' else 'in_progress', words, text)
         item['holds'] = missing
