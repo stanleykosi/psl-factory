@@ -4,6 +4,9 @@
 ## 2 January 2027 - Earlier months use the reported month's business units
 
 - Design engineer's decision: in the Business-unit report, an earlier month of the year with no account maps uses the reported month's, and a shared cost pool with no rule for a month uses the reported month's percentages. One shared rule (`report_gaps._carried`) serves the draft, Connected books and the card.
+- A supplied split file wins over the carried percentages for the months and pools it covers, including what it may hold. The two sentences are worked out from the amounts the report used, not from Setup, and the draft is pinned to the months carried, not to their wording.
+- Kobo left over when shares are rounded are listed apart and given to no unit, as the saved rounding rule ("hold") says. Before, one kobo stopped the whole report with "Correct the split", which no split could fix.
+- The card no longer asks for a split in Setup when the split is by salaries or headcount: that waits for HR's payroll, which is already listed. It asks only for splits an amount needs.
 - A month's own rule is never replaced, an unclear rule is never carried, another year is never used and a supplied split still wins. Staff costs still wait for HR's salaries.
 - The report, workbook, card and Chidi's answer each say it once. Gap rules are `listed-gaps/v4`: approved reports read as signed, unapproved drafts go out of date once. API 1.175.0, no migration.
 

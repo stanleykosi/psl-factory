@@ -5,6 +5,7 @@ Real services and PostgreSQL; the stored read, the account maps and the "ledger 
 import copy
 import re
 from decimal import Decimal as D
+from unittest.mock import patch
 
 from django.test import override_settings
 
@@ -512,7 +513,8 @@ class WhatWasFound(YearCase):
         self.assertNotIn('How shared costs are divided is in.', card['text'])
         self.assertIn('The records changed since this version.', card['text'])
         said = {m['key']: m['instead'] for m in card['missing']}
-        self.assertIn('is missing for February 2026.', said['split'])
+        self.assertIn('for February 2026 uses salaries or headcount, so it waits for HR’s payroll.', said['split'])
+        self.assertNotIn('Setup', said['split'])
 
     def test_account_maps_that_arrived_leave_the_list(self):
         self.without_maps_for('505')
@@ -582,7 +584,7 @@ class WhatWasFound(YearCase):
 class EarlierMonths(YearCase):
     """Design engineer, 2 Jan 2027: the year's earlier months use the reported month's business units and shared cost percentages."""
     UNITS = 'January to October 2026 use November 2026’s business units.'
-    SPLIT = 'Shared costs for January to October 2026 are divided with November 2026’s percentages.'
+    SPLIT = 'Shared costs for January to March 2026 are divided with November 2026’s percentages.'   # nothing shared after March
 
     def set_up(self, maps='2026-01', split='2026-01'):
         self.map_from(maps)
@@ -637,7 +639,7 @@ class EarlierMonths(YearCase):
         by_month = report_gaps.year_rules(self.case, NOV)[0]
         self.assertEqual({a: r[1] for a, r in by_month['2026-10'].items()}, {'401': 'SaaS'})   # nothing else is filled in for it
         self.assertEqual(by_month['2026-09'], by_month[NOV])
-        self.assertEqual(report_gaps.month_notes(self.case, NOV)[0], 'January to September 2026 use November 2026’s business units.')
+        self.assertEqual(report_gaps.carried(self.case, NOV)[0], set(report_gaps.year_to('2026-09')))
         self.read_books(books())
         posted = {(r['date'][:7], r['unit']) for r in (self.draft('units') and ReportInput.objects.get(source='posted').records)
                   if r['code'] in (*report_inputs.SALES, 'sales_total')}
@@ -653,8 +655,7 @@ class EarlierMonths(YearCase):
         self.assertEqual([found[m, key]['BaaS'] for m in ('2026-10', '2026-08', NOV)], [D(90), D(40), D(40)])
         self.assertNotIn(('2026-09', key), found)
         self.assertEqual(excluded['2026-09', key], set(report_inputs.UNITS))
-        self.assertEqual(report_gaps.month_notes(self.case, NOV)[1],
-                         'Shared costs for January to August 2026 are divided with November 2026’s percentages.')
+        self.assertEqual({m for m, _ in report_gaps.carried(self.case, NOV)[1]}, set(report_gaps.year_to('2026-08')))
 
     def test_an_unclear_rule_in_the_reported_month_is_not_carried(self):
         self.set_up(NOV, NOV)
@@ -665,18 +666,83 @@ class EarlierMonths(YearCase):
         self.assertNotIn('shared-costs', pools['2026-10'])
         self.assertFalse(report_gaps.split_policy(self.case, report_gaps.year_to(NOV))[0])
 
-    def test_a_supplied_split_still_wins_and_is_not_called_novembers(self):
+    def rent(self, unit, *extra):
+        """Finance's own cost file: 100.00 of rent a month for this unit or pool."""
+        rows = [f'2026-{m:02d}-04,C{m},R101,rent,{unit},100' for m in range(1, 12)]
+        self.client.force_login(self.lead)
+        self.supply('costs', fixtures.with_zero_inventory('costs', '\n'.join([*rows, *extra])), period=NOV)
+
+    def by_unit(self, month, line):
+        """The line for BaaS, IT Services, SaaS and Bank in any month, as the report works it out."""
+        from apps.finance.generation import Run
+        from apps.finance.report_layout import col
+        sheet = Run(self.case, NOV, 'units', self.lead).calculate().layout.sheets['Income stat'][line]
+        cells = [sheet.get(col(2 + 12 * n + month - 1)) for n in range(4)]
+        return [D(str(c[0] if isinstance(c, tuple) else c or 0)) for c in cells]
+
+    def test_a_supplied_split_still_wins_with_its_own_percentages(self):
+        """November's pool is for running costs only. March has a direct cost in the pool and Finance's own split: that split is used."""
+        self.set_up('2026-01', NOV)
+        self.read_books(books())
+        self.rent('SaaS', '2026-03-09,C99,D10,implementation_cost,@shared-costs,300')
+        self.supply('split', '2026-03-01,W1,@shared-costs,BaaS,50\n2026-03-01,W2,@shared-costs,IT Services,50', period=NOV)
+        self.assertNotIn('shared-costs', report_gaps.year_rules(self.case, NOV)[1]['2026-03'])
+        self.assertIn('shared-costs', report_gaps.year_rules(self.case, NOV)[1]['2026-04'])
+        row = self.draft('units')
+        self.assertEqual(self.by_unit(3, 5), [D(150), D(150), D(0), D(0)])
+        self.assertNotIn('month_notes', row)
+        self.assertFalse({'assignment', 'split'} & {m['key'] for m in row['not_in']})
+
+    def test_shared_costs_in_a_supplied_file_say_whose_percentages_they_use(self):
+        """No account map uses the pool: the sentence follows the amounts, not the maps."""
+        gaps.MAPS = [(n, line, 'direct' if how == 'pool' else how, 'BaaS') for n, line, how, _ in MAPS]
         self.set_up(NOV, NOV)
         self.read_books(books())
-        self.client.force_login(self.lead)
-        self.supply('split', '2026-10-01,W,@shared-costs,BaaS,1', period=NOV)
-        self.assertEqual(report_gaps.month_notes(self.case, NOV)[1],
-                         'Shared costs for January to September 2026 are divided with November 2026’s percentages.')
+        self.rent('@shared-costs')
+        split = 'Shared costs for January to October 2026 are divided with November 2026’s percentages.'
+        self.assertIn(split, self.card('units')['text'])
+        row = self.draft('units')
+        self.assertEqual(row['month_notes'], [self.UNITS, split])
+        self.assertEqual(self.by_unit(1, 11)[1:], [D(20), D(20), D(20)])
+
+    def test_nothing_is_said_when_no_amount_uses_novembers_values(self):
+        self.set_up(NOV, NOV)
+        self.read_books(books())
+        self.rent('SaaS')
+        self.assertIn(self.UNITS, self.card('units')['text'])   # income still takes its unit from the maps
+        self.assertNotIn('Shared costs for', self.card('units')['text'])
+        days = '\n'.join(f'2026-{m:02d}-03,S{m},Example,it,it,IT Services,1,100,' for m in range(1, 12))
+        self.supply('sales', fixtures.with_zero_inventory('sales', days), period=NOV)
+        self.assertNotIn('business units.', self.card('units')['text'])
+        self.assertNotIn('month_notes', self.draft('units'))
+
+    def test_a_kobo_left_over_is_listed_apart_and_does_not_stop_the_report(self):
+        self.set_up(NOV, NOV)
+        data = books()
+        rent = next(a for a in data['accounts'] if a['number'] == '502')
+        rent.update(monthly=[None] * 10 + ['12345.67'], closing='12345.67')
+        self.read_books(finish(data))
+        row = self.draft('units')
+        self.assertEqual(self.by_unit(11, 11)[1:], [D('2469.13')] * 3)   # 12,345.67 at 40, 20, 20 and 20 gives 12,345.66
+        self.assertEqual(self.amount(row, 'rounding'), D('0.01'))
+        self.assertNotIn('split', {m['key'] for m in row['not_in']})
+        self.assertEqual(self.act(row, 'submitted').json()['hold'], '')
+
+    def test_the_next_rules_version_leaves_an_approved_report_as_it_was_signed(self):
+        self.set_up(NOV, NOV)
+        self.read_books(books())
+        row = self.draft('units')
+        for action in ('submitted', 'approved'):
+            self.assertEqual(self.act(row, action).status_code, 200)
+        following = 'listed-gaps/v5'
+        with patch.multiple(report_gaps, RULES=following, CARRY_RULES=(*report_gaps.CARRY_RULES, following),
+                            PLAIN_RULES=(*report_gaps.PLAIN_RULES, following), MAPPED_RULES=(*report_gaps.MAPPED_RULES, following)):
+            self.assertFalse(self.detail(row)['stale'])
 
     def test_only_the_same_year_and_one_month_alone_are_untouched(self):
         self.set_up(NOV, NOV)
         self.assertFalse(any(report_gaps.year_rules(self.case, '2027-02')[0].values()))
-        self.assertEqual(report_gaps.month_notes(self.case, '2027-02'), [])
+        self.assertEqual(report_gaps.carried(self.case, '2027-02'), (set(), set()))
         self.assertEqual(report_gaps.account_maps(self.case, '2026-10'), {})   # what October itself has does not change
         self.assertFalse(report_gaps.setup_split(self.case, ['2026-10']))
 
@@ -690,6 +756,8 @@ class EarlierMonths(YearCase):
         self.read_books(books())
         row = self.draft('units')
         self.assertIn('pay', {m['key'] for m in row['not_in']})
+        self.assertNotIn('split', self.words('units'))   # nothing to set in Setup: it waits for HR's payroll, which is listed
+        self.assertNotIn('split', report_gaps.unit_gaps(self.case, NOV))
         self.assertFalse([k for k in report_gaps.setup_split(self.case, report_gaps.year_to(NOV)) if k[1] == '@staff-costs'])
         self.assertEqual(row['month_notes'], [self.UNITS, self.SPLIT])
 
