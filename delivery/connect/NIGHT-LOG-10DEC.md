@@ -523,3 +523,8 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - **P159 (small):** just after a draft is made, the monthly card can show the previous version for some seconds (each server keeps its own one-minute copy).
 - **P160 (small, to confirm with the design engineer):** the Business-unit report calls the fourth unit "Bank"; Setup calls it Core Banking.
 - **P158** is fixed in **#527** (one sentence in Chidi's chat), waiting for its checks.
+- 2 Jan 18:44 **#523 (turn alerts), fifth round.** The review passed everything from the fourth round and found one rare miss my fix had caused: a report corrected and returned again before any check ran wasn't New the second time. Corrected (e3092a31f): a return of this work's own document by someone else is always news. 41 tests pass, and the reviewer's own walks now give the right result. **Decided:** merge it on green without a sixth review, because the change is three lines, follows the reviewer's suggestion and is proven by their walk. Undo: revert the merge commit.
+- **Merged #527** (P158, one sentence in Chidi's chat). Undo: revert the merge commit.
+- **P161 (not this work):** tests.test_staff_records.test_recording_grants_no_other_rights fails and isn't in GitHub's list of suites; probably out of date since the 9 December rule that lets the PM or a PMO Lead decide a change. To check.
+- **P162 (small):** after an escalation is returned, people other than the PM still read "waiting for the PM to check the draft"; just after the PM asks Tola to rewrite it, the page briefly says "Review the communication".
+- The laptop is at 14% on battery; all work is pushed.
