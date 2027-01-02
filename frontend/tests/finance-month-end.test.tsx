@@ -123,6 +123,11 @@ describe('model', () => {
     expect(outcomes[4].lines).toEqual([{ key: 'u0', workspace: 'T', text: 'Unknown', unknown: true }]);
   });
 
+  it('cashView: says none is recorded only when every project was read', () => {
+    expect(cashView({ cash: [], workspaces: [ws('a', false)], more_cash_groups: false })).toMatchObject({ cell: 'None recorded', lines: [] });
+    expect(cashView({ cash: [], workspaces: [ws('a', false), ws('b', true)], more_cash_groups: false }).cell).toBe('By project');
+  });
+
   it('cashView: one amount stands alone; a confirmed 0.00 is shown as a zero', () => {
     expect(cashView({ cash: [row('a', 'A', '4700000.00')], workspaces: [], more_cash_groups: false })).toMatchObject({ cell: '₦4.7M', lines: [] });
     expect(cashView({ cash: [row('a', 'A', '0.00')], workspaces: [], more_cash_groups: false }).cell).toBe('₦0.00');
@@ -263,7 +268,8 @@ describe('empty, access and failure (AC 13)', () => {
   it('no work shows the empty card and the counts', async () => {
     cookies.psl_mock_month_end = 'empty';
     await open();
-    expect(screen.getByText('Nothing to close this month')).toBeTruthy();
+    expect(screen.getByText('No separate month-end tasks')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the monthly page' }).getAttribute('href')).toMatch(/^\/finance\/reports\?period=\d{4}-\d{2}$/);
     expect(strip()).toMatchObject({ DONE: '0', WAITING: '0', 'IN PROGRESS': '0', STOPPED: '0' });
   });
 

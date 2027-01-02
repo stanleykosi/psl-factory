@@ -74,6 +74,7 @@ describe('invoice document model', () => {
   it('reads — for everything the record does not hold, never 0', () => {
     const m = documentModel(lagoon({ customer_legal_name: null, customer_address: null, contract_total: null, milestone: null, period_from: '', period_to: '' }, { issued_at: null }));
     expect(m.dateIssued).toBe('—');
+    expect(documentModel(lagoon({ due_date: null })).dueDate).toBe('—');
     expect(m.billingPeriod).toBe('—');
     expect(m.address).toEqual(['—']);
     expect(m.contractTotal).toBe('—');
@@ -100,6 +101,7 @@ describe('invoice document model', () => {
   it('formats dates and periods the way the PSL sample does', () => {
     expect(dateIssued('2026-08-22T10:00:00+01:00')).toBe('22 AUGUST 2026');
     expect(dateIssued('not a date')).toBe('—');
+    expect(documentModel(lagoon()).dueDate).toBe('12 DECEMBER 2026');
     expect(billingPeriod('2026-08', '2026-08')).toBe('AUG2026');
     expect(billingPeriod('2026-10', '2026-12')).toBe('OCT2026 – DEC2026');
     expect(tranche(70000000n, 3500000000n)).toBe('2%');
