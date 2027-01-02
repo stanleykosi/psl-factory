@@ -63794,6 +63794,9 @@
                         }
                       ]
                     },
+                    "drawn_from_books": {
+                      "type": "boolean"
+                    },
                     "decision": {
                       "anyOf": [
                         {
@@ -63902,6 +63905,7 @@
                     "mine",
                     "replies",
                     "income",
+                    "drawn_from_books",
                     "decision",
                     "check"
                   ],

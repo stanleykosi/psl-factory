@@ -194,8 +194,8 @@ def now(work,actor):
 
 def now_words(state,review):
     """The sentence for `now`, or None where the line's own station sentence is the one to say."""
+    if not review:return None   # nothing approved yet: there is no last check to speak of
     if state=='stopped':return 'The last check is not running. Open it and choose Continue background work in the More menu.'
-    if not review:return None
     by=review.actor.get_full_name() or review.actor.get_username()
     at=timezone.localtime(review.created_at).strftime('%d %b %H:%M').lstrip('0')
     if state=='returned':return f'{"Rejected" if review.verdict=="reject" else "Returned"} by {by}, {at}. Correct it, then it goes back for review.'

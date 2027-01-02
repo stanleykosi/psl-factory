@@ -48,7 +48,7 @@ export function MappingView({ scope, period, mapping, onReviewed }: {
     {error && <span role="alert">{error}</span>}
   </>;
   // a total above what was listed is said, so nothing is confirmed out of sight without a word
-  const more = (preview?.absent_total ?? 0) - (preview?.absent?.length ?? 0);
+  const more = (preview?.absent_total ?? 0) - read.absent.length;
   return <div>
     <Table caption="The mapping Chidi drafted" rows={read.rows.map((r, index) => ({ ...r, index }))} rowKey={r => String(r.index)} empty="No accounts were read."
       columns={[

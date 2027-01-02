@@ -10,7 +10,7 @@ from unittest.mock import patch
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from apps.core.factory_api.finance_stations import income_totals
+from apps.core.factory_api.finance_stations import drawn_from_books, income_totals
 from apps.core.factory_api.schedule_work import evidence_rows
 from apps.core.services import add_evidence
 from apps.finance import month_books, schedules
@@ -228,6 +228,43 @@ class IncomeReviewTests(TestCase):
         shown = self.card()
         self.assertEqual(shown['state'], 'attention')
         self.assertRegex(shown['text'], r'withdrew the approval')
+        self.client.force_login(self.lead)
+        line = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+        self.assertEqual((line['next_step']['text'], line['current_station']), (shown['text'], 'review'))
+
+    def test_after_a_withdrawal_the_page_opens_at_review(self):
+        work, _, schedule = self.drawn()
+        self.decide(work, schedule, 'approve')
+        self.decide(work, schedule, 'revoke')
+        for user in (self.lead, self.reviewer):
+            self.client.force_login(user)
+            line = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+            self.assertEqual(line['current_station'], 'review')
+            self.assertEqual({s['key']: s['status'] for s in line['stations']}['prepare'], 'done')
+
+    def test_a_stopped_check_is_not_spoken_of_before_anything_is_approved(self):
+        work, _ = self.started(self.year_to_date_books())
+        FactoryProgress.objects.filter(work=work).update(status='held')
+        shown = self.card()
+        self.client.force_login(self.lead)
+        step = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['next_step']
+        self.assertEqual(shown['text'], step['text'])
+        self.assertNotIn('last check', shown['text'])
+
+    def test_the_read_says_whether_the_detail_came_from_the_books(self):
+        work, api, _ = self.drawn()
+        for user in (self.lead, self.reviewer):   # the reviewer sees no journal, and is still told the truth about the source
+            self.assertTrue(self.stations(api, user)['drawn_from_books'])
+        work.refresh_from_db()
+        data, evidence, _, body = factory_schedules.source(work, self.lead, False)
+        self.assertTrue(drawn_from_books(evidence, dict(data, payload=body)))
+        supplied = json.loads(json.dumps(body))
+        supplied['rows'][0]['amount'] = '-1.00'
+        self.assertFalse(drawn_from_books(evidence, dict(data, payload=supplied)))
+        with patch.object(month_books, 'made_by_chidi', return_value=False):   # a person's own file, on a mapping from the books
+            read = self.stations(api)
+        self.assertFalse(read['drawn_from_books'])
+        self.assertIsNotNone(read['income']['label'])
 
     # --- evidence and mapping words -----------------------------------------------------------------------------------------------
 

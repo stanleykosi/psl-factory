@@ -31,6 +31,10 @@ const journalWords = (line: Line) => (line.journal ? `Journal ${line.journal}${l
 export const rowNames = (st: St): Record<string, string> =>
   Object.fromEntries(st.schedules.flatMap((r) => (r.line ? [[r.key, [r.line.account, journalWords(r.line), incomeMoney(r.line.amount, r.line)].filter(Boolean).join(' · ')]] : [])));
 
+/** The server's hold sentences name a row by its reference ("Row 0123… has no amount yet"). On the page it goes by its own name. */
+export const namedHold = (text: string, names: Record<string, string>) => text.replace(/\b([Rr])ow ([0-9a-f]{32})\b/g, (_, r: string, key: string) => names[key] ?? (r === 'R' ? 'This line' : 'this line'));
+const rowNeeds = (r: Row) => [...new Set(r.needs.map((n) => namedHold(n, {})))].join(' ');
+
 /** The side the total is compared with: QuickBooks, or the accounts when the mapping came from a file. */
 export const comparedWith = (st: St) => (st.income && st.income.label === null ? 'the accounts' : 'QuickBooks');
 const Compared = (st: St) => (comparedWith(st) === 'QuickBooks' ? 'QuickBooks' : 'The accounts');
@@ -65,7 +69,7 @@ function LineTable({ label, rows, total }: { label: string; rows: Row[]; total?:
           <>
             {line.account}
             {under && <small>{under}</small>}
-            {r.needs.length > 0 && <small>{r.needs.join(' ')}</small>}
+            {r.needs.length > 0 && <small>{rowNeeds(r)}</small>}
           </>,
           <Amount key="amount">{incomeMoney(line.amount, line)}</Amount>,
         ];
@@ -83,7 +87,6 @@ export function IncomeLines({ st }: { st: St }) {
   const moved = of('moved');
   // a page served before the lines had parts keeps its sentences
   const other = st.schedules.filter((r) => !r.line);
-  const fromBooks = !!income?.by_account || st.schedules.some((r) => r.line?.journal);
   const count = income?.count ?? breakdown.length;
   return (
     <>
@@ -102,7 +105,7 @@ export function IncomeLines({ st }: { st: St }) {
       )}
       {breakdown.length > 0 && (
         <>
-          <ColHead title={income?.by_account ? 'Income accounts' : 'Income lines'} note={income?.by_account ? `${count} · each is the month’s total` : `${count} · from ${fromBooks ? 'QuickBooks' : 'the schedule'}`} />
+          <ColHead title={income?.by_account ? 'Income accounts' : 'Income lines'} note={income?.by_account ? `${count} · each is the month’s total` : `${count} · from ${st.drawn_from_books ? 'QuickBooks' : 'the schedule'}`} />
           <LineTable label={income?.by_account ? 'Income accounts' : 'Income lines'} rows={breakdown} total={income ? incomeMoney(income.total, income) : undefined} />
         </>
       )}
@@ -130,7 +133,7 @@ export function IncomeLines({ st }: { st: St }) {
             <FieldRow key={row.key} label={`Income line ${i + 1}`} bare>
               <RowText label={`Income line ${i + 1}`}>
                 <strong>{row.purpose}</strong>
-                {row.needs.length > 0 && <span className="fls-aside"> · {row.needs.join(' ')}</span>}
+                {row.needs.length > 0 && <span className="fls-aside"> · {rowNeeds(row)}</span>}
               </RowText>
             </FieldRow>
           ))}

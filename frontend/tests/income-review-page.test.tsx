@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
+import { MappingView } from '@/features/finance/reports/MappingView';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
 import { resetScopedWriteLocks } from '@/features/workspace/useWriteLock';
 
@@ -67,6 +68,12 @@ const LINES: Record<string, Line> = {
       replies: 0,
     },
   },
+};
+
+// the income line's own five stations, as the tracking read answers them
+LINES.income = {
+  ...LINES.schedules,
+  stations: [['investigate', 'Investigate'], ['prepare', 'Prepare the schedule'], ['review', 'Review the schedule'], ['verify', 'Verify'], ['export', 'Export (optional)']],
 };
 
 let current: Line;
@@ -133,7 +140,7 @@ const row = (key: string, of: ReturnType<typeof line>, needs: string[] = []) => 
 const ROWS = [row(REF[0], line('Consulting', '1042', '2026-11-12', '1800.00')), row(REF[1], line('Training', '1066', '2026-11-29', '-250.00'))];
 const TOTALS = { count: 2, total: '1550.00', quickbooks_total: '1550.00', label: 'Income in November 2026, from QuickBooks', difference: '0', allowed: '1', result: 'same', total_after: null, currency: 'NGN', unit: null, by_account: false, line_label: 'Revenue' };
 const APPROVED = { verdict: 'approve', by: 'Ada Okafor', at: '2027-01-01T20:22:00', note: 'Agreed.' };
-const income = (more: Record<string, unknown> = {}) => ({ kind: 'income', stage: 'output_review', inventory: null, workbook: null, schedules: ROWS, income: TOTALS, decision: null, check: { state: 'not_reviewed', at: null }, rules: 'confirmed', ...more });
+const income = (more: Record<string, unknown> = {}) => ({ kind: 'income', stage: 'output_review', inventory: null, workbook: null, schedules: ROWS, income: TOTALS, decision: null, check: { state: 'not_reviewed', at: null }, rules: 'confirmed', drawn_from_books: true, ...more });
 const proof = [
   { id: 31, version: 1, kind: 'finance_review', label: 'Finance review note · 28 Dec 10:12', at: '2026-12-28T10:12:00Z' },
   { id: 32, version: 1, kind: 'finance_adjustment', label: 'Adjustment record · 29 Dec 11:00', at: '2026-12-29T11:00:00Z' },
@@ -286,6 +293,68 @@ describe('the income schedule at its other stations', () => {
     cleanup();
     await open('schedules', /The schedule inventory · verified/, { stage: 'complete', decision: APPROVED, check: { state: 'checked', at: AT } }, 'verify');
     expect(screen.getByText('VERIFIED')).toBeTruthy();
+  });
+});
+
+describe('what the income pages say, and to whom', () => {
+  it('opens a withdrawn schedule at Review, with the decision and the newer records', async () => {
+    schedule = scheduleRead(['approve'], { stage: 'withdrawn' });
+    const correction = { label: 'Use the newer records', source: { kind: 'income', parent_id: 61, evidence_id: 31, payload: null } };
+    // what the server's tracking answers after a withdrawal: Review is the current station (tests/test_income_review_page.py)
+    await open('income', /withdrew the approval/, income({ stage: 'withdrawn', decision: { ...APPROVED, verdict: 'revoke' }, correction }), 'review');
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use the newer records' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0].url).toMatch(/\/corrections$/);
+  });
+
+  it('says the schedule as the source when a person supplied the detail, though it is compared with QuickBooks', async () => {
+    const rows = ROWS.map((r) => ({ ...r, line: { ...r.line, journal: null } }));
+    await open('schedules', /What you are reviewing/, income({ schedules: rows, drawn_from_books: false }), 'review');
+    expect(screen.getByText(/2 · from the schedule/)).toBeTruthy();
+    expect(screen.getByText('Ready for review')).toBeTruthy();
+    expect(screen.queryByText('Chidi drew it from QuickBooks')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Where it came from/ }));
+    expect(await screen.findByText('The supplied income detail for November 2026.')).toBeTruthy();
+  });
+
+  it('still says QuickBooks to a reader who sees no account name or journal', async () => {
+    const rows = ROWS.map((r) => ({ ...r, line: { ...r.line, account: 'Account name is for Finance', journal: null, line: null, day: null } }));
+    await open('schedules', /What you are reviewing/, income({ schedules: rows }), 'review');
+    expect(screen.getByText(/2 · from QuickBooks/)).toBeTruthy();
+    expect(screen.getByText('Chidi drew it from QuickBooks')).toBeTruthy();
+  });
+
+  it('names a held line, never its reference, and says each reason once', async () => {
+    // the server's own hold sentences (apps/workflows/factory_schedules.HOLD_WORDS)
+    const repeat = `Row ${REF[0]} may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.`;
+    const gone = `Row ${'a'.repeat(32)} has no amount yet. It is not counted as zero.`;
+    const rows = [row(REF[0], line('Consulting', '1042', '2026-11-12', '1800.00'), [repeat]), ROWS[1]];
+    await open('schedules', /The income schedule/, income({ stage: 'source_correction', holds: [repeat, gone], schedules: rows, check: null }), 'prepare');
+    expect(screen.getAllByText(/may repeat something already in the accounts/).map((e) => e.textContent)).toEqual(['This line may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.']);
+    expect(screen.getByText('This line has no amount yet. It is not counted as zero.')).toBeTruthy();
+    expect(heard()).not.toMatch(/[0-9a-f]{32}/);
+  });
+
+  it('draws two ₦0 accounts that read the same to this person as two rows', async () => {
+    const said = vi.spyOn(console, 'error');
+    const none = { account: 'Account name is for Finance', basis: 'no_postings' };
+    await open('schedules', /The income schedule/, income({ stage: 'preparation', income: null, check: null, schedules: [], no_postings: [none, none], no_postings_total: 2 }), 'prepare');
+    expect(screen.getAllByText('Account name is for Finance')).toHaveLength(2);
+    expect(said.mock.calls.filter((c) => String(c[0]).includes('same key'))).toEqual([]);
+  });
+
+  it('does not say accounts are missing from a full list that has them all', async () => {
+    const word = (n: number, origin: string) => ({ origin, account: `a${n}`, account_name: `Account ${origin} ${n}`, report_line: 'opex', line_label: 'Operating expenses', unit: null, unit_label: 'Shared costs' });
+    const all = [...Array.from({ length: 61 }, (_, i) => word(i, 'import')), ...Array.from({ length: 35 }, (_, i) => word(i, 'missing_source'))];
+    fetchStub.mockImplementation(async () => json(200, { id: 61, period: '2026-11', has_more_rows: false, rows: all }));
+    const short = { mapping_id: 61, source_version: 3, review_fingerprint: 'c'.repeat(64), total: 61, absent_total: 35,
+      rows: Array.from({ length: 60 }, (_, i) => ({ account: `Account import ${i}`, line: 'Operating expenses', unit: 'Shared costs' })),
+      absent: Array.from({ length: 30 }, (_, i) => ({ account: `Account missing_source ${i}`, why: 'x' })) };
+    render(<MappingView scope={CASE} period="2026-11" mapping={short} onReviewed={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'See the 61 accounts Chidi mapped' }));
+    expect(await screen.findByText('Account missing_source 34')).toBeTruthy();
+    expect(screen.queryByText(/more accounts are not in this month/)).toBeNull();
   });
 });
 

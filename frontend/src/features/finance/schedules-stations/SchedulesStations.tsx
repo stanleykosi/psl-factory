@@ -21,7 +21,7 @@ import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type Receip
 
 import { buildAction, Chain, chidi, Fact, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
 import { MappingView } from '../reports/MappingView';
-import { checkSentence, comparedWith, differenceWords, IncomeCheck, IncomeLines, NO_LONGER_COUNTS, rowNames, totalLines } from './IncomeSchedule';
+import { checkSentence, comparedWith, differenceWords, IncomeCheck, IncomeLines, namedHold, NO_LONGER_COUNTS, rowNames, totalLines } from './IncomeSchedule';
 import { scheduleReview, type ScheduleReview, CONFIRM_MAPS, CORRECT, MONTHLY, RECORD_IDS, REDRAW, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
 
 const IDS = [...RECORD_IDS, REPLY, REVIEW, CONFIRM_MAPS, CORRECT, REDRAW];
@@ -53,11 +53,10 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
   const income = st.kind === 'income';
-  const drawnFromBooks = !!st.income?.by_account || st.schedules.some((s) => s.line?.journal) || (st.income != null && st.income.label !== null);
   const period = st.header.period ? ` for ${st.header.period}` : '';
   const records = useReference([
     income
-      ? { key: 'workbook', label: 'Where it came from', body: <p className="st-line">{drawnFromBooks ? `Drawn from QuickBooks${period}.` : `The supplied income detail${period}.`}</p> }
+      ? { key: 'workbook', label: 'Where it came from', body: <p className="st-line">{st.drawn_from_books ? `Drawn from QuickBooks${period}.` : `The supplied income detail${period}.`}</p> }
       : { key: 'workbook', label: 'The workbook', body: <p className="st-line">{st.workbook ?? 'No workbook is attached.'}{st.coverage ? ` · Coverage: ${st.coverage.replaceAll('_', ' ')}.` : ''}</p> },
     { key: 'rules', label: 'Schedule rules', body: <p className="st-line">{st.rules === 'confirmed' ? `The ${income ? 'income' : 'inventory'} rules are set in Setup.` : `The ${income ? 'income' : 'inventory'} rules and acceptance checks are ${PSL_TO_CONFIRM}.`}</p> },
   ]);
@@ -333,14 +332,15 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
               ))}
             </>
           )}
-          {st.holds.map((h) => (
+          {/* a reason about one line is said under that line, not here as well */}
+          {[...new Set(st.holds.filter((h) => !st.schedules.some((s) => s.needs.includes(h))).map((h) => namedHold(h, rowNames(st))))].map((h) => (
             <Fact key={h} tone="held" lead={<strong>{h}</strong>} mark="!" />
           ))}
           {st.no_postings.length > 0 && (
             <>
               <ColHead title="Counted as ₦0" note={`${st.no_postings.length}${st.no_postings_total > st.no_postings.length ? ` of ${st.no_postings_total}` : ''}`} />
-              {st.no_postings.map((a) => (
-                <FieldRow key={a.account} label={a.account} bare>
+              {st.no_postings.map((a, index) => (
+                <FieldRow key={`${a.account}-${index}`} label={a.account} bare>
                   <RowText label={a.account}>
                     <strong>{a.account}</strong>
                     <span className="fls-aside"> · ₦0 · {st.no_postings_words}</span>
@@ -371,6 +371,7 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
   const sch = r.schedule;
   const verdicts = sch && station === 'review' ? offeredVerdicts(sch) : [];
   const command = byId(REVIEW);
+  const correct = byId(CORRECT);
   const proof = sch?.evidence.filter((e) => e.kind === 'finance_review') ?? [];
   const chosen = proof.find((e) => String(e.id) === evidence);
   const held = chosen ? (note.trim() === '' ? 'Add a note.' : note.length > NOTE_LIMIT ? `The note is over ${NOTE_LIMIT} characters.` : null) : 'Choose the evidence this decision rests on.';
@@ -401,7 +402,7 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
 
   const chain: ChainRow[] = [
     income
-      ? { key: 'prep', mark: early ? 'next' : 'done', who: <>Prepared{st.header.preparer ? ` · ${st.header.preparer}` : ''}</>, what: early ? 'Not ready yet' : st.income?.label ? 'Chidi drew it from QuickBooks' : 'Ready for review' }
+      ? { key: 'prep', mark: early ? 'next' : 'done', who: <>Prepared{st.header.preparer ? ` · ${st.header.preparer}` : ''}</>, what: early ? 'Not ready yet' : st.drawn_from_books ? 'Chidi drew it from QuickBooks' : 'Ready for review' }
       : { key: 'inv', mark: 'done', who: <>Inventory{st.inventory ? ` · ${st.inventory.by}` : ''}</>, what: st.inventory ? when(st.inventory.at) : '' },
     { key: 'rev', mark: approved ? 'done' : mine && !revoking ? 'you' : 'next', who: <>Review{st.reviewers.length > 0 ? ` · ${st.reviewers.join(', ')}` : ''}</>, what: approved ? 'Approved' : voided ? 'No longer counts' : returned ? 'Sent back' : decision?.verdict === 'revoke' ? 'Approval withdrawn' : mine ? 'Your review is needed' : 'Waiting for the reviewer' },
     ...(income ? [{ key: 'check', mark: verified ? 'done' : 'next', who: 'Final check · the factory', what: verified ? 'Checked' : state === 'checking' ? 'Checking' : state === 'not_running' ? 'Not running' : state === 'changed' ? 'Records changed' : 'After the review' } satisfies ChainRow] : []),
@@ -452,6 +453,12 @@ function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send,
           <Fact tone={voided || returned ? 'held' : undefined} lead={<><strong>{said}</strong>{returned && decision?.note && <span>“{decision.note}”</span>}{returned && <span>Correct it at Prepare the schedule.</span>}</>}>
             {revoking && !withdrawing && <Button kind="link" onClick={() => setWithdrawing(true)}>Withdraw this approval</Button>}
           </Fact>
+        )}
+        {/* withdrawn and read again since: the schedule can be drawn from the newer records */}
+        {st.stage === 'withdrawn' && correct && (
+          <div className="fls-maps">
+            <Button busy={send.pending === correct.id} disabled={send.busy} reason={send.lockedReason(correct.id) ?? undefined} onClick={() => void send.run(correct)}>{correct.label}</Button>
+          </div>
         )}
         {income ? <IncomeLines st={st} /> : rows}
         {decide}

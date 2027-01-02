@@ -233,7 +233,9 @@ describe('four states from data (AC 1, 8)', () => {
     const ledgerPanels = [join(src, 'features/ledger-source'), join(src, 'features/ledger-source-resolution'), join(src, 'features/finance/ledger-stations'), join(src, 'features/finance/accounts-stations')];
     // Public legal notices and Intuit landing pages must identify the provider by name.
     const providerPages = ['app/legal', 'app/integrations/quickbooks', 'features/public-pages',
-      'features/setup/accounting-connection'].map((dir) => join(src, dir) + sep);
+      'features/setup/accounting-connection',
+      // 2 Jan 2027: the income schedule's stations say where its lines came from and what its total is compared with, by name
+      'features/finance/schedules-stations'].map((dir) => join(src, dir) + sep);
     // Chidi names the provider in the greeting, starter and result heading.
     // All three files still have to keep ledger fixtures out of their UI text.
     const chatProviderLabels = new Set(['AssistantHome.tsx', 'AnswerTools.tsx', 'labels.ts']

@@ -362,6 +362,19 @@ def income_totals(parent, body, schedule):
             'by_account': turn and all(a and r['key'] == f'{a[0]}-{body["period"]}' for a, r in zip(accounts, body['rows']))}
 
 
+def drawn_from_books(evidence, data):
+    """Whether the income detail itself was drawn from the books: Chidi's record, with no other figures supplied in its place."""
+    from apps.finance import month_books
+    from adapters.schedules import SuppliedScheduleAdapter
+
+    if not month_books.made_by_chidi(evidence):
+        return False
+    if data['payload'] is None:
+        return True
+    rows = lambda body: sorted((r['key'], str(r['amount']), r['source_accounts']) for r in body['rows'])
+    return rows(data['payload']) == rows(SuppliedScheduleAdapter().read(evidence, 'income_detail'))
+
+
 def schedule_check(work, row, schedule, latest, stage):
     """Where the factory's check of this exact schedule stands, each state with its own time."""
     from .work import verification_events
@@ -465,7 +478,7 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
     'mine': array(MINE, limit=100), 'replies': {'type': 'integer'},
-    'income': nullable(INCOME_TOTALS), 'decision': DECISION, 'check': nullable(CHECK)}),
+    'income': nullable(INCOME_TOTALS), 'drawn_from_books': BOOLEAN, 'decision': DECISION, 'check': nullable(CHECK)}),
     summary='Read the schedule inventory as its stations: what each schedule feeds, owns and still needs, the requests and what came back')
 @read_observation
 def schedules_read(request, work_id):
@@ -478,9 +491,10 @@ def schedules_read(request, work_id):
     kind = (work.request or {}).get('kind', 'income')
     stage = (panel['native'] or {}).get('stage') or 'preparation'
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
-    body, parent = {}, None
+    body, parent, drawn = {}, None, False
     if can(actor, work.case, 'schedules.read'):
-        _, _, parent, body = factory_schedules.source(work, actor, False)
+        data, evidence, parent, body = factory_schedules.source(work, actor, False)
+        drawn = kind == 'income' and drawn_from_books(evidence, data)
     held = panel['schedule'].result if panel.get('schedule') and panel['schedule'].result['status'] == 'held' else None
     saved, asked, reminded = records.latest(work, 'inventory'), records.latest(work, 'requests'), records.latest(work, 'reminder')
     chosen = records.said(saved)['payload'] if saved else {}
@@ -582,6 +596,7 @@ def schedules_read(request, work_id):
             'reminder': records.said(reminded) and {k: v for k, v in records.said(reminded).items() if k != 'payload'},
             'monthly_performance': {'policy': policy, 'recorded': chosen.get('monthly_performance')},
             'income': income_totals(parent, body, saved_schedule) if kind == 'income' and saved_schedule and parent is not None else None,
+            'drawn_from_books': drawn,
             'decision': decision_of(latest_review),
             'check': schedule_check(work, row, saved_schedule, latest_review, stage) if saved_schedule else None,
             'rules': active(work.case, INCOME if kind == 'income' else INVENTORY), 'review_hold': review_hold(work.case, kind, stage) if can(actor, work.case, 'schedules.read') else None,

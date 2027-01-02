@@ -24211,6 +24211,7 @@ export interface operations {
                             by_account: boolean;
                             line_label: string;
                         } | null;
+                        drawn_from_books: boolean;
                         decision: {
                             verdict: string;
                             by: string;
