@@ -1,5 +1,13 @@
 # Build progress log
 
+
+## 2 January 2027 - Management accounts draft
+
+- Reused the one no-postings rule from the account mapping (`month_books.no_postings`) for reports, Connected books, the chat reviews and the workbook. The stored read and its fingerprint are unchanged.
+- One line all year: workbook line, else the reported month's map, else the latest earlier map. With none, no income total is worked out. Units stay month by month.
+- Cards, holds and draft checks say one line per cause, in words. Balance sheet accounts are shown by number and type, never name.
+- After review: a later read that answers more makes a draft out of date; other income is empty when the books' income total is not worked out; unit cards and holds name only gaps the draft still has; a sales or payroll file that stops short of the year is listed before the press.
+
 ## 26 December 2026 - Final five High findings
 
 - Fixed both forecast date findings, scoped the two evidence selectors, aligned matched-row behavior with Django, restored recipient acknowledgement and mounted delivery recovery on the live forecast stations. Updated the API snapshot and generated types to 1.168.0. Regression evidence is in BUILD-TESTS.md.

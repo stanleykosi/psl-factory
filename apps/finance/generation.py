@@ -9,6 +9,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
 from adapters import case_uploads
+from adapters.quickbooks_close import PROFIT
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_gaps as gaps_rules, report_inputs as inputs, report_invoices, report_ledger, revenue
@@ -78,15 +79,15 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
         links['off_date_balances'] = invalid
     if kind == 'receivables' and not historical and period not in inputs.settlement_coverage(active.get('settlements')):
         links['settlement_coverage_missing'] = period
-    ledger, marker = report_ledger.linkage(case,period,kind,active)
+    ledger, marker, current = report_ledger.linkage(case,period,kind,active)
     if ledger:
         links['company_books'] = marker
         for name, item in ledger.items():
             active[name].confirmed_source = item
-            active[name].current_reading = marker[0]
+            active[name].current_reading = current[name]
     if gap_rules and kind in gaps_rules.KINDS:
         links['gap_rules'] = gap_rules
-        if gap_rules == gaps_rules.RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
+        if gap_rules in gaps_rules.MAPPED_RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
             from .ledger_schedules import assignments_current
             maps, pools = gaps_rules.year_rules(case, period)
             links['account_maps'] = maps
@@ -155,7 +156,7 @@ class Run:
         if self.debt:
             projects.update(self.debt.result.get('invoice_projects', ()))
         report_invoices.check_access(actor, case, protected, projects)
-        self.kind,self.period = kind,period
+        self.kind,self.period,self.case = kind,period,case
         self.start = period_start(period)
         self.months = [period[:4]+f'-{m:02d}' for m in range(1,self.start.month+1)]
         self.horizon = [period_after(self.start,i) for i in range(5)]
@@ -194,7 +195,7 @@ class Run:
                 if available:
                     refs = ', '.join(available[:3])
                     count = 'one checked fee' if len(available)==1 else f'{len(available)} checked fees'
-                    self.need('sales',f'Found {count} through {period}, including {refs}. '
+                    self.need('sales',f'Found {count} through {gaps_rules.months_text([period])}, including {refs}. '
                               'Supply the sales record showing which fees were earned and in which reporting unit.')
         self.layout = Layout()
         self.posted_comparison = None
@@ -214,6 +215,12 @@ class Run:
             self.ledger[source] = link
         from .ledger_schedules import complete_inventory
         self.complete_sources = {s for s,link in self.ledger.items() if complete_inventory(link,s)}
+        if self.kind in gaps_rules.KINDS and 'costs' in self.ledger:
+            # A month QuickBooks gives no figure for is listed on the saved version too, never left out of a total unsaid.
+            payload = self.ledger['costs'].reading.payload
+            reason = gaps_rules.no_figure(payload, [a for a in payload['accounts'] if a['type'] in PROFIT and a['monthly']], self.months)
+            if reason:
+                self.need('costs', reason)
         if self.ledger:
             self.result['ledger_sources'] = {source:dict(reading=link.reading_id,review=link.pk,
                 through=link.reading.payload['through'],fingerprint=link.reading.fingerprint)
@@ -248,11 +255,11 @@ class Run:
                                                        if s=='budget' else self.months)
                 absent = sorted(set(target)-months)
                 if absent:
-                    self.need(s,'Supply records or confirm no activity for '+', '.join(absent)+'.')
+                    self.need(s,'Supply records or confirm no activity for '+gaps_rules.months_text(absent)+'.')
             elif s == 'settlements' and period not in months:
-                self.need(s, f'Confirm all settlements through {period} with a month-end complete row or confirm no activity.')
+                self.need(s, f'Confirm all settlements through {gaps_rules.months_text([period])} with a month-end complete row or confirm no activity.')
             elif s == 'bills' and b and not self.rows[s] and period not in self.no_activity[s]:
-                self.need(s, f'Confirm invoice coverage for {period}.')
+                self.need(s, f'Confirm invoice coverage for {gaps_rules.months_text([period])}.')
             elif s == 'split':
                 continue
             elif not b:
@@ -288,6 +295,17 @@ class Run:
         self.result['checks'].append(dict(label=title,difference=money(delta),
             passed=delta == 0,action=action))
 
+    def check_months(self, ending, compared, action):
+        """[(month, left, right, needs)]: a line for each month with something to compare, one line together for those without."""
+        blank = [row for row in compared if row[1] is None or row[2] is None]
+        for month, left, right, needs in compared:
+            if left is not None and right is not None:
+                self.check(f'{gaps_rules.months_text([month])} {ending}', left, right, action, needs=needs)
+        if blank:
+            title = f'{gaps_rules.months_text(row[0] for row in blank)} {ending}'
+            self.check(title, None, None, action, needs=set().union(*(row[3] for row in blank)))
+            return title
+
     def calculate(self):
         from .report_statements import statements
         from .report_collections import receivables, forecast
@@ -302,6 +320,9 @@ class Run:
                 self.check(input_label(k),None,None,message,needs={k})
         self.result['requirements'] = self.checklist()
         if self.kind in gaps_rules.KINDS:
+            quiet = self.quiet_months()
+            if quiet:   # said once, apart from what is not in: these months are ₦0, not missing
+                self.result['no_postings'] = quiet
             # Invalid inputs and unresolved unit assignments or splits always hold approval.
             self.result['problems'] = [input_label(k) for k,items in self.missing.items()
                                        if items and (self.batches.get(k) or k in ('assignment', 'split'))]
@@ -310,6 +331,22 @@ class Run:
                 keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)
             self.result['not_in'] = gaps_rules.missing_items(keys, used=self.from_books)
         return self
+
+    def quiet_months(self):
+        """The accounts and months this version counts as ₦0 because QuickBooks had nothing posted."""
+        from .ledger_schedules import identity
+        from .month_books import NO_POSTINGS_WORDS
+        months = defaultdict(set)
+        for source in ('costs', gaps_rules.POSTED):
+            if source not in self.ledger:
+                continue
+            accounts = {'GL-'+identity(a): a for a in self.ledger[source].reading.payload['accounts']}
+            for row in self.rows.get(source, []):
+                ref, month = row['reference'].rsplit('-', 2)[0], row['date'][:7]
+                if row.get('account', '').endswith(NO_POSTINGS_WORDS) and ref in accounts:
+                    a = accounts[ref]
+                    months[' '.join(filter(None, (a['number'], a['name'])))].add(month)
+        return [dict(account=name, months=gaps_rules.months_text(found)) for name, found in sorted(months.items())]
 
     def checklist(self):
         return [dict(source=s,title=inputs.SPECS[s][0],help=inputs.guide(s),columns=inputs.columns(s),

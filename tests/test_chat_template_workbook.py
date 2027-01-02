@@ -144,8 +144,9 @@ class PrivateTemplateTests(SimpleTestCase):
             book = Book(render(read, reference(read.case), 'accounts', [], OBSERVED))
             self.assertEqual(book.label('Account matches', 'I5'),
                              'April balance differs' if complete else 'Number matched')
+            # a finished April with nothing posted since January says so beside its ₦0 month
             self.assertEqual(book.label('Account matches', 'I6'),
-                             'April balance matches' if complete else 'Number matched')
+                             'April balance matches · No postings in QuickBooks this month' if complete else 'Number matched')
             self.assertEqual(book.label('Account matches', 'I10'), 'Check debt vs equity')
 
     def test_invalid_scope_changed_source_and_inconsistent_dates_fail_closed(self):

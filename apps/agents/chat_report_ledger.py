@@ -17,7 +17,7 @@ from django.http import Http404
 
 from apps.core.presentation import workspace_name
 from apps.documents.contracts import digest
-from apps.finance import generation, preparation, report_inputs, report_models, reports, revenue
+from apps.finance import generation, preparation, report_gaps, report_inputs, report_models, reports, revenue
 from apps.finance.report_calculations import TITLES
 from apps.finance.report_books import Book
 from apps.finance.report_layout import Layout
@@ -325,11 +325,12 @@ def _row_text(row, index, state, changes, *, details=False):
     label = f"{index}. {row['number'] or 'No number'} · {row['name']} · {row['category']}"
     if state['source'] == 'costs':
         months = row['months']
+        words = row.get('months_words') or [''] * len(months)
+        shown = [_money(v) + (f' ({said})' if said else '') for v, said in zip(months, words)]
         if details:
-            figures = ' · '.join(f"{month_label(state['period'][:4] + f'-{n:02}')} {_money(v)}"
-                                 for n, v in enumerate(months, 1))
+            figures = ' · '.join(f"{month_label(state['period'][:4] + f'-{n:02}')} {v}" for n, v in enumerate(shown, 1))
         else:
-            figures = f"{month_label(state['period'])} {_money(months[-1]) if months else 'Unknown'}"
+            figures = f"{month_label(state['period'])} {shown[-1] if shown else 'Unknown'}"
     elif state['source'] == 'position':
         said = f" ({row['opening_words']})" if row['opening_words'] else ''
         figures = f"Opening {_money(row['opening'])}{said} · Closing {_money(row['closing'])}"
@@ -758,7 +759,8 @@ def download(conversation, case, state):
     months = _months(state) if state['source'] == 'costs' else []
     layout.row(sheet, 4, ['Row', 'Account number', 'Reported name', 'Category', 'Opening', 'Closing',
                           'Suggestion', 'Suggested unit', 'Basis', 'Your choice', 'Your unit', *months,
-                          *(['About the opening'] if state['source'] == 'position' else [])], True)
+                          *(['About the opening'] if state['source'] == 'position' else
+                            ['Months with no postings'] if state['source'] == 'costs' else [])], True)
     expected = []
     for n, item in enumerate(rows, 1):
         chosen = choices.get(item['ref'], {})
@@ -770,6 +772,10 @@ def download(conversation, case, state):
                  (chosen['code'] or 'Selected') if chosen else None, chosen.get('unit') or None, *amounts[2:]]
         if state['source'] == 'position':
             cells.append(item['opening_words'] or None)
+        elif state['source'] == 'costs':
+            quiet = [month for month, said in zip(months, item.get('months_words') or []) if said]
+            cells.extend([None] * (len(months) - len(item['months'] or [])))
+            cells.append(report_gaps.months_text(quiet) if quiet else None)
         expected.append(cells)
         layout.row(sheet, n + 4, cells)
     verify = {sheet: (5, expected)}

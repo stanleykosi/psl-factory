@@ -4,6 +4,11 @@ Branch `fix/final-5-high-root-causes` starts at `3d2dce6a7`. Keep the forecast d
 
 For a held delivery, use the permitted retry or cancellation with a reason. For an uncertain delivery, record the observation first. Business unit recipients confirm their own published totals from the work page. No change to Finance Lead approval of own and team work. See BUILD-TESTS.md for local coverage and offline limitations. Run locked frontend checks in CI before release.
 
+
+## 2 January 2027 - Management accounts draft
+
+Branch `fix/accounts-draft-complete`, API 1.172.0. `fix/draw-mapping-again` also changes `month_hub.py`, `finance_reports.py`, `urls.py`, the contract and generated types: whichever merges second should set the API version again and regenerate, not hand-merge generated files. After deploying, the Finance Lead opens the month page and presses "Make an updated version" where a draft shows as out of date. The four questions are in BUILD-DECISIONS.md.
+
 ## 26 December 2026 - Option A post-merge fixes
 
 Merged PR #493 (`3b3cea0a7`, 25/25 green CI) covering all 22 High and Medium hardening changes. Finance Lead approval authority (approving own work and Finance team work) is the permanent PSL operating standard — not a waiver or open item. Low findings are separate.

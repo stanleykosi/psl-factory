@@ -350,13 +350,14 @@ class LedgerReports(LedgerReportCase):
         self.client.force_login(self.member)
         for kind in ('accounts','units'):
             report=self.generate(kind)
-            self.assertNotIn('Private account',str(report))
+            # income and cost accounts are named in the traces; a balance sheet account (here the bank) never is
+            self.assertNotIn('Private account 301',str(report))
             labels = ['earned sales less ledger', 'profit after tax less ledger', 'payroll less ledger']
             if kind == 'units':
                 labels.append('unit profit less ledger profit')
             self.assertCountEqual(
                 [(c['label'], c['difference']) for c in report['checks'] if 'less ledger' in c['label']],
-                [('2026-01 ' + label, '0.00') for label in labels],
+                [('January 2026 ' + label, '0.00') for label in labels],
             )
             self.review(report)
 
