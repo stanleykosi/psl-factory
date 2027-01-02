@@ -948,7 +948,8 @@ def _go_ahead(actor, case, period, key, item, ready):
     words, through = report_gaps.from_books(found)
     item['from_books'] = words
     item['pin'] = found['pin']
-    _set(item, 'can_go_ahead', text=f'From the books, checked through {_through(through)}.')
+    notes = report_gaps.card_notes(case, period, found) if key == 'units' else []
+    _set(item, 'can_go_ahead', text=' '.join([f'From the books, checked through {_through(through)}.', *notes]))
     item['action'] = _action('draft', 'Prepare the draft')
     return item
 
@@ -965,6 +966,7 @@ def _saved_report(actor, case, period, key, item, edition):
         label, words = 'Provisional', f'Version {edition.version}, approved as provisional.'
     if status == 'submitted' and view['hold']:
         words += ' ' + view['hold']
+    words = ' '.join([words, *edition.result.get('month_notes', ())])
     _set(item, state, label, words)
     if provisional(edition):
         item['tone'] = 'warning'

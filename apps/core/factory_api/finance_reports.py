@@ -26,8 +26,8 @@ STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
                   sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
                   preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional'),
-                  no_postings=array(obj(dict(account=TEXT,months=TEXT)))),
-             optional=('preparation_steps','not_in','hold','approve_as','provisional','no_postings'))
+                  no_postings=array(obj(dict(account=TEXT,months=TEXT))),month_notes=array(TEXT)),
+             optional=('preparation_steps','not_in','hold','approve_as','provisional','no_postings','month_notes'))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
