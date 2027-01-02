@@ -12,19 +12,21 @@ from time import monotonic
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Exists, Max, Min, OuterRef, Subquery
 from django.http import Http404
 from django.utils import timezone
 
 from apps.core.models import Audit
 from apps.core.read_observation import assert_command_allowed, observation_scope
+from apps.documents.contracts import digest
+from apps.identity.services import can
 from apps.identity.team_models import StaffMembership
 from apps.workflows import line_stations
 from apps.workflows.models import FactoryWork, HumanTask
 
-from . import turn_words as words
-from .alert_models import WorkTurn, WorkTurnCheck
+from . import turn_pages, turn_words as words
+from .alert_models import AlertRead, WorkTurn, WorkTurnCheck
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,8 @@ UNKNOWN = object()
 STOPPED = ('cancelled', 'followup_needed')
 _EARLIEST = datetime.min.replace(tzinfo=utc_zone.utc)
 # current: the station the work page shows as current, for this reader. for_you: the page's own "this is yours". row: its reading.
-Page = namedtuple('Page', 'current for_you row')
+# sentence: set only where the station's table sentence would be untrue.
+Page = namedtuple('Page', 'current for_you row sentence', defaults=(None,))
 Wanted = namedtuple('Wanted', 'station kind sentence')
 Result = namedtuple('Result', 'raised kept cleared', defaults=(0, 0, 0))
 
@@ -98,28 +101,56 @@ def _instant(value):
     return instant(value)
 
 
-def _review_roles(work):
-    """The role each review now waiting on this work's document was set for."""
+def _review_tasks(work):
+    """The reviews now waiting on this work's documents."""
     from apps.identity.role_factory_decisions import document_handlers
     from apps.workflows import factory_commercial, factory_rfp
 
     source = {**document_handlers()[0], 'commercial/v1': factory_commercial.document,
               'rfp-response/v1': factory_rfp.review_document}.get(work.definition)
     if source is None:
-        return ()
+        return []
     try:
         held = source(work)
     except line_stations.UNREADABLE:
-        return ()
+        return []
     versions = [version.pk for version in (held if isinstance(held, list) else [held]) if version]
-    return tuple(HumanTask.objects.filter(case=work.case, version_id__in=versions, status='open')
-                 .values_list('required_role', flat=True).distinct())
+    return list(HumanTask.objects.filter(case=work.case, version_id__in=versions, status='open').select_related('version'))
+
+
+def _review_roles(work):
+    """The role each review now waiting on this work's document was set for."""
+    return tuple(sorted({task.required_role for task in _review_tasks(work)}))
+
+
+def _review_asked_at(work):
+    """When the oldest review now waiting was asked for, or None. A turn older than this was about an earlier version."""
+    return min((task.created_at for task in _review_tasks(work)), default=None)
+
+
+def _may_review(user, work, role):
+    """The review's own rules: the permission, the authority for its role, independence and the report's sources."""
+    from apps.pmo.leadership_reporting import binding_access
+    from apps.pmo.rfp_submission_pack import require_independent_review
+    from apps.policy.services import decision_authority
+
+    try:
+        if not can(user, work.case, 'document.review_controlled'):
+            return False
+        decision_authority(user, work.case, role, 'approve')
+        for task in _review_tasks(work):
+            if task.required_role == role:
+                require_independent_review(user, task.version)
+                binding_access(user, task.version)
+    except (Http404, PermissionDenied, ValidationError):
+        return False
+    return True
 
 
 # --- the work page's own answer ----------------------------------------------------------------------------------------------
 
 def page_for(actor, work_id):
-    """What the work page says to this person: a Page, None when they cannot open it, or UNKNOWN when it cannot be read now."""
+    """What the work's page says to this person: a Page, None when they cannot open it, or UNKNOWN when it cannot be read now."""
     from apps.core.factory_api.work import observed_work
     from apps.core.factory_api.work_tracking import line_read
 
@@ -129,16 +160,17 @@ def page_for(actor, work_id):
             if protected.get('recipient_only') or protected.get('handoff'):
                 return None
             line = line_read(work, row, actor)
+            if line is None:
+                return None
+            found = turn_pages.answer(actor, work, row, line['current_station'], bool(line['next_step']['for_you']))
     except (Http404, PermissionDenied):
         return None
     except Exception:
         log.exception('Could not read whose turn work %s is', work_id)
         return UNKNOWN
-    if line is None:
-        return None
     # A changed record or an unsure send is not this station's step (those alerts are a later increment).
     held = row.get('readiness_changed') or row.get('can_reconcile') or work.status == 'waiting_effect'
-    return Page(line['current_station'], bool(line['next_step']['for_you']) and not held, row)
+    return Page(found.station, bool(found.for_you) and not held, found.row, found.sentence)
 
 
 def records_for(actor, work):
@@ -146,7 +178,8 @@ def records_for(actor, work):
     from apps.core.factory_api import staff_records
 
     with observation_scope():
-        return any(step['can_record'] for step in staff_records.summary(actor, work) or ())
+        # can_record stays true for what is already recorded, so only what is still open counts.
+        return any(step['can_record'] and step['status'] in turn_pages.OPEN for step in staff_records.summary(actor, work) or ())
 
 
 # --- one piece of work -------------------------------------------------------------------------------------------------------
@@ -163,7 +196,11 @@ def _tola_about(work):
     return getattr(getattr(work, 'background_progress', None), 'status', None) in ('queued', 'running')
 
 
-def _turns_now(work):
+class Halted(Exception):
+    """The pass's time is up, or it was told to stop, part way through one work. Nothing is saved for that work."""
+
+
+def _turns_now(work, halt=lambda: False):
     """({user id: Wanted}, ids of people whose answer could not be read). Reads only."""
     table = words.STEPS.get(work.definition)
     if table is None or work.cancel_requested or work.status in STOPPED:
@@ -177,6 +214,8 @@ def _turns_now(work):
 
     def page(user):
         if user.pk not in pages:
+            if halt():
+                raise Halted
             pages[user.pk] = page_for(user, work.pk)
             if pages[user.pk] is UNKNOWN:
                 unknown.add(user.pk)
@@ -204,7 +243,7 @@ def _turns_now(work):
         if found is None or found.current != station:
             return None
         if found.for_you and (step.when is None or step.when(found.row)):
-            return step.sentence
+            return found.sentence or step.sentence
         if step.record:
             try:
                 if records_for(user, work):
@@ -233,7 +272,14 @@ def _turns_now(work):
         for user in named(words.PMO_LEAD):
             if page(user):
                 wanted[user.pk] = Wanted(station, 'no_pm', words.NO_PM)
-    elif step.review and _review_roles(work):
+    elif step.review and (roles := _review_roles(work)):
+        # "Nobody" is said only when nobody may: a page that is not yet offering the review is no proof of that.
+        for role in roles:
+            for user in {u.pk: u for u in [*named(role), *named(words.PMO_LEAD)]}.values():
+                if page(user) and _may_review(user, work, role):
+                    return wanted, unknown
+        if unknown:
+            return wanted, unknown
         for user in named(words.PMO_LEAD):
             if page(user):
                 wanted[user.pk] = Wanted(station, 'no_reviewer', words.NO_REVIEWER)
@@ -247,8 +293,11 @@ def _came_straight_from(work, station):
 
     A factory station that asks a person to record a send counts too; a turn on an agent's station follows the agent's work."""
     entry = line_stations.LINES.get(work.definition)
-    if entry is None:
+    if entry is None or station == 'returned':
         return None
+    inside = words.SUBSTATIONS.get(work.definition, {})
+    if station in inside:
+        return inside[station]   # the station it belongs to is the step before
     stations = line_stations.stations_of(work, entry[0])
     at = next((n for n, s in enumerate(stations) if s.key == station), None)
     if at is None or stations[at].kind == line_stations.AGENT:
@@ -262,12 +311,44 @@ def _came_straight_from(work, station):
     return None
 
 
-def _stamp(work_id, at):
+def _limit_lock_waits():
+    """Nothing here may wait on a row someone else holds: the worker would kill the pass, and then every pass after it."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT set_config('lock_timeout', %s, true)", [LOCK_LIMIT])
+
+
+def _stamp(work_id, at, **fields):
+    """Record a check. False when a check that read later than `at` is already saved. Needs no lock on the work itself."""
     WorkTurnCheck.objects.get_or_create(work_id=work_id, defaults={'checked_at': at})
-    WorkTurnCheck.objects.select_for_update().filter(work_id=work_id).update(checked_at=at)
+    row = WorkTurnCheck.objects.select_for_update().get(work_id=work_id)
+    if row.checked_at > at:
+        return False
+    WorkTurnCheck.objects.filter(work_id=work_id).update(checked_at=at, failed_at=None, **fields)
+    return True
 
 
-def update_turns(work_id, *, first_run=False):
+def _did_it_themselves(work, actor_id, since):
+    """Did this person finish the step before? Only when theirs is the only hand on the project since that step reached them;
+    the factory's own entries are not a person's step. Anyone else, or no record, means it is news to them."""
+    return set(Audit.objects.filter(case=work.case, created_at__gt=since).exclude(action__startswith='factory.')
+               .values_list('actor_id', flat=True)) == {actor_id}
+
+
+def _seen_already(actor_id, work_id, station, asked_at):
+    """True when the person opened (or never had as New) their last turn here and the work has been nowhere else since."""
+    last = WorkTurn.objects.filter(actor_id=actor_id, work_id=work_id, station=station).order_by('-round').first()
+    if last is None or (asked_at and asked_at > last.arrived_at):
+        return False
+    if WorkTurn.objects.filter(work_id=work_id, arrived_at__gt=last.arrived_at).exclude(station=station).exists():
+        return False
+    return last.quiet or AlertRead.objects.filter(actor_id=actor_id, key=turn_key(last.pk)).exists()
+
+
+def turn_key(turn_id):
+    return digest(['work_turn', turn_id])
+
+
+def update_turns(work_id, *, first_run=False, halt=lambda: False):
     """Bring one work's saved turns up to date. `first_run`: work that was already waiting is saved, but quietly.
 
     A work the worker is processing right now is left as it is. Never call this while answering a page read."""
@@ -276,17 +357,23 @@ def update_turns(work_id, *, first_run=False):
     work = _load(work_id)
     if _busy(work):
         return Result()
-    wanted, unknown = _turns_now(work)
+    wanted, unknown = _turns_now(work, halt)
+    asked_at = _review_asked_at(work) if wanted else None
+    steps = words.STEPS.get(work.definition, {})
     now = timezone.now()
     raised = kept = cleared = 0
     with transaction.atomic():
-        _stamp(work.pk, read_at)
+        _limit_lock_waits()
+        if not _stamp(work.pk, read_at, **({} if unknown else {'read': True})):
+            return Result()   # another worker read this work after we did: its answer stands
         open_turns = list(WorkTurn.objects.select_for_update().filter(work_id=work.pk, cleared_at=None))
-        held = {(turn.actor_id, turn.station) for turn in open_turns}
+        held = {(turn.actor_id, turn.station): turn.arrived_at for turn in open_turns}
         standing = set()
         for turn in open_turns:
             want = wanted.get(turn.actor_id)
-            if want and (want.station, want.kind) == (turn.station, turn.kind):
+            step = steps.get(turn.station)
+            newer = bool(asked_at and asked_at > turn.arrived_at and getattr(step, 'review', False))
+            if want and (want.station, want.kind) == (turn.station, turn.kind) and not newer:
                 standing.add(turn.actor_id)
                 kept += 1
                 if want.sentence != turn.sentence:
@@ -302,9 +389,13 @@ def update_turns(work_id, *, first_run=False):
                 continue
             last = WorkTurn.objects.filter(actor_id=actor_id, work_id=work.pk, station=want.station).aggregate(Max('round'))
             before = _came_straight_from(work, want.station)
+            since = held.get((actor_id, before))
+            review = getattr(steps.get(want.station), 'review', False)
+            quiet = (first_run or (since is not None and _did_it_themselves(work, actor_id, since))
+                     or _seen_already(actor_id, work.pk, want.station, asked_at if review else None))
             WorkTurn.objects.create(
                 actor_id=actor_id, work_id=work.pk, station=want.station, kind=want.kind, sentence=want.sentence,
-                round=(last['round__max'] or 0) + 1, quiet=first_run or (actor_id, before) in held, arrived_at=now)
+                round=(last['round__max'] or 0) + 1, quiet=quiet, arrived_at=read_at)
             raised += 1
     return Result(raised, kept, cleared)
 
@@ -313,6 +404,12 @@ def update_turns(work_id, *, first_run=False):
 
 # The slower check behind the change signals: a cover that starts or ends, a new role, or a step that leaves no record.
 FULL_EVERY = timedelta(hours=1)
+# A change carries the time it was made, which can be before a check that could not yet see it. Anything this close to the last
+# check is looked at again.
+MARGIN = timedelta(minutes=1)
+# A work that could not be checked comes round again after this, behind everything that changed.
+RETRY = timedelta(minutes=5)
+LOCK_LIMIT = '5s'
 Pass = namedtuple('Pass', 'checked failed left raised kept cleared')
 
 
@@ -321,28 +418,47 @@ def due(now):
 
     Changed since its last check comes first (never checked, a new status, a new audit entry on its project, or a background
     request a decision woke), then whatever was checked longest ago once FULL_EVERY has passed. Stopped work is looked at only
-    while someone still has an open turn on it."""
+    while someone still has an open turn on it. Work that was already waiting at switch-on stays quiet until it has been read."""
     switched_on = WorkTurnCheck.objects.aggregate(at=Min('first_checked_at'))['at'] or now
     latest = Audit.objects.filter(case=OuterRef('case')).order_by('-pk')
     rows = FactoryWork.objects.filter(definition__in=words.STEPS).exclude(lease_until__gt=now).annotate(
         audited_at=Subquery(latest.values('created_at')[:1]),
         has_turn=Exists(WorkTurn.objects.filter(work=OuterRef('pk'), cleared_at=None)),
     ).values('pk', 'status', 'cancel_requested', 'updated_at', 'status_changed_at', 'audited_at', 'has_turn',
-             'workturncheck__checked_at', 'background_progress__updated_at', 'background_progress__observation')
+             'workturncheck__checked_at', 'workturncheck__read', 'workturncheck__failed_at', 'background_progress__updated_at',
+             'background_progress__observation')
     changed, stale = [], []
     for row in rows.iterator():
         if not row['has_turn'] and (row['cancel_requested'] or row['status'] in STOPPED):
             continue
         checked = row['workturncheck__checked_at']
+        quiet = not row['workturncheck__read'] and row['updated_at'] < switched_on
         if checked is None:
-            changed.append((_EARLIEST, row['pk'], row['updated_at'] < switched_on))
+            changed.append((_EARLIEST, row['pk'], quiet))
+            continue
+        failed = row['workturncheck__failed_at']
+        if failed:   # never first again: it waits RETRY, then goes behind everything that changed
+            if failed <= now - RETRY:
+                stale.append((failed, row['pk'], quiet))
             continue
         woken = row['background_progress__updated_at'] if row['background_progress__observation'] == '' else None
-        if any(at and at > checked for at in (row['updated_at'], row['status_changed_at'], row['audited_at'], woken)):
-            changed.append((checked, row['pk'], False))
+        if any(at and at > checked - MARGIN for at in (row['updated_at'], row['status_changed_at'], row['audited_at'], woken)):
+            changed.append((checked, row['pk'], quiet))
         elif checked <= now - FULL_EVERY:
-            stale.append((checked, row['pk'], False))
+            stale.append((checked, row['pk'], quiet))
     return [(pk, quiet) for _, pk, quiet in sorted(changed) + sorted(stale)]
+
+
+def _put_back(work_id):
+    """Send a work that could not be checked to the back of the queue. Never ends the pass."""
+    try:
+        with transaction.atomic():
+            _limit_lock_waits()
+            now = timezone.now()
+            WorkTurnCheck.objects.update_or_create(work_id=work_id, defaults={'failed_at': now},
+                                                   create_defaults={'checked_at': now, 'failed_at': now})
+    except Exception:
+        log.exception('Could not put work %s back', work_id)
 
 
 def run_pass(seconds, stopped=lambda: False):
@@ -350,18 +466,26 @@ def run_pass(seconds, stopped=lambda: False):
 
     A work that cannot be checked is logged and goes to the back of the queue; it never ends the pass."""
     ends = monotonic() + seconds
+
+    def halt():
+        return stopped() or monotonic() >= ends
+
     waiting = due(timezone.now())
     checked = failed = raised = kept = cleared = 0
     for work_id, already_waiting in waiting:
-        if stopped() or monotonic() >= ends:
+        if halt():
             break
         try:
-            result = update_turns(work_id, first_run=already_waiting)
+            result = update_turns(work_id, first_run=already_waiting, halt=halt)
+        except Halted:
+            if not checked and not stopped():   # one work used the whole pass: it must not be first every time
+                log.warning('Work %s could not be checked within one pass', work_id)
+                _put_back(work_id)
+            break
         except Exception:
             log.exception('Could not bring the turns of work %s up to date', work_id)
             failed += 1
-            with transaction.atomic():
-                _stamp(work_id, timezone.now())
+            _put_back(work_id)
         else:
             raised, kept, cleared = raised + result.raised, kept + result.kept, cleared + result.cleared
         checked += 1

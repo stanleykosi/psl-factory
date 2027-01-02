@@ -3,13 +3,14 @@
 
 ## 2 January 2027 - Alerts, step 2: "It is your turn" on the PM lines
 
-- A person is now told when work on one of the 17 PM lines reaches them, in one plain sentence with no amount, client name or reason. Only a person who can act is told, as the work page itself answers for them. Nothing while Tola works or while the client has the document. The alert goes when the step is done, and opening the work marks it read.
-- A background job does it, in its own worker group. A pass stops itself after 60 seconds and carries on next time. It checks work that changed first, and everything else once an hour.
-- The alerts list checks access again each time, and drops the older alert that asked the same person to act on the same work. Work already waiting when this is switched on is listed but not New.
-- Measured on a copy of the local demo data: 34 works in 40 seconds (1.17 s a work), 9 turns raised, the next pass 0.01 s. At that rate 200 works are about 4 minutes of checking in each hour.
-- PSL to confirm: who is told per emergency and change station; go-live signatures and the bid outcome raise nothing while they wait on the client; "close a change" tells the PM although the client's signature is also needed.
-- Not built: alerts for received bids ("this bid has no PM", "Tola has read the bid"), Finance lines, new email or WhatsApp sending.
-- One migration (core 0012, two new tables). No API change. Release the migration before or with the code.
+- A person is now told when work on one of the 17 PM lines reaches them, in one plain sentence with no amount, client name or reason. Only a person who can act is told. The Costing, change, issue-close and closure-Finance steps ask that page's own read or permission (`apps/core/turn_pages.py`); the others ask the work page's next step. Nothing while Tola works or while the client has the document. The alert goes when the step is done, and opening the work marks it read.
+- A step is quiet (listed, not New) only when the same person alone acted since the step before reached them, when it was already waiting at switch-on, or when they had already opened that step and the work went nowhere else. A new version under review is New again.
+- A background job does it, in its own worker group. A pass stops itself after 60 seconds, between people too, waits at most 5 seconds on a held row, and sends a work it could not check to the back. It checks work that changed first, and everything else once an hour.
+- The alerts list checks access again each time, and drops the older alert that asked the same person to act on the same work.
+- Measured on a copy of the local demo data: 44 works in 39 seconds (0.89 s a work), 13 turns raised. At that rate 200 works are about 3 minutes of checking in each hour.
+- PSL to confirm: who is told per emergency and change station; go-live signatures, SOW signature and the recording of a bid's outcome raise nothing while they wait on the client; "close a change" tells the PM although the client's signature is also needed.
+- Not built: alerts for received bids ("this bid has no PM", "Tola has read the bid"), Finance lines, new email or WhatsApp sending. Nobody is told yet after a returned or refused change decision or costing approval; a returned go-live document, handover pack, change notice or emergency report was not checked in use.
+- Tests: `tests/test_work_turns.py`, `tests/test_work_turns_lines.py` (each line's page answering, and a really held row). One migration (core 0012, two new tables). No API change. Release the migration before or with the code.
 
 ## 2 January 2027 - A ledger check to be done again opens where its button is
 

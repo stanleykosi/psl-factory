@@ -12,6 +12,7 @@ from apps.workflows.models import FactoryProgress
 
 from .alert_models import AlertPreference, AlertRead, WorkTurn
 from .presentation import workspace_name
+from .work_turns import turn_key
 from .workbench import work
 
 
@@ -163,10 +164,6 @@ def _month_reminders(actor):
     return waiting
 
 
-def _turn_key(turn_id):
-    return digest(['work_turn', turn_id])
-
-
 def _turn_rows(actor):
     """This person's saved turns (apps/core/work_turns), with access checked again now.
 
@@ -190,7 +187,7 @@ def _turn_rows(actor):
             continue
         # Who does the work is named in Setup, so that is where a missing PM or reviewer is put right.
         setup = turn.kind != WorkTurn.Kind.TURN
-        rows.append({'key': _turn_key(turn.pk), 'label': turn.sentence, 'subject': workspace_name(case), 'detail': '',
+        rows.append({'key': turn_key(turn.pk), 'label': turn.sentence, 'subject': workspace_name(case), 'detail': '',
                      'url': f'/setup/who-does-what?workspace={case.pk}' if setup else f'/work/{turn.work_id}',
                      'api_url': None if setup else f'/api/v1/work/{turn.work_id}', 'group': 'action',
                      'at': turn.arrived_at, 'target_kind': 'work_turn', 'work_id': turn.work_id, 'quiet': turn.quiet,
@@ -220,9 +217,11 @@ def _without_older(rows, turns):
 
 def mark_opened(actor, work_id):
     """Opening the work reads its alert, whether they came from the bell or from a link elsewhere."""
-    keys = [_turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id, cleared_at=None)
-            .values_list('pk', flat=True)]
+    keys = {turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id, cleared_at=None)
+            .values_list('pk', flat=True)}
     if keys:
+        keys -= set(AlertRead.objects.filter(actor=actor, key__in=keys).values_list('key', flat=True))
+    if keys:   # the page re-reads while work runs, so nothing is written once it is read
         AlertRead.objects.bulk_create([AlertRead(actor=actor, key=key) for key in keys], ignore_conflicts=True)
 
 

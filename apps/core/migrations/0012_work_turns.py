@@ -17,8 +17,10 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name='WorkTurnCheck',
             fields=[
-                ('work', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, primary_key=True, serialize=False, to='workflows.factorywork')),
+                ('work', models.OneToOneField(db_constraint=False, on_delete=django.db.models.deletion.PROTECT, primary_key=True, serialize=False, to='workflows.factorywork')),
+                ('read', models.BooleanField(default=False)),
                 ('checked_at', models.DateTimeField(db_index=True)),
+                ('failed_at', models.DateTimeField(null=True)),
                 ('first_checked_at', models.DateTimeField(auto_now_add=True)),
             ],
         ),

@@ -53,6 +53,13 @@ def _review(sentence, **more):
     return Step(sentence, _LEAD, review=True, **more)
 
 
+# Entries that are a step inside one of the line's stations, named for that station (apps/core/turn_pages).
+SUBSTATIONS = {
+    'pmo-weekly-report/v1': {'returned': 'review'},
+    'pmo-leadership-report/v1': {'returned': 'review'},
+    'pmo-change/v1': {'select': 'authorize', 'go_live': 'execution'},
+}
+
 STEPS = {
     'commercial/v1': {
         'scope': Step('Confirm the scope of a costing.', _PM),
@@ -60,7 +67,8 @@ STEPS = {
         'costing': FACTORY,
         'split': Step('Propose the billing split of a costing.', _PM),
         'approvals': Step('A price and billing split is waiting for your approval.', ((PM, PMO_LEAD, FINANCE_LEAD, CEO),)),
-        'bid': CLIENT,
+        # Until the client has the bid. Recording won or lost after that raises nothing (PSL to confirm).
+        'bid': Step('Prepare the bid price and send the bid to the client.', ((PM,), (PMO_LEAD, CEO))),
         'sow': Step('Prepare a SOW.', _PM),
         'review': _review('A SOW is ready for your review.'),
         'signs': Step('Record that the SOW was sent to the client.', _PM, when=_sow_not_sent),
@@ -90,6 +98,7 @@ STEPS = {
         'week': TOLA,
         'update': TOLA,
         'review': _review('A weekly report is ready for your review.', when=_panel('reporting', 'review_verdicts')),
+        'returned': Step('A weekly report was returned. Correct it and ask for review again.', _PM),
         'publish': Step('Record that the weekly report was sent to the client.', _PM, when=_panel('reporting', 'record_mode')),
     },
     'pmo-leadership-report/v1': {
@@ -97,6 +106,7 @@ STEPS = {
         'draft': TOLA,
         'review': _review('A leadership report is ready for your review.', when=_panel('reporting', 'review_verdicts'),
                           record='Record the review of a monthly leadership report.'),
+        'returned': Step('A leadership report was returned. Correct it and ask for review again.', _PM),
         'publish': FACTORY,
     },
     'pmo-minutes/v1': {
@@ -109,7 +119,7 @@ STEPS = {
     'pmo-issues/v1': {
         'investigate': TOLA,
         'owner': Step('An issue is yours. Acknowledge it and report your progress.', ((ISSUE_OWNER,),)),
-        'close': Step('Check a resolved issue, then close it.', _PM),
+        'close': Step('Check a resolved issue, then log its closure.', ((PM, QA),)),
     },
     'pmo-change/v1': {
         'change': Step('Confirm a change request.', _PM),
@@ -117,8 +127,10 @@ STEPS = {
         'decide': Step('A change is waiting for your decision.', ((PM, PMO_LEAD, CEO, CTO, PRODUCT, ENGINEERING_LEAD),),
                        record='Record a team’s decision on a change.'),
         'authorize': Step('A decided change is waiting for your authorisation.', ((PM, PMO_LEAD, CEO),)),
+        'select': Step('Choose the recorded authorisation of a change so the work goes on.', _PM),
         'notice': _review('A change notice is ready for your review.'),
         'execution': Step('Record a change being carried out.', ((PM, ENGINEERING, QA),)),
+        'go_live': _review('A change’s go-live note is ready for your review.'),
         'close': Step('Record the signatures that close a change.', _PM),   # PSL to confirm: told while a signature is awaited
     },
     'pmo-emergency/v1': {

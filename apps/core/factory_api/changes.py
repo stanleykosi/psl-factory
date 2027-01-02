@@ -163,7 +163,11 @@ def decision_choices(actor, work, version, grants):
     **CHANGE_FIELDS}, optional=tuple(CHANGE_FIELDS)),
     summary='Read current change impact, required decisions, notices, implementation and closure checkpoint')
 def detail(request, work_id):
-    actor = request.user
+    return read(request.user, work_id)
+
+
+def read(actor, work_id):
+    """The change page as this person reads it; the alerts ask it whose turn it is (apps/core/turn_pages)."""
     work = require_line(actor, work_id, native.DEFINITION)
     # 2000: each needed decider role is checked against approve, return and reject (up to 15 authority lookups); a
     # Normal change needing Client and lead roles needed 1,321 queries on 9 Dec. Batch those lookups to bring this back down.

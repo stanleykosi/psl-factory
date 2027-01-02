@@ -16,7 +16,7 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from apps.core import alerts, turn_words as words, work_turns
+from apps.core import alerts, turn_pages, turn_words as words, work_turns
 from apps.core.alert_models import AlertRead, WorkTurn, WorkTurnCheck
 from apps.core.models import Audit
 from apps.core.presentation import workspace_name
@@ -58,7 +58,10 @@ class TheTable(SimpleTestCase):
         self.assertEqual(set(words.STEPS), PM_LINES)
         for definition in PM_LINES:
             stations = ls.LINES[definition][0]
-            self.assertEqual(list(words.STEPS[definition]), [s.key for s in stations], definition)
+            inside = words.SUBSTATIONS.get(definition, {})
+            self.assertEqual([key for key in words.STEPS[definition] if key not in inside], [s.key for s in stations], definition)
+            self.assertTrue(set(inside) <= set(words.STEPS[definition]), definition)
+            self.assertTrue(set(inside.values()) <= {s.key for s in stations}, definition)
 
     def test_no_review_is_hidden(self):
         """Each station names who is told and what they read, or says why nobody is."""
@@ -110,6 +113,7 @@ class Rules(TestCase):
         self.pm, self.lead, self.cover, self.admin = (users.create_user(f'turns-{n}') for n in ('pm', 'lead', 'cover', 'admin'))
         self.line, self.status = 'pmo-weekly-report/v1', 'waiting'
         self.pages, self.people, self.records, self.reviews = {}, {words.PM: [self.pm], words.PMO_LEAD: [self.lead]}, set(), ()
+        self.patchers = {}
         real = work_turns._load
 
         def load(pk):
@@ -124,6 +128,7 @@ class Rules(TestCase):
             patcher = patch.object(work_turns, name, stand_in)
             patcher.start()
             self.addCleanup(patcher.stop)
+            self.patchers[name] = patcher
 
     def at(self, station, *yours, others=()):
         """The page shows `station`; it is `yours` for these people, and `others` can only open it."""
@@ -131,6 +136,9 @@ class Rules(TestCase):
 
     def run_it(self, **kw):
         return work_turns.update_turns(self.work.pk, **kw)
+
+    def did(self, user, action='test.step'):
+        Audit.objects.create(case=self.case, actor=user, action=action)
 
     def open(self):
         return {(t.actor_id, t.station, t.kind) for t in WorkTurn.objects.filter(cleared_at=None)}
@@ -180,6 +188,7 @@ class Rules(TestCase):
         self.at('finance', self.lead)
         self.run_it(first_run=True)
         self.assertTrue(WorkTurn.objects.get().quiet)
+        self.did(self.lead)
         self.at('decision', self.lead)
         self.run_it()
         self.assertTrue(WorkTurn.objects.get(cleared_at=None).quiet)   # straight from their own step
@@ -193,6 +202,90 @@ class Rules(TestCase):
         self.at('draft', self.pm)   # Tola drafted in between
         self.run_it()
         self.assertFalse(WorkTurn.objects.get(cleared_at=None).quiet)
+
+    def test_the_next_step_is_new_when_a_colleague_did_the_one_before(self):
+        self.line, self.people[words.PMO_LEAD] = 'delivery-release/v1', [self.lead, self.cover]
+        self.people[words.PM] = [self.pm]
+        self.at('decision', self.lead, self.cover)
+        self.run_it()
+        self.did(self.cover)
+        self.did(self.pm, 'factory.observed')   # the factory's own entry is not a person's step
+        self.at('release', self.lead, self.cover)
+        self.people[words.PM] = []
+        self.run_it()
+        quiet = dict(WorkTurn.objects.filter(cleared_at=None, kind='turn').values_list('actor_id', 'quiet'))
+        self.assertEqual(quiet, {self.lead.pk: False, self.cover.pk: True})
+
+    def test_a_step_the_person_already_opened_does_not_come_back_as_new(self):
+        self.line = 'pmo-issues/v1'
+        self.people[words.ISSUE_OWNER] = [self.pm]
+        self.at('owner', self.pm)
+        self.run_it()
+        alerts.mark_opened(self.pm, self.work.pk)
+        self.at('owner', others=[self.pm])   # the work is ready, then checked, on the same station
+        self.run_it()
+        self.at('owner', self.pm)
+        self.run_it()
+        self.assertTrue(WorkTurn.objects.get(cleared_at=None).quiet)
+        self.at('close', self.lead)   # it moves on, then comes back: that is news
+        self.people[words.QA] = [self.lead]
+        self.run_it()
+        self.at('owner', self.pm)
+        self.run_it()
+        self.assertFalse(WorkTurn.objects.get(cleared_at=None).quiet)
+
+    def test_a_step_never_opened_is_still_new_when_it_comes_back(self):
+        self.at('publish', self.pm)
+        self.run_it()
+        self.at('publish', others=[self.pm])
+        self.run_it()
+        self.at('publish', self.pm)
+        self.run_it()
+        self.assertFalse(WorkTurn.objects.get(cleared_at=None).quiet)
+
+    def test_nobody_can_review_is_not_said_while_someone_may(self):
+        self.reviews = ('PMO Lead',)
+        self.at('review', others=[self.lead])   # the page is not yet offering it
+        with patch.object(work_turns, '_may_review', return_value=True):
+            self.assertEqual(self.run_it(), work_turns.Result())
+
+    def test_what_is_already_recorded_for_a_role_raises_nothing(self):
+        self.patchers['records_for'].stop()
+        self.addCleanup(self.patchers['records_for'].start)   # the class cleanup stops it again
+        step = {'can_record': True, 'status': 'Approved'}
+        with patch('apps.core.factory_api.staff_records.summary', return_value=[step]):
+            self.assertFalse(work_turns.records_for(self.pm, self.work))
+            step['status'] = 'Waiting'
+            self.assertTrue(work_turns.records_for(self.pm, self.work))
+
+    def test_a_contract_handover_says_what_the_pm_has_to_do(self):
+        for state, said in (('undecided', 'Choose the handover route in the signed contract.'),
+                            ('awaiting_receipt', 'Confirm when Support receives a handover.'), (None, None)):
+            work = type('Work', (), {'definition': 'delivery-handover/v1'})
+            row = {'handover': {'contract_state': state}}
+            self.assertEqual(turn_pages.answer(self.pm, work, row, 'ack', True).sentence, said)
+        self.line = 'delivery-handover/v1'
+        self.pages = {self.pm.pk: work_turns.Page('ack', True, {}, turn_pages.HANDOVER['undecided'])}
+        self.run_it()
+        self.assertEqual(WorkTurn.objects.get().sentence, turn_pages.HANDOVER['undecided'])
+
+    def test_time_or_a_stop_is_checked_between_people(self):
+        self.at('publish', self.pm)
+        with self.assertRaises(work_turns.Halted):
+            self.run_it(halt=lambda: True)
+        self.assertFalse(WorkTurnCheck.objects.exists())
+        with patch.object(work_turns, 'due', return_value=[(self.work.pk, False)]), \
+             patch.object(work_turns, 'update_turns', side_effect=work_turns.Halted), self.assertLogs(work_turns.log):
+            self.assertEqual(work_turns.run_pass(30).left, 1)
+        self.assertTrue(WorkTurnCheck.objects.exists())   # alone it used a whole pass: it goes to the back
+
+    def test_an_older_reading_does_not_undo_a_newer_one(self):
+        self.at('publish', self.pm)
+        self.run_it()
+        WorkTurnCheck.objects.update(checked_at=timezone.now() + timedelta(minutes=1))   # another worker read later
+        self.at('publish', others=[self.pm])
+        self.assertEqual(self.run_it(), work_turns.Result())
+        self.assertEqual(self.open(), {(self.pm.pk, 'publish', 'turn')})
 
     def test_a_changed_pm_moves_the_turn(self):
         self.at('publish', self.pm)
@@ -333,6 +426,38 @@ class ThePass(FromRealRecords):
     def run_job(self, **options):
         call_command('work_turns', stdout=StringIO(), **options)
 
+    def later(self):
+        """As if the last check was made well after everything that changed before it."""
+        WorkTurnCheck.objects.update(checked_at=timezone.now() + work_turns.MARGIN * 2)
+
+    def test_a_change_saved_just_after_the_work_was_read_is_not_missed(self):
+        self.start_work()
+        self.advance()
+        self.run_job()
+        self.later()
+        checked = WorkTurnCheck.objects.get().checked_at
+        # The save was still open when the pass read: its time is before the check.
+        Audit.objects.create(case=self.case, actor=self.actor, action='test.changed')
+        WorkTurnCheck.objects.update(checked_at=Audit.objects.latest('pk').created_at + timedelta(seconds=30))
+        self.assertLess(WorkTurnCheck.objects.get().checked_at, checked)
+        self.assertEqual(len(work_turns.due(timezone.now())), 1)
+
+    def test_work_already_waiting_stays_quiet_until_it_has_been_read(self):
+        self.start_work()
+        self.advance()
+        FactoryWork.objects.filter(pk=self.work.pk).update(updated_at=timezone.now() - timedelta(days=1))
+        with patch.object(work_turns, '_turns_now', side_effect=RuntimeError), self.assertLogs(work_turns.log):
+            self.assertEqual(work_turns.run_pass(30).failed, 1)
+        self.assertEqual(work_turns.due(timezone.now()), [])
+        later = timezone.now() + work_turns.RETRY
+        self.assertEqual(work_turns.due(later), [(self.work.pk, True)])
+        with patch.object(work_turns, 'page_for', return_value=work_turns.UNKNOWN):
+            work_turns.update_turns(self.work.pk, first_run=True)
+        WorkTurnCheck.objects.update(checked_at=timezone.now() - work_turns.FULL_EVERY)
+        self.assertEqual(work_turns.due(later), [(self.work.pk, True)])
+        work_turns.update_turns(self.work.pk, first_run=True)
+        self.assertEqual(self.turns(), [(self.actor.pk, 'review', True, True)])
+
     def test_a_turn_follows_the_work_without_waiting_for_the_full_check(self):
         with patch('apps.pmo.sow_sent.sending_set_up', return_value=False):
             self.start_work()
@@ -353,12 +478,16 @@ class ThePass(FromRealRecords):
         now = timezone.now()
         self.assertEqual(work_turns.due(now), [(self.work.pk, True)])   # the first pass: it was already waiting
         self.run_job()
+        self.assertEqual(len(work_turns.due(timezone.now())), 1)   # changed only just before the check: looked at once more
+        self.later()
         self.assertEqual(work_turns.due(timezone.now()), [])
-        self.assertEqual(work_turns.due(timezone.now() + work_turns.FULL_EVERY), [(self.work.pk, False)])
+        self.assertEqual(work_turns.due(timezone.now() + work_turns.FULL_EVERY + timedelta(minutes=3)), [(self.work.pk, False)])
         FactoryProgress.objects.update_or_create(work=self.work, defaults={
             'requested_by': self.actor, 'status': 'waiting', 'available_at': now, 'observation': ''})
+        FactoryProgress.objects.filter(work=self.work).update(updated_at=WorkTurnCheck.objects.get().checked_at)
         self.assertEqual(len(work_turns.due(timezone.now())), 1)   # a decision woke the background request
         self.run_job()
+        WorkTurnCheck.objects.update(checked_at=timezone.now())
         Audit.objects.create(case=self.case, actor=self.actor, action='test.changed')
         self.assertEqual(len(work_turns.due(timezone.now())), 1)
 
@@ -441,6 +570,9 @@ class InTheAlertsList(TestCase):
         self.client.get(f'/api/v1/work/{self.work.pk}')
         self.assertTrue(self.about_the_work()[0]['read'])
         self.assertEqual(AlertRead.objects.filter(actor=self.actor).count(), 1)
+        with patch.object(AlertRead.objects, 'bulk_create') as write:
+            alerts.mark_opened(self.actor, self.work.pk)
+        write.assert_not_called()
 
     def test_access_is_checked_each_time_the_list_is_read(self):
         Grant.objects.filter(user=self.actor, case=self.case).update(active=False)
