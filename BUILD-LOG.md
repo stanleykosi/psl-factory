@@ -2,8 +2,8 @@
 
 ## 2 January 2027 - Work opened again starts by itself
 
-- Live fault: "Check the new figures" put the ledger month back to ready, but its background request stayed finished, so nothing ran. The worker's claim (`factory_progress.claim`) now queues again any finished request whose work is ready with no stop asked for. It is done there so no line has to remember, and work already left this way carries on. A paused request, work nobody asked to run, and the check of who asked are unchanged. After a correction or a month checked again, the person who pressed becomes the one asking.
-- Still waiting for "Continue background work": a reassessment of finished work whose first asker can no longer control it.
+- Live fault: "Check the new figures" put the ledger month back to ready, but its background request stayed finished, so nothing ran. The worker's claim (`factory_progress.claim`) now queues again any finished request whose work is ready with no stop asked for. It is done there so no line has to remember, and work already left this way carries on. A paused request, work nobody asked to run, and the check of who asked are unchanged. After the general correction command, a month checked again or a forecast redraft, the person who pressed becomes the one asking, where they may control the work. Other ways of opening finished work keep the first asker.
+- Still waiting for "Continue background work": finished work opened any other way (for example a line's own correction or a reassessment) whose first asker can no longer control it.
 - A reopened month bound to the older record age reads as what it is; only page reads accept it, and claiming still moves it.
 - While Chidi reads a month the Ledger page shows the month and what changed, with none of a single transaction's fields. If the request is held or paused it says so and how to continue.
 - The monthly card says who the check waits for, in plain words.
