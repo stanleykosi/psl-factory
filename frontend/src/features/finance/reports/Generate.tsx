@@ -134,9 +134,9 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
       <div className="fr-stack" aria-live="polite">
         <p>{fromRegister ? 'Choose issued invoices below. I’ll use their recorded payments and check the balance against the books.'
           : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
-        {job && <p>{job.message}</p>}
+        {job && <p>{job.message}{job.pressed && ' To try again, use the report’s card on this page.'}</p>}
         {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {midSentence(first.title)}</Button>}
-        {monitor && !corrects && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
+        {monitor && !corrects && !job?.pressed && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
           onClick={()=>void request()}>Retry preparation</Button>}
       </div>
     </Panel>

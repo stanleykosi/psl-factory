@@ -7,7 +7,15 @@
 - Same figures: the draft goes on and an approved month stays finished. Different figures: no draft, and the card says they changed since the date of the earlier reading and to check the new figures first. QuickBooks not reachable or needing reconnection: no draft, said in the app's words, and the earlier reading is kept.
 - One press makes one draft; a second press or person joins it. The presser's rights are checked again when the draft is made. The other report's button waits while one is being prepared. No AI request is made for a press.
 - A draft that has fallen behind says why (QuickBooks' figures changed, with the date, or the records did) and the next step, on the card, the report page and in Chidi's answer.
-- The ledger check inside the draft is now asked once per read, which was most of the measured time. API 1.177.0: the press answers with the preparation's state, not the report. No migration. Release the site and the worker together.
+- The ledger check inside the draft is now asked once per read, which was most of the measured time. API 1.178.0: the press answers with the preparation's state, not the report. No migration. Release the site and the worker together.
+- Review fixes: an approved version says on its card why no updated one was made; a draft behind a failed read says the read failed and to read the books again, not that records changed; after a press that made no draft, the progress page and Chidi send the person back to the report's card, and an ordinary retry starts nothing until something newer has been read.
+
+## 2 January 2027 - Alerts, step 1: each alert opens the right page and reaches the right person
+
+- A document waiting for review is an alert only for the role it was set for, and only when a page opens for that person: the documents page, or the work that holds it (weekly report, leadership report, minutes, SOW, bid, change, go-live, handover). Stopped work asks for no review.
+- An overdue invoice opens the invoice. Finance reminders end when the work is finished, cancelled or no longer open to the person.
+- The month-end reminder opens that month and stays until Management accounts, the Business-unit report and the cash forecast are finished in every workspace that has any of them, as the monthly page sees it. Sample workspaces never keep a real month open. Which reports close a month is an engineering proposal; PSL to confirm.
+- Plain titles, newest first; alerts already read stay read. No API change or migration.
 
 ## 2 January 2027 - Finance re-test: small faults on the Finance pages
 
@@ -15,6 +23,12 @@
 - A project's Money page lets a person who may start an invoice do it from each stage that is ready, which is where the alert "Invoice ready to prepare" leads. It no longer asks for a milestone that is already complete, shows the signed SOW as met, and does not call a milestone planned when the plan has no place for it.
 - The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
 - Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
+
+## 2 January 2027 - Income schedule: the reviewer sees what they sign, in words
+
+- Review and held pages show the income total against QuickBooks first, then each line with its account, journal and date; an amount that is missing is "Not known yet", never zero. The decision is only on Review, and withdrawing an approval is behind its own link. Verify says where the last check stands.
+- Mapping lists, evidence and held lines use names in place of references, also in a month with too many lines to list one by one. Someone who may not open the books still sees no account name or journal.
+- The Schedules card says when the app is working and when a schedule was returned or withdrawn. API 1.177.0, additions only. No migration; saved schedules, fingerprints and approvals are unchanged.
 
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 

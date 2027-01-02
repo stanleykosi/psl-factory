@@ -339,7 +339,7 @@ function Needs({ scope, period, item, hub, monthName, busy, onPick, onFile, onCo
           if (await onFile(f)) setFile({ status: 'uploaded', name: f.name, size: f.size });
         }} onRemove={() => setFile({ status: 'empty' })} /></div>}
       {needs.mapping && <MappingView scope={scope} period={period} onReviewed={setReviewed} mapping={needs.mapping} />}
-      <ul className="mh-needs">{needs.items.map(row => <li key={row.title}>
+      <ul className="mh-needs">{needs.items.map((row, n) => <li key={n}>
         <Tag tone={NEED_TAGS[row.state][0]}>{NEED_TAGS[row.state][1]}</Tag>
         <span><strong>{destination(row.url) ? <Link href={destination(row.url)!} className="psl-link">{row.title}</Link> : row.title}</strong><small>{row.text}</small></span></li>)}</ul>
       {needs.where && destination(needs.where.url) && (needs.choices.length > 0 || needs.upload) && <p className="mh-small"><Link href={destination(needs.where.url)!} className="psl-link">{needs.where.label}</Link></p>}

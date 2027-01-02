@@ -6,6 +6,10 @@ const id = '72ddd360-61ef-4fc8-b410-4b5d4c2c4ceb';
 const turn = 'b0000000-0000-4000-8000-000000009605';
 
 describe('staff links', () => {
+  it('names a bid by its id only when a PM is to be named', () => {
+    expect(staffHref('/my-work?queue=unassigned&assign=9')).toBeUndefined();
+    expect(staffHref('/projects/' + id + '?assign=' + id)).toBeUndefined();
+  });
   it('requires both scope and period for an asset schedule', () => {
     const assets = '/finance/reports/assets';
     expect(staffHref(assets)).toBeUndefined();
@@ -22,7 +26,7 @@ describe('staff links', () => {
     '/projects/' + id + '/payroll/reports/8', '/received-bids/' + id, '/finance/invoices/' + id + '/9',
     '/finance/reports?case=' + id + '&period=2026-11&generate=management_accounts&prepare=1',
     '/finance/reports?case=' + id + '&period=2026-11&report=14', '/finance/month-end?period=2026-11',
-    '/my-work?queue=active&line=pmo-finance%2Fv1',
+    '/my-work?queue=active&line=pmo-finance%2Fv1', '/my-work?queue=unassigned&assign=' + id,
   ])('preserves the exact destination %s', (url) => expect(staffHref(url)).toBe(url));
 
   it.each([

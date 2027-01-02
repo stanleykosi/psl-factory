@@ -35,8 +35,8 @@ export function scheduleReview(st: SchedulesRead): ScheduleReview | null {
   return { work_revision, case_revision, source_head_id, ...mapping, ...(st.confirm.fingerprint ? { fingerprint: st.confirm.fingerprint } : {}) };
 }
 export type Readback = { st: SchedulesRead; schedule: LiveSchedule | null };
-export type SchedStation = 'inventory' | 'ask' | 'wait' | 'review' | 'verify' | 'export';
-export const STATIONS: SchedStation[] = ['inventory', 'ask', 'wait', 'review', 'verify', 'export'];
+export type SchedStation = 'inventory' | 'ask' | 'wait' | 'investigate' | 'prepare' | 'review' | 'verify' | 'export';
+export const STATIONS: SchedStation[] = ['inventory', 'ask', 'wait', 'investigate', 'prepare', 'review', 'verify', 'export'];
 export const SAVE = 'schedules.inventory';
 export const SEND = 'schedules.requests';
 export const REMIND = 'schedules.reminder';
@@ -55,6 +55,7 @@ export const MONTHLY = [
 export function stationOf(st: SchedulesRead): SchedStation {
   if (st.stage === 'complete') return 'verify';
   if (st.stage === 'output_review') return 'review';
+  if (st.kind === 'income') return st.stage === 'withdrawn' ? 'review' : 'prepare';
   if (st.inventory === null) return 'inventory';
   if (st.requests === null) return 'ask';
   return 'wait';

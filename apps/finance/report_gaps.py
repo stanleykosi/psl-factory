@@ -792,7 +792,14 @@ def unread(error, kept):
 def behind(edition, *, checked, lead):
     """Why a saved version has fallen behind, and the next step: (what changed, what to do). The card, the report page and Chidi say
     these words. Whether a version is behind is decided by `generation.outdated`, never here."""
+    from . import report_ledger as ledger
     readings = {v['reading'] for v in edition.result.get('ledger_sources', {}).values()}
+    last = ledger.latest(edition.case, edition.period, edition.kind)
+    # a read that failed after the draft's own changed no figure and no record: reading again is what helps
+    if readings and last and last.pk > max(readings) and 'error' in last.payload:
+        why = ledger.ERRORS.get(last.payload['error'], ledger.ERRORS['unavailable'])
+        return (f'The last read of QuickBooks for {_month(edition.period)}, on {_day(last.created_at)}, failed. {why}',
+                'Read the books again.' if lead else 'The Finance Lead can read the books again.')
     newer = None
     for read in ReportLedgerReading.objects.filter(case_id=edition.case_id, pk__in=readings).order_by('-pk'):
         newer = month_finished.changed_since(read)

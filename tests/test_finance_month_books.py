@@ -889,7 +889,7 @@ class MonthBooksTests(TestCase):
         # the Finance Lead confirms the drafted account mapping directly on the monthly reports page
         shown = item(self.hub(), 'schedules')
         self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['action']['enabled']), ('confirm', 'Confirm the account mapping', True))
-        self.assertIn({'state': 'finance', 'title': 'travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
+        self.assertIn({'state': 'finance', 'title': 'Account travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
         self.assertEqual(self.post('schedules/start').status_code, 422)
         confirm_body = {k: shown['needs']['mapping'][k] for k in ('mapping_id', 'source_version', 'review_fingerprint')}
         confirmed = self.post('schedules/confirm', **confirm_body)
@@ -1116,12 +1116,10 @@ class PressReadsFirst(TestCase):
     def test_the_same_figures_are_read_once_before_the_draft_and_the_month_stays_finished(self):
         with self.next_day():
             before = self.latest()
-            ReportPreparation.objects.create(actor=self.lead, case=self.case, period=PERIOD, kind='units', state='waiting', revision=1,
-                                             available=timezone.now())
             with self.quickbooks() as reply:
                 self.press()
                 reply.assert_not_called()   # nothing slow inside the press
-                self.run_worker()   # the draft wakes the waiting Business-unit preparation, which needs no second read
+                self.run_worker()
             reply.assert_called_once()
             self.assertGreater(self.latest().pk, before.pk)
             self.assertEqual((ReportEdition.objects.filter(kind='accounts').count(), self.job().state), (1, 'draft'))

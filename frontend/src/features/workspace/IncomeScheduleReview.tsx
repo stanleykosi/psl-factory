@@ -33,8 +33,8 @@ export function IncomeScheduleReview({ readback, ctx, commands, reload, onAccess
 
   const command = commands.find((c) => c.id === 'income-schedules.review');
   const verdicts = offeredVerdicts(readback);
-  const evidence = readback.evidence;
-  const options: SelectOption[] = evidence.map((e) => ({ value: String(e.id), label: `${e.kind} · version ${e.version}` }));
+  const evidence = readback.evidence.filter((e) => e.kind === 'finance_review');
+  const options: SelectOption[] = evidence.map((e) => ({ value: String(e.id), label: e.label }));
   const chosen = evidence.find((e) => String(e.id) === evidenceId);
   const noteOver = note.length > NOTE_LIMIT;
   const lockedReason = command ? send.lockedReason(command.id) : null;

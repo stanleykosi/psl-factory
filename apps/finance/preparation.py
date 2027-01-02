@@ -57,8 +57,19 @@ def describe(job):
     press = job.findings.get('press')
     return dict(state=state,edition=job.edition_id if visible else None,
                 message=press['reason'] if press else messages[state],revision=job.revision,
+                **({'pressed': True} if failed_press(job) else {}),
                 **({'refresh_books': True} if state in ('queued','running') and job.findings.get('refresh_books') else {}),
                 priority=[x['source'] for x in job.findings.get('gaps',[])])
+
+
+def failed_press(job):
+    """A press that made no draft, while the reading it ended on is still the latest. It is pressed again on the report's card: an
+    ordinary preparation is not the press, and one that cannot read QuickBooks would store that failure over the kept reading."""
+    said = job.findings.get('press') if job else None
+    if not said:
+        return None
+    latest = report_ledger.latest(job.case,job.period,job.kind)
+    return said if said['reading']==(latest.pk if latest else None) else None
 
 
 def check(actor,case_id,period,kind):
@@ -243,6 +254,8 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False,corrects=None):
             return describe(ReportPreparation(state=view['state'],edition=current,revision=current.version))
         if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
             raise PermissionDenied()
+    if not (refresh_books or corrects) and failed_press(job):
+        return describe(job)
     if job and job.state in ('running','queued'):
         if corrects and (job.findings.get('corrects')!=corrects or job.actor_id!=actor.pk or
                          bool(job.findings.get('refresh_books'))!=refresh_books):

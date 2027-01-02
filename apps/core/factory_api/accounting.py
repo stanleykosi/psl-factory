@@ -228,7 +228,8 @@ def map_source(request, case_id, source_id, *, body):
 
 
 MAPPED_ROW = obj({'account': TEXT, 'amount': nullable(AMOUNT), 'source_line': {'anyOf': [ID, TEXT, {'type': 'null'}]},
-                  'source_evidence_id': ID, 'report_line': nullable(TEXT), 'unit': nullable(TEXT), 'origin': TEXT})
+                  'source_evidence_id': ID, 'report_line': nullable(TEXT), 'unit': nullable(TEXT), 'origin': TEXT,
+                  'account_name': TEXT, 'line_label': nullable(TEXT), 'unit_label': TEXT})
 
 
 @endpoint(response=obj({'id': ID, 'source_id': ID, 'entity': TEXT, 'period': PERIOD, 'currency': CCY,
@@ -251,9 +252,11 @@ def mapping(request, case_id, mapping_id):
         offset = int(raw)
         result = row.result
         selected = result['rows'][offset:offset + 101]
+        say, words = month_books.account_words(actor, row), month_books.mapping_words(case)
         rows = [{'account': item['account'], 'amount': item['amount'], 'source_line': item['source_line'],
                  'source_evidence_id': item['source_evidence'], 'report_line': item['report_line'],
-                 'unit': item.get('bu') or None, 'origin': item['origin']}
+                 'unit': item.get('bu') or None, 'origin': item['origin'], 'account_name': say(item['account']),
+                 **dict(zip(('line_label', 'unit_label'), words(item)))}
                 for item in selected[:100]]
         return {'id': row.pk, 'source_id': row.source_id,
                 **{key: result[key] for key in ('entity', 'period', 'currency', 'unit', 'status', 'findings')},
