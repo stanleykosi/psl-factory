@@ -80,6 +80,10 @@ class Reads:
         with CaptureQueriesContext(connection) as calls, read_observation.observation_scope():
             factory_views.listed_presentation(reader, item)
         self.assertLessEqual(len(calls), at_most)
+        print('DBG', self.id(), 'row', len(calls), 'limit', at_most, flush=True)
+        with CaptureQueriesContext(connection) as needs, read_observation.observation_scope():
+            context = factory_views.queue_context(type(actor).objects.get(pk=actor.pk), {'queue': 'needs_me'})
+        print('DBG', self.id(), 'needs', len(needs), 'rows', len(context['rows']), 'status', item.status, item.definition, flush=True)
         before = self.assert_same_answers(actor, work)
         # Nothing is kept for the next read: lost access shows at once, and refuses the same way.
         self.assertTrue(Grant.objects.filter(case=work.case, user=actor, action=revoke).update(active=False))
@@ -274,3 +278,43 @@ class InvoiceReads(Reads, TestCase):
         factory.run_until_wait(f['work'].pk)
         # 94 before.
         self.check(f['actor'], f['work'], at_most=56, revoke='finance.read')
+
+
+class LiveMixReads(TestCase):
+    """The live Finance Lead's "needs me" of 2 January 2027: six rows, five of them finished work, one shown.
+
+    The finished rows here are bare records (put past the database guards that keep verified honest), so the test shows
+    only that they are left out without being prepared. tests/test_finished_needs.py proves that on real finished work."""
+
+    def test_only_the_one_row_that_asks_is_prepared(self):
+        from django.contrib.auth import get_user_model
+
+        from apps.core.design_views import discoverable_work
+        from apps.workflows.models import FactoryWork
+        from tests.factory_helpers import fixture
+
+        f = fixture()
+        factory.run_until_wait(f['work'].pk)
+        actor = get_user_model().objects.get(pk=f['actor'].pk)
+        for action in ('commercial.read', 'schedules.read', 'ledger.read', 'ledger.private.read'):
+            Grant.objects.get_or_create(case=f['case'], user=actor, action=action)
+        invoice = FactoryWork.objects.get(pk=f['work'].pk)
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL session_replication_role = 'replica'")
+        for number, line in enumerate(('commercial/v1', 'commercial/v1', 'finance-schedules/v1', 'finance-ledger/v1',
+                                       'pmo-finance/v1')):
+            invoice.pk, invoice._state.adding = None, True
+            invoice.definition, invoice.status, invoice.key = line, 'verified', f'finished-{number}'
+            invoice.business_key, invoice.invoice = f'finished-{number}', None
+            invoice.save()
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL session_replication_role = 'origin'")
+        cache.clear()
+        self.assertEqual(discoverable_work(actor).count(), 6)
+        with patch.object(factory_views, 'listed_presentation', wraps=factory_views.listed_presentation) as prepared, \
+                CaptureQueriesContext(connection) as calls, read_observation.observation_scope():
+            context = factory_views.queue_context(actor, {'queue': 'needs_me'})
+        self.assertEqual([row['work'].pk for row in context['rows']], [f['work'].pk])
+        self.assertEqual((prepared.call_count, context['limited'], context['candidates'].paginator.num_pages), (1, False, 1))
+        # The one row shown (56 above) and the list around it.
+        self.assertLessEqual(len(calls), 70)

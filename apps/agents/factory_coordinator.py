@@ -50,11 +50,15 @@ def intent(work):
     policy, _ = configured(work)
     return {'schema': 'factory-coordinator-plan/v1', 'coordinator_policy': policy.pk, 'mode': 'internal_permitted_step_v1'}
 
-def pending(work):
+def unanswered(**works):
+    """Planning requests sent for these works with no recorded answer yet."""
     from apps.workflows.models import FactoryAttempt
     done=FactoryAttempt.objects.filter(activity_id=OuterRef('activity_id'),number=OuterRef('number'),phase__in=['observed','failed'])
-    return FactoryAttempt.objects.filter(activity__work=work,activity__kind='ACT03',phase='started',
-        result__schema='factory-provider-request/v1').annotate(done=Exists(done)).filter(done=False).select_related('activity__work__case').order_by('pk').first()
+    return FactoryAttempt.objects.filter(activity__kind='ACT03',phase='started',
+        result__schema='factory-provider-request/v1',**works).annotate(done=Exists(done)).filter(done=False)
+
+def pending(work):
+    return unanswered(activity__work=work).select_related('activity__work__case').order_by('pk').first()
 
 def has_receipt(attempt):
     from apps.workflows.models import FactoryPlanningReceipt

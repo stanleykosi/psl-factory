@@ -917,6 +917,7 @@ def queue_context(actor, values, *, scope=None, page_size=8, empty_page_lookahea
     from apps.core.design_views import discoverable_work
     from apps.core.read_budget import ReadLimit, limit_queries
     from apps.core.read_observation import observation_scope
+    from . import finished_needs
 
     params=work_queue_params(values)
     queue,q,line=params['queue'],params['q'],params.get('line','')
@@ -927,7 +928,7 @@ def queue_context(actor, values, *, scope=None, page_size=8, empty_page_lookahea
     if q:query=query.filter(Q(request__reference__icontains=q)|Q(case__title__icontains=q)|Q(key__icontains=q))
     if queue=='verified':query=query.filter(status='verified')
     elif queue=='exceptions':query=query.filter(status__in=['blocked','owner_needed','configuration_needed','waiting_effect','followup_needed','ready','waiting'])|query.filter(invoice__invoicejob__status='unknown')|query.filter(definition__in=['pmo-issues/v1','finance-ledger/v1','finance-bu/v1','engagement/v1','pmo-minutes/v1','pmo-escalation/v1','pmo-weekly-report/v1','pmo-leadership-report/v1','finance-schedules/v1','finance-ppe/v1','finance-forecast/v1','finance-payroll/v1','pmo-emergency/v1','pmo-change/v1','rfp-response/v1','planning/v1','commercial/v1','delivery-release/v1','delivery-hypercare/v1','delivery-archive/v1','delivery-handover/v1','delivery-closure/v1','delivery-go-live/v1','finance-accounts/v1'],status='verified')
-    elif queue=='needs_me':query=query.exclude(status='cancelled').exclude(status='verified',definition='pmo-finance/v1')
+    elif queue=='needs_me':query=finished_needs.candidates(query.exclude(status='cancelled'))
     elif queue=='mine':query=query.filter(actor=actor)
     elif queue=='waiting':
         query=with_bid_assigner(query).filter(Q(status__in=WAITING_STATUSES)|Q(bid_assigner=actor.pk,definition='commercial/v1',
@@ -937,7 +938,12 @@ def queue_context(actor, values, *, scope=None, page_size=8, empty_page_lookahea
     candidates = paginator.get_page(values.get('page'))
     items=[];deferred=[];evaluated=0;deadline=monotonic()+9
     for skipped in range(empty_page_lookahead + 1):
+        # Finished work that a cheap question settles is not prepared at all.
+        quiet=finished_needs.nothing_asked(actor,list(candidates),deadline=deadline) if queue=='needs_me' else ()
         for work in candidates:
+            if work.pk in quiet:
+                evaluated+=1
+                continue
             try:
                 with observation_scope(), limit_queries(1400, deadline=deadline):
                     row=listed_presentation(actor,work)
