@@ -1535,7 +1535,7 @@ class PressReadsFirst(TestCase):
             view = reports.read(self.lead, row)
             self.client.force_login(self.lead)
             sent = self.client.post(f'/api/v1/finance/reports/{self.case.pk}/edition/{row.pk}',
-                                    {'action': 'submitted', 'note': '', 'pin': view['pin']}, content_type='application/json')
+                                    {'action': 'submitted', 'note': 'Please check', 'pin': view['pin']}, content_type='application/json')
             self.assertEqual(sent.status_code, 200, sent.content[:400])
             kept = self.latest().pk
             asked = preparation.request_run(self.lead, self.case.pk, PERIOD, 'accounts', refresh_books=True)
