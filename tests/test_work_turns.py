@@ -564,6 +564,21 @@ class InTheAlertsList(TestCase):
                          ('A weekly report is ready for your review.', f'/work/{self.work.pk}',
                           f'/api/v1/work/{self.work.pk}', False, workspace_name(self.case)))
 
+    def test_an_unread_alert_stays_new_when_a_quiet_turn_takes_its_place(self):
+        WorkTurn.objects.filter(pk=self.turn.pk).update(quiet=True)   # as saved on the first pass after switch-on
+        [row] = self.about_the_work()
+        self.assertEqual((row['title'], row['read']), (self.turn.sentence, False))
+        self.client.get(f'/api/v1/work/{self.work.pk}')
+        self.assertTrue(self.about_the_work()[0]['read'])
+
+    def test_a_quiet_turn_is_not_new_when_the_older_alert_was_read(self):
+        self.turn.delete()
+        [older] = [row for row in alerts.items(self.actor) if row['target_kind'] == 'eligible_document_review']
+        AlertRead.objects.create(actor=self.actor, key=older['key'])
+        work_turns.update_turns(self.work.pk, first_run=True)
+        [row] = self.about_the_work()
+        self.assertEqual((row['title'], row['read']), (WorkTurn.objects.get().sentence, True))
+
     def test_opening_the_work_reads_the_alert(self):
         self.assertFalse(self.about_the_work()[0]['read'])
         self.assertEqual(self.client.get(f'/api/v1/work/{self.work.pk}').status_code, 200)

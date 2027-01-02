@@ -195,24 +195,37 @@ def _turn_rows(actor):
     return rows
 
 
-def _without_older(rows, turns):
-    """Drop the older alert that asks the same person to act on the same work. "Work you asked for has stopped" stays."""
+def _without_older(rows, turns, seen):
+    """Drop the older alert that asks the same person to act on the same work. "Work you asked for has stopped" stays.
+
+    A turn that hides an alert the person has not read yet is not quiet: what was New stays New until they open it."""
     from apps.workflows.models import FactoryAttempt
 
-    held = {turn['work_id'] for turn in turns if turn['turn']}
+    held = {turn['work_id']: turn for turn in turns if turn['turn']}
 
-    def same(row):
+    def behind(row):
+        """The works, among those with a turn, that this older row asks about."""
         if row['group'] != 'action' or row['target_kind'] == 'work':
-            return False
+            return []
         if row['url'].startswith('/work/'):
-            return row['url'].split('/')[2].split('?')[0] in {str(work_id) for work_id in held}
+            named = row['url'].split('/')[2].split('?')[0]
+            return [work_id for work_id in held if str(work_id) == named]
         # A review opened on the documents page names the version, not the work that holds it.
         if row['target_kind'] == 'eligible_document_review':
-            return FactoryAttempt.objects.filter(activity__work_id__in=held, phase='observed',
-                                                 result__document_version=int(row['url'].rsplit('/', 1)[1])).exists()
-        return False
+            return list(FactoryAttempt.objects.filter(
+                activity__work_id__in=held, phase='observed',
+                result__document_version=int(row['url'].rsplit('/', 1)[1])).values_list('activity__work_id', flat=True))
+        return []
 
-    return [row for row in rows if not held or not same(row)]
+    kept = []
+    for row in rows:
+        under = behind(row) if held else []
+        if not under:
+            kept.append(row)
+        elif row['key'] not in seen:
+            for work_id in under:
+                held[work_id]['quiet'] = False
+    return kept
 
 
 def mark_opened(actor, work_id):
@@ -279,8 +292,9 @@ def items(actor):
                      'url': f'/work/{job.work_id}', 'group': 'action',
                      'at': job.updated_at, 'target_kind': 'work', 'api_url': f'/api/v1/work/{job.work_id}'})
     turns = _turn_rows(actor)
-    rows = _without_older(rows, turns) + turns
-    seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in rows]).values_list('key', flat=True))
+    seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in [*rows, *turns]])
+               .values_list('key', flat=True))
+    rows = _without_older(rows, turns, seen) + turns
     for row in rows:
         # A turn that followed the person's own step, or was already waiting when this started, is never New.
         row['unread'] = row['key'] not in seen and not row.pop('quiet', False)
