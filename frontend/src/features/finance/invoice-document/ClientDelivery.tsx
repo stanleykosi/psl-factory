@@ -5,7 +5,7 @@ import { ApiError } from '@/api/errors';
 import { call, csrfHeader, liveApi } from '@/api/client';
 import type { operations } from '@/api/live-schema';
 import type { LiveInvoice } from '@/api/types';
-import { Button, DateField, Dialog, Select, TextField } from '@/components';
+import { Button, DateField, Dialog, formatDate, Select, TextField } from '@/components';
 import { documentModel } from './model';
 import { today } from '../calendar';
 
@@ -86,7 +86,7 @@ export function ClientDelivery({caseId,invoice,reload,onDenied}:{
       {info.pdf && <a className="psl-link cmp-target" href={`/api/v1/projects/${caseId}/billing-invoices/${invoice.id}/pdf`}>Download {delivery?.copy ? 'copy' : 'PDF'}</a>}
     </div>
     {notice && <p role="status">{notice}</p>}
-    {last && <p>Latest delivery · {methods[last.how]} · {last.recipient} {last.address} · {last.date} · {{sent:'Sent',unknown:'Check mailbox',pending:'Sending',failed:'Not sent'}[last.status]}</p>}
+    {last && <p>Latest delivery · {methods[last.how]} · {last.recipient} {last.address} · {formatDate(last.date)} · {{sent:'Sent',unknown:'Check mailbox',pending:'Sending',failed:'Not sent'}[last.status]}</p>}
     {delivery && !last && <p>Issued in the PSL register. No client send has been recorded.</p>}
     {last?.status==='pending' && <p>Waiting for the mail server. Refresh to check the result before sending another copy.</p>}
     {(uncertain || last?.status==='pending') && <Button kind="secondary" disabled={busy} onClick={()=>void check()}>Refresh delivery</Button>}

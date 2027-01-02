@@ -95,12 +95,12 @@ export function ExecutivePulse({
         <div className="ov-pulse__quick">
           {hasChidi && (
             <Link href="/assistant?agent=chidi" prefetch={false} className="ov-pulse__qlink">
-              Month-end close (/close)
+              Ask Chidi about month-end
             </Link>
           )}
           {hasTola && (
             <Link href="/assistant?agent=tola" prefetch={false} className="ov-pulse__qlink">
-              Portfolio digest (/digest)
+              Ask Tola for the portfolio digest
             </Link>
           )}
           {hasFinanceReports && (

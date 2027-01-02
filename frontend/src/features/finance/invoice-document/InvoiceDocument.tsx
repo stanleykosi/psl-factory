@@ -34,7 +34,7 @@ export function InvoiceDocument({ invoice }: { invoice: LiveInvoice }) {
               <dt>DATE ISSUED:</dt>
               <dd>{m.dateIssued}</dd>
               <dt>DUE DATE</dt>
-              <dd>{invoice.document.due_date ?? '—'}</dd>
+              <dd>{m.dueDate}</dd>
               <dt>BILLING PERIOD:</dt>
               <dd>{m.billingPeriod}</dd>
             </dl>
