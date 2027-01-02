@@ -10,6 +10,10 @@
 - A month's own rule is never replaced, an unclear rule is never carried, another year is never used and a supplied split still wins. Staff costs still wait for HR's salaries.
 - The report, workbook, card and Chidi's answer each say it once. Gap rules are `listed-gaps/v4`: approved reports read as signed, unapproved drafts go out of date once. API 1.175.0, no migration.
 
+## 2 January 2027 - Connected books opens again
+
+- Once a month's Schedules is approved, Connected books and a saved report check that approval again in full. Outside a read observation that asked for the same rules 192 times and took over 30 seconds on the live books, so the page gave up. The check is now one read (`report_gaps.lines_in`), and the three read-only report endpoints are observations. Measured on the live books, read only: 2.5 seconds, the same answer. No contract change, no migration.
+
 ## 2 January 2027 - Management accounts draft
 
 - Reused the one no-postings rule from the account mapping (`month_books.no_postings`) for reports, Connected books, the chat reviews and the workbook. The stored read and its fingerprint are unchanged.

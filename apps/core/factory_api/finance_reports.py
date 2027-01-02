@@ -4,6 +4,7 @@ from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
 from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_books, month_hub, report_gaps
+from apps.core.read_observation import read_observation
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import Problem, BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -156,6 +157,7 @@ def link_invoices(request,case_id,period,*,body):
 @endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS,register=BOOLEAN,
                             corrects=CORRECTS), optional=('books','register','corrects')),
           summary='Find required input files, missing periods and unresolved checks before generation')
+@read_observation
 def readiness(request,case_id,period,kind):
     return generation.plan(request.user,case_id,period,kind)
 
@@ -189,6 +191,7 @@ def scopes(cases):
 @endpoint(response=obj(dict(more=BOOLEAN,items=array(obj(dict(edition=ID,case_id=UUID,title=TEXT,period=MONTH,
           version=ID,state=choice('draft','submitted','returned'),workspace=TEXT,sample=BOOLEAN)),limit=50))),
           summary='Find current Finance drafts, returns and pending Lead reviews for My work')
+@read_observation
 def inbox(request):
     return reports.inbox(request.user)
 
@@ -334,6 +337,7 @@ def prepare(request,case_id,period):
 
 
 @endpoint(response=DETAIL,summary='Trace reported amounts to source cells, calculations and unresolved evidence')
+@read_observation
 def report(request,case_id,edition_id):
     row = reports.source(request.user,case_id,edition_id)
     result = reports.read(request.user,row)
