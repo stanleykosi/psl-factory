@@ -5,6 +5,8 @@ The native scenario is evidence-backed and append-only, so a person's change of 
 Setup names for the audience (D10.audience_projection_rules, publisher_roles); with none named nothing is released and the page says so.
 Unknown stays None, never 0.
 """
+from copy import deepcopy
+from apps.core.read_observation import observed_value
 import json
 import re
 from datetime import date, timedelta
@@ -251,6 +253,10 @@ def overlaid(payload, inputs, opening):
 
 def saved_changes(scenario):
     """The amounts and dates Finance has saved beside this forecast's own, as its approval rests on them."""
+    return deepcopy(observed_value(('forecast.saved-changes',scenario.pk),lambda:_saved_changes(scenario)))
+
+
+def _saved_changes(scenario):
     from . import finance_line_records as records
     from .factory_forecast import DEFINITION
     from .models import FactoryWork

@@ -1,6 +1,6 @@
 """F01 incumbent references only; all incumbent posting remains a Finance action."""
 import json
-from copy import deepcopy
+from copy import copy,deepcopy
 from datetime import date
 from django.db import transaction,connection
 from django.db.models import OuterRef,Subquery
@@ -121,6 +121,11 @@ def named(w,r):
  """The observation names the source's own QuickBooks record, or, for Chidi's whole-month reading, no record at all."""
  t=w.payload['target_reference']
  return r['target_reference']==t if t else r['target_reference'] is None and month_read(w)
+def latest_check(w):
+ # A page asks for the newest check and its newest decision at several stations: once per read.
+ return copy(observed_value(('ledger.latest-check',w.pk),lambda:w.checks.order_by('-pk').first()))
+def latest_decision(x):
+ return copy(observed_value(('ledger.latest-decision',x.pk),lambda:x.decisions.order_by('-pk').first()))
 def current(x,finished=False):
  # One page asks this of the same check several times: once per read, and never remembered for a command.
  return observed_check(('ledger-check-current',x.pk,finished,subject_scope()),lambda:_current(x,finished))
@@ -139,7 +144,7 @@ def _current(x,finished):
  from .ledger_resolution import exclusions,enrolled
  retired,resolution=exclusions(w);pins={RULES:pin}
  if resolution:pins['resolution']=resolution
- if x.status!='candidate' or not is_head(w) or w.checks.order_by('-pk').first().pk!=x.pk or x.snapshot!=pins:raise ValidationError('Fresh current unambiguous verification required')
+ if x.status!='candidate' or not is_head(w) or latest_check(w).pk!=x.pk or x.snapshot!=pins:raise ValidationError('Fresh current unambiguous verification required')
  if w.predecessor_id and enrolled(w.case) and (not resolution or resolution['selected']!=w.pk):raise ValidationError('Current reviewed correction resolution required')
  if resolution and (x.created_at<=timestamp(resolution['reviewed_at']) or timestamp(x.payload['observed_at'])<=timestamp(resolution['reviewed_at'])):raise ValidationError('Fresh post-decision incumbent verification required')
  age=(timezone.now()-timestamp(x.payload['observed_at'])).total_seconds()
@@ -186,8 +191,8 @@ def _report(a,case_id,pk,finished):
   from apps.core.models import Case
   c=Case.objects.get(pk=case_id);readable(a,c);w=exact(c,pk)
  else:c=locked(a,case_id,'ledger.read');w=exact(c,pk);identity_lock(w.identity);target_lock(c,w.payload)
- x=w.checks.order_by('-pk').first()
+ x=latest_check(w)
  if not x:raise ValidationError('Incumbent verification required')
- finished=finished and month_read(w);current(x,finished);r=x.decisions.order_by('-pk').first()
+ finished=finished and month_read(w);current(x,finished);r=latest_decision(x)
  if not r or r.verdict!='approve' or not finished and r.authority!=authority(r.actor,x):raise ValidationError('Current Finance review required')
  return {'lineage_id':w.pk,'source':w.payload,'check_id':x.pk,'review_id':r.pk,'incumbent':x.payload,'verification_mode':'supplied_read_only','native_authenticity_verified':False,'posting_performed':False}

@@ -21,6 +21,8 @@ check cannot pass. The discounted total is the price the SOW states and the one 
 The figures include the resource and operational breakdown where the bound calculation reports it. Previously recorded
 contingency is included for those versions. The client document states the price only.
 """
+from copy import copy
+from apps.core.read_observation import observed_value
 import json
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
@@ -180,6 +182,9 @@ def figures(revision, kind=None, value=None):
 
 
 def current(revision):
+    return copy(observed_value(('commercial.discount', revision.pk),lambda:_current(revision)))
+
+def _current(revision):
     """The discount in force on this proposal version: the newest row that nothing replaces, or None."""
     return (ProposalDiscount.objects.filter(revision=revision, successor__isnull=True)
             .select_related('actor', 'evidence').order_by('-pk').first())

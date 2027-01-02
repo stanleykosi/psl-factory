@@ -82,7 +82,7 @@ jobs:
               tests.test_project_directory tests.test_project_directory_seed
               tests.test_design_alerts tests.test_shared_workbench
               tests.test_chat_delivery_reassessment tests.test_factory_delivery
-              tests.test_delivery_queue_reads tests.test_minutes_queue_reads
+              tests.test_delivery_queue_reads tests.test_minutes_queue_reads tests.test_my_work_reads
               tests.test_chat_line_invoice_summary
               tests.test_psl_sow
               tests.test_issues tests.test_project_issue_register

@@ -6,14 +6,16 @@ from django.db import connection, transaction
 from django.db.models import OuterRef, Subquery
 from django.utils import timezone
 from apps.core.models import Case, Evidence
+from apps.core.read_observation import observed_value
 from apps.core.services import event
-from apps.identity.services import require
+from apps.identity.services import require, subject_scope
 from .models import Configuration, ScopeVersion, ScopeState, ScopeApplication
 from adapters.policy_scope import bind
 
 
 def state(source):
-    return source.states.order_by('-pk').values_list('state', flat=True).first()
+    return observed_value(('scope.state', source.pk),
+                          lambda: source.states.order_by('-pk').values_list('state', flat=True).first())
 
 
 def family(source):
@@ -78,6 +80,17 @@ def values(config, *, budget=None):
 
 
 def source_health(source, at=None, *, budget=None, prefetched=None):
+    # One page read asks this of the same organisation source many times. A caller with its own time, byte budget or
+    # preloaded rows is always answered from them.
+    from .role_assignments import _resolving
+
+    # Inside a role lookup some rows are left out to stop it looping, so what is found there is not kept.
+    if at is not None or budget is not None or prefetched is not None or _resolving.get():
+        return _source_health(source, at, budget=budget, prefetched=prefetched)
+    return observed_value(('scope.health', source.pk, subject_scope()), lambda: _source_health(source))
+
+
+def _source_health(source, at=None, *, budget=None, prefetched=None):
     from .services import validate_envelope
     mutex(source)
     at = at or timezone.now()
