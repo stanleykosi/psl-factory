@@ -1,6 +1,16 @@
 # Build progress log
 
 
+## 2 January 2027 - Alerts, step 2: "It is your turn" on the PM lines
+
+- A person is now told when work on one of the 17 PM lines reaches them, in one plain sentence with no amount, client name or reason. Only a person who can act is told, as the work page itself answers for them. Nothing while Tola works or while the client has the document. The alert goes when the step is done, and opening the work marks it read.
+- A background job does it, in its own worker group. A pass stops itself after 60 seconds and carries on next time. It checks work that changed first, and everything else once an hour.
+- The alerts list checks access again each time, and drops the older alert that asked the same person to act on the same work. Work already waiting when this is switched on is listed but not New.
+- Measured on a copy of the local demo data: 34 works in 40 seconds (1.17 s a work), 9 turns raised, the next pass 0.01 s. At that rate 200 works are about 4 minutes of checking in each hour.
+- PSL to confirm: who is told per emergency and change station; go-live signatures and the bid outcome raise nothing while they wait on the client; "close a change" tells the PM although the client's signature is also needed.
+- Not built: alerts for received bids ("this bid has no PM", "Tola has read the bid"), Finance lines, new email or WhatsApp sending.
+- One migration (core 0012, two new tables). No API change. Release the migration before or with the code.
+
 ## 2 January 2027 - "Prepare the draft" drafts from books read that day
 
 - The press now only asks, and the report's own background preparation does the work: it reads QuickBooks first when the reading is not from today, then drafts. Before, a draft was made and QuickBooks was read again seconds later by the other report's preparation, so a new draft could be out of date at once.

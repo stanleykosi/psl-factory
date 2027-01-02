@@ -19,6 +19,8 @@ GROUPS = {
         'work_escalations --limit 50', 'work_delivery_obligations --limit 50',
         'work_emergency_obligations --limit 50',
     ),
+    # "It is your turn" alerts: on their own, so a slow pass holds up nothing else. A pass stops itself after 60 seconds.
+    'turns': ('work_turns',),
     'uploads': ('work_agent_uploads',),
     'documents': ('work_pmo_document_checks',),
     'specialist': ('work_specialist_readings --watch',),

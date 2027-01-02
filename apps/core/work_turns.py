@@ -7,14 +7,17 @@ they have: unknown neither raises a turn nor clears one. Nothing here runs insid
 import json
 import logging
 from collections import namedtuple
+from datetime import datetime, timedelta, timezone as utc_zone
+from time import monotonic
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Exists, Max, Min, OuterRef, Subquery
 from django.http import Http404
 from django.utils import timezone
 
+from apps.core.models import Audit
 from apps.core.read_observation import assert_command_allowed, observation_scope
 from apps.identity.team_models import StaffMembership
 from apps.workflows import line_stations
@@ -26,6 +29,8 @@ from .alert_models import WorkTurn, WorkTurnCheck
 log = logging.getLogger(__name__)
 
 UNKNOWN = object()
+STOPPED = ('cancelled', 'followup_needed')
+_EARLIEST = datetime.min.replace(tzinfo=utc_zone.utc)
 # current: the station the work page shows as current, for this reader. for_you: the page's own "this is yours". row: its reading.
 Page = namedtuple('Page', 'current for_you row')
 Wanted = namedtuple('Wanted', 'station kind sentence')
@@ -161,7 +166,7 @@ def _tola_about(work):
 def _turns_now(work):
     """({user id: Wanted}, ids of people whose answer could not be read). Reads only."""
     table = words.STEPS.get(work.definition)
-    if table is None or work.cancel_requested or work.status in ('cancelled', 'followup_needed'):
+    if table is None or work.cancel_requested or work.status in STOPPED:
         return {}, set()
     pages, people, unknown = {}, {}, set()
 
@@ -257,11 +262,17 @@ def _came_straight_from(work, station):
     return None
 
 
+def _stamp(work_id, at):
+    WorkTurnCheck.objects.get_or_create(work_id=work_id, defaults={'checked_at': at})
+    WorkTurnCheck.objects.select_for_update().filter(work_id=work_id).update(checked_at=at)
+
+
 def update_turns(work_id, *, first_run=False):
     """Bring one work's saved turns up to date. `first_run`: work that was already waiting is saved, but quietly.
 
     A work the worker is processing right now is left as it is. Never call this while answering a page read."""
     assert_command_allowed()
+    read_at = timezone.now()   # a change made while we look is newer than this check, so the next pass sees it
     work = _load(work_id)
     if _busy(work):
         return Result()
@@ -269,8 +280,7 @@ def update_turns(work_id, *, first_run=False):
     now = timezone.now()
     raised = kept = cleared = 0
     with transaction.atomic():
-        WorkTurnCheck.objects.get_or_create(work_id=work.pk, defaults={'checked_at': now})
-        WorkTurnCheck.objects.select_for_update().filter(work_id=work.pk).update(checked_at=now)
+        _stamp(work.pk, read_at)
         open_turns = list(WorkTurn.objects.select_for_update().filter(work_id=work.pk, cleared_at=None))
         held = {(turn.actor_id, turn.station) for turn in open_turns}
         standing = set()
@@ -297,3 +307,62 @@ def update_turns(work_id, *, first_run=False):
                 round=(last['round__max'] or 0) + 1, quiet=first_run or (actor_id, before) in held, arrived_at=now)
             raised += 1
     return Result(raised, kept, cleared)
+
+
+# --- a pass over the works ----------------------------------------------------------------------------------------------------
+
+# The slower check behind the change signals: a cover that starts or ends, a new role, or a step that leaves no record.
+FULL_EVERY = timedelta(hours=1)
+Pass = namedtuple('Pass', 'checked failed left raised kept cleared')
+
+
+def due(now):
+    """[(work id, quiet as already waiting)] to check, most pressing first. One query; asks nobody's page.
+
+    Changed since its last check comes first (never checked, a new status, a new audit entry on its project, or a background
+    request a decision woke), then whatever was checked longest ago once FULL_EVERY has passed. Stopped work is looked at only
+    while someone still has an open turn on it."""
+    switched_on = WorkTurnCheck.objects.aggregate(at=Min('first_checked_at'))['at'] or now
+    latest = Audit.objects.filter(case=OuterRef('case')).order_by('-pk')
+    rows = FactoryWork.objects.filter(definition__in=words.STEPS).exclude(lease_until__gt=now).annotate(
+        audited_at=Subquery(latest.values('created_at')[:1]),
+        has_turn=Exists(WorkTurn.objects.filter(work=OuterRef('pk'), cleared_at=None)),
+    ).values('pk', 'status', 'cancel_requested', 'updated_at', 'status_changed_at', 'audited_at', 'has_turn',
+             'workturncheck__checked_at', 'background_progress__updated_at', 'background_progress__observation')
+    changed, stale = [], []
+    for row in rows.iterator():
+        if not row['has_turn'] and (row['cancel_requested'] or row['status'] in STOPPED):
+            continue
+        checked = row['workturncheck__checked_at']
+        if checked is None:
+            changed.append((_EARLIEST, row['pk'], row['updated_at'] < switched_on))
+            continue
+        woken = row['background_progress__updated_at'] if row['background_progress__observation'] == '' else None
+        if any(at and at > checked for at in (row['updated_at'], row['status_changed_at'], row['audited_at'], woken)):
+            changed.append((checked, row['pk'], False))
+        elif checked <= now - FULL_EVERY:
+            stale.append((checked, row['pk'], False))
+    return [(pk, quiet) for _, pk, quiet in sorted(changed) + sorted(stale)]
+
+
+def run_pass(seconds, stopped=lambda: False):
+    """Check the works that are due until they are done, the time is up or `stopped` says so. The rest wait for the next pass.
+
+    A work that cannot be checked is logged and goes to the back of the queue; it never ends the pass."""
+    ends = monotonic() + seconds
+    waiting = due(timezone.now())
+    checked = failed = raised = kept = cleared = 0
+    for work_id, already_waiting in waiting:
+        if stopped() or monotonic() >= ends:
+            break
+        try:
+            result = update_turns(work_id, first_run=already_waiting)
+        except Exception:
+            log.exception('Could not bring the turns of work %s up to date', work_id)
+            failed += 1
+            with transaction.atomic():
+                _stamp(work_id, timezone.now())
+        else:
+            raised, kept, cleared = raised + result.raised, kept + result.kept, cleared + result.cleared
+        checked += 1
+    return Pass(checked, failed, len(waiting) - checked, raised, kept, cleared)

@@ -67,6 +67,7 @@ export function processPrompt(agent: string | null, query: Pick<URLSearchParams,
 
 function validParameter(path: string, name: string, value: string): boolean {
   if (/^\/work\/[1-9]\d*\/(?:decide|respond)$/.test(path)) return name === 'task' && /^[1-9]\d*$/.test(value);
+  if (path === '/setup/who-does-what') return name === 'workspace' && UUID.test(value);
   if (path.startsWith('/assistant/')) return name === 'assistant_turn' && UUID.test(value);
   if (path === '/assistant') {
     if (name === 'project') return UUID.test(value);

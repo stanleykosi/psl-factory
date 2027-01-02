@@ -6,22 +6,28 @@ import hashlib
 import inspect
 import json
 from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from apps.core import turn_words as words, work_turns
-from apps.core.alert_models import WorkTurn, WorkTurnCheck
+from apps.core import alerts, turn_words as words, work_turns
+from apps.core.alert_models import AlertRead, WorkTurn, WorkTurnCheck
+from apps.core.models import Audit
+from apps.core.presentation import workspace_name
 from apps.core.read_observation import observation_scope
 from apps.identity.models import Grant
+from apps.identity.team_models import StaffMembership
 from apps.pmo import commercial_stations
 from apps.policy.models import RegisteredReference
 from apps.workflows import factory_reporting as reporting, factory_reporting_sent as sent
 from apps.workflows import line_stations as ls
+from apps.workflows.models import FactoryProgress, FactoryWork
 
 from . import test_factory_reporting as reporting_tests
 from .helpers import activate, rev
@@ -319,3 +325,141 @@ class FromRealRecords(TestCase):
             sha256=hashlib.sha256(json.dumps(content, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
         activate(get_user_model().objects.get(username='human'), self.case, 'D05.delegation_rules', ['turns:cover'], self.owner)
         self.assertEqual(work_turns.holders(work, words.PM), [self.actor, cover])
+
+
+class ThePass(FromRealRecords):
+    """The background job: which works it checks, and what stops one from stopping the rest."""
+
+    def run_job(self, **options):
+        call_command('work_turns', stdout=StringIO(), **options)
+
+    def test_a_turn_follows_the_work_without_waiting_for_the_full_check(self):
+        with patch('apps.pmo.sow_sent.sending_set_up', return_value=False):
+            self.start_work()
+            self.run_job()
+            self.assertEqual(self.turns(), [])   # Tola is working
+            self.advance()
+            self.run_job()
+            self.run_job()
+            self.assertEqual(self.turns(), [(self.actor.pk, 'review', False, True)])
+            self.review()
+            self.advance()
+            self.run_job()
+            self.assertEqual([row[1:] for row in self.turns()], [('review', False, False), ('publish', True, True)])
+
+    def test_nothing_is_due_until_it_changes_or_the_full_check_comes_round(self):
+        self.start_work()
+        self.advance()
+        now = timezone.now()
+        self.assertEqual(work_turns.due(now), [(self.work.pk, True)])   # the first pass: it was already waiting
+        self.run_job()
+        self.assertEqual(work_turns.due(timezone.now()), [])
+        self.assertEqual(work_turns.due(timezone.now() + work_turns.FULL_EVERY), [(self.work.pk, False)])
+        FactoryProgress.objects.update_or_create(work=self.work, defaults={
+            'requested_by': self.actor, 'status': 'waiting', 'available_at': now, 'observation': ''})
+        self.assertEqual(len(work_turns.due(timezone.now())), 1)   # a decision woke the background request
+        self.run_job()
+        Audit.objects.create(case=self.case, actor=self.actor, action='test.changed')
+        self.assertEqual(len(work_turns.due(timezone.now())), 1)
+
+    def test_work_already_waiting_when_switched_on_is_not_new(self):
+        self.start_work()
+        self.advance()
+        self.assertFalse(WorkTurnCheck.objects.exists())
+        FactoryWork.objects.filter(pk=self.work.pk).update(updated_at=timezone.now() - timedelta(days=1))
+        self.assertEqual(work_turns.due(timezone.now()), [(self.work.pk, True)])
+        self.run_job()
+        self.assertEqual(self.turns(), [(self.actor.pk, 'review', True, True)])
+        row = next(row for row in alerts.items(self.actor) if row['target_kind'] == 'work_turn')
+        self.assertFalse(row['unread'])
+
+    def test_a_work_that_cannot_be_checked_does_not_stop_the_rest(self):
+        first = self.start_work()
+        with patch.object(work_turns, 'due', return_value=[(first.pk, False)] * 2), \
+             patch.object(work_turns, 'update_turns', side_effect=[RuntimeError, work_turns.Result()]), \
+             self.assertLogs(work_turns.log):
+            done = work_turns.run_pass(30)
+        self.assertEqual((done.checked, done.failed, done.left), (2, 1, 0))
+
+    def test_a_pass_stops_when_time_is_up_or_it_is_told_to_and_never_fails(self):
+        self.start_work()
+        self.assertEqual(work_turns.run_pass(0).left, 1)
+        self.assertEqual(work_turns.run_pass(30, lambda: True).left, 1)
+        self.assertFalse(WorkTurnCheck.objects.exists())
+        with patch.object(work_turns, 'due', side_effect=RuntimeError), self.assertLogs(
+                'apps.core.management.commands.work_turns'):
+            self.run_job()
+
+    def test_stopped_work_clears_its_turn(self):
+        self.start_work()
+        self.advance()
+        self.run_job()
+        FactoryWork.objects.filter(pk=self.work.pk).update(cancel_requested=True)
+        self.assertNotIn('work_turn', [row['target_kind'] for row in alerts.items(self.actor)])   # before any pass
+        Audit.objects.create(case=self.case, actor=self.actor, action='test.changed')
+        self.run_job()
+        self.assertFalse(WorkTurn.objects.filter(cleared_at=None).exists())
+
+
+# The pass tests reuse the setup above; its own two tests run once, in FromRealRecords.
+ThePass.test_review_then_record_the_send_then_nothing = None
+ThePass.test_a_person_who_loses_access_is_no_longer_told = None
+ThePass.test_the_people_named_come_from_who_does_what_and_cover = None
+
+
+class InTheAlertsList(TestCase):
+    setUp_base = reporting_tests.FactoryReportingTests.setUp
+    configure = reporting_tests.FactoryReportingTests.configure
+    start_work = reporting_tests.FactoryReportingTests.start_work
+    advance = reporting_tests.FactoryReportingTests.advance
+
+    def setUp(self):
+        self.setUp_base()
+        name_people(self.case, self.owner, ('PM', self.actor), ('PMO Lead', self.actor))
+        self.start_work()
+        self.advance()
+        work_turns.update_turns(self.work.pk)
+        self.turn = WorkTurn.objects.get()
+        self.client.force_login(self.actor)
+
+    def about_the_work(self):
+        return [row for row in self.client.get('/api/v1/notifications').json()['items']
+                if row['target_kind'] in ('work_turn', 'eligible_document_review')]
+
+    def test_one_new_alert_opens_the_work_and_hides_the_older_one(self):
+        self.turn.delete()
+        self.assertEqual([row['target_kind'] for row in self.about_the_work()], ['eligible_document_review'])
+        work_turns.update_turns(self.work.pk)
+        [row] = self.about_the_work()
+        self.assertEqual((row['title'], row['django_url'], row['api_url'], row['read'], row['subject']),
+                         ('A weekly report is ready for your review.', f'/work/{self.work.pk}',
+                          f'/api/v1/work/{self.work.pk}', False, workspace_name(self.case)))
+
+    def test_opening_the_work_reads_the_alert(self):
+        self.assertFalse(self.about_the_work()[0]['read'])
+        self.assertEqual(self.client.get(f'/api/v1/work/{self.work.pk}').status_code, 200)
+        self.client.get(f'/api/v1/work/{self.work.pk}')
+        self.assertTrue(self.about_the_work()[0]['read'])
+        self.assertEqual(AlertRead.objects.filter(actor=self.actor).count(), 1)
+
+    def test_access_is_checked_each_time_the_list_is_read(self):
+        Grant.objects.filter(user=self.actor, case=self.case).update(active=False)
+        self.assertEqual(self.about_the_work(), [])
+        self.assertTrue(WorkTurn.objects.filter(cleared_at=None).exists())   # the next pass clears it
+
+    def test_a_missing_pm_or_reviewer_opens_setup(self):
+        setup = f'/setup/who-does-what?workspace={self.case.pk}'
+        for kind in (WorkTurn.Kind.NO_PM, WorkTurn.Kind.NO_REVIEWER):
+            WorkTurn.objects.filter(pk=self.turn.pk).update(kind=kind)
+            row = next(row for row in alerts.items(self.actor) if row['target_kind'] == 'work_turn')
+            self.assertEqual((row['url'], row['api_url']), (setup, None), kind)
+
+    def test_an_admin_who_cannot_open_the_work_is_still_told_nobody_can_review(self):
+        admin = get_user_model().objects.create_user('turns-admin')
+        WorkTurn.objects.filter(pk=self.turn.pk).update(actor=admin, kind=WorkTurn.Kind.NO_REVIEWER)
+        with patch.object(alerts, 'visible', return_value=FactoryWork.objects.none()), \
+             patch.object(StaffMembership.objects, 'filter') as found:   # the database admits an admin only through staff setup
+            found.return_value.values_list.return_value = [(self.case.tenant, self.case.synthetic)]
+            self.assertEqual([row['label'] for row in alerts._turn_rows(admin)], [self.turn.sentence])
+            found.return_value.values_list.return_value = []
+            self.assertEqual(alerts._turn_rows(admin), [])

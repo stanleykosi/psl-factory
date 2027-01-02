@@ -128,6 +128,25 @@ esac
         self.assertEqual(worker.wait(timeout=8), 0)
         self.assertIn('work_invoices exited with status 124', worker.stderr.read())
 
+    def test_a_slow_or_failing_alerts_pass_does_not_stop_the_other_jobs(self):
+        root, worker = self.start_worker("""
+if [ "$1" = -m ]; then shift; fi
+case "$2" in
+    work_turns) exec sleep 60 ;;
+    work_invoices) touch invoices ;;
+    work_assistant|work_specialist_readings|work_finance_reports|work_weekly) exec sleep 60 ;;
+esac
+""", PSL_WORKER_CMD_TIMEOUT='3')
+        self.wait_for(root / 'progress.last_success', worker)
+        self.wait_for(root / 'effects.last_success', worker)
+        self.wait_for(root / 'turns.failures', worker)
+        self.assertTrue((root / 'invoices').exists())
+        self.assertIsNone(worker.poll())
+        worker.terminate()
+        self.assertEqual(worker.wait(timeout=8), 0)
+        from config.worker import GROUPS
+        self.assertEqual(GROUPS['turns'], ('work_turns',))
+
     def test_unhealthy_group_stops_service(self):
         root, worker = self.start_worker("""
 if [ "$1" = -m ]; then shift; fi

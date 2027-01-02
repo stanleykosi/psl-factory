@@ -40,9 +40,11 @@ class WorkTurn(models.Model):
 
 
 class WorkTurnCheck(models.Model):
-    """When each piece of work was last checked for whose turn it is."""
+    """When each piece of work was first and last checked for whose turn it is. The earliest first check is when this was
+    switched on."""
     work = models.OneToOneField('workflows.FactoryWork', on_delete=models.PROTECT, primary_key=True)
     checked_at = models.DateTimeField(db_index=True)
+    first_checked_at = models.DateTimeField(auto_now_add=True)
 
 
 class AlertPreference(models.Model):

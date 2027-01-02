@@ -10,6 +10,7 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 
 from apps.agents.assistant_models import AssistantTurn
+from apps.core import alerts
 from apps.core.design_views import discoverable_work
 from apps.core.presentation import handoff_work_name, readable, workspace_name
 from apps.core.workbench import granted
@@ -537,6 +538,7 @@ def project_context(actor, case):
 @read_observation
 def detail(request, work_id):
     work, row, protected = observed_work(request.user, work_id)
+    alerts.mark_opened(request.user, work.pk)
     if protected.get('handoff'):
         url = request.path.rstrip('/') + '/department-handoff'
         return {

@@ -19,6 +19,7 @@ class Migration(migrations.Migration):
             fields=[
                 ('work', models.OneToOneField(on_delete=django.db.models.deletion.PROTECT, primary_key=True, serialize=False, to='workflows.factorywork')),
                 ('checked_at', models.DateTimeField(db_index=True)),
+                ('first_checked_at', models.DateTimeField(auto_now_add=True)),
             ],
         ),
         migrations.CreateModel(
