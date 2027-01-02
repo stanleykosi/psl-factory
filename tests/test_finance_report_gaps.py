@@ -635,9 +635,9 @@ class PressInBackground(GapCase):
                     patch('adapters.quickbooks_close.capture', return_value=moved):
                 self.work('accounts')
             card = self.card('accounts')
-            self.assertIn('Version 1, approved as provisional.', card['text'])
-            self.assertIn('No draft was made. QuickBooks’ figures for', card['text'])
-            self.assertIn('Check the new figures first, under Ledger checks.', card['text'])
+            self.assertIn('Version 1, approved as provisional. QuickBooks’ figures for January 2026 changed since this version.', card['text'])
+            self.assertEqual(card['text'].count('Check the new figures first, under Ledger checks'), 1)
+            self.assertNotIn('No draft was made', card['text'])   # said once, as on a draft
             self.assertEqual(ReportEdition.objects.filter(kind='accounts').count(), 1)
             self.assertIn('Check the new figures first', preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'])
             with patch.object(month_finished, 'covers', return_value=True):   # the new figures checked: nothing left to say

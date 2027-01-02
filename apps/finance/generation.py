@@ -333,7 +333,9 @@ class Run:
             keys = {s for s,messages in self.missing.items() if messages}
             if self.kind == 'accounts':
                 keys |= set(gaps_rules.LINE_INPUTS) - set(self.lines_in)
-            self.result['not_in'] = gaps_rules.missing_items(keys, used=self.from_books)
+            bank = any(f['key'] == 'cash48' and f['amount'] is not None for f in self.result['figures'])
+            self.result['not_in'] = gaps_rules.missing_items(keys, used=self.from_books,
+                bank=('books' if 'position' in self.ledger else 'file') if bank else None)
         return self
 
     def quiet_months(self):

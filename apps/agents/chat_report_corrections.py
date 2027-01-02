@@ -154,7 +154,8 @@ def handle(conversation, case, request, previous, question, key):
         if row.result.get('source_pin') == plan['pin']:
             return chat._edition(case, request, key, view, message=(
                 'The signed workbook already uses these records. I haven’t requested another draft.'))
-        if any(item['status'] != 'received' for item in plan['inputs']):
+        # A provisional version's correction is drafted with its gaps listed, so nothing more has to arrive first.
+        if not reports.provisional(row) and any(item['status'] != 'received' for item in plan['inputs']):
             run = generation.Run(case, month, kind, actor).calculate()
             return chat._readiness(conversation, case, request, key, run, message=(
                 f'The signed v{row.version} is intact. Supply the remaining inputs for a new draft.'))
@@ -218,6 +219,9 @@ def refresh(conversation, case, state, *, polling=True):
     progress = preparation.check(actor, case.pk, month, kind)
     if progress['state'] == 'failed':
         return _unverified(state, progress['message'])
+    if job.findings.get('press'):   # no draft was made, and why; the why is out of date once the books are read again
+        return _unverified(state, progress['message'] if preparation.failed_press(job) else
+                           'No draft was made. The books have been read again since, so you can ask for it again.')
     if job.state == 'waiting':
         return _unverified(state, 'Finance needs more records before preparing a new version.')
     trail = Audit.objects.filter(case=case, actor=actor, data__period=month, data__report=kind)

@@ -826,6 +826,8 @@ class MonthBooksTests(TestCase):
         self.assertIn(f'case={self.case.pk}', page['monthly_url'])   # the way there is a link, not only words
         self.assertEqual(self.station(work), 'observe')   # the page opens where the button is
         self.assertEqual((self.state()[0], item(self.hub(), 'ledger')['action']['enabled']), ('attention', False))
+        # the card is on the monthly page, so it points at the button there instead of sending the reader to the page
+        self.assertEqual(item(self.hub(), 'ledger')['action']['why'], 'Press Read the books again above.')
         self.assertTrue(self.hub()['books']['can_read'])   # the way out is offered although the reading is fresh
         self.read()
         page = self.detail(work, self.lead)['check_again']
