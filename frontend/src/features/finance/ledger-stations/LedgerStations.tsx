@@ -120,7 +120,7 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
   if (working(r) && r.month_reading && !r.check_again)
     return (
       <div className="wr-actions lg">
-        <ReadingStation r={r} month={r.month_reading} phone={phone} />
+        <ReadingStation r={r} month={r.month_reading} phone={phone} cancelled={ctx.state === 'cancelled'} />
         {more}
       </div>
     );
@@ -419,19 +419,19 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
 }
 
 /** Station 1 while Chidi reads a month: the month, what is known to have changed, and nothing to press. */
-function ReadingStation({ r, month, phone }: { r: Readback; month: MonthReading; phone: boolean }) {
+function ReadingStation({ r, month, phone, cancelled }: { r: Readback; month: MonthReading; phone: boolean; cancelled: boolean }) {
   const books = `the ${month.month} books${r.predecessor_id === null ? '' : ' again'}`;
-  const stopped = r.finding !== '';   // the server words a finding here only where nothing will run by itself
+  const stopped = cancelled || r.finding !== '';   // the server words a finding here only where nothing will run by itself
   return (
     <StationLayout
       id="station-incumbent-reference"
       label="Check a transaction"
-      title={chidi(stopped ? `Chidi has not read ${books} yet` : `Chidi is reading ${books}`, !stopped)}
-      badge={stopped ? <Tag tone="waiting">WAITING</Tag> : <Tag tone="agent" pulse>CHIDI IS WORKING</Tag>}
+      title={chidi(cancelled ? `This work was stopped before Chidi read ${books}` : stopped ? `Chidi has not read ${books} yet` : `Chidi is reading ${books}`, !stopped)}
+      badge={cancelled ? <Tag tone="neutral">STOPPED</Tag> : stopped ? <Tag tone="waiting">WAITING</Tag> : <Tag tone="agent" pulse>CHIDI IS WORKING</Tag>}
       work={
         <>
           <p className="st-line" style={{ minHeight: 0 }}>
-            {stopped ? r.finding : 'Nothing is needed from you now. The month comes here to be checked when Chidi has finished.'}
+            {cancelled ? 'Nothing runs while it is stopped.' : stopped ? r.finding : 'Nothing is needed from you now. The month comes here to be checked when Chidi has finished.'}
           </p>
           {r.books_changes && <BooksChanges changes={r.books_changes} month={month.month} title={`What changed since the month approved on ${formatDate(r.books_changes.approved_at)}`} />}
         </>

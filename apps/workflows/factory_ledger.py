@@ -311,10 +311,31 @@ def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reas
 STOPPED_READING = 'Chidi has stopped before reading this. Under More actions, choose Continue background work.'
 
 
+def stopped_reading(actor, work):
+    """Why nothing will run, and only an action this reader is really offered."""
+    from apps.core.factory_api.plain_words import plain
+    from .factory_execution import can_control
+    from .factory_progress import can_continue
+    from .factory_views import permitted
+
+    if can_continue(work):
+        return STOPPED_READING if can_control(actor, work) else (
+            'Chidi has stopped before reading this. Someone who manages this work has to continue it.')
+    stored = work.finding
+    if stored.startswith("['") and stored.endswith("']"):
+        stored = stored[2:-2]
+    how = ('Under More actions, choose Resume.' if permitted(actor, work, 'factory.manage')
+           else 'Someone who manages this work has to resume it.')
+    why = plain(DEFINITION, stored).strip()
+    if why and not why.endswith('.'):
+        why += '.'
+    return ' '.join(part for part in ('Chidi has stopped before reading this.', why, how) if part)
+
+
 def projection(actor,work,*,include_progress=False):
-    from .factory import profile
+    from .factory import FINISHED, TERMINAL, profile
     from .factory_execution import available_actor
-    from .factory_progress import current_plan_step
+    from .factory_progress import asked, current_plan_step
 
     readable(actor,work.case);source(work,actor,False);n={'stage':'held'};options=[];message='';changed=False;stalled=False
     progress = None; books = None
@@ -327,7 +348,9 @@ def projection(actor,work,*,include_progress=False):
             reading,_=awaited_reading(work.case,e,body,data['predecessor_id'])
             books=reading and {'month':reading['month'],'again':bool(data['predecessor_id'])}
             # Nothing will run by itself: the page must not go on saying Chidi is reading.
-            stalled=getattr(getattr(work,'background_progress',None),'status',None) in ('held','paused')
+            request=getattr(getattr(work,'background_progress',None),'status',None)
+            stalled=(request in ('held','paused') or work.status in TERMINAL-FINISHED
+                     or request=='finished' and work.status=='ready' and not asked(work))
         if include_progress and current_plan_step(work, state['hash'], options) == 'ACT04':
             worker = available_actor(work)
             if worker is not None:
@@ -348,7 +371,7 @@ def projection(actor,work,*,include_progress=False):
             try:readable(reviewer,work.case);native.authority(reviewer,x)
             except (ValidationError,PermissionDenied):continue
             names.append(reviewer.get_full_name() or reviewer.username);can_review=can_review or reviewer.pk==actor.pk
-    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':STOPPED_READING if stalled else message if not options else '', 'stalled':stalled, 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress,'books':books}
+    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':stopped_reading(actor,work) if stalled else message if not options else '', 'stalled':stalled, 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress,'books':books}
 
 @transaction.atomic
 def recheck(actor,work_id,expected,case_expected,reason):

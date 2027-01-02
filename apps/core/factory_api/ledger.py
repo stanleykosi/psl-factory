@@ -22,7 +22,7 @@ from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import can
 from apps.workflows.factory_execution import available_actor
 from apps.workflows import factory_ledger as native, factory_ledger_observation_proof as proof_storage
-from apps.workflows.factory_progress import wake_waiting
+from apps.workflows.factory_progress import take_over, wake_waiting
 
 from .commands import require_line
 from .delivery import PROOF, proof_rows, recorded
@@ -230,6 +230,8 @@ def command(request, work_id, *, body):
         row = native.recheck(*args, body['reason'])
     else:
         row = native.restart(*args, body['reason'])
+    if action in ('recheck', 'restart'):
+        take_over(actor, work.pk, restarted=action == 'restart')   # before the wake, which would keep the earlier asker
     wake_waiting(work.pk)
     return recorded(work, row)
 

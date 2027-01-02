@@ -3,8 +3,11 @@
 Every case goes through the real background runner (`factory_progress.run_once`), never `factory.run_until_wait`, which goes
 round the background request and hid this fault. Real services and PostgreSQL, made-up records; QuickBooks is never called.
 """
+from unittest import mock
+
 from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from apps.finance.forecast_models import ForecastRun
 from apps.policy.services import resolve
@@ -119,6 +122,71 @@ class ReopenedMonthTests(age.Organisation, TestCase):
         line = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
         self.assertIn('Continue background work', line['next_step']['text'])
         self.assertEqual(self.card()['state'], 'attention')
+
+    def open_month_held(self):
+        """A month read but not approved, whose request is held because the person who first asked has left."""
+        self.review_rules(self.lead)
+        self.ledger_rules()
+        self.read()
+        work = FactoryWork.objects.get(pk=self.post('ledger/start').json()['work_id'])
+        self.assertEqual(run(work), 'waiting', work.finding)
+        FactoryProgress.objects.filter(work=work).update(requested_by=self.confirmer_without_the_work(), status='queued',
+                                                          available_at=timezone.now(), observation='')
+        self.assertEqual(run(work), 'held')
+        return work
+
+    def test_checking_new_figures_on_an_open_month_takes_over_a_held_request(self):
+        work = self.open_month_held()
+        self.moved()
+        pressed = self.post('ledger/start')
+        self.assertEqual(pressed.status_code, 200, pressed.content[:600])
+        self.assertEqual(FactoryProgress.objects.get(work=work).requested_by, self.lead)
+        self.assert_read_again(work)
+
+    def reading_fails(self):
+        work = self.approved()
+        self.moved()
+        self.assertEqual(self.post('ledger/start').status_code, 200)
+        with mock.patch.object(factory_ledger, 'act', side_effect=ValidationError('The books file could not be opened')):
+            self.assertEqual(run(work), 'held')
+        self.assertEqual(work.status, 'blocked', work.finding)
+        return work
+
+    def test_a_reading_stopped_by_a_fault_says_why_and_names_only_an_offered_action(self):
+        work = self.reading_fails()
+        finding = self.detail(work, self.lead)['finding']
+        self.assertNotIn('Continue background work', finding)
+        self.assertIn('The books file could not be opened.', finding)
+        control = self.client.get(f'/api/v1/work/{work.pk}').json()['available_control']
+        self.assertEqual('choose Resume' in finding, 'resume' in control, (finding, control))
+        self.assertEqual('has to resume it' in finding, 'resume' not in control, (finding, control))
+        line = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+        self.assertEqual(line['next_step']['text'], finding)
+
+    def paused_and_stopped(self):
+        work = self.approved()
+        self.moved()
+        self.assertEqual(self.post('ledger/start').status_code, 200)
+        work.refresh_from_db()
+        factory_progress.set_progress(self.lead, work.pk, work.revision, False)
+        factory.manage(self.f['actor'], work.pk, work.revision, 'cancel')
+        run(work)
+        self.assertEqual(work.status, 'cancelled', work.finding)
+        return work
+
+    def test_start_again_after_a_pause_and_a_stop_runs_by_itself(self):
+        work = self.paused_and_stopped()
+        self.case.refresh_from_db()
+        restarted = self.command(work, {'action': 'restart', 'reason': 'Carry on with this month.'}, self.f['actor'])
+        self.assertEqual(restarted.status_code, 201, restarted.content[:600])
+        self.assert_read_again(work)
+
+    def test_ready_work_left_with_a_paused_record_and_a_finished_request_is_not_called_reading(self):
+        work = self.approved()
+        self.reopen_without_queuing(work)
+        job = FactoryProgress.objects.get(work=work)
+        factory_progress.event(self.lead, work.case, 'factory.background_paused', work=work.pk, request=job.pk)
+        self.assertIn('Continue background work', self.detail(work, self.lead)['finding'])
 
     def test_a_paused_request_and_a_work_nobody_asked_for_stay_still(self):
         work = self.approved()

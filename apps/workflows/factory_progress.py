@@ -158,7 +158,7 @@ def queue_invoice_release(actor, work_id, expected):
     return job
 
 
-def _asked(work):
+def asked(work):
     """A person asked for this work to run in the background and nobody has paused that since."""
     last = Audit.objects.filter(case_id=work.case_id, action__in=ASKED, data__work=work.pk).order_by(
         '-created_at', '-pk').values_list('action', flat=True).first()
@@ -171,14 +171,17 @@ def _out_of_date():
 
 
 @transaction.atomic
-def take_over(actor, work_id):
-    """A person who opens finished work again is the one asking for it now.
+def take_over(actor, work_id, *, restarted=False):
+    """A person who opens work again is the one asking for it now.
 
-    Its finished request becomes theirs only where they may control the work; otherwise it stays with whoever asked
-    first, and the worker checks them as before. No request is made where there was none, or where it was paused.
+    Its finished or held request becomes theirs only where they may control the work; otherwise it stays with whoever
+    asked first, and the worker checks them as before. No request is made where there was none, and a paused one stays
+    paused. `restarted` is a press of Start again on stopped work, which asks again even after a pause.
     """
     work = FactoryWork.objects.select_for_update(of=('self',)).select_related('case', 'actor').get(pk=work_id)
-    if _out_of_date().filter(work=work).exists() and _asked(work) and can_control(actor, work):
+    left = FactoryProgress.objects.filter(work=work, status__in=('finished', 'held'), work__status='ready',
+                                          work__cancel_requested=False)
+    if left.exists() and (restarted or asked(work)) and can_control(actor, work):
         _enrol(actor, work, True)
 
 
@@ -189,7 +192,7 @@ def claim(work_id=None):
     # The request keeps who asked; run_job checks that person again before anything runs.
     stale = _out_of_date().select_for_update(skip_locked=True, of=('self',)).select_related('work')
     for row in stale if work_id is None else stale.filter(work_id=work_id):
-        if _asked(row.work):
+        if asked(row.work):
             row.status, row.available_at, row.token, row.observation = 'queued', now, None, ''
             row.save(update_fields=['status', 'available_at', 'token', 'observation', 'updated_at'])
     due = FactoryProgress.objects.select_for_update(skip_locked=True).filter(
