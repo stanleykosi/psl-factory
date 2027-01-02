@@ -484,3 +484,5 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 06:53 **#518 merged** (report drafts), after two reviews and my own read. "Prepare the draft" now reads QuickBooks first if the reading isn't from today, then drafts in the background; if the figures changed it makes no draft and says so. Going live now. To undo: revert it.
 - 2 Jan 06:53 Follow-up being tested (branch fix/press-words): once the changed figures are checked, Chidi no longer sends the Finance Lead to check them again; a team member is told the Finance Lead can try again. It also fixes the unreliable page test (P146).
 - 2 Jan 06:53 **"It's your turn" alerts for the PM lines: build started** (branch feature/alerts-your-turn). Nothing is sent by email or WhatsApp in this step.
+- 2 Jan 06:57 **#519 merged** (P142 unread months, P143 the month-end reminder's page). The failed job passed when re-run. Going live with #518.
+- 2 Jan 06:57 #522 opened: the follow-up to #518 (Chidi's next step after a press that made no draft) and the unreliable page test (P146).
