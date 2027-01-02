@@ -435,3 +435,15 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - P131, for the design engineer: Setup › Finance rules still says a ledger reading may be 7 days old when approved. The 31-day decision of 24 Dec changed the other lines, not this Finance rule. Not changed by me; it blocks nothing today.
   - P132: Setup › Accounting connection shows the QuickBooks company as "Not recorded yet".
   - Small wording fixes are ready on fix/finance-page-words (P126 to P129, the invoice's delivery date, and "Covers up to" on the unit splits): 123 related tests pass. To undo: don't merge it.
+- 2 Jan 04:59 **#510 is live** (cash forecast). Checked on the forecast page, reading only: it opens with no errors and shows the new layout.
+- 2 Jan 04:59 Finance re-test, more faults found and fixed in **#516** (waiting for its checks):
+  - P137: the Overview left out a signed contract until the project's baseline was set, so "signed not yet invoiced" was too low. It now counts from the client's signature, once only.
+  - P138: the alert "Invoice ready to prepare" opened a Money page with no way to prepare one. Each ready stage now has "Prepare an invoice" for the people who may do it. The page also asked for a milestone that was already complete.
+  - P139: the cash forecast did not say that the books had changed until the review step. Every step says it now, with a link.
+  - P140: raw dates and "hr" on Connected books.
+  - To undo any of these: revert #516.
+- 2 Jan 04:59 Decisions I made from the two plans:
+  - **Ledger page (P125):** build the part that says what changed, lists the accounts and gives one clear button. Account names and amounts go to the Finance Lead only; others see the dates and how many accounts changed. To undo: don't merge fix/ledger-books-changes.
+  - **Left for the design engineer:** whether an acceptance may stand when its own figures did not change. That would change the 24 December rule (later steps start over), so nothing was built.
+  - **Receivables (P135): I changed my earlier decision.** Chidi won't fill it from QuickBooks: on the live books most of what PSL is owed is kept in other accounts, so QuickBooks' own customer list would give a nearly empty report. Finance keeps uploading the three files and Chidi's request will be clearer. Question for PSL: where is customer debt kept?
+  - My work (P136): the speed fix is written up and starts when a build finishes.
