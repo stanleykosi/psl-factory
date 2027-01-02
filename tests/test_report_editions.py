@@ -315,9 +315,12 @@ class ReportFlowTests(TestCase):
         self.prepare('units',changes={('Income stat','X4'):110000})
         self.client.force_login(self.lead)
         view=self.client.get(url).json()
-        self.assertTrue(view['stale'])
+        # the accounts' own records did not change: the comparison with the units report is live, and approval is still held
+        self.assertFalse(view['stale'])
+        self.assertFalse(next(c for c in view['checks'] if c['label']=='Unit revenue less company sales')['passed'])
         self.assertNotIn('approved',view['allowed'])
         self.assertEqual(self.post(url,pin=row['pin'],action='approved',note='Old').status_code,409)
+        self.assertEqual(self.post(url,pin=view['pin'],action='approved',note='Differs').status_code,422)
         self.assertEqual(self.post(url,pin=view['pin'],action='returned',note='Fix').status_code,200)
         self.client.force_login(self.member)
         self.assertEqual(self.prepare(prior=row['id'])['version'],2)

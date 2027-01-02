@@ -915,7 +915,7 @@ class StaysCurrent(YearCase):
         self.assertEqual(self.behind(row), f'{changed} Make an updated version to use them.')
         self.assertIn(f'Version 1, draft. {changed} Make an updated version to use them.', self.card('accounts')['text'])
         self.checked.return_value = False
-        self.assertIn(f'{changed} Check the new figures first, then make an updated version.', self.card('accounts')['text'])
+        self.assertIn(f'{changed} Check the new figures first, under Ledger checks, then make an updated version.', self.card('accounts')['text'])
         self.checked.return_value = True
         conversation = AssistantConversation.objects.create(case=self.case, actor=self.lead, persona='chidi')
         reply = chat_reports.handle(conversation, 'Show November 2026 management accounts', {}, str(uuid4()))

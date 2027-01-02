@@ -1,5 +1,14 @@
 # Build progress log
 
+## 2 January 2027 - Reports after a rehearsal of the Finance Lead's month
+
+- Preparing the accounts or the Business-unit report no longer makes the other look changed: a submitted one can still be approved and an approved one no longer claims newer records. Pins already saved read the same way. The two are still compared live, and a difference still holds an approval.
+- A version approved as provisional whose books changed gets a corrected draft with its gaps listed (it no longer waits for them). Its monthly card says the books changed and offers "Make an updated version". Before the new figures are checked, it says to check them and the signed version stays. That reason is said once and not after the checks are finished. Chidi makes the same corrected draft when asked in chat, or says why there is none.
+- "Closing bank cash comes from the books" is said only when it is in; otherwise "not in yet". The empty rows were right: balances are taken all together or not at all.
+- A returned or rejected cash forecast says who did it and why on its card and next step (the reason to the Finance Lead and the preparer only).
+- A draft nobody can send no longer asks for it to be sent and links to Ledger checks. On the monthly page the sent-back ledger card says to press "Read the books again" above.
+- Tests: `tests/test_finance_rehearsal_reports.py` (every case fails on the earlier code except the one that keeps the words right when bank cash is in). No migration or API change. Not run on the live site.
+
 ## 2 January 2027 - My work asks each question once in a page read
 
 - The live Finance Lead's list took about 10 seconds and could say it may be incomplete. One row asked the database the same questions again and again: access, costing rules, the commercial intake, forecast approval and verification, invoice routing.

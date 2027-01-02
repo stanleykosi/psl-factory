@@ -174,6 +174,20 @@ def _cross_checks(rows):
     return result
 
 
+def _moved(row,saved,pins,evidence):
+    """Whether this report's own version, activity or supporting records differ from those saved when it was sent for review.
+
+    The pin a person acts on also names the other of the accounts and units reports, whose figures the checks compare. Making or
+    remaking that one changes nothing here: the checks are worked out again each time, and still hold an approval. Saved pins name the
+    version of it there was then, if any, so each one it can have been is tried."""
+    if row.kind not in ('accounts','units'):
+        return True
+    other = 'units' if row.kind=='accounts' else 'accounts'
+    own = {k:v for k,v in pins.items() if k!=other}
+    then = ReportEdition.objects.filter(case_id=row.case_id,period=row.period,kind=other).values_list('pk',flat=True)
+    return all(digest([row.sha256,named,evidence])!=saved for named in [own,*({**own,other:pk} for pk in then)])
+
+
 def read(actor,row,*,rows=None):
     if row.result.get('native'):
         from .report_invoices import check_access
@@ -215,7 +229,7 @@ def read(actor,row,*,rows=None):
     # Uploaded drafts must pass the current period and tax checks before a new sign-off.
     legacy_upload = (not row.result.get('source_pin') and row.kind in TITLES
                      and row.result.get('workbook_rules') != WORKBOOK_RULES)
-    stale = bool(submitted and submitted.payload['pin']!=pin) or outdated(row) or (
+    stale = bool(submitted and submitted.payload['pin']!=pin and _moved(row,submitted.payload['pin'],pins,evidence)) or outdated(row) or (
         legacy_upload and state in ('draft','submitted'))
     frozen = next((a for a in reversed(events) if a.action in ('approved','returned') and 'checks' in a.payload),None)
     if frozen:
