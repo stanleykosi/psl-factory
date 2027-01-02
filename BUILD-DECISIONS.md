@@ -2442,3 +2442,7 @@ Engineering decisions (proposals, not source-backed; listed for review):
 - Existing organisations: `manage.py raise_record_age --tenant <key> [--apply]` (lists only without `--apply`). New versions of each setting, history kept, a project's own version kept.
 - Work already started follows, unlike the 11 December allowance raise: a started work is bound to its exact setting version, so the command moves it in the same transaction as its project's new version. Finished and cancelled work is not touched. Work that is running, has an unconfirmed or completed outside send, or holds a decision bound to its setting is listed as skipped, and its project keeps that line's setting until a later run.
 - Finished work reopened later (an approved month checked again after QuickBooks changes, #481) follows as it is claimed, on the command's own conditions. Without this, the reopened work would stop with "policy_changed".
+
+## 2 January 2027 - Business units and shared costs for the year's earlier months
+
+Decided by the design engineer ("Yes, use November's", twice): November 2026's business units and shared cost percentages are used for January to October 2026 in the Business-unit report, and the report says so. Built as a rule for any reported month of the same year. Finance can set an earlier month in Setup at any time, and that month then uses its own. This closes the first of the four questions left open by the management accounts draft work. Staff costs by unit still need HR's salaries.

@@ -17,8 +17,9 @@ from . import report_inputs as inputs
 from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
-RULES = 'listed-gaps/v3'   # v3: a month with no postings in QuickBooks counts as ₦0
-MAPPED_RULES = ('listed-gaps/v2', RULES)   # the versions whose pin holds the account maps
+RULES = 'listed-gaps/v4'   # v3: a month with no postings in QuickBooks counts as ₦0; v4: earlier months use the reported month's units
+PLAIN_RULES = ('listed-gaps/v3', RULES)   # the versions whose saved actions are in plain words
+MAPPED_RULES = ('listed-gaps/v2', *PLAIN_RULES)   # the versions whose pin holds the account maps
 KINDS = ('accounts', 'units')
 POSTED = 'posted'
 UNASSIGNED = '@unassigned'   # an amount the account maps do not give to one unit: listed apart, never split
@@ -173,7 +174,21 @@ def posting_metric(code):
     return 'direct_cost' if code in inputs.DIRECT else 'opex'
 
 
-def monthly_rules(case, months):
+def year_to(period):
+    return [f'{period[:4]}-{m:02d}' for m in range(1, int(period[5:]) + 1)]
+
+
+def _carried(found, months, *, each=False):
+    """An earlier month with nothing of its own uses the reported month's (design engineer, 2 Jan 2027). `months` end with the reported
+    month; `each` looks at every name apart. An ambiguous rule is never carried, and a month's own rule is never replaced."""
+    reported = {name: rule for name, rule in found[months[-1]].items() if rule}
+    for month in months[:-1]:
+        if each or not found[month]:
+            found[month] = {**reported, **found[month]}
+    return found
+
+
+def monthly_rules(case, months, *, carry=True):
     from .month_books import MAPS
     from .books_rules import POOLS_RULE
     units = _units()
@@ -181,6 +196,8 @@ def monthly_rules(case, months):
     pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
     maps = _monthly(map_rows, months, 'account')
     pools = _monthly(pool_rows, months, 'pool')
+    if carry:
+        maps, pools = _carried(maps, months), _carried(pools, months, each=True)
     if maps_status == 'INVALID' or pools_status == 'INVALID':
         for month in months:
             pools[month][POLICY_INVALID] = None
@@ -207,12 +224,29 @@ def account_maps(case, period):
     return monthly_rules(case, [period])[0][period]
 
 
-def year_rules(case, period):
-    months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    return monthly_rules(case, months)
+def year_rules(case, period, *, carry=True):
+    return monthly_rules(case, year_to(period), carry=carry)
 
 
-def split_policy(case, months):
+def month_notes(case, period):
+    """One line for each thing the year's earlier months take from the reported month, for the Business-unit report."""
+    months = year_to(period)
+    own, used = year_rules(case, period, carry=False)[0], year_rules(case, period)[0]
+    when, notes = months_text([period]) + '’s', []
+    units = [m for m in months if used[m] and not own[m]]
+    if units:
+        notes.append(f'{months_text(units)} use{"s" if len(units) == 1 else ""} {when} business units.')
+    batch = inputs.current(case, period).get('split')
+    supplied = {(r['date'][:7], r['pool']) for r in batch.records if r.get('pool')} if batch else set()
+    before = split_policy(case, months, carry=False)[0]
+    split = {month for month, pool in split_policy(case, months)[0].keys() - before.keys() - supplied
+             if any(rule and rule[1] == pool for rule in used[month].values())}
+    if split:
+        notes.append(f'Shared costs for {months_text(split)} are divided with {when} percentages.')
+    return notes
+
+
+def split_policy(case, months, *, carry=True):
     """Effective weights and exclusions, keyed by month and exact pool token."""
     from .books_rules import POOLS_RULE
     from .month_books import MAPS
@@ -220,6 +254,8 @@ def split_policy(case, months):
     maps_status, _ = _scoped_status(case, MAPS)
     pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
     pools = _monthly(pool_rows, months, 'pool')
+    if carry:
+        pools = _carried(pools, months, each=True)
     for month, rules in pools.items():
         for pool, rule in rules.items():
             key = month, '@' + pool
@@ -297,9 +333,8 @@ def arrived(case, row, found=None, *, changed=False):
     return [key for key in waiting if key in have]
 
 
-def split_mark(case, period):
-    months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    found, excluded, pools = split_policy(case, months)
+def split_mark(case, period, *, carry=True):
+    found, excluded, pools = split_policy(case, year_to(period), carry=carry)
     weights = [[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]
     limits = [[month, pool, rule['metric'], rule['method'], sorted(rule['excluded_accounts'])]
               for month, rules in sorted(pools.items()) for pool, rule in sorted(rules.items()) if rule]

@@ -75,6 +75,7 @@ def reply(view,question,key=''):
     if view.get('no_postings'):
         text.append('Months with no postings in QuickBooks count as ₦0: '
                     + '; '.join(f"{item['account']}, {item['months']}" for item in view['no_postings']) + '.')
+    text.extend(view.get('month_notes', ()))
     if not view['current'] or view['stale']:
         text.append('This version has changed or has newer evidence. Check the latest figures.')
     failed = [c for c in view['checks'] if not c['passed']]

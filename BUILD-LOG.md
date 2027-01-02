@@ -1,6 +1,12 @@
 # Build progress log
 
 
+## 2 January 2027 - Earlier months use the reported month's business units
+
+- Design engineer's decision: in the Business-unit report, an earlier month of the year with no account maps uses the reported month's, and a shared cost pool with no rule for a month uses the reported month's percentages. One shared rule (`report_gaps._carried`) serves the draft, Connected books and the card.
+- A month's own rule is never replaced, an unclear rule is never carried, another year is never used and a supplied split still wins. Staff costs still wait for HR's salaries.
+- The report, workbook, card and Chidi's answer each say it once. Gap rules are `listed-gaps/v4`: approved reports read as signed, unapproved drafts go out of date once. API 1.175.0, no migration.
+
 ## 2 January 2027 - Management accounts draft
 
 - Reused the one no-postings rule from the account mapping (`month_books.no_postings`) for reports, Connected books, the chat reviews and the workbook. The stored read and its fingerprint are unchanged.

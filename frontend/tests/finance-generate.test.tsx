@@ -183,6 +183,16 @@ it('lists the accounts whose quiet months count as nothing',async()=>{
   expect(screen.getByText('4020 Made-up fees · June to November 2026')).toBeTruthy();
 });
 
+it('says what the earlier months take from the reported month',async()=>{
+  const notes = ['January to October 2026 use November 2026’s business units.','Shared costs for January to October 2026 are divided with November 2026’s percentages.'];
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-11',name:'Business-unit report',title:'Business-unit report',kind:'units',version:1,
+    state:'draft',stale:false,current:true,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,
+    hold:'',not_in:[],figures:[],month_notes:notes}));
+  render(<ReportReader scope="test" period="2026-11" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect(await screen.findByText(notes[0]!)).toBeTruthy();
+  expect(screen.getByText(notes[1]!)).toBeTruthy();
+});
+
 it.each([['Management accounts 2026-01.xlsx',false],['Auditors copy.xlsx',true]])('heads the review with the report and month, not a made file name (%s)',async(name,shown)=>{
   vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name,title:'Management accounts',kind:'accounts',version:1,
     state:'draft',stale:false,current:true,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,
