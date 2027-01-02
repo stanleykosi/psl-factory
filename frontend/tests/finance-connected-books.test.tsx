@@ -69,6 +69,17 @@ it('compares posted income by line without adding it to customer sales or treati
   expect(screen.queryByText('₦295.00')).toBeNull();
 });
 
+it('says months, days and departments as people do',async()=>{
+  const staff=[{source:'staff',title:'Staff costs from HR',prior:'0',version:0,status:'missing',gaps:[]}];
+  vi.stubGlobal('fetch',async()=>reply({inputs:staff,checks:[],books:{...books,schedules:[],rows:[],guidance:[],observed:'2026-03-02T03:21:47Z',
+    message:'Checked 141 trial balance accounts through 2026-02-28.'}}));
+  render(<Generate {...props} kind="accounts"/>);
+  expect(await screen.findByText('Records for February 2026')).toBeTruthy();
+  expect(screen.getByText('Checked 2 Mar 2026 · 04:21 WAT')).toBeTruthy();
+  expect(screen.getByText('Checked 141 trial balance accounts through 28 Feb 2026.')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Add staff costs from HR'})).toBeTruthy();
+});
+
 const postedSales = {
   ...books, has_layout:true, schedules:[],
   sales_review:{pin:'sales-proof',count:23,carried:4,accepted:false,message:'Check these 23 entries.',

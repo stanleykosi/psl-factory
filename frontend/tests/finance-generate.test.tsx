@@ -32,7 +32,7 @@ it('directs the preparer to the missing record in context and keeps manual uploa
       help:'Staff totals',version:0,status:'missing'}],checks:[]}));
   render(<Generate monitor scope="test" period="2026-01" kind="units" prior={0} submitted={false} open={vi.fn()}/>);
   expect(await screen.findByText('Waiting for payroll')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from hr'}));
+  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from HR'}));
   expect(await screen.findByText('Download column headings')).toBeTruthy();
   expect(screen.queryByText('Generate draft')).toBeNull();
 });

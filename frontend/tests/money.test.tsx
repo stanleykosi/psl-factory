@@ -64,12 +64,14 @@ function fromMock(raw: URL, who: string): Response {
 
 let persona = 'finance_lead';
 let destinations: string[] | undefined;
+let startable: string[] | undefined;
 let respond: (url: URL) => Response | Promise<Response>;
 let calls: URL[];
 
 beforeEach(() => {
   persona = 'finance_lead';
   destinations = undefined;
+  startable = undefined;
   calls = [];
   respond = (url) => fromMock(url, persona);
   nav.router.replace.mockClear();
@@ -80,7 +82,7 @@ beforeEach(() => {
       if (isBellFeed(request)) return bellFeed();
       if (isRoleDashboard(request)) return roleDashboard();
       const url = new URL(request.url);
-      if (url.pathname === '/api/v1/me') return json(200, { ...me(persona), ...(destinations ? { destinations: destinationList(destinations) } : {}) });
+      if (url.pathname === '/api/v1/me') return json(200, { ...me(persona), ...(destinations ? { destinations: destinationList(destinations) } : {}), ...(startable ? { startable_lines: startable } : {}) });
       calls.push(url);
       return respond(url);
     }),
@@ -220,6 +222,45 @@ describe('the billing record', () => {
     expect(tag.textContent).toBe(words);
     expect(tag.className).toContain(`money__tag--${tone}`);
     expect(stages()[0].textContent).toContain(st.detail);
+  });
+
+  const READY = [
+    stage(1, 'Contract signed', '30', state('ready', 'Ready to prepare', 'The SOW is signed. Invoice ₦1,000,000 for Contract signed is ready to prepare.')),
+    stage(2, 'Pilot live', '40', state('ready', 'Ready to prepare', 'Pilot live milestone is complete. Invoice ₦2,000,000 is ready to prepare.')),
+    BILLING[2],
+  ];
+  const READY_ITEMS = [item(1, { sources: [SIGNED] }), item(2, { completed_at: '2027-04-14T09:00:00Z' }), item(3)];
+
+  it('lets the person who prepares invoices start one from each stage that is ready, and no other', async () => {
+    startable = ['pmo-finance/v1'];
+    serve(READY, READY_ITEMS);
+    await open();
+    expect(within(stages()[0]).getByRole('button', { name: 'Prepare an invoice for Contract signed' })).toBeTruthy();
+    expect(within(stages()[1]).getByRole('button', { name: 'Prepare an invoice for Pilot live' })).toBeTruthy();
+    expect(within(stages()[2]).queryByRole('button')).toBeNull();
+  });
+
+  it('gives no such button to someone who can’t start an invoice', async () => {
+    startable = [];
+    serve(READY, READY_ITEMS);
+    await open();
+    expect(within(panel()).queryByRole('button', { name: /Prepare an invoice/ })).toBeNull();
+  });
+
+  it('never asks for a milestone that is already complete, and says the signed SOW is met', async () => {
+    serve(READY, READY_ITEMS);
+    await open();
+    expect(stages()[0].textContent).toContain('Signed SOW receivedMet Mon 7 Dec 2026');
+    expect(screen.getByText(/ready to invoice\. Finance/).textContent).toMatch(/^Contract signed and Pilot live are ready to invoice\. Finance prepares the invoices next\. /);
+    expect(text()).not.toContain('Pilot live milestone is planned to end');
+    expect(text()).toContain('When you mark it complete, Finance is alerted at once to prepare the Full rollout invoice.');
+    expect(screen.getByRole('complementary', { name: 'Summary' }).textContent).toContain('Contract signed · ₦1,000,000, ready to invoice now.');
+  });
+
+  it('does not call a milestone planned when the plan has no place for it', async () => {
+    serve([stage(2, 'Pilot live', '40', state('waiting', 'Not due yet', 'Bills when its milestone is complete; the confirmed plan does not place it yet.'), { milestone: null })], [item(2, { due_date: null })]);
+    await open();
+    expect(stages()[0].querySelector('.money__milestone')!.textContent).toBe('Unknown');
   });
 
   it('puts the invoice reference with the state detail, linked to the printable invoice when the money read has it', async () => {

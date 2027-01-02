@@ -9,6 +9,13 @@
 - A draft that has fallen behind says why (QuickBooks' figures changed, with the date, or the records did) and the next step, on the card, the report page and in Chidi's answer.
 - The ledger check inside the draft is now asked once per read, which was most of the measured time. API 1.177.0: the press answers with the preparation's state, not the report. No migration. Release the site and the worker together.
 
+## 2 January 2027 - Finance re-test: small faults on the Finance pages
+
+- The Overview counts a contract from the day the client's signature is recorded, at the signed SOW's total, and once only: a project whose baseline is set still uses its current signed price. Before, a signed project with no baseline yet was left out of Signed and of "signed not yet invoiced".
+- A project's Money page lets a person who may start an invoice do it from each stage that is ready, which is where the alert "Invoice ready to prepare" leads. It no longer asks for a milestone that is already complete, shows the signed SOW as met, and does not call a milestone planned when the plan has no place for it.
+- The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
+- Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
+
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 
 - Typed rows, balances, reasons and roll dates stay when a colleague saves, the page is read again or a save fails. Where both changed one value the page says whose is shown. A save whose answer was lost is not called someone else's. When neither the save nor the read came through, "Read the page again" reads it under what was typed.
