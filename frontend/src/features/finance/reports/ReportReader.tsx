@@ -65,7 +65,7 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
       </div>
     </header>
     {!!row.not_in?.length && <NotIn items={row.not_in} />}
-    {!!row.no_postings?.length && <Disclosure summary={`${row.no_postings.length} account${row.no_postings.length === 1 ? '' : 's'} had months with no postings in QuickBooks`}>
+    {!!row.no_postings?.length && <Disclosure summary={`${row.no_postings.length} account${row.no_postings.length === 1 ? '' : 's'} had months with no postings in the books`}>
       <p>Those months count as ₦0.</p>
       <ul>{row.no_postings.map(a => <li key={a.account}>{a.account} · {a.months}</li>)}</ul>
     </Disclosure>}

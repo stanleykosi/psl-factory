@@ -3181,8 +3181,7 @@
                     "pending",
                     "allowed",
                     "pin",
-                    "history",
-                    "no_postings"
+                    "history"
                   ],
                   "additionalProperties": false
                 }
@@ -8446,8 +8445,7 @@
                     "pending",
                     "allowed",
                     "pin",
-                    "history",
-                    "no_postings"
+                    "history"
                   ],
                   "additionalProperties": false
                 }
@@ -9218,8 +9216,7 @@
                     "pending",
                     "allowed",
                     "pin",
-                    "history",
-                    "no_postings"
+                    "history"
                   ],
                   "additionalProperties": false
                 }
@@ -9654,8 +9651,7 @@
                     "pending",
                     "allowed",
                     "pin",
-                    "history",
-                    "no_postings"
+                    "history"
                   ],
                   "additionalProperties": false
                 }
@@ -10068,8 +10064,7 @@
                     "pending",
                     "allowed",
                     "pin",
-                    "history",
-                    "no_postings"
+                    "history"
                   ],
                   "additionalProperties": false
                 }

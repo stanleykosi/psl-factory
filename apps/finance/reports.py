@@ -15,7 +15,7 @@ from apps.documents.contracts import digest
 from .report_calculations import TITLES, WORKBOOK_RULES, calculate, money, period_start
 from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
-from .report_gaps import UNIT_INPUTS, WAITING
+from .report_gaps import RULES, UNIT_INPUTS, WAITING
 
 # A report that lists what is not in yet may be approved, as provisional (design engineer, 23 Dec 2026). Only the missing inputs are
 # waived, and only for these two reports: receivables and the cash forecast keep the complete rule. The rule lives here.
@@ -60,10 +60,14 @@ def approval_hold(row, missing, checks):
                 + (f'Still missing: {what}.' if what else
                    f'{len(missing)} figure{"s need" if len(missing) != 1 else " needs"} a record or supporting evidence.'))
     # What is simply not there is said as missing, with the step that closes it, never as figures that "do not agree".
-    absent = [c for c in failed if c['difference'] is None and c['label'] in UNIT_INPUTS]
+    why = row.result.get('check_why') or {}
+    absent = [c for c in failed if c['difference'] is None and (c['label'] in UNIT_INPUTS or c['label'] in why)]
     failed = [c for c in failed if c not in absent]
     if absent:
-        words = ' '.join(dict.fromkeys(c['action'] for c in absent))
+        # An older version's saved actions name amounts by internal id, once a month.
+        old = 'Some amounts have no business unit or split. Make an updated version.'
+        words = ' '.join(dict.fromkeys(words for c in absent for words in
+                                       (why.get(c['label']) or [c['action'] if row.result.get('gap_rules') == RULES else old])))
         more = f' {len(failed)} check{"s also do" if len(failed) != 1 else " also does"} not agree.' if failed else ''
         return f'This report can’t be approved yet. {words}{more}'
     if failed:

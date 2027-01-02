@@ -869,6 +869,14 @@ def _missing_now(case, period, key, found):
     keys = {s for s in ('sales', 'pay', 'cash', 'budget') if key == 'accounts' or s in ('sales', 'pay')}
     keys |= {'costs', 'position'} if key == 'accounts' else {'costs'}
     keys = {k for k in keys if (k not in batches or k in reasons) and not (k in ('costs', 'position') and k in filled)}
+    # A supplied sales or payroll file that stops short of the year is listed on the draft, so it is said before the press too.
+    year = [f'{period[:4]}-{m:02d}' for m in range(1, int(period[5:]) + 1)]
+    for k in ('sales', 'pay'):
+        absent = set(year) - {r['date'][:7] for r in batches[k].records} if k in batches else None
+        if absent:
+            keys.add(k)
+            reasons[k] = ' '.join(filter(None, (
+                f'Supply records or confirm no activity for {report_gaps.months_text(absent)}.', reasons.get(k))))
     if key == 'accounts':
         keys |= set(report_gaps.LINE_INPUTS) - set(report_gaps.lines_in(case, period))
     else:
@@ -941,10 +949,10 @@ def _saved_report(actor, case, period, key, item, edition):
         item['tone'] = 'warning'
     item['edition'] = edition.pk
     item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
-    arrived = report_gaps.arrived(case, edition)
     stale = view['stale'] and status in ('draft', 'returned')
     # The Finance Lead's list keeps the step that closes each gap for as long as it is true; the saved version is never changed.
-    found = report_gaps.plan(actor, case, period, key) if (listed or arrived or stale) and finance_lead_membership(actor, case) else None
+    found = report_gaps.plan(actor, case, period, key) if (listed or stale) and finance_lead_membership(actor, case) else None
+    arrived = report_gaps.arrived(case, edition, found, changed=view['stale'])
     reasons = dict(found['left']) if found else {}
     if found and key == 'units':
         reasons.update(report_gaps.unit_gaps(case, period, found))

@@ -302,8 +302,9 @@ class Run:
             if left is not None and right is not None:
                 self.check(f'{gaps_rules.months_text([month])} {ending}', left, right, action, needs=needs)
         if blank:
-            self.check(f'{gaps_rules.months_text(row[0] for row in blank)} {ending}', None, None, action,
-                       needs=set().union(*(row[3] for row in blank)))
+            title = f'{gaps_rules.months_text(row[0] for row in blank)} {ending}'
+            self.check(title, None, None, action, needs=set().union(*(row[3] for row in blank)))
+            return title
 
     def calculate(self):
         from .report_statements import statements

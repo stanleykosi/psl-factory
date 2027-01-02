@@ -60,6 +60,7 @@ def source(code):
 # A total taken from the books (design engineer, 23 Dec 2026) stands for its whole group of classifications, never beside them.
 GROUPS = (('@sales','sales',SALES,'sales_total'), ('@pay','pay',PAY,'staff_total'))
 OTHER_INCOME = ('other_income','exchange_gain')
+INCOME_SHORT = '@income_short'
 
 
 def op_total(values,rule):
@@ -83,7 +84,8 @@ def waits(values,rule,budget=False):
             if values[group] is None:
                 found.add(source(code))
         elif values.get(code) is None:
-            found.add(source(code))
+            # other income that is empty because the books' income total is, waits for the sales
+            found.add('sales' if code in OTHER_INCOME and values.get(INCOME_SHORT) else source(code))
     return found
 
 
@@ -170,6 +172,8 @@ def bucket(rows,months,run,budget=False,books=True):
     detail = run.detail_months
 
     def month_value(code,m):
+        if code in OTHER_INCOME and books and not budget and m in run.income_short and m not in detail.get('sales',()):
+            return None   # the books' income total for the month is not worked out, so this part of it is not either
         name = 'budget' if budget else source(code)
         if budget or not books:
             return classified(run,name,m,monthly[m,code])
@@ -184,6 +188,8 @@ def bucket(rows,months,run,budget=False,books=True):
         return value
 
     values = {code:sum_known(month_value(code,m) for m in months) for code in RULES[29]}
+    if books and not budget and run.income_short & set(months)-detail.get('sales',set()):
+        values[INCOME_SHORT] = True
     used = {code:[] for code in RULES[29]}
     for code,items in refs.items():
         if code in used:
@@ -202,9 +208,25 @@ def bucket(rows,months,run,budget=False,books=True):
     return values,used
 
 
+def income_state(run,tx):
+    """The months with no income total from the books, and why, for a version made from a read that has income accounts."""
+    run.income_short, run.income_why = set(), ''
+    link = run.ledger.get('costs') or next(iter(run.ledger.values()), None)
+    if not link or not any(a['type']=='Income' and a.get('monthly') for a in link.reading.payload['accounts']):
+        return
+    made = {m for m,r,_,_ in tx if r.get('books') and r['code']!='staff_total'}
+    run.income_short = set(run.months) - made - run.detail_months.get('sales',set())
+    if run.income_short:
+        from .intuit_connection import options
+        from .report_ledger import layout_for
+        layout = layout_for(run.case, options())
+        run.income_why = gaps.income_plan(link.reading, layout, run.period, gaps.year_rules(run.case,run.period)[0], run.batches)['why']
+
+
 def statements(run):
     from .report_ledger import check_statement
     tx = transactions(run)
+    income_state(run,tx)
     # Keep this as a comparison with customer evidence, never an extra source of sales.
     run.posted_comparison = bucket(tx,[run.period],run,books=False)[0]
     check_statement(run,tx)
@@ -260,7 +282,7 @@ def statements(run):
                 group = '@sales' if code in SALES else '@pay' if code in PAY else None
                 run.figure(prefix+'note'+str(n),label(code),tab,nc+str(n),values[code],name+' notes',
                            'Sum by account classification.',refs[code],THOUSAND,
-                           needs={source(code)},
+                           needs={'sales' if code in OTHER_INCOME and values.get(INCOME_SHORT) else source(code)},
                            note=gaps.TOTAL_NOTE if values[code] is not None and group in values else '')
             for n,target,sign in [(16,9,1),(22,10,-1),(25,12,1),(42,20,-1),(60,22,-1)]:
                 layout.set(tab,'B'+str(n),LINES[target][1])

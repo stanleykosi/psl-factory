@@ -7807,7 +7807,7 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
-                        no_postings: {
+                        no_postings?: {
                             account: string;
                             months: string;
                         }[];
@@ -9245,7 +9245,7 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
-                        no_postings: {
+                        no_postings?: {
                             account: string;
                             months: string;
                         }[];
@@ -9476,7 +9476,7 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
-                        no_postings: {
+                        no_postings?: {
                             account: string;
                             months: string;
                         }[];
@@ -9585,7 +9585,7 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
-                        no_postings: {
+                        no_postings?: {
                             account: string;
                             months: string;
                         }[];
@@ -9703,7 +9703,7 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
-                        no_postings: {
+                        no_postings?: {
                             account: string;
                             months: string;
                         }[];

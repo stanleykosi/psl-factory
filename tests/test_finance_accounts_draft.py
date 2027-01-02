@@ -401,6 +401,140 @@ class TheCard(YearCase):
         self.assertNotIn('pay', [m['key'] for m in card['missing']])
 
 
+class WhatWasFound(YearCase):
+    """Made-up books again: each test is one thing the review of this change found."""
+    NEEDS_LINE = '1 income account needs a report line. Choose it in Setup › Finance rules › Management accounts.'
+
+    def unplaced(self):
+        """An income account with no report line beside the ones that have one."""
+        data = books()
+        data['accounts'].append(account('409', 'Income', '-275.00', months=['-25.00'] * 11))
+        self.map_from(NOV)
+        self.read_books(finish(data))
+
+    def test_other_income_is_not_shown_as_0_when_income_is_not_worked_out(self):
+        self.unplaced()
+        card = self.card('accounts')
+        self.assertIn('Direct costs, expenses and depreciation', card['from_books'])
+        row = self.draft('accounts')
+        self.assertEqual([self.amount(row, k) for k in ('other_income', 'previous_other_income', 'ytd_other_income')], [None] * 3)
+        gap = next(f['gap'] for f in row['figures'] if f['key'] == 'other_income')
+        self.assertIn('sales by customer and product', gap)
+
+    def test_a_missing_line_is_not_called_a_disagreement(self):
+        self.unplaced()
+        sent = self.act(self.draft('accounts'), 'submitted').json()
+        self.assertIn(self.NEEDS_LINE, sent['hold'])
+        self.assertNotIn('not agree', sent['hold'])
+        self.assertNotIn('approved', sent['allowed'])
+
+    def statement_unread(self, **later):
+        first = books()
+        first['issues'] = {'cash': 'unavailable'}
+        self.read_books(first)
+        row = self.draft('accounts')
+        data = books()
+        data['counts']['Deposit'] = 9
+        data.update(later)
+        self.read_books(data)
+        return row
+
+    def test_a_later_read_that_answers_more_makes_the_draft_out_of_date(self):
+        row = self.statement_unread()
+        self.assertTrue(self.detail(row)['stale'])
+        card = self.card('accounts')
+        self.assertEqual(card['action']['label'], 'Make an updated version')
+        self.assertIsNotNone(self.amount(self.draft('accounts'), 'balance8'))
+
+    def test_a_later_read_with_a_failed_cash_check_makes_the_draft_out_of_date(self):
+        self.read_books(books())
+        row = self.draft('accounts')
+        data = dict(books(), controls=dict(values={}, checks=dict(opening=False)))
+        data['counts']['Deposit'] = 9
+        self.read_books(data)
+        self.assertTrue(self.detail(row)['stale'])
+        self.draft('accounts')
+        self.assertIn('The accounting statements disagree.', self.words()['position'])
+
+    def units_saved(self, maps_from='2026-01'):
+        self.map_from(maps_from)
+        self.split_from(NOV)
+        self.read_books(books())
+        self.draft('units')
+
+    def test_the_split_is_not_in_while_months_still_lack_it(self):
+        self.units_saved()
+        self.split_from(NOV)
+        self.rules['D07.allocation_pool_rules'][0]['weights'][0]['weight'] = '50'
+        card = self.card('units')
+        self.assertNotIn('How shared costs are divided is in.', card['text'])
+        self.assertIn('The records changed since this version.', card['text'])
+        said = {m['key']: m['instead'] for m in card['missing']}
+        self.assertIn('is missing for January to October 2026.', said['split'])
+
+    def test_account_maps_that_arrived_leave_the_list(self):
+        self.units_saved(NOV)
+        self.map_from('2026-01')
+        self.split_from('2026-01')
+        card = self.card('units')
+        self.assertIn('Business unit assignments', card['text'])
+        self.assertIn(' in.', card['text'])
+        self.assertFalse({'assignment', 'split'} & {m['key'] for m in card['missing']})
+
+    def without_maps_for(self, *numbers):
+        self.split_from('2026-01')
+        self.map_from('2026-01')
+        self.rules['D06.account_bu_maps'] = [r for r in self.rules['D06.account_bu_maps'] if r['account'] not in numbers]
+
+    def test_sales_supplied_for_the_year_need_no_unit_on_income_accounts(self):
+        self.without_maps_for('401', '403')
+        self.read_books(books())
+        self.client.force_login(self.lead)
+        days = '\n'.join(f'2026-{m:02d}-03,S{m},Example,baas,verification,BaaS,1,100,' for m in range(1, 12))
+        self.supply('sales', fixtures.with_zero_inventory('sales', days), period=NOV)
+        self.assertNotIn('no business unit', self.words('units').get('assignment', ''))
+
+    def test_other_income_with_no_map_needs_no_unit(self):
+        self.without_maps_for()
+        data = books()
+        data['accounts'].append(account('409', 'Income', '-275.00', months=['-25.00'] * 11))
+        layout = ReportLedgerLayout.objects.get()
+        layout.rows['rows'][ledger_layout.tag(layout.rows['salt'], '409')] = [
+            next(row for row, code in ledger_layout.INCOME_ROWS.items() if code == 'other_income'), '']
+        ReportLedgerLayout.objects.all().delete()
+        ReportLedgerLayout.objects.create(case=self.case, company=layout.company, sha256='d' * 64, rows=layout.rows)
+        self.read_books(finish(data))
+        self.assertNotIn('no business unit', self.words('units').get('assignment', ''))
+
+    def test_the_reply_carries_every_field_the_contract_requires(self):
+        from apps.core.factory_api import finance_reports
+        self.split_from('2026-01')
+        data = books(blank_zero=False)
+        self.read_books(data)
+        reply = self.draft('accounts')
+        self.assertNotIn('no_postings', reply)
+        self.assertLessEqual(set(finance_reports.DETAIL['required']), set(reply))
+
+    def test_an_older_unit_report_says_no_internal_ids(self):
+        row = ReportEdition(kind='units', result=dict(gap_rules='listed-gaps/v2', not_in=[]))
+        check = dict(label='Business unit assignments', difference=None, passed=False,
+                     action='Assign GL-0123456789abcdef to a unit, a pool or the company for 2026-01')
+        self.assertEqual(reports.approval_hold(row, [], [check]),
+                         'This report can’t be approved yet. Some amounts have no business unit or split. Make an updated version.')
+
+    def test_a_payroll_file_for_one_month_is_listed_before_the_press(self):
+        self.read_books(books())
+        self.client.force_login(self.lead)
+        self.supply('pay', fixtures.with_zero_inventory('pay', '2026-11-04,P,salary,SaaS,200'), period=NOV)
+        self.assertIn('Supply records or confirm no activity for January to October 2026.', self.words()['pay'])
+
+    def test_two_months_in_a_row_are_two_items(self):
+        months = [f'2026-{m:02d}' for m in (1, 4, 6, 7, 9, 10)]
+        self.assertEqual(report_gaps.months_text(months), 'January, April, June, July, September and October 2026')
+        self.assertEqual(report_gaps.months_text(['2026-03'] + [f'2026-{m:02d}' for m in range(6, 12)]),
+                         'March and June to November 2026')
+
+
 class StaysCurrent(YearCase):
     def controls(self, assets):
         return dict(values=dict(assets=assets), checks={})

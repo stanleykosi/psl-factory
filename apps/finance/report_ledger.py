@@ -210,13 +210,23 @@ def existing_sources(active):
             .select_related('reading','batch')}
 
 
+def answers_more(one, two, source):
+    """The later read says something about these figures the earlier one could not: an item now read, or a check that now fails or no
+    longer does. What was made from the earlier read is then behind, although no amount moved."""
+    if schedules.ISSUES.get(source, set()) & (set(one.get('issues') or ()) - set(two.get('issues') or ())):
+        return True
+    before, after = (p.get('controls', {}).get('checks', {}) for p in (one, two))
+    return any((after.get(k) is False and before.get(k) is not False) or (before.get(k) is False and after.get(k) is True)
+               for k in schedules.CHECKS.get(source, ()))
+
+
 def unchanged(before, after, source):
     """A later read holding the same money leaves what was made from an earlier one current (as the ledger approval does)."""
     if before.fingerprint == after.fingerprint:
         return True
     one, two = before.payload, after.payload
     if (before.grant != after.grant or 'error' in one or 'error' in two or not two.get('complete')
-            or not month_finished.same(one, two)):
+            or not month_finished.same(one, two) or answers_more(one, two, source)):
         return False
     first, second = (p.get('controls', {}).get('values', {}) for p in (one, two))
     if any(first[k] is not None and second[k] is not None and Decimal(first[k]) != Decimal(second[k]) for k in first.keys() & second.keys()):
@@ -508,7 +518,8 @@ def check_statement(run, tx):
     """Tie posted figures to detailed schedules exactly once, in naira."""
     if not run.ledger:
         return
-    from .report_statements import RULES, bucket, op_total
+    from . import report_gaps as gaps
+    from .report_statements import RULES, bucket, op_total, waits
     item = next(run.ledger[k] for k in ('costs','position','sales','posted') if k in run.ledger)
     read = item.reading
     salaries = set()
@@ -517,6 +528,7 @@ def check_statement(run, tx):
     months = monthly_summary(read.payload)
     figures = schedules.monthly_figures(read.payload)
     sales, profit, pay_compared = [], [], []
+    waiting = dict(sales=set(), profit=set(), pay=set())   # what the months with nothing to compare are waiting for
     for index, result in enumerate(months):
         month = result['month']
         cells, _ = bucket(tx,[month],run)
@@ -529,15 +541,25 @@ def check_statement(run, tx):
             if key=='sales' and worked is not None:
                 worked += extra
             compared.append((month, worked, books, ()))
+            if worked is None:
+                waiting[key] |= waits(cells,RULES[row])
         if salaries:
             payroll = [Decimal(figures[a['id']][index][0]) for a in read.payload['accounts']
                        if schedules.identity(a) in salaries and figures[a['id']][index][0] is not None]
             pay = op_total(cells,RULES[20])
             pay_compared.append((month, -pay if pay is not None else None, sum(payroll) if payroll else None, ()))
-    run.check_months('earned sales less ledger', sales, 'Check customer, product and project entries against posted income. '
-                                                        'Do not add the journal amount to the same sale.')
-    run.check_months('profit after tax less ledger', profit, 'Check costs, payroll, tax and adjustments against the posted result.')
-    run.check_months('payroll less ledger', pay_compared, 'Match the team totals to the staff accounts. Count each deduction only once.')
+            if pay is None:
+                waiting['pay'] |= waits(cells,RULES[20])
+    for key, ending, compared, action in (
+            ('sales', 'earned sales less ledger', sales, 'Check customer, product and project entries against posted income. '
+                                                         'Do not add the journal amount to the same sale.'),
+            ('profit', 'profit after tax less ledger', profit, 'Check costs, payroll, tax and adjustments against the posted result.'),
+            ('pay', 'payroll less ledger', pay_compared, 'Match the team totals to the staff accounts. Count each deduction only once.')):
+        blank = run.check_months(ending, compared, action)
+        why = [run.income_why if k=='sales' and run.income_why else
+               f'{gaps.WORDS[k][0]} {"are" if k in gaps.PLURAL else "is"} not in yet.' for k in gaps.WORDS if k in waiting[key]]
+        if blank and why:
+            run.result.setdefault('check_why', {})[blank] = why
 
 
 def check_position(run, positions):
