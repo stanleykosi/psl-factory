@@ -28,6 +28,9 @@ export const hubSource = (case_id: string, period: string, key: HubKey, file: Fi
 /** Chidi makes the input's starting records from the month's stored accounting read. */
 export const hubPrepare = (case_id: string, period: string, key: HubKey) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/prepare', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
+/** Draw the mapping again after a finance rule changed it. It confirms nothing. */
+export const hubRedraw = (case_id: string, period: string, key: HubKey) =>
+  call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/redraw', { params: { path: { case_id, period, key }, ...csrfHeader }, body: {} }));
 /** Finance confirms the account mapping Chidi drafted (the mapping service's own source review). */
 export const hubConfirm = (case_id: string, period: string, key: HubKey, { mapping_id, source_version, review_fingerprint }: MappingReview) =>
   call(liveApi.POST('/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/confirm', { params: { path: { case_id, period, key }, ...csrfHeader }, body: { mapping_id, source_version, review_fingerprint } })).then(receipt => {

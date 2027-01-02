@@ -42,8 +42,9 @@ type Args = {
  *  answered and did not happen, 'unknown' it may or may not have happened, 'skipped' nothing was sent. */
 export type WorkCommandOutcome = 'pending_verification' | 'sent' | 'refused' | 'unknown' | 'skipped';
 
-/** A lookup sends nothing to the client, so an unknown result never locks it. */
-const LOOKUPS = new Set(['work.reconcile', 'escalation.check_original_delivery']);
+/** A lookup sends nothing to the client, so an unknown result never locks it. Drawing a mapping again is the same: it confirms nothing,
+ *  is safe to repeat and leaves the item's revision as it was, so a lock would never lift. */
+const LOOKUPS = new Set(['work.reconcile', 'escalation.check_original_delivery', 'schedules.redraw']);
 
 /** The body as FormData for a multipart command; a file is a part, null and undefined are left out, an object is JSON text. */
 export function toFormData(body: Record<string, unknown>): FormData {

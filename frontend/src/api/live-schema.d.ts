@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/finance/reports/{case_id}/month/{period}/hub/{key}/redraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draw the month’s account mapping again where a finance rule now gives other rows, keeping the old draft. Nothing is confirmed */
+        post: operations["finance_reports_hub_redraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/finance/reports/{case_id}/month/{period}/invoice-register": {
         parameters: {
             query?: never;
@@ -2722,6 +2739,23 @@ export interface paths {
         put?: never;
         /** Finance confirms the account maps (or counts accounts with no postings as ₦0 and confirms the mapping) where the schedules hold is, then the schedule is drawn again on them */
         post: operations["finance_stations_schedule_confirm_maps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work/{work_id}/schedule-maps/drawing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Draw the account mapping again where a finance rule now gives other rows, keeping the old draft. Nothing is confirmed */
+        post: operations["finance_stations_schedule_redraw_maps"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7482,7 +7516,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm" | "draft" | "read";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm" | "redraw" | "draft" | "read";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -7632,7 +7666,7 @@ export interface operations {
                                 why: string | null;
                                 action: {
                                     /** @enum {string} */
-                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm" | "draft" | "read";
+                                    kind: "open" | "start" | "remind" | "review" | "setup" | "where" | "report" | "pick" | "upload" | "prepare" | "confirm" | "redraw" | "draft" | "read";
                                     label: string;
                                     url: string | null;
                                     enabled: boolean;
@@ -8146,6 +8180,59 @@ export interface operations {
                 content: {
                     "application/json": {
                         mapping_id: number;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_reports_hub_redraw: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                case_id: string;
+                period: string;
+                key: "ledger" | "ppe" | "schedules" | "payroll" | "accounts" | "units" | "receivables" | "forecast";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        drawn: boolean;
                     };
                 };
             };
@@ -23977,10 +24064,15 @@ export interface operations {
                             label: string;
                             can: boolean;
                             why: string | null;
+                            where: {
+                                label: string;
+                                url: string;
+                            } | null;
                             accounts: string[];
                             covers_maps: boolean;
                             fingerprint: string | null;
                             said: string | null;
+                            redraw: boolean;
                             review: {
                                 work_revision: number;
                                 case_revision: number;
@@ -24533,6 +24625,57 @@ export interface operations {
                 content: {
                     "application/json": {
                         confirmed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Http400"];
+            401: components["responses"]["Http401"];
+            403: components["responses"]["Http403"];
+            404: components["responses"]["Http404"];
+            405: components["responses"]["Http405"];
+            409: components["responses"]["Http409"];
+            413: components["responses"]["Http413"];
+            415: components["responses"]["Http415"];
+            422: components["responses"]["Http422"];
+            429: components["responses"]["Http429"];
+            500: components["responses"]["Http500"];
+            503: components["responses"]["Http503"];
+            /** @description Request or domain error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    finance_stations_schedule_redraw_maps: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRFToken": string;
+            };
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        drawn: boolean;
                     };
                 };
             };
