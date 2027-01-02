@@ -95,6 +95,8 @@ export type DateFieldProps = FieldText & {
   onChange: (iso: string) => void;
   /** Why a day cannot be chosen, or undefined when it can ("Receipts can't be before the milestone"). */
   unavailable?: (iso: string) => string | undefined;
+  /** A typed day that cannot be chosen is still held as the value; the caller says why through `error`, worked out as it stands now. */
+  keepTyped?: boolean;
   /** ISO date marked as today; the device's date by default. */
   today?: string;
   /** Also ask for the time of day; the value is then "2026-11-17T14:30". */
@@ -110,7 +112,7 @@ export function DateField(props: DateFieldProps) {
   return props.time ? <DateTimeField {...props} /> : <DateOnlyField {...props} />;
 }
 
-function DateOnlyField({ label, optional, hint, error, value, onChange, unavailable, today, hideLabel = false, disabled = false, id, fieldClassName }: DateFieldProps) {
+function DateOnlyField({ label, optional, hint, error, value, onChange, unavailable, keepTyped = false, today, hideLabel = false, disabled = false, id, fieldClassName }: DateFieldProps) {
   const [text, setText] = useState(() => isoText(value));
   const [shownFor, setShownFor] = useState(value);
   const [typedError, setTypedError] = useState<string | undefined>(undefined);
@@ -136,7 +138,7 @@ function DateOnlyField({ label, optional, hint, error, value, onChange, unavaila
       return;
     }
     const parsed = parseDate(raw);
-    const reason = 'iso' in parsed ? unavailable?.(parsed.iso) : parsed.error;
+    const reason = 'iso' in parsed ? (keepTyped ? undefined : unavailable?.(parsed.iso)) : parsed.error;
     if ('iso' in parsed && !reason) {
       setTypedError(undefined);
       setText(isoText(parsed.iso));
@@ -152,7 +154,7 @@ function DateOnlyField({ label, optional, hint, error, value, onChange, unavaila
   function type(raw: string) {
     setText(raw);
     const parsed = parseDate(raw);
-    const usable = 'iso' in parsed && !unavailable?.(parsed.iso) ? parsed.iso : '';
+    const usable = 'iso' in parsed && (keepTyped || !unavailable?.(parsed.iso)) ? parsed.iso : '';
     if (usable !== '') setTypedError(undefined);
     if (usable !== value) {
       setShownFor(usable);

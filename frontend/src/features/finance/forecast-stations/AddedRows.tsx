@@ -8,7 +8,7 @@ import { Button, Checkbox } from '@/components';
 import { ChoiceGroup, MoneyBox, RowDate, RowInput } from '@/features/stations/rows';
 
 import { UNKNOWN } from '../line-stations/common';
-import { units, type AddedRow } from './model';
+import { decimalsError, units, type AddedRow } from './model';
 
 /** A field with its name above it; the field keeps its own label for screen readers. */
 const Part = ({ title, children }: { title: string; children: React.ReactNode }) => (
@@ -41,7 +41,7 @@ export function addedHeld(rows: AddedRow[], months: string[], limit: number): st
 export const addedPayload = (rows: AddedRow[]) =>
   rows.map((row) => ({ ...(row.key ? { key: row.key } : {}), ...(row.book_key ? { book_key: row.book_key } : {}), direction: row.direction, what: row.what?.trim() ?? '', amount: row.unknown ? null : row.amount, expected_on: row.expected_on, why: row.why.trim() }));
 
-export function AddedRows({ rows, months, currency, limit, readOnly, onChange }: { currency: string; limit: number; rows: AddedRow[]; months: string[]; readOnly: boolean; onChange: (rows: AddedRow[]) => void }) {
+export function AddedRows({ rows, months, currency, limit, readOnly, onChange, places = null, notes = {} }: { places?: number | null; /** What someone else changed under a row's typed words, by row id. */ notes?: Record<string, string>; currency: string; limit: number; rows: AddedRow[]; months: string[]; readOnly: boolean; onChange: (rows: AddedRow[]) => void }) {
   const put = (id: string, patch: Partial<AddedRow>) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const add = () => {
     if (rows.length >= limit) return;
@@ -62,7 +62,7 @@ export function AddedRows({ rows, months, currency, limit, readOnly, onChange }:
               <ChoiceGroup label={`${name}, money in or out`} choices={[{ value: 'in', label: 'Money in' }, { value: 'out', label: 'Money out' }]} value={row.direction} onChange={(v) => put(row.id, { direction: v as AddedRow['direction'] })} readOnly={readOnly} />
             </Part>
             <Part title="Amount">
-              <MoneyBox maxDecimals={8} currency={currency} label={`${name}, amount`} value={row.unknown ? '' : row.amount} onChange={(v) => put(row.id, { amount: v, unknown: false })} readOnly={readOnly || row.unknown} placeholder={UNKNOWN} />
+              <MoneyBox maxDecimals={places === null || places === undefined ? 8 : 30} error={row.unknown ? undefined : decimalsError(row.amount, places)} currency={currency} label={`${name}, amount`} value={row.unknown ? '' : row.amount} onChange={(v) => put(row.id, { amount: v, unknown: false })} readOnly={readOnly || row.unknown} placeholder={UNKNOWN} />
               <Checkbox label="Not known yet" checked={row.unknown} onChange={(e) => put(row.id, { unknown: e.target.checked })} disabled={readOnly} />
             </Part>
             <Part title="Expected on">
@@ -71,6 +71,7 @@ export function AddedRows({ rows, months, currency, limit, readOnly, onChange }:
             <Part title="Why">
               <RowInput label={`${name}, why`} value={row.why} maxLength={500} onChange={(v) => put(row.id, { why: v })} readOnly={readOnly} />
             </Part>
+            {notes[row.id] && <span className="st-note fls-added__note">{notes[row.id]}</span>}
             {!readOnly && (
               <Button kind="text" aria-label={`Remove ${name}`} onClick={() => onChange(rows.filter((r) => r.id !== row.id))}>
                 Remove this row

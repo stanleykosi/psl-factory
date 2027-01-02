@@ -558,7 +558,7 @@ ROLL = obj({'hold': nullable(TEXT), 'done': WHEN, 'start': nullable(TEXT), 'week
                             'carry': nullable(CARRY)}), limit=200),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'can_actuals': BOOLEAN, 'receipts': {'type': 'integer'},
     'recipients': array(TEXT, limit=100), 'provisional': BOOLEAN, 'not_in': array(FORECAST_GAP, limit=32), 'hold': nullable(TEXT),
-    'internal_waits': nullable(TEXT),
+    'internal_waits': nullable(TEXT), 'decimals': nullable({'type': 'integer'}), 'not_worked_out': nullable(TEXT),
     'approve_again': nullable(TEXT), 'approve_by': nullable(TEXT),
     'earlier': obj({'rows': array(obj({'key': TEXT, 'label': TEXT, 'added': BOOLEAN, 'direction': nullable(choice('in', 'out')), 'book_key': nullable(TEXT),
                                        'amount': AMOUNT, 'expected_on': nullable(TEXT), 'why': TEXT, 'usable': BOOLEAN}), limit=200),
@@ -621,6 +621,7 @@ def forecast_read(request, work_id):
     earlier = earlier_typed(actor, work, scenario) if private and inputs is not None and can_record and not stands else {'rows': [], 'openings': []}
     if review and review.verdict == 'approve' and not stands:
         review = None
+    state['hold'] = state['hold'] or status.get('approval_held')
     if stage == 'rework':
         state['hold'] = status.get('finding') or 'Recalculate before approving.'
     may_roll = bool(released and run and forecast_records.released(work, run))
@@ -645,6 +646,7 @@ def forecast_read(request, work_id):
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'stage': stage, 'audience': audience,
             'investigated': investigated, 'texts': texts, **state,
             'approval_current': stands, 'decisions': panel['decisions'],
+            'decimals': (forecast_records.amount_rule(work.case) or {}).get('decimal_places'), 'not_worked_out': status.get('not_worked_out'),
             'in_books': month_forecast.in_the_books(scenario) if private and inputs is not None else [], 'internal_waits': waits if stands and not again else None,
             'approve_by': approve_by, 'earlier': earlier,
             'basis': month_forecast.basis_line(date.fromisoformat(scenario.payload['as_of'])) if drafted else None,
@@ -714,7 +716,8 @@ def earlier_typed(actor, work, scenario):
 
 # --- the one new command -------------------------------------------------------------------------------------------------------
 
-INPUT_AMOUNT = {**TEXT, 'pattern': r'^[0-9]{1,23}(\.[0-9]{1,8})?$'}
+# More than eight decimals reaches the service, which names the row and the forecast method's own limit.
+INPUT_AMOUNT = {**TEXT, 'pattern': r'^[0-9]{1,23}(\.[0-9]{1,30})?$'}
 INPUT_DATE = {**TEXT, 'format': 'date'}
 INPUT_WHY = {**TEXT, 'maxLength': forecast_records.WHY_LIMIT}
 INPUT_CHANGE = {'anyOf': [

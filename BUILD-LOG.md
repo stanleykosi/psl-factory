@@ -1,6 +1,13 @@
 # Build progress log
 
 
+## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
+
+- Typed rows, balances, reasons and roll dates stay when a colleague saves, the page is read again or a save fails. Where both changed one value the page says whose is shown. A save whose answer was lost is not called someone else's. When neither the save nor the read came through, "Read the page again" reads it under what was typed.
+- An amount with more decimals than the forecast method allows is refused at the save by row or account name. Nothing is rounded.
+- A stopped forecast says why and who can put it right on the page, the next step and the monthly card: the figures, a Setup setting, the working allowance, an answer that did not arrive, or the person who last saved it having lost access. It is the reader's turn only when the figures on the page put it right.
+- The weekly chart draws overdrawn weeks below a level zero line and names them. API 1.176.0. No migration, and no calculation, approval or fingerprint changed.
+
 ## 2 January 2027 - Earlier months use the reported month's business units
 
 - Design engineer's decision: in the Business-unit report, an earlier month of the year with no account maps uses the reported month's, and a shared cost pool with no rule for a month uses the reported month's percentages. One shared rule (`report_gaps._carried`) serves the draft, Connected books and the card.

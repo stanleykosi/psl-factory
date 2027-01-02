@@ -9,6 +9,7 @@ import { setCsrfToken } from '@/api/client';
 import { ToastProvider } from '@/components';
 import { AddedRows, addedHeld, additionLimit } from '@/features/finance/forecast-stations/AddedRows';
 import { forecastStationsAdapter } from '@/features/finance/forecast-stations/forecastStationsAdapter';
+import { laidOver, rebaseAdded } from '@/features/finance/forecast-stations/drafts';
 import { forecastStationCommands, plainHold, type Readback } from '@/features/finance/forecast-stations/model';
 import { millions } from '@/features/finance/line-stations/common';
 import { financeHeading } from '@/features/finance/line-stations/heading';
@@ -990,40 +991,38 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     expect(await body(1)).toMatchObject({ case_revision: 41, payload: { changes: [{ amount: '150', why: 'New rent' }] } });
   });
 
-  it('drops an old edit when the same item has a newer amount after a conflict', async () => {
+  it('keeps what was typed when someone else changed the same amount, says so, and sends it with the current revision', async () => {
     await open('forecast', /Chidi’s read of money in and out/);
     fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
-    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Old draft' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'My rent' } });
     const items = inputs().items as { key: string; amount: string }[];
     current.read = { ...current.read, case_revision: 41, expected_revision: 6,
       inputs: { ...inputs(), items: items.map((i) => i.key === 'RENT-JAN' ? { ...i, amount: '275' } : i) } };
     fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
-    await waitFor(() => expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('275'));
-    expect(screen.queryByDisplayValue('Old draft')).toBeNull();
+    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Yours is kept\./)).toBeTruthy();
+    expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('150');
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(await body(1)).toMatchObject({ case_revision: 41, expected_revision: 6, payload: { changes: [] } });
+    expect(await body(1)).toMatchObject({ case_revision: 41, expected_revision: 6, payload: { changes: [{ key: 'RENT-JAN', amount: '150', why: 'My rent' }] } });
   });
 
-  it.each(['scenario_id', 'version_id'] as const)('keeps the conflict alert but resets the draft on a changed %s even if the amounts match', async (field) => {
+  it.each(['scenario_id', 'version_id'] as const)('keeps the typed amount and reason when someone else’s save brings a new %s', async (field) => {
     const forecast = { ...tokens, scenario_id: 1, version_id: 2, review_roles: [], audience: 'internal', result: null, disclosure: null, jobs: [] };
     const base = fetchStub.getMockImplementation()!;
     fetchStub.mockImplementation(async (request: Request) => (new URL(request.url).pathname === `/api/v1/work/${ID}/forecast` ? json(200, forecast) : base(request)));
     await open('forecast', /Chidi’s read of money in and out/);
     fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
-    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Old draft' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Still mine' } });
     forecast[field] = 3;
     fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
-    await waitFor(() => expect(screen.queryByDisplayValue('Old draft')).toBeNull());
     expect((await screen.findByRole('alert')).textContent).toContain('This changed while you were working. Showing the latest version. Changed');
-    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
-    await waitFor(() => expect(writes()).toHaveLength(2));
-    expect((await body(1)).payload).toEqual({ changes: [] });
+    expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('150');
+    expect(screen.getByDisplayValue('Still mine')).toBeTruthy();
   });
 
-  it('drops a stale replacement list after another person saves an addition', async () => {
+  it('keeps a removal of one’s own and another person’s new row when both are saved', async () => {
     const saved = { key: 'added-1', label: 'First row', added: true, kind: 'outflow', amount: '5', expected_on: '2026-12-09', why: 'Rent' };
     await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...drafted.inputs, items: [saved] } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove First row' }));
@@ -1031,9 +1030,184 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await screen.findByLabelText('Their row, what it is');
+    expect(screen.queryByLabelText('First row, what it is')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect((await body(1)).payload).toEqual({ changes: [] });
+    expect(((await body(1)).payload as { added: { key: string }[] }).added.map((r) => r.key)).toEqual(['added-2']);
+  });
+
+  const held = () => {
+    const base = fetchStub.getMockImplementation()!;
+    let answer!: (response: Response) => void;
+    const promise = new Promise<Response>((resolve) => { answer = resolve; });
+    fetchStub.mockImplementation(async (request: Request) => (request.method === 'POST' ? promise : base(request)));
+    return (response: Response) => act(async () => answer(response));
+  };
+  const addRow = (what: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add a money in or money out row' }));
+    fireEvent.change(screen.getByLabelText('added row 1, what it is'), { target: { value: what } });
+    fireEvent.change(screen.getByLabelText(`${what.trim()}, amount`), { target: { value: '750' } });
+    const date = screen.getByLabelText(`${what.trim()}, expected date`);
+    fireEvent.change(date, { target: { value: '10 Dec 2026' } });
+    fireEvent.blur(date);
+    fireEvent.change(screen.getByLabelText(`${what.trim()}, why`), { target: { value: 'Lease' } });
+  };
+
+  it('holds the boxes and the rows still while a save is on its way', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, drafted);
+    addRow('Sample rent');
+    const answer = held();
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    expect((screen.getByLabelText('Sample rent, why') as HTMLInputElement).readOnly).toBe(true);
+    expect((screen.getByLabelText('Sample rent, amount') as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Add a money in or money out row' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove Sample rent' })).toBeNull();
+    await answer(json(200, {}));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add a money in or money out row' })).toBeTruthy());
+  });
+
+  it('lets a save that may not have happened be pressed again once the page is read at the same revision', async () => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    fetchStub.mockRejectedValueOnce(new TypeError('offline'));
+    const save = () => screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement;
+    fireEvent.click(save());
+    expect((await screen.findByRole('alert')).textContent).toContain('We couldn’t confirm that this happened.');
+    await waitFor(() => expect(save().disabled).toBe(false));
+    fireEvent.click(save());
+    await waitFor(() => expect(writes()).toHaveLength(2));
+  });
+
+  const lostSave = async (answer: () => Promise<Response>) => {
+    await open('forecast', /Chidi’s read of money in and out/);
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Still mine' } });
+    const online = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => {
+      if (request.method === 'POST') return answer();
+      throw new TypeError('offline');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    const again = await screen.findByRole('button', { name: 'Read the page again' });
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(true);
+    // still offline: nothing is lost and the way back stays
+    fireEvent.click(again);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Read the page again' }) as HTMLButtonElement).disabled).toBe(false));
+    fetchStub.mockImplementation(online);
+  };
+
+  it('keeps the typing and can read the page again when both the save and the read failed', async () => {
+    await lostSave(async () => { throw new TypeError('offline'); });
+    expect(screen.getByRole('alert').textContent).toContain('We couldn’t confirm that this happened. What you typed is still here.');
+    fireEvent.click(screen.getByRole('button', { name: 'Read the page again' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByRole('button', { name: 'Read the page again' })).toBeNull();
+    expect(screen.getByDisplayValue('Still mine')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(await body(1)).toMatchObject({ payload: { changes: [{ key: 'RENT-JAN', amount: '150', why: 'Still mine' }] } });
+  });
+
+  it('can read the page again when a save was accepted and could not be read back', async () => {
+    await lostSave(async () => json(200, {}));
+    expect(screen.getByRole('alert').textContent).toContain('This was accepted, but the page couldn’t be read again.');
+    current.read = { ...current.read, expected_revision: 6 };
+    fireEvent.click(screen.getByRole('button', { name: 'Read the page again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  const landed = (base: { amount: string | null; expected_on: string | null; why: string | null }, now: typeof base, typed: { amount?: string; expected_on?: string; why?: string }) =>
+    laidOver({ base: { label: 'Rent', ...base }, ...typed }, now).theirs;
+  const before = { amount: '300', expected_on: '2026-12-09', why: null };
+  it.each([
+    ['her own amount and reason, saved', { ...before, amount: '150.00', why: 'New rent' }, { amount: '150', why: 'New rent ' }, { amount: null, date: null, why: false }],
+    ['her own date, saved', { ...before, expected_on: '2026-12-12', why: 'Later' }, { expected_on: '2026-12-12', why: 'Later' }, { amount: null, date: null, why: false }],
+    ['another amount under hers', { ...before, amount: '275', why: 'Theirs' }, { amount: '150', why: 'Mine' }, { amount: 'mine', date: null, why: true }],
+    ['another date under her amount and reason', { ...before, expected_on: '2026-12-12', why: 'Theirs' }, { amount: '150', why: 'Mine' }, { amount: null, date: 'reason', why: true }],
+  ] as const)('tells her own save from a colleague’s: %s', (_, now, typed, theirs) => {
+    expect(landed(before, now, typed)).toEqual(theirs);
+  });
+
+  it('does not call her own saved balance someone else’s when the answer was lost', async () => {
+    const opening = (patch: Record<string, unknown>) => ({ ...inputs(), openings: [{ account: 'GTBank operating', label: 'GTBank operating', amount: '18000000.00', observed_on: '2026-12-07', changed: false, was_amount: null, why: null, ...patch }] });
+    await open('forecast', /Chidi’s opening cash/, { inputs: opening({}), inputs_saved: { by: 'Ada', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');
+    fireEvent.change(screen.getByLabelText('GTBank operating, balance'), { target: { value: '150' } });
+    fireEvent.change(screen.getByLabelText('GTBank operating, your reason'), { target: { value: 'Statement' } });
+    current.read = { ...current.read, expected_revision: 6, inputs: opening({ amount: '150.00', changed: true, was_amount: '18000000.00', why: 'Statement' }) };
+    fetchStub.mockRejectedValueOnce(new TypeError('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('We couldn’t confirm that this happened.');
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save the opening cash' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByText(/Someone else changed/)).toBeNull();
+  });
+
+  const colleague = (patch: Record<string, unknown>) => {
+    const items = inputs().items as { key: string }[];
+    current.read = { ...current.read, expected_revision: 6, inputs: { ...inputs(), items: items.map((i) => (i.key === 'RENT-JAN' ? { ...i, ...patch } : i)) } };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+  };
+  const changedRent = (amount: string, why: string) => ({ amount, why, changed: ['amount'], was_amount: '30500000.00' });
+
+  it('says so when someone else changes the amount a typed reason explains', async () => {
+    const items = (inputs().items as { key: string }[]).map((i) => (i.key === 'RENT-JAN' ? { ...i, ...changedRent('150', 'Old reason') } : i));
+    await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...inputs(), items } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Why it is 150' } });
+    colleague(changedRent('275', 'Why it is 275'));
+    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Your reason is kept\./)).toBeTruthy();
+    expect(screen.getByDisplayValue('Why it is 150')).toBeTruthy();
+  });
+
+  it('says so when someone else changes only the reason being rewritten', async () => {
+    const items = (inputs().items as { key: string }[]).map((i) => (i.key === 'RENT-JAN' ? { ...i, ...changedRent('150', 'Old reason') } : i));
+    await open('forecast', /Chidi’s read of money in and out/, { inputs: { ...inputs(), items } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'My words' } });
+    colleague(changedRent('150', 'Their words'));
+    expect(await screen.findByText(/Someone else changed the reason to “Their words” while you were typing\. Yours is kept\./)).toBeTruthy();
+    expect(screen.getByDisplayValue('My words')).toBeTruthy();
+  });
+
+  it('says so for a balance someone else changed under a typed reason', async () => {
+    const opening = (amount: string, why: string) => ({ ...inputs(), openings: [{ account: 'GTBank operating', label: 'GTBank operating', amount, observed_on: '2026-12-07', changed: true, was_amount: '18000000.00', why }] });
+    await open('forecast', /Chidi’s opening cash/, { inputs: opening('150', 'Old reason'), inputs_saved: { by: 'Ada', at: '2026-12-09T09:00:00Z', note: '' } }, 'opening');
+    fireEvent.change(screen.getByLabelText('GTBank operating, your reason'), { target: { value: 'Why it is 150' } });
+    current.read = { ...current.read, expected_revision: 6, inputs: opening('275', 'Why it is 275') };
+    fetchStub.mockResolvedValueOnce(json(409, { code: 'stale_version', message: 'Changed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
+    expect(await screen.findByText(/Someone else changed this to ₦275 while you were typing\. Your reason is kept\./)).toBeTruthy();
+  });
+
+  it('a row that was sent, saved and typed over stays one row, whatever spaces its name ended in', () => {
+    const typed = { id: 'new-1', key: null, direction: 'out' as const, what: 'Sample rent ', amount: '750', unknown: false, expected_on: '2026-12-10', why: 'Lease' };
+    const saved = { ...typed, id: 'added-1', key: 'added-1', what: 'Sample rent' };
+    expect(rebaseAdded({ base: [], rows: [typed], notes: {} }, [saved]).rows).toEqual([saved]);
+    const after = rebaseAdded({ base: [], rows: [{ ...typed, why: 'New lease' }], notes: {}, sent: [typed] }, [saved]);
+    expect(after.rows.map((r) => [r.key, r.why])).toEqual([['added-1', 'New lease']]);
+    expect(after.notes).toEqual({});
+  });
+
+  it('names the method’s limit in the box for an amount with more than eight decimals', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, { decimals: 2 });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '100.123456789' } });
+    expect(screen.getByText('Use at most 2 decimals.')).toBeTruthy();
+    expect(screen.queryByText(/8 decimal/)).toBeNull();
+  });
+
+  it('judges a typed roll date against the weeks as they stand now', async () => {
+    const roll = { done: null, start: null, weeks: null, can_roll: true, new_version: null, carried: 0 };
+    const unsettled = [{ key: 'INV-0043', label: 'INV-0043', added: false, kind: 'receivable', residual: '4100000', expected_on: '2026-12-20', owner: 'Kora Logistics', rolled: 0, carry: null }];
+    await open('forecast', /The roll to the next period/, { stage: 'complete', roll, unsettled, weeks: [{ week: 1, from: '2026-12-07', to: '2026-12-13', inflow: '0', outflow: '0', closing: '1' }] }, 'roll');
+    fireEvent.click(screen.getByLabelText(/Carry forward/));
+    fireEvent.change(screen.getByLabelText('New horizon, weeks'), { target: { value: '1' } });
+    const date = screen.getByLabelText('INV-0043, new date') as HTMLInputElement;
+    fireEvent.change(date, { target: { value: '29 Jan 2027' } });
+    fireEvent.blur(date);
+    fireEvent.change(screen.getByLabelText('INV-0043, your reason'), { target: { value: 'January run' } });
+    expect(screen.getAllByText(/Choose a date from 14 December 2026 to 20 December 2026/).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('New horizon, weeks'), { target: { value: '13' } });
+    expect(screen.queryByText(/Choose a date from/)).toBeNull();
+    expect(date.value).toBe('29 Jan 2027');
+    expect((screen.getByRole('button', { name: 'Roll the items' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('takes a row back out before saving', async () => {
@@ -1290,5 +1464,108 @@ describe('Cash forecast, an approval that stays and a redraft (Dec 2026)', () =>
       changes: [{ key: 'RENT-JAN', amount: '31500000', why: 'The landlord raised it.' }],
       added: [{ direction: 'out', what: 'Sample rent', amount: '250', expected_on: '2026-12-10', why: 'Under the sample lease' }],
     } });
+  });
+});
+
+describe('FL8 Cash forecast, typed work is never lost (1 Jan 2027)', () => {
+  const saved = { by: 'Bisi Ade', at: '2026-12-09T09:00:00Z', note: '' };
+  // the station on screen follows the station bar; the other stations' drafts stay in the page while one is shown
+  const station = async (name: 'Money in and out' | 'Opening cash') => {
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
+    await screen.findByRole('button', { name: name === 'Opening cash' ? 'Save the opening cash' : 'Save the inputs' });
+  };
+  const serverAfterSave = (patch: Record<string, unknown>) => {
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (request: Request) => {
+      if (request.method === 'POST') current.read = { ...current.read, ...patch };
+      return base(request);
+    });
+  };
+
+  it('saving Money in and out leaves a balance and reason typed on Opening cash', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, { inputs_saved: saved });
+    await station('Opening cash');
+    fireEvent.change(screen.getByLabelText(/, balance$/), { target: { value: '175' } });
+    fireEvent.change(screen.getByLabelText(/, your reason$/), { target: { value: 'Bank statement' } });
+    await station('Money in and out');
+    serverAfterSave({ expected_revision: 6, case_revision: 41, inputs_saved: { ...saved, at: '2026-12-09T11:00:00Z' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the inputs' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    await station('Opening cash');
+    expect((screen.getByLabelText(/, balance$/) as HTMLInputElement).value).toBe('175');
+    expect(screen.getByDisplayValue('Bank statement')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(await body(1)).toMatchObject({ case_revision: 41, expected_revision: 6, payload: { changes: [{ amount: '175', why: 'Bank statement' }] } });
+  });
+
+  it('saving Opening cash leaves a row typed on Money in and out', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, { inputs_saved: saved });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a money in or money out row' }));
+    fireEvent.change(screen.getByLabelText('added row 1, what it is'), { target: { value: 'Sample generator' } });
+    await station('Opening cash');
+    serverAfterSave({ expected_revision: 6, case_revision: 41, opening_saved: saved });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the opening cash' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    await station('Money in and out');
+    expect(screen.getByDisplayValue('Sample generator')).toBeTruthy();
+  });
+
+  it('refuses an amount with more decimals than the forecast method allows, naming the row, and never rounds it', async () => {
+    await open('forecast', /Chidi’s read of money in and out/, { decimals: 2 });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '100.125' } });
+    fireEvent.change(screen.getByLabelText('RENT-JAN, your reason'), { target: { value: 'Tax share' } });
+    expect(screen.getByText('Use at most 2 decimals.')).toBeTruthy();
+    expect(screen.getByText('Use at most 2 decimals for RENT-JAN.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('RENT-JAN, amount') as HTMLInputElement).value).toBe('100.125');
+    fireEvent.change(screen.getByLabelText('RENT-JAN, amount'), { target: { value: '100.130' } });
+    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('says why the forecast can’t be worked out instead of calculating', async () => {
+    const why = 'The forecast can’t be worked out: use at most 2 decimals for Sample rent. Correct it in Money in and out and save.';
+    await open('forecast', /Review the forecast/, { stage: 'calculate', inputs_saved: saved, opening_saved: saved, not_worked_out: why }, 'review');
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(screen.queryByText('CALCULATING')).toBeNull();
+    expect(screen.queryByText(/The forecast reviewer is told when it is ready/)).toBeNull();
+    expect(screen.getByText('HELD')).toBeTruthy();
+  });
+
+  const week = (n: number, closing: string | null) => ({ week: n, from: `2027-01-${String(4 + 7 * (n - 1)).padStart(2, '0')}`, to: `2027-01-${String(10 + 7 * (n - 1)).padStart(2, '0')}`, inflow: null, outflow: null, closing });
+
+  it('draws overdrawn weeks below the zero line and names them; unknown weeks stay blank', async () => {
+    await open('forecast', /Closing cash by week/, { stage: 'review', inputs_saved: saved, opening_saved: saved,
+      weeks: [week(1, '500'), week(2, '-500'), week(3, '-400'), week(4, null)], lowest_week: { week: 2, closing: '-500' } }, 'review');
+    const chart = screen.getByRole('img', { name: /Weekly closing cash/ });
+    expect(chart.getAttribute('aria-label')).toContain('Overdrawn: weeks 2 and 3.');
+    const bars = [...chart.querySelectorAll('.fls-chart__bar')];
+    expect(bars.map((b) => [!!b.querySelector('.fls-chart__up .fls-chart__fill'), !!b.querySelector('.fls-chart__down .fls-chart__fill')]))
+      .toEqual([[true, false], [false, true], [false, true], [false, false]]);
+    expect((bars[2].querySelector('.fls-chart__fill') as HTMLElement).style.height).toBe('80%');
+    expect(screen.getByText(/Overdrawn: weeks 2 and 3\. These are drawn below the zero line\./)).toBeTruthy();
+  });
+
+  it('holds the roll for a horizon outside 1 to 13 weeks and marks a date outside the new period', async () => {
+    const done = { by: 'Ada Okafor', at: '2026-12-09T09:00:00Z', note: '' };
+    await open('forecast', /Unresolved items/, { stage: 'complete', inputs_saved: saved, opening_saved: saved, weeks: [week(1, '500')],
+      release: { configured: true, roles: ['Finance'], approvers: [], done, for_this_forecast: true, can_release: false, hold: null },
+      roll: { hold: null, done: null, start: null, weeks: null, can_roll: true, new_version: null, carried: 0 },
+      unsettled: [{ key: 'r1', label: 'Sample rent', kind: 'outflow', residual: '40', expected_on: '2026-12-20', owner: 'finance', rolled: 0, carry: null }] }, 'roll');
+    expect(screen.getByText('New horizon')).toBeTruthy();
+    expect(screen.getByText('weeks, from 11 January 2027')).toBeTruthy();
+    for (const weeks of ['0', '14', '99']) {
+      fireEvent.change(screen.getByLabelText('New horizon, weeks'), { target: { value: weeks } });
+      expect(screen.getByText('Choose between 1 and 13 weeks.')).toBeTruthy();
+      expect((screen.getByRole('button', { name: 'Roll the items' }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    fireEvent.change(screen.getByLabelText('New horizon, weeks'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Carry forward' }));
+    const date = screen.getByLabelText('Sample rent, new date');
+    fireEvent.change(date, { target: { value: '2 Mar 2027' } });
+    fireEvent.blur(date);
+    fireEvent.change(screen.getByLabelText('Sample rent, your reason'), { target: { value: 'Later' } });
+    expect(screen.getAllByText('Choose a date from 11 January 2027 to 24 January 2027.').length).toBeGreaterThan(0);
+    expect((screen.getByRole('button', { name: 'Roll the items' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

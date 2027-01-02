@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.175.0",
+    "version": "1.176.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -64832,6 +64832,27 @@
                         }
                       ]
                     },
+                    "decimals": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "not_worked_out": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "approve_again": {
                       "anyOf": [
                         {
@@ -65139,6 +65160,8 @@
                     "not_in",
                     "hold",
                     "internal_waits",
+                    "decimals",
+                    "not_worked_out",
                     "approve_again",
                     "approve_by",
                     "earlier",
@@ -65359,7 +65382,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65389,7 +65412,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65438,7 +65461,7 @@
                                     {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     {
                                       "type": "null"
