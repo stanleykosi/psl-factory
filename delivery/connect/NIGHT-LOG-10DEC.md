@@ -428,3 +428,10 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - P128: the Overview card reads "Month-end close (/close)", a typed command, not words for a person.
   - P129: the invoice shows one date as 14 DECEMBER 2026 and the next as 2026-12-14.
   - P130: every line of the approved income schedule reads "A breakdown row. Nothing missing" (the income page fix #513 covers this page).
+- 2 Jan 04:40 Finance re-test on the live site, more findings (reading only):
+  - **P135, planned now:** Receivables asks Finance to upload three files although Chidi already reads the unpaid invoices from QuickBooks and only counts them. **I decided** it should follow the other lines: Chidi fills it, Finance checks. Being planned first, to see whether the reading holds enough.
+  - **P136, to fix before the handover:** My work takes 10 seconds and then says "This list may be incomplete". Six items make 705 database calls, 298 of them repeats, and the page reaches its own 8-second limit. Plan: remember repeated lookups within one page read.
+  - Part of the slowness is the server itself: a plain database call takes 7 ms (usually under 1) and the shared Railway machine is very busy (load 46 on 48 processors). Worth the backend developer asking Railway about; I won't change Railway settings.
+  - P131, for the design engineer: Setup › Finance rules still says a ledger reading may be 7 days old when approved. The 31-day decision of 24 Dec changed the other lines, not this Finance rule. Not changed by me; it blocks nothing today.
+  - P132: Setup › Accounting connection shows the QuickBooks company as "Not recorded yet".
+  - Small wording fixes are ready on fix/finance-page-words (P126 to P129, the invoice's delivery date, and "Covers up to" on the unit splits): 123 related tests pass. To undo: don't merge it.
