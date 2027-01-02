@@ -421,6 +421,43 @@ class WhatWasFound(YearCase):
         gap = next(f['gap'] for f in row['figures'] if f['key'] == 'other_income')
         self.assertIn('sales by customer and product', gap)
 
+    def test_a_payroll_file_does_not_hide_that_other_income_waits(self):
+        self.unplaced()
+        self.client.force_login(self.lead)
+        self.supply('pay', fixtures.with_zero_inventory('pay', '\n'.join(
+            f'2026-{m:02d}-04,P{m},salary,SaaS,200' for m in range(1, 12))), period=NOV)
+        for kind in ('accounts', 'units'):
+            self.assertNotIn('other income', ' '.join(self.card(kind)['from_books']).lower(), kind)
+        row = self.draft('accounts')
+        self.assertEqual([self.amount(row, k) for k in ('other_income', 'previous_other_income', 'ytd_other_income')], [None] * 3)
+
+    def test_sales_supplied_for_the_year_leave_other_income_to_the_books(self):
+        self.read_books(books())
+        self.client.force_login(self.lead)
+        self.supply('sales', fixtures.with_zero_inventory('sales', '\n'.join(
+            f'2026-{m:02d}-03,S{m},Example,baas,verification,BaaS,1,100,' for m in range(1, 12))), period=NOV)
+        self.assertIn('other income', ' '.join(self.card('accounts')['from_books']).lower())
+        row = self.draft('accounts')
+        self.assertEqual([self.amount(row, k) for k in ('other_income', 'ytd_other_income')], [D(40), D(440)])
+
+    def test_an_income_account_that_gets_a_number_keeps_its_income(self):
+        def read(number, key):
+            data = books()
+            late = dict(account('X9', 'Income', '-275.00', months=['-25.00'] * 11), number=number, unique=bool(number))
+            data['accounts'].append(late)
+            gaps.MAPS = MAPS + [(key, 'revenue', 'direct', 'BaaS')]
+            self.map_from('2026-01')
+            self.read_books(finish(data))
+        revenue = -PL['401'][3][10] - PL['402'][3][10] - PL['403'][3][10] + 25
+        read('', 'qbo-X9')
+        row = self.draft('accounts')
+        self.assertEqual(self.amount(row, 'revenue'), D(revenue))
+        read('409', '409')
+        self.assertTrue(self.detail(row)['stale'])
+        again = self.draft('accounts')
+        self.assertEqual(self.amount(again, 'revenue'), D(revenue))
+        self.assertIsNotNone(self.amount(again, 'profit'))
+
     def test_a_missing_line_is_not_called_a_disagreement(self):
         self.unplaced()
         sent = self.act(self.draft('accounts'), 'submitted').json()

@@ -501,7 +501,9 @@ def plan(actor, case, period, kind):
     records, totals, short, other_short = _posted(case, period, kind, read, layout, batches, by_month, pools, classified['costs'], linked.get('costs'))
     left.update(short)
     old = linked.get(POSTED)
-    post = bool(records) and not (old and ledger.unchanged(old.reading, read, POSTED) and batches[POSTED].records == records)
+    # Saved income records stay only while their accounts still match today's maps: a renumbered account has to be posted again.
+    post = bool(records) and not (old and ledger.unchanged(old.reading, read, POSTED) and batches[POSTED].records == records
+                                  and schedules.assignments_current(old, by_month, pools=pools))
     active = generation.active_inputs(case, period, kind, gap_rules=RULES)
     edition = ReportEdition.objects.filter(case=case, period=period, kind=kind).order_by('-version').values_list('pk', flat=True).first()
     pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
@@ -557,6 +559,8 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
                 unit = 'Company'
             unit = checked_unit(unit or UNASSIGNED, account_key(account), code, pools[month])
             add(month, account, unit, code, -1)
+    # Other income rides on the same records: with a month's income total not worked out, it is not worked out either.
+    other_short = bool(income and set(wanted) - set(plan['made']))
     if plan['unplaced']:
         left['sales'] = plan['why']
     else:
@@ -583,8 +587,7 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
             left['pay'] = 'No account is marked as staff costs. Choose it in Connected books.'
     elif wanted:
         left['pay'] = 'Staff costs can be worked out once every expense account has a report line.'
-    # Other income rides on the same records: with a month's income total not worked out, it is not worked out either.
-    return records, totals, left, bool(income and set(wanted) - set(plan['made']))
+    return records, totals, left, other_short
 
 
 def income_plan(read, layout, period, maps, batches):
