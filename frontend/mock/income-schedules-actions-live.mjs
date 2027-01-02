@@ -21,7 +21,10 @@ const BODIES = {
   503: { code: 'unavailable', message: 'A dependency is unavailable.' },
 };
 const CSRF_FAILED = { code: 'csrf_failed', message: 'Your session check failed. Reload and try again.' };
-const EVIDENCE = [{ id: 61, version: 1, kind: 'document' }, { id: 62, version: 2, kind: 'note' }];
+const EVIDENCE = [
+  { id: 61, version: 1, kind: 'finance_review', label: 'Finance review note · 1 Oct 09:00', at: '2026-10-01T09:00:00Z' },
+  { id: 62, version: 2, kind: 'finance_adjustment', label: 'Adjustment record · 2 Oct 09:00', at: '2026-10-02T09:00:00Z' },
+];
 const row = (key, relationship, amount, state = 'not_assessed', evidence = null) => ({ key, relationship, amount, unit: 'NGN', source_accounts: ['4100'], evidence_id: 61, duplicate_state: state, duplicate_resolution_evidence_id: evidence, adjustment_lines: [] });
 const income = (rows) => ({ entity: 'kora-logistics', period: '2026-09', currency: 'NGN', report_line: 'service_income', source_unit: 'NGN', target_unit: 'NGN', rows });
 const RESULT = { status: 'ready', findings: [], held: [], adjusted_total: null, parent_amount: null, additive_total: '600000.00', reclassification_total: null, target_unit: 'NGN', coverage: null, complete_inventory: null, missing_required: [], included_schedules: [] };

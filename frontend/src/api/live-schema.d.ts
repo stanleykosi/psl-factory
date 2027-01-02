@@ -24187,6 +24187,7 @@ export interface operations {
                             currency: string | null;
                             unit: string | null;
                             by_account: boolean;
+                            line_label: string;
                         } | null;
                         decision: {
                             verdict: string;

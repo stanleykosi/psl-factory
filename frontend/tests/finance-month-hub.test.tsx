@@ -434,7 +434,7 @@ it('requires another review after polling changes the fingerprint and loads ever
   const fetcher = vi.fn(async (request: Request) => {
     const offset = Number(new URL(request.url).searchParams.get('after_row'));
     return reply({ id: 7, period: '2026-11', has_more_rows: offset === 0,
-      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'Account ' + (i + offset + 1), report_line: 'Sales', unit: offset ? 'IT Services' : null })) });
+      rows: Array.from({ length: offset === 0 ? 60 : 1 }, (_, i) => ({ origin: 'import', account: 'qbo-' + (i + offset + 1), account_name: 'Account ' + (i + offset + 1), report_line: 'revenue', line_label: 'Sales', unit: offset ? 'it_services' : null, unit_label: offset ? 'IT Services' : 'Not set' })) });
   });
   vi.stubGlobal('fetch', fetcher);
   const view = render(<MonthHub {...props(value)} />);

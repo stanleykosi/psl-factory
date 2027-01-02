@@ -21,6 +21,7 @@ import { Receipt, ReceiptProblem, StationLayout, type PrimaryAction, type Receip
 
 import { buildAction, Chain, chidi, Fact, Foot, Handover, NOTE_LIMIT, plain, plural, PSL_TO_CONFIRM, ToConfirm, UNKNOWN, when, type ChainRow } from '../line-stations/common';
 import { MappingView } from '../reports/MappingView';
+import { checkSentence, comparedWith, differenceWords, IncomeCheck, IncomeLines, NO_LONGER_COUNTS, rowNames, totalLines } from './IncomeSchedule';
 import { scheduleReview, type ScheduleReview, CONFIRM_MAPS, CORRECT, MONTHLY, RECORD_IDS, REDRAW, REMIND, REPLY, REVIEW, SAVE, SEND, STATIONS, stationOf, type Readback, type SchedStation } from './model';
 
 const IDS = [...RECORD_IDS, REPLY, REVIEW, CONFIRM_MAPS, CORRECT, REDRAW];
@@ -51,9 +52,14 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
   const [remind, setRemind] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
+  const income = st.kind === 'income';
+  const drawnFromBooks = !!st.income?.by_account || st.schedules.some((s) => s.line?.journal) || (st.income != null && st.income.label !== null);
+  const period = st.header.period ? ` for ${st.header.period}` : '';
   const records = useReference([
-    { key: 'workbook', label: 'The workbook', body: <p className="st-line">{st.workbook ?? 'No workbook is attached.'}{st.coverage ? ` · Coverage: ${st.coverage.replaceAll('_', ' ')}.` : ''}</p> },
-    { key: 'rules', label: 'Schedule rules', body: <p className="st-line">{st.rules === 'confirmed' ? 'The inventory rules are set in Setup.' : `The inventory rules and acceptance checks are ${PSL_TO_CONFIRM}.`}</p> },
+    income
+      ? { key: 'workbook', label: 'Where it came from', body: <p className="st-line">{drawnFromBooks ? `Drawn from QuickBooks${period}.` : `The supplied income detail${period}.`}</p> }
+      : { key: 'workbook', label: 'The workbook', body: <p className="st-line">{st.workbook ?? 'No workbook is attached.'}{st.coverage ? ` · Coverage: ${st.coverage.replaceAll('_', ' ')}.` : ''}</p> },
+    { key: 'rules', label: 'Schedule rules', body: <p className="st-line">{st.rules === 'confirmed' ? `The ${income ? 'income' : 'inventory'} rules are set in Setup.` : `The ${income ? 'income' : 'inventory'} rules and acceptance checks are ${PSL_TO_CONFIRM}.`}</p> },
   ]);
   const act = (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void): PrimaryAction | undefined => {
     const c = byId(id);
@@ -74,7 +80,7 @@ export function SchedulesStations({ readback: r, ctx, commands, reload, onAccess
     <ReceiptProblem.Provider value={problem}>
       <div className="wr-actions fls">
         {st.kind === 'income' && !['review', 'verify', 'export'].includes(station) && (
-          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} redraw={byId(REDRAW)} correct={byId(CORRECT)} scope={ctx.caseId} onPress={setCounted} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} /> : null} />
+          <IncomeStation st={st} phone={phone} reference={records.links} toConfirm={toConfirm} send={send} confirmMaps={byId(CONFIRM_MAPS)} redraw={byId(REDRAW)} correct={byId(CORRECT)} scope={ctx.caseId} onPress={setCounted} actions={r.schedule ? <IncomeSchedulesActions readback={r.schedule} ctx={ctx} commands={commands} reload={reload} onAccessLost={onAccessLost} names={rowNames(st)} reviewForm={false} /> : null} />
         )}
         {st.kind === 'inventory' && station === 'inventory' && (
           <StationLayout
@@ -262,6 +268,19 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
   const held = holds > 0;
   const others = st.accounts;
   const othersTotal = st.accounts_total;
+  // once the line has moved past preparing, these two stations only show what was prepared
+  if (['output_review', 'withdrawn', 'complete'].includes(st.stage)) {
+    return (
+      <StationLayout
+        id="station-income"
+        label="Schedule"
+        title={plain(st.header.period ? `The ${st.header.period} income schedule` : 'The income schedule')}
+        badge={<Tag tone="done">DONE</Tag>}
+        work={<IncomeLines st={st} />}
+        receipt={<Receipt title="The income schedule" lines={lines(['Income lines', st.income?.count ?? st.schedules.length], ...totalLines(st), ['Difference', differenceWords(st)])} card={phone} reference={reference} />}
+      />
+    );
+  }
   return (
     <StationLayout
       id="station-income"
@@ -330,20 +349,12 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
               ))}
             </>
           )}
-          <ColHead title="Rows" note={`${st.schedules.length} · from the schedule`} />
-          {st.schedules.map((row) => (
-            <FieldRow key={row.key} label={row.key} bare>
-              <RowText label={row.key}>
-                <strong>{row.purpose}</strong>
-                {row.needs.length > 0 && <span className="fls-aside"> · {row.needs.join(' ')}</span>}
-              </RowText>
-            </FieldRow>
-          ))}
+          <IncomeLines st={st} />
           {actions}
         </>
       }
       receipt={
-        <Receipt title="The income schedule" lines={lines(['Rows', st.schedules.length], ['Held for', holds === 0 ? 'Nothing' : plural(holds, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
+        <Receipt title="The income schedule" lines={lines(['Income lines', st.income?.count ?? st.schedules.length], ['Held for', holds === 0 ? 'Nothing' : plural(holds, 'reason', 'reasons')])} card={phone} note="Nothing is added to the accounts from this page." reference={reference}>
           <ToConfirm items={toConfirm} />
         </Receipt>
       }
@@ -351,54 +362,130 @@ function IncomeStation({ st, phone, reference, toConfirm, actions, send, confirm
   );
 }
 
-/** The review, the verified state and the export: the existing schedule review's decision (evidence and a note for every verdict), drawn in the station layout. */
+/** The review, the verified state and the export. The decision (evidence and a note for every verdict) is drawn on the review only, and
+ *  after an approval only behind "Withdraw this approval". VERIFIED and "Approved" come from the record, never from the station on screen. */
 function ReviewStation({ st, phone, reference, toConfirm, r, station, act, send, byId }: { st: Readback['st']; phone: boolean; reference: React.ReactNode; toConfirm: { what: string; state: string }[]; r: Readback; station: SchedStation; act: (id: string, label: string, kind: PrimaryAction['kind'], held: string | null, onClick: () => void) => PrimaryAction | undefined; send: Send; byId: (id: string) => LineActionsProps<Readback>['commands'][number] | undefined }) {
   const [evidence, setEvidence] = useState('');
   const [note, setNote] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
   const sch = r.schedule;
-  const verdicts = sch ? offeredVerdicts(sch) : [];
+  const verdicts = sch && station === 'review' ? offeredVerdicts(sch) : [];
   const command = byId(REVIEW);
-  const chosen = sch?.evidence.find((e) => String(e.id) === evidence);
+  const proof = sch?.evidence.filter((e) => e.kind === 'finance_review') ?? [];
+  const chosen = proof.find((e) => String(e.id) === evidence);
   const held = chosen ? (note.trim() === '' ? 'Add a note.' : note.length > NOTE_LIMIT ? `The note is over ${NOTE_LIMIT} characters.` : null) : 'Choose the evidence this decision rests on.';
   const mine = verdicts.length > 0 && command !== undefined;
-  const buttons = mine
+  const revoking = mine && verdicts.includes('revoke');
+  const showForm = mine && (!revoking || withdrawing);
+  const buttons = showForm
     ? VERDICTS.filter(([v]) => verdicts.includes(v))
-        .map(([v, label]) => act(REVIEW, label, v === 'approve' ? 'primary' : v === 'reject' ? 'reject' : 'secondary', held, () => chosen && void send.run(command, { verdict: v, evidence_id: chosen.id, note: note.trim() }).then((o) => o === 'sent' && setNote(''))))
+        .map(([v, label]) => act(REVIEW, label, v === 'approve' ? 'primary' : v === 'reject' ? 'reject' : 'secondary', held, () => chosen && void send.run(command, { verdict: v, evidence_id: chosen.id, note: note.trim() }).then((o) => o === 'sent' && (setNote(''), setEvidence(''), setWithdrawing(false)))))
         .filter((a): a is PrimaryAction => !!a)
     : [];
-  const done = station !== 'review';
+
+  const income = st.kind === 'income';
+  const state = st.check?.state ?? 'not_reviewed';
+  const verified = state === 'checked';
+  const decision = st.decision;
+  const voided = decision?.verdict === 'approve' && state === 'changed' && st.stage !== 'complete';
+  const approved = decision?.verdict === 'approve' && !voided;
+  const returned = decision?.verdict === 'return' || decision?.verdict === 'reject';
+  const early = income && !decision && !mine && !['output_review', 'withdrawn', 'complete'].includes(st.stage);
+  const books = comparedWith(st);
+  const words = decision ? `${decision.by}, ${when(decision.at)}` : '';
+  const said = voided ? NO_LONGER_COUNTS
+    : approved ? `Approved by ${words}.`
+    : decision?.verdict === 'revoke' ? `${decision.by} withdrew the approval on ${when(decision.at)}.${mine ? ' Approve it again, or leave it withdrawn.' : ''}`
+    : returned ? `${decision?.verdict === 'reject' ? 'Rejected' : 'Returned'} by ${words}.`
+    : null;
+
   const chain: ChainRow[] = [
-    { key: 'inv', mark: 'done', who: <>Inventory{st.inventory ? ` · ${st.inventory.by}` : ''}</>, what: st.inventory ? when(st.inventory.at) : '' },
-    { key: 'rev', mark: done ? 'done' : mine ? 'you' : 'next', who: <>Review{st.reviewers.length > 0 ? ` · ${st.reviewers.join(', ')}` : ''}</>, what: done ? 'Approved' : mine ? 'Your review is needed' : 'Waiting for the reviewer' },
+    income
+      ? { key: 'prep', mark: early ? 'next' : 'done', who: <>Prepared{st.header.preparer ? ` · ${st.header.preparer}` : ''}</>, what: early ? 'Not ready yet' : st.income?.label ? 'Chidi drew it from QuickBooks' : 'Ready for review' }
+      : { key: 'inv', mark: 'done', who: <>Inventory{st.inventory ? ` · ${st.inventory.by}` : ''}</>, what: st.inventory ? when(st.inventory.at) : '' },
+    { key: 'rev', mark: approved ? 'done' : mine && !revoking ? 'you' : 'next', who: <>Review{st.reviewers.length > 0 ? ` · ${st.reviewers.join(', ')}` : ''}</>, what: approved ? 'Approved' : voided ? 'No longer counts' : returned ? 'Sent back' : decision?.verdict === 'revoke' ? 'Approval withdrawn' : mine ? 'Your review is needed' : 'Waiting for the reviewer' },
+    ...(income ? [{ key: 'check', mark: verified ? 'done' : 'next', who: 'Final check · the factory', what: verified ? 'Checked' : state === 'checking' ? 'Checking' : state === 'not_running' ? 'Not running' : state === 'changed' ? 'Records changed' : 'After the review' } satisfies ChainRow] : []),
   ];
+
+  const title = station === 'review' ? `What you are reviewing · ${income ? 'income schedule' : 'the schedule inventory'}`
+    : station === 'export' ? 'Export'
+    : income ? (state === 'checking' ? 'The factory is checking the result' : `The ${st.header.period ? `${st.header.period} ` : ''}income schedule${verified ? ' · verified' : ''}`)
+    : `The schedule inventory${verified ? ' · verified' : ''}`;
+
+  const decide = showForm && (
+    <section className="fls-decide" aria-label="Your decision">
+      <h4 className="wr-sub">Your decision</h4>
+      <Select label="Evidence for this decision" placeholder="Choose the evidence" options={proof.map((e) => ({ value: String(e.id), label: e.label }))} value={evidence || undefined} onChange={setEvidence} />
+      <TextArea label="Note" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
+      {income && !revoking && <span className="fls-aside">Approving posts nothing to {books}.</span>}
+    </section>
+  );
+
+  const rows = !income && (
+    <>
+      <ColHead title="Schedules" note={plural(st.schedules.length, 'schedule', 'schedules')} />
+      {st.schedules.map((s) => (
+        <FieldRow key={s.key} label={s.key} bare>
+          <RowText label={s.key}>
+            <strong>{s.owner ?? UNKNOWN}</strong> <span className="fls-aside">{s.needs.length > 0 ? `Still needs: ${s.needs.join(', ')}` : 'Nothing missing'}</span>
+          </RowText>
+        </FieldRow>
+      ))}
+    </>
+  );
+
+  let work: React.ReactNode;
+  if (station === 'export') {
+    work = <Fact lead={<strong>{verified ? 'Verified. Exporting is optional and posts nothing.' : 'Optional. The schedule can be exported after it is verified.'}</strong>} />;
+  } else if (station === 'verify') {
+    const sentence = checkSentence(st);
+    work = income ? <IncomeCheck st={st} /> : (
+      <>
+        {sentence && <Fact lead={<strong>{sentence}</strong>} />}
+        {rows}
+      </>
+    );
+  } else {
+    work = early ? <Fact lead={<strong>Not ready for review yet. See Prepare the schedule.</strong>} /> : (
+      <>
+        {said && (
+          <Fact tone={voided || returned ? 'held' : undefined} lead={<><strong>{said}</strong>{returned && decision?.note && <span>“{decision.note}”</span>}{returned && <span>Correct it at Prepare the schedule.</span>}</>}>
+            {revoking && !withdrawing && <Button kind="link" onClick={() => setWithdrawing(true)}>Withdraw this approval</Button>}
+          </Fact>
+        )}
+        {income ? <IncomeLines st={st} /> : rows}
+        {decide}
+      </>
+    );
+  }
+
   return (
     <StationLayout
       id={`station-${station}`}
       label={station === 'review' ? 'Review' : station === 'verify' ? 'Verified' : 'Export'}
-      title={plain(station === 'review' ? 'What you are reviewing · the schedule inventory' : station === 'verify' ? 'The schedule inventory · verified' : 'Export')}
-      badge={done ? <Tag tone="done">VERIFIED</Tag> : undefined}
+      title={plain(title)}
+      badge={station === 'review' ? (income ? <Tag tone="neutral">READ ONLY</Tag> : undefined) : verified ? <Tag tone="done">VERIFIED</Tag> : undefined}
       work={
         <>
-          {st.review_hold && <Fact tone="held" lead={<strong>The review is on hold</strong>} mark="!"><span className="fls-aside">{st.review_hold === 'review_rule_missing' || st.review_hold === 'reviewer_missing' ? HOLD_TEXT[st.review_hold] : st.review_hold}</span></Fact>}
-          <ColHead title="Schedules" note={plural(st.schedules.length, 'schedule', 'schedules')} />
-          {st.schedules.map((s) => (
-            <FieldRow key={s.key} label={s.key} bare>
-              <RowText label={s.key}>
-                {st.kind === 'inventory' ? <strong>{s.owner ?? UNKNOWN}</strong> : <strong>{s.purpose}</strong>} <span className="fls-aside">{s.needs.length > 0 ? `Still needs: ${s.needs.join(', ')}` : 'Nothing missing'}</span>
-              </RowText>
-            </FieldRow>
-          ))}
-          {mine && sch && (
-            <section className="fls-decide" aria-label="Your decision">
-              <Select label="Evidence for this decision" placeholder="Choose the evidence" options={sch.evidence.map((e) => ({ value: String(e.id), label: `${e.kind} · version ${e.version}` }))} value={evidence || undefined} onChange={setEvidence} />
-              <TextArea label="Note" limit={NOTE_LIMIT} value={note} onChange={(e) => setNote(e.target.value)} />
-            </section>
-          )}
-          <Foot>{PSL_TO_CONFIRM} for the schedule rules and acceptance checks until PSL sets them.</Foot>
+          {station === 'review' && st.review_hold && <Fact tone="held" lead={<strong>The review is on hold</strong>} mark="!"><span className="fls-aside">{st.review_hold === 'review_rule_missing' || st.review_hold === 'reviewer_missing' ? HOLD_TEXT[st.review_hold] : st.review_hold}</span></Fact>}
+          {work}
+          {st.rules !== 'confirmed' && <Foot>{PSL_TO_CONFIRM} for the schedule rules and acceptance checks until PSL sets them.</Foot>}
         </>
       }
       receipt={
-        <Receipt title="Review · the schedule inventory" lines={lines(['Schedules', st.schedules.length], ['Still needing something', st.schedules.filter((s) => s.needs.length > 0).length])} card={phone} action={buttons[0]} more={buttons.slice(1)} note={mine ? 'Records you and the time.' : 'Only the schedule reviewer decides this.'} reference={reference}>
+        <Receipt
+          title={`${station === 'review' ? 'Review' : station === 'verify' ? 'Verify' : 'Export'} · ${income ? 'income schedule' : 'the schedule inventory'}`}
+          lines={
+            station !== 'review' ? undefined
+              : income ? (early ? undefined : lines(['Income lines', st.income?.count ?? st.schedules.length], ...totalLines(st), ['Difference', differenceWords(st)]))
+              : lines(['Schedules', st.schedules.length], ['Still needing something', st.schedules.filter((s) => s.needs.length > 0).length])
+          }
+          card={phone}
+          action={buttons[0]}
+          more={buttons.slice(1)}
+          note={showForm ? 'Records you and the time.' : station === 'review' && !decision && !early ? 'Only the schedule reviewer decides this.' : undefined}
+          reference={reference}
+        >
           <ToConfirm items={toConfirm} />
           <Chain rows={chain} />
         </Receipt>

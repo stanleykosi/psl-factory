@@ -63651,6 +63651,10 @@
                             },
                             "by_account": {
                               "type": "boolean"
+                            },
+                            "line_label": {
+                              "type": "string",
+                              "minLength": 1
                             }
                           },
                           "required": [
@@ -63664,7 +63668,8 @@
                             "total_after",
                             "currency",
                             "unit",
-                            "by_account"
+                            "by_account",
+                            "line_label"
                           ],
                           "additionalProperties": false
                         },

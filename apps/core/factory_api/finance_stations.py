@@ -266,7 +266,7 @@ SCHEDULE_ROW = obj({'key': TEXT, 'purpose': TEXT, 'feeds': array(TEXT), 'owner_i
                                           'group': choice('breakdown', 'added', 'moved')}))})
 INCOME_TOTALS = obj({'count': {'type': 'integer'}, 'total': AMOUNT, 'quickbooks_total': AMOUNT, 'label': nullable(TEXT), 'difference': AMOUNT,
                      'allowed': AMOUNT, 'result': choice('same', 'within', 'apart', 'unknown'), 'total_after': AMOUNT,
-                     'currency': nullable(TEXT), 'unit': nullable(TEXT), 'by_account': BOOLEAN})
+                     'currency': nullable(TEXT), 'unit': nullable(TEXT), 'by_account': BOOLEAN, 'line_label': TEXT})
 CHECK = obj({'state': choice('not_reviewed', 'checking', 'not_running', 'checked', 'changed', 'withdrawn'), 'at': nullable(DATETIME)})
 MINE = obj({'schedule': TEXT, 'text': TEXT, 'at': DATETIME, 'answered': BOOLEAN})
 REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
@@ -330,6 +330,7 @@ def income_lines(actor, work, parent, body):
 def income_totals(parent, body, schedule):
     """The total being signed and what it is compared with, from the saved result: nothing is worked out again but the sign."""
     from apps.finance import month_books
+    from apps.finance.books_rules import LINE_NAMES
     from apps.finance.schedules import INCOME
     from apps.policy.models import Configuration
     from apps.policy.services import reference_values
@@ -356,6 +357,7 @@ def income_totals(parent, body, schedule):
             'difference': None if outcome == 'unknown' else format(abs(gap), 'f'), 'allowed': allowed, 'result': outcome,
             'total_after': income_said(result.get('adjusted_total'), turn) if extra else None,
             'currency': body.get('currency'), 'unit': None if unit == month_books.MAJOR or not unit else unit.replace('_', ' '),
+            'line_label': LINE_NAMES.get(result.get('report_line'), result.get('report_line') or ''),
             # Over the most one detail holds, each row is an account's total for the month (month_books.income_body).
             'by_account': turn and all(a and r['key'] == f'{a[0]}-{body["period"]}' for a, r in zip(accounts, body['rows']))}
 
