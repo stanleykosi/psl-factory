@@ -798,7 +798,8 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
     lines.append(f"{_label(case)} · {title} · v{view['version']} · {status}")
     suggest, links, metrics = [], [], []
     if view['stale']:
-        lines.append('The records changed after this version was prepared. I’ve withheld its figures. '
+        lines.append(view['behind'] + ' I’ve withheld its figures.' if view.get('behind') else
+                     'The records changed after this version was prepared. I’ve withheld its figures. '
                      'Check the latest inputs before using it.')
         status = 'Sources changed'
         if history.offered(view):

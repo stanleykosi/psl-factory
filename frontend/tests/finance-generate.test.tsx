@@ -174,6 +174,14 @@ it.each([
   expect(await screen.findByText(words)).toBeTruthy();
 });
 
+it('says why a draft fell behind and what to do',async()=>{
+  const behind = 'QuickBooks’ figures for January 2026 changed since this version. They were read again on 2 February 2026. Make an updated version to use them.';
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state:'draft',stale:true,current:true,behind,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,not_in:[],figures:[]}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect(await screen.findByText(behind)).toBeTruthy();
+});
+
 it('lists the accounts whose quiet months count as nothing',async()=>{
   vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
     state:'draft',stale:false,current:true,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,

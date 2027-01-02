@@ -11,7 +11,7 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
 from apps.core.models import Audit
-from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, month_hub, report_gaps, report_ledger, reports
+from apps.finance import books_rules, intuit_connection as oauth, ledger_layout, month_hub, preparation, report_gaps, report_ledger, reports
 from apps.finance.report_books import Book
 from apps.finance.report_models import (ReportEdition, ReportInput, ReportLedgerLayout, ReportLedgerReading, ReportLedgerSource,
                                        ReportPreparation)
@@ -93,10 +93,25 @@ class GapCase(LedgerReportCase):
         self.client.force_login(actor or self.lead)
         return self.post(f'{self.base}/month/{self.period}/draft/{kind}', pin=pin or 'none')
 
+    def work(self, kind):
+        """Chidi's worker, until this report's press is done."""
+        while ReportPreparation.objects.filter(case=self.case, period=self.period, kind=kind, state__in=('queued', 'running')).exists():
+            self.assertTrue(preparation.process())
+        return ReportPreparation.objects.get(case=self.case, period=self.period, kind=kind)
+
     def draft(self, kind):
         response = self.press(kind)
-        self.assertEqual(response.status_code, 201, response.content[:400])
-        return response.json()
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        job = self.work(kind)
+        self.assertNotIn('press', job.findings)
+        self.client.force_login(self.lead)
+        return self.client.get(f'{self.base}/edition/{job.edition_id}').json()
+
+    def invite(self, role):
+        team = teams.create_team(self.admin, self.case.pk, role, f'Made-up {role} team')
+        _, token = staff.invite_person(self.admin, self.case.pk, f'gap-{role}', f'Made-up {role}', f'gap-{role}@example.test',
+                                       rev(self.case), role=role, mode='lead', team_id=team.pk)
+        return staff.accept(token, 'SyntheticTestFinanceAccount-23!')
 
     def act(self, row, action, actor=None):
         self.client.force_login(actor or self.lead)
@@ -387,11 +402,24 @@ class AccountsFromBooks(GapCase):
         self.read_books()
         pin = self.card('accounts')['pin']
         data = made_up_books()
-        data['counts']['JournalEntry'] = 3
+        data['accounts'][0]['closing'] = '1130.00'   # money moved: not the books the person was shown
         self.read_books(data)
         response = self.press('accounts', pin)
         self.assertEqual(response.status_code, 409, response.content[:300])
-        self.assertFalse(ReportEdition.objects.exists() or ReportInput.objects.exists())
+        self.assertFalse(ReportEdition.objects.exists() or ReportInput.objects.exists() or ReportPreparation.objects.exists())
+
+    def test_a_second_read_with_the_same_money_is_the_same_press(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        data = made_up_books()
+        data['counts']['JournalEntry'] = 3   # only a count differs
+        self.read_books(data)
+        self.assertEqual(self.card('accounts')['pin'], pin)
+        self.assertEqual(self.press('accounts', pin).status_code, 200)
+        self.assertEqual(self.work('accounts').state, 'draft')
+        # a report line, a map or a file that moved is still a look-again
+        self.rules['D06.account_bu_maps'] = [r for r in maps_rule() if r['account'] != '504']
+        self.assertEqual(self.press('units', pin).status_code, 409)
 
     def test_ledger_checks_and_a_complete_read_are_still_needed(self):
         card = self.card('accounts')
@@ -418,11 +446,124 @@ class AccountsFromBooks(GapCase):
             self.assertEqual(self.post(f'{self.base}/month/{PERIOD}/draft/accounts', pin=pin).status_code, 404, role)
         self.assertFalse(ReportInput.objects.exists())
 
-    def invite(self, role):
-        team = teams.create_team(self.admin, self.case.pk, role, f'Made-up {role} team')
-        _, token = staff.invite_person(self.admin, self.case.pk, f'gap-{role}', f'Made-up {role}', f'gap-{role}@example.test',
-                                       rev(self.case), role=role, mode='lead', team_id=team.pk)
-        return staff.accept(token, 'SyntheticTestFinanceAccount-23!')
+
+class PressInBackground(GapCase):
+    """The press only asks; Chidi's worker drafts, once, with the presser's rights (2 January 2027: a press took 20 of the 30 seconds)."""
+
+    def pressed(self, kind='accounts'):
+        self.read_books()
+        response = self.press(kind)
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        self.assertEqual(response.json()['state'], 'queued')
+
+    def job(self, kind='accounts'):
+        return ReportPreparation.objects.get(case=self.case, period=PERIOD, kind=kind)
+
+    def second_lead(self):
+        return self.invite('finance-lead')
+
+    def test_two_presses_and_a_second_lead_make_one_draft_by_the_first(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        other = self.second_lead()
+        for actor in (self.lead, self.lead, other):
+            self.assertEqual(self.press('accounts', pin, actor).status_code, 200)
+        self.assertEqual((ReportPreparation.objects.filter(kind='accounts').count(), self.job().actor_id), (1, self.lead.pk))
+        self.assertFalse(ReportEdition.objects.exists() or ReportInput.objects.exists())   # nothing is drafted inside the press
+        with patch('apps.agents.finance_preparation.route', side_effect=AssertionError('no AI request for a press')):
+            self.assertEqual(self.work('accounts').state, 'draft')
+        self.assertEqual((ReportEdition.objects.get().actor_id, self.job().findings), (self.lead.pk, {}))
+        self.assertEqual(self.press('accounts', pin, other).status_code, 409)   # the old page: the draft is there now
+        self.assertEqual(ReportEdition.objects.count(), 1)
+
+    def test_a_member_is_refused_and_a_version_under_review_at_once(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        self.assertEqual(self.press('accounts', pin, self.member).status_code, 403)
+        self.assertFalse(ReportPreparation.objects.exists())
+        row = self.draft('accounts')
+        self.act(row, 'submitted')
+        response = self.press('accounts', pin)
+        self.assertEqual(response.status_code, 422, response.content[:300])
+        self.assertIn('Return the version under review', response.json()['message'])
+        self.assertEqual(self.job().state, 'submitted')
+
+    def test_the_other_report_waits_while_one_is_being_prepared(self):
+        self.read_books()
+        units = self.card('units')['pin']
+        self.assertEqual(self.press('accounts').status_code, 200)
+        card = self.card('units')
+        self.assertEqual((card['action']['kind'], card['action']['enabled'], card['action']['why']), (
+            'draft', False, 'Chidi is preparing the management accounts from the same figures. Press this when it is done.'))
+        response = self.press('units', units)
+        self.assertEqual(response.status_code, 422, response.content[:300])
+        self.assertIn('preparing the management accounts', response.json()['message'])
+        self.work('accounts')
+        self.assertTrue(self.card('units')['action']['enabled'])
+
+    def test_a_correction_being_checked_is_not_overwritten(self):
+        self.read_books()
+        pin = self.card('accounts')['pin']
+        ReportPreparation.objects.create(actor=self.lead, case=self.case, period=PERIOD, kind='accounts', state='queued', revision=1,
+                                         findings={'corrects': '1', 'refresh_books': True}, available=timezone.now())
+        self.assertEqual(self.press('accounts', pin).status_code, 409)
+        self.assertEqual(self.job().findings, {'corrects': '1', 'refresh_books': True})
+
+    def test_asking_to_prepare_while_a_press_runs_starts_nothing_else(self):
+        self.pressed()
+        before = self.job()
+        self.assertEqual(preparation.request_run(self.lead, self.case.pk, PERIOD, 'accounts')['state'], 'queued')
+        self.assertEqual((self.job().revision, self.job().findings), (before.revision, before.findings))
+
+    def test_a_file_saved_while_it_runs_asks_the_person_to_look_again(self):
+        self.pressed()
+        self.supply('budget', '\n'.join(f'2026-{m:02d}-01,Plan{m},baas,200' for m in range(1, 13)))
+        job = self.work('accounts')
+        self.assertEqual((job.state, ReportEdition.objects.count()), ('failed', 0))
+        self.assertIn('changed after you pressed', job.findings['press']['reason'])
+        self.assertFalse(ReportInput.objects.filter(source='posted').exists())
+        card = self.card('accounts')
+        self.assertIn('No draft was made. The books or the records changed after you pressed.', card['text'])
+        self.assertTrue(card['action']['enabled'])
+        self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'], job.findings['press']['reason'])
+        self.assertEqual(self.draft('accounts')['version'], 1)
+
+    def test_a_source_change_while_it_is_being_worked_on_keeps_the_press(self):
+        self.pressed()
+        preparation.claim()
+        preparation.wake(self.case, PERIOD, ['accounts'], 'made_up_change')
+        job = self.job()
+        self.assertEqual((job.state, sorted(job.findings)), ('queued', ['draft', 'reading']))
+
+    def test_rights_lost_before_the_worker_runs_make_no_draft(self):
+        self.pressed()
+        with patch.object(report_ledger, 'finance_lead_membership', return_value=None):
+            job = self.work('accounts')
+        self.assertEqual(job.findings['press']['reason'], 'No draft was made. The person who asked can no longer prepare this report. '
+                                                          'The Finance Lead can press again.')
+        self.assertFalse(ReportEdition.objects.exists() or ReportInput.objects.exists())
+
+    def test_a_version_sent_for_review_meanwhile_is_left_alone(self):
+        self.read_books()
+        row = self.draft('accounts')
+        data = made_up_books()
+        data['accounts'][0]['closing'] = '1130.00'
+        self.read_books(data)
+        self.assertEqual(self.press('accounts').status_code, 200)
+        card = self.card('accounts')
+        self.assertEqual((card['state_label'], card['text'], card['action']['label'], card['pin']),
+                         ('Queued', 'Version 1, draft. Chidi is preparing an updated version.', 'Open the accounts', None))
+        preparation.reviewed(self.case, ReportEdition.objects.get(pk=row['id']), 'submitted')   # what a submission records
+        self.assertFalse(preparation.process())
+        self.assertEqual((ReportEdition.objects.count(), self.job().state), (1, 'submitted'))
+
+    def test_the_lease_ending_after_a_restart_makes_one_draft(self):
+        self.pressed()
+        preparation.claim()   # the worker stopped after taking it
+        self.assertFalse(preparation.process())
+        ReportPreparation.objects.filter(pk=self.job().pk).update(available=timezone.now())
+        self.assertEqual(self.work('accounts').state, 'draft')
+        self.assertEqual(ReportEdition.objects.count(), 1)
 
 
 class UnitsFromBooks(GapCase):

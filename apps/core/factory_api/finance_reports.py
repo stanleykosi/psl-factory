@@ -25,9 +25,9 @@ ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
 STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
                   sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
-                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional'),
+                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,behind=STR,approve_as=choice('provisional'),
                   no_postings=array(obj(dict(account=TEXT,months=TEXT))),month_notes=array(TEXT)),
-             optional=('preparation_steps','not_in','hold','approve_as','provisional','no_postings','month_notes'))
+             optional=('preparation_steps','not_in','hold','approve_as','provisional','no_postings','month_notes','behind'))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
@@ -178,10 +178,10 @@ def generate(request,case_id,period,kind,*,body):
     return reports.read(request.user,generation.generate(request.user,case_id,period,kind,body))
 
 
-@endpoint(method='POST',request=obj(dict(pin=TEXT)),response=DETAIL,status=201,
-          summary='Use the books’ figures and prepare the management accounts or unit draft in one press as Finance Lead')
+@endpoint(method='POST',request=obj(dict(pin=TEXT)),response=PREPARATION,
+          summary='As Finance Lead, ask for the management accounts or unit draft from the books shown, prepared in the background')
 def draft_with_books(request,case_id,period,kind,*,body):
-    return reports.read(request.user,report_gaps.draft(request.user,case_id,period,kind,body['pin']))
+    return report_gaps.press(request.user,case_id,period,kind,body['pin'])
 
 
 def scopes(cases):

@@ -1,6 +1,14 @@
 # Build progress log
 
 
+## 2 January 2027 - "Prepare the draft" drafts from books read that day
+
+- The press now only asks, and the report's own background preparation does the work: it reads QuickBooks first when the reading is not from today, then drafts. Before, a draft was made and QuickBooks was read again seconds later by the other report's preparation, so a new draft could be out of date at once.
+- Same figures: the draft goes on and an approved month stays finished. Different figures: no draft, and the card says they changed since the date of the earlier reading and to check the new figures first. QuickBooks not reachable or needing reconnection: no draft, said in the app's words, and the earlier reading is kept.
+- One press makes one draft; a second press or person joins it. The presser's rights are checked again when the draft is made. The other report's button waits while one is being prepared. No AI request is made for a press.
+- A draft that has fallen behind says why (QuickBooks' figures changed, with the date, or the records did) and the next step, on the card, the report page and in Chidi's answer.
+- The ledger check inside the draft is now asked once per read, which was most of the measured time. API 1.177.0: the press answers with the preparation's state, not the report. No migration. Release the site and the worker together.
+
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 
 - Typed rows, balances, reasons and roll dates stay when a colleague saves, the page is read again or a save fails. Where both changed one value the page says whose is shown. A save whose answer was lost is not called someone else's. When neither the save nor the read came through, "Read the page again" reads it under what was typed.

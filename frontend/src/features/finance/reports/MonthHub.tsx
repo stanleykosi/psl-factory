@@ -99,9 +99,9 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     try {
       if (action.kind === 'start') await begin(item, source);
       else if (action.kind === 'draft') {
-        const row = await draftWithBooks(scope, period, item.key as Kind, item.pin ?? '');
-        setNotice({ text: `Draft of the ${item.title.toLowerCase()} prepared, version ${row.version}.`, problem: false });
-        onReport(item.key, row.id);
+        // the press only asks; the card shows Chidi preparing, and turns into the draft or the reason by itself
+        await draftWithBooks(scope, period, item.key as Kind, item.pin ?? '');
+        setNotice({ text: `Chidi is preparing the ${item.title.toLowerCase()}. You can leave this page.`, problem: false });
         reload();
       } else if (action.kind === 'read') await read(item.key as Kind);
       else if (action.kind === 'prepare') {
