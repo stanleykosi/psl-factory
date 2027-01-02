@@ -11,14 +11,17 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from apps.core.read_budget import ReadLimit
+from apps.core.read_observation import read_observation
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_inputs as inputs
 from .report_models import ReportEdition, ReportLedgerSource, ReportPreparation
 
 # Editions built with these rules carry their own list. An approved edition without them is read as it was signed.
-RULES = 'listed-gaps/v3'   # v3: a month with no postings in QuickBooks counts as ₦0
-MAPPED_RULES = ('listed-gaps/v2', RULES)   # the versions whose pin holds the account maps
+RULES = 'listed-gaps/v4'   # v3: a month with no postings in QuickBooks counts as ₦0; v4: earlier months use the reported month's units
+CARRY_RULES = (RULES,)   # the versions whose earlier months use the reported month's units: a next version that still does is added here
+PLAIN_RULES = ('listed-gaps/v3', RULES)   # the versions whose saved actions are in plain words
+MAPPED_RULES = ('listed-gaps/v2', *PLAIN_RULES)   # the versions whose pin holds the account maps
 KINDS = ('accounts', 'units')
 POSTED = 'posted'
 UNASSIGNED = '@unassigned'   # an amount the account maps do not give to one unit: listed apart, never split
@@ -173,14 +176,31 @@ def posting_metric(code):
     return 'direct_cost' if code in inputs.DIRECT else 'opex'
 
 
-def monthly_rules(case, months):
+def year_to(period):
+    return [f'{period[:4]}-{m:02d}' for m in range(1, int(period[5:]) + 1)]
+
+
+def _carried(found, months, *, each=False, kept=()):
+    """An earlier month with nothing of its own uses the reported month's (design engineer, 2 Jan 2027). `months` end with the reported
+    month; `each` looks at every pool apart, except those a supplied split file covers (`kept`). An ambiguous rule is never carried, and a
+    month's own rule is never replaced."""
+    reported = {name: rule for name, rule in found[months[-1]].items() if rule}
+    for month in months[:-1]:
+        if each or not found[month]:
+            found[month] = {**{name: rule for name, rule in reported.items() if (month, f'@{name}') not in kept}, **found[month]}
+    return found
+
+
+def monthly_rules(case, months, *, carry=True):
     from .month_books import MAPS
     from .books_rules import POOLS_RULE
     units = _units()
     maps_status, map_rows = _scoped_status(case, MAPS)
     pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
     maps = _monthly(map_rows, months, 'account')
-    pools = _monthly(pool_rows, months, 'pool')
+    pools = _month_pools(case, pool_rows, months, carry)
+    if carry:
+        maps = _carried(maps, months)
     if maps_status == 'INVALID' or pools_status == 'INVALID':
         for month in months:
             pools[month][POLICY_INVALID] = None
@@ -207,19 +227,92 @@ def account_maps(case, period):
     return monthly_rules(case, [period])[0][period]
 
 
-def year_rules(case, period):
-    months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    return monthly_rules(case, months)
+def year_rules(case, period, *, carry=True):
+    return monthly_rules(case, year_to(period), carry=carry)
 
 
-def split_policy(case, months):
+def supplied_split(case, period):
+    """The (month, pool) pairs a supplied split file covers. Its percentages win over anything carried."""
+    batch = inputs.current(case, period).get('split')
+    return {(r['date'][:7], r['pool']) for r in batch.records if r.get('pool')} if batch else set()
+
+
+def _month_pools(case, rows, months, carry):
+    pools = _monthly(rows, months, 'pool')
+    if carry and len(months) > 1:
+        _carried(pools, months, each=True, kept=supplied_split(case, months[-1]))
+    return pools
+
+
+@read_observation   # one read: Setup's rules are asked for once, not once for each comparison
+def carried(case, period):
+    """What the year's earlier months may take from the reported month: the months with its account maps, and the (month, pool) pairs
+    with its percentages."""
+    months = year_to(period)
+    own, used = (year_rules(case, period, carry=c)[0] for c in (False, True))
+    before, after = (split_policy(case, months, carry=c)[0] for c in (False, True))
+    return {m for m in months if used[m] and not own[m]}, after.keys() - before.keys()
+
+
+def month_notes(period, units, split):
+    """One line for each thing earlier months took from the reported month. `units` and `split` are the months whose amounts did."""
+    when, notes = months_text([period]) + '’s', []
+    if units:
+        notes.append(f'{months_text(units)} use{"s" if len(units) == 1 else ""} {when} business units.')
+    if split:
+        notes.append(f'Shared costs for {months_text(split)} are divided with {when} percentages.')
+    return notes
+
+
+def _placed(case, period, found, by_month, pools):
+    """(month, unit or pool, whether the account maps chose it) for each amount with money that a unit report made now would place."""
+    from .ledger_schedules import COMPANY_ONLY, PAY_GROUP, identity, monthly_figures
+    from .month_books import account_key
+    batches, months, result = inputs.current(case, period), sorted(by_month), set()
+    accounts = {identity(a): a for a in found['read'].payload['accounts']}
+    books = ['costs'] if 'costs' in found['used'] else []
+    for row in found['rows'] if books else ():
+        if row['source'] != 'costs' or row['code'] in COMPANY_ONLY | {PAY_GROUP}:
+            continue
+        key = account_key(accounts[row['ref']])
+        rules = {m: by_month[m].get(key) for m in months}
+        for month, value in zip(months, row['months']):
+            unit = (rules[month] or (None, None))[1] if any(rules.values()) else row['unit']
+            if Decimal(value or 0):
+                result.add((month, checked_unit(unit or UNASSIGNED, key, row['code'], pools[month]), any(rules.values())))
+    income = income_plan(found['read'], found['layout'], period, by_month, batches)
+    figures = monthly_figures(found['read'].payload)
+    for account in income['accounts']:
+        key, code = account_key(account), income['codes'][account['id']]
+        if code not in (*inputs.SALES, 'sales_total'):
+            continue
+        for month in income['made']:
+            unit = (by_month[month].get(key) or (None, None))[1]
+            if Decimal(figures[account['id']][int(month[5:]) - 1][0] or 0):
+                result.add((month, checked_unit(unit or UNASSIGNED, key, code, pools[month]), True))
+    for source in ('sales', 'costs', 'pay'):   # files as supplied; a books schedule the draft would leave out is not one
+        if source in batches and source not in books and source not in found['withheld']:
+            result |= {(r['date'][:7], r['unit'], False) for r in batches[source].records
+                       if r.get('unit') and Decimal(r.get('amount') or 1)}
+    return {row for row in result if row[1] not in (UNASSIGNED, 'Company')}
+
+
+def card_notes(case, period, found):
+    """The same lines before the press, for the amounts a report made now would use."""
+    by_month, pools = year_rules(case, period)
+    placed, (units, split) = _placed(case, period, found, by_month, pools), carried(case, period)
+    return month_notes(period, {m for m, _, mapped in placed if mapped and m in units},
+                       {m for m, unit, _ in placed if (m, unit) in split})
+
+
+def split_policy(case, months, *, carry=True):
     """Effective weights and exclusions, keyed by month and exact pool token."""
     from .books_rules import POOLS_RULE
     from .month_books import MAPS
     units, found, excluded = _units(), {}, {}
     maps_status, _ = _scoped_status(case, MAPS)
     pools_status, pool_rows = _scoped_status(case, POOLS_RULE)
-    pools = _monthly(pool_rows, months, 'pool')
+    pools = _month_pools(case, pool_rows, months, carry)
     for month, rules in pools.items():
         for pool, rule in rules.items():
             key = month, '@' + pool
@@ -245,8 +338,12 @@ def setup_split(case, months):
     return split_policy(case, months)[0]
 
 
+@read_observation
 def lines_in(case, period):
-    """Which of the lines a report goes ahead without have finished for the month."""
+    """Which of the lines a report goes ahead without have finished for the month.
+
+    One read: a finished line is checked again in full, and without the observation that asks for the same rules and access over and over
+    (15 seconds on the live books in January 2027, where a page is given up on after 30)."""
     from apps.workflows import factory_ppe, factory_schedules
     from . import asset_books
     from .month_hub import work_for
@@ -297,9 +394,8 @@ def arrived(case, row, found=None, *, changed=False):
     return [key for key in waiting if key in have]
 
 
-def split_mark(case, period):
-    months = [period[:4] + f'-{m:02d}' for m in range(1, int(period[5:]) + 1)]
-    found, excluded, pools = split_policy(case, months)
+def split_mark(case, period, *, carry=True):
+    found, excluded, pools = split_policy(case, year_to(period), carry=carry)
     weights = [[m, sorted((u, str(w)) for u, w in v.items())] for m, v in sorted(found.items())]
     limits = [[month, pool, rule['metric'], rule['method'], sorted(rule['excluded_accounts'])]
               for month, rules in sorted(pools.items()) for pool, rule in sorted(rules.items()) if rule]
@@ -372,7 +468,7 @@ def unit_gaps(case, period, found=None):
     from .books_rules import POOLS
     from .ledger_schedules import COMPANY_ONLY, PAY_GROUP, identity
     from .month_books import account_key
-    by_month, _ = year_rules(case, period)
+    by_month, rules_by_month = year_rules(case, period)
     months = sorted(by_month)
     maps_text, result = 'Set them in Setup › Finance rules › Management accounts.', {}
     unmapped = [m for m in months if not by_month[m]]
@@ -399,17 +495,18 @@ def unit_gaps(case, period, found=None):
                               'Choose it in Setup › Finance rules › Management accounts.')
     if assignment:
         result['assignment'] = ' '.join(assignment)
-    weights = set(setup_split(case, months))
-    batch = inputs.current(case, period).get('split')
-    weights |= {(r['date'][:7], r['pool']) for r in batch.records if r.get('pool')} if batch else set()
+    weights = set(setup_split(case, months)) | supplied_split(case, period)
+    needed = ({(m, unit) for m, unit, _ in _placed(case, period, found, by_month, rules_by_month)} if found else
+              {(m, rule[1]) for m in months for rule in (by_month[m] or by_month[period]).values()
+               if rule and rule[1] and rule[2] != 'staff_cost'})   # staff costs stay one total until HR's payroll, which is listed
+    pay = inputs.current(case, period).get('pay')
+    paid = {r['date'][:7] for r in pay.records} if pay else set()
     pools = {}
-    for month in months:
-        for rule in (by_month[month] or by_month[period]).values():
-            pool = rule and rule[1]
-            if pool and pool.startswith('@') and pool != UNASSIGNED and (month, pool) not in weights:
-                pools.setdefault(pool, set()).add(month)
+    for month, pool in needed - weights:
+        if pool.startswith('@') and pool != UNASSIGNED:
+            pools.setdefault((pool, split_step(rules_by_month[month], pool, month in paid)), set()).add(month)
     if pools:
-        result['split'] = ' '.join(split_missing(pool, found_months, dict(POOLS)) for pool, found_months in sorted(pools.items()))
+        result['split'] = ' '.join(split_missing(pool, found_months, dict(POOLS), step=step) for (pool, step), found_months in sorted(pools.items()))
     return result
 
 
@@ -419,8 +516,20 @@ def pool_name(pool, names=None):
     return (names or dict(POOLS)).get(key) or key.replace('-', ' ')
 
 
-def split_missing(pool, months, names=None):
+def split_step(rules, pool, paid):
+    """What closes a missing split: 'setup', or for a pool Setup divides by salaries or headcount, 'hr' until the month's payroll is in and
+    'file' after it, because this report does not work percentages out from payroll."""
+    if (rules.get(pool[1:]) or {}).get('method', 'fixed_weights') == 'fixed_weights':
+        return 'setup'
+    return 'file' if paid else 'hr'
+
+
+def split_missing(pool, months, names=None, *, step='setup'):
     name = pool_name(pool, names)
+    if step != 'setup':
+        said = f'The split of {name[0].lower() + name[1:]} for {months_text(months)} uses salaries or headcount'
+        return f'{said}, so it waits for HR’s payroll.' if step == 'hr' else (
+            f'{said}, which this report can’t work out from the payroll yet. Supply the percentages in a split file.')
     return (f'The split of {name[0].lower() + name[1:]} is missing for {months_text(months)}. '
             'Set it in Setup › Finance rules › Business unit splits.')
 
@@ -509,7 +618,7 @@ def plan(actor, case, period, kind):
     pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
                   {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period)])
     return dict(pin=pin, read=read, layout=layout, accept=accept, left=left, used=used, filled=filled, totals=totals,
-                other_short=other_short,
+                other_short=other_short, withheld=[s for s in linked if s not in used],
                 posted=records if post else None, rows=rows, by_month=by_month, pools=pools)
 
 
@@ -553,7 +662,7 @@ def _posted(case, period, kind, read, layout, batches, maps, pools, costs, costs
     for month in plan['made']:
         for account in income:
             code = codes[account['id']]
-            # The unit stays month by month. November's units are not used for earlier months until the design engineer decides.
+            # The unit stays month by month: the month's own map, or the reported month's when it has none (`_carried`).
             treatment, unit, _ = maps[month].get(account_key(account)) or (None, None, None)
             if code in ('other_income', 'exchange_gain') or treatment == 'company':
                 unit = 'Company'

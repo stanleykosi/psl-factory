@@ -15,7 +15,7 @@ from apps.documents.contracts import digest
 from .report_calculations import TITLES, WORKBOOK_RULES, calculate, money, period_start
 from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
-from .report_gaps import RULES, UNIT_INPUTS, WAITING
+from .report_gaps import PLAIN_RULES, UNIT_INPUTS, WAITING
 
 # A report that lists what is not in yet may be approved, as provisional (design engineer, 23 Dec 2026). Only the missing inputs are
 # waived, and only for these two reports: receivables and the cash forecast keep the complete rule. The rule lives here.
@@ -67,7 +67,7 @@ def approval_hold(row, missing, checks):
         # An older version's saved actions name amounts by internal id, once a month.
         old = 'Some amounts have no business unit or split. Make an updated version.'
         words = ' '.join(dict.fromkeys(words for c in absent for words in
-                                       (why.get(c['label']) or [c['action'] if row.result.get('gap_rules') == RULES else old])))
+                                       (why.get(c['label']) or [c['action'] if row.result.get('gap_rules') in PLAIN_RULES else old])))
         more = f' {len(failed)} check{"s also do" if len(failed) != 1 else " also does"} not agree.' if failed else ''
         return f'This report can’t be approved yet. {words}{more}'
     if failed:
@@ -242,7 +242,7 @@ def read(actor,row,*,rows=None):
                 figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
                 pending=len(missing),allowed=actions,pin=pin,
                 not_in=row.result.get('not_in',[]),hold=hold or '',
-                **({'no_postings':row.result['no_postings']} if 'no_postings' in row.result else {}),
+                **{k:row.result[k] for k in ('no_postings','month_notes') if k in row.result},
                 **({'approve_as':'provisional'} if gap_listed(row) and state!='approved' else {}),
                 history=[dict(action=a.action,note=a.reason,at=a.created_at.isoformat(),
                               key=a.payload.get('key',''),actor=a.actor_id) for a in events])
