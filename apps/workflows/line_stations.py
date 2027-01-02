@@ -240,6 +240,9 @@ def next_step(work, row, current, panels, actor=None):
             return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
         return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
+    changed = row.get('books_changed')
+    if changed:   # the ledger line's own words; its first station carries the button
+        return _step(f'{changed["words"]} {changed["why"] or "Check the new figures."}', changed['can_start'])
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine

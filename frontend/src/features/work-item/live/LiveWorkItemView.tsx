@@ -48,7 +48,7 @@ import { financeHeading, FINANCE_LINES, isFinanceLine } from '@/features/finance
 import type { Readback as InvoiceReadback } from '@/features/finance/invoice-stations/model';
 import { InvoiceViewContext, useInvoiceView } from '@/features/finance/invoice-stations/view';
 import { StationBar } from '@/features/stations/StationBar';
-import { useViewing } from '@/features/stations/viewing';
+import { StationPickContext, useViewing } from '@/features/stations/viewing';
 import type { LineAdapter, LineContext, PanelRef } from '@/features/workspace/adapter';
 import type { Section } from '@/features/workspace/labels';
 import { SectionView } from '@/features/workspace/Sections';
@@ -753,13 +753,15 @@ function Overview({
           {!correcting && item.line===INVOICE_LINE && outputHref && <Link className="psl-link cmp-target" href={outputHref}>
             Open issued invoice and delivery history
           </Link>}
-          <StationViewContext.Provider key="panels" value={engageViewing}>
-            {item.panels
-              .filter((panel) => !(ENGINE_PANELS[item.line]?.includes(panel.key) && item.state !== 'cancelled' && item.state !== 'followup_needed'))
-              .map((panel) => (
-                <PanelView key={JSON.stringify([panel.key, panel.url])} panel={panel} ctx={ctx} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} lead={false} />
-              ))}
-          </StationViewContext.Provider>
+          <StationPickContext.Provider key="panels" value={setEngageViewing}>
+            <StationViewContext.Provider value={engageViewing}>
+              {item.panels
+                .filter((panel) => !(ENGINE_PANELS[item.line]?.includes(panel.key) && item.state !== 'cancelled' && item.state !== 'followup_needed'))
+                .map((panel) => (
+                  <PanelView key={JSON.stringify([panel.key, panel.url])} panel={panel} ctx={ctx} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} lead={false} />
+                ))}
+            </StationViewContext.Provider>
+          </StationPickContext.Provider>
           <DeliveryObservationPanel key="delivery" item={item} tracking={tracking} reload={reload} onAccessLost={lose} />
         </div>
       </div>
@@ -854,11 +856,14 @@ function Overview({
             </a>
           </p>
         )}
-        <StationViewContext.Provider key="panels" value={viewing}>
-          {panels.map((panel) => (
-            <PanelView key={JSON.stringify([panel.key, panel.url])} panel={panel} ctx={ctx} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} lead={panel.key === first} />
-          ))}
-        </StationViewContext.Provider>
+        {/* the same two providers as a line with stations, so a panel stays mounted when the page moves between the two */}
+        <StationPickContext.Provider key="panels" value={null}>
+          <StationViewContext.Provider value={viewing}>
+            {panels.map((panel) => (
+              <PanelView key={JSON.stringify([panel.key, panel.url])} panel={panel} ctx={ctx} reloadItem={reload} onAccessLost={lose} onRead={onRead} onFail={onFail} lead={panel.key === first} />
+            ))}
+          </StationViewContext.Provider>
+        </StationPickContext.Provider>
       </div>
     </div>
   );

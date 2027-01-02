@@ -1,6 +1,13 @@
 # Build progress log
 
 
+## 2 January 2027 - A month whose figures changed says what changed, and the old check is closed
+
+- Once QuickBooks' figures differ, or while the Finance Lead's approval stands, Chidi's whole-month check takes no new confirmation, decision or re-check, on the server as well as the page. Old unit totals cannot be approved on a changed month. A single supplied transaction behaves as before.
+- The Ledger page shows what changed since the approved reading and one button, "Check the new figures", in place of the old reading and its confirm button. The list stays on the new check and at its review. Accounts and amounts are sent to the Finance Lead only; others get the dates and how many accounts differ.
+- A check that was never approved starts again too, when the figures differ or its reading is too old and a newer one exists. Who cannot start it sees why before pressing. The work page says whose turn it is; the work lists are unchanged.
+- Still to do (steps 7 to 10 of the plan): stations 3 to 5, Schedules, the reports and Chidi's chat. API 1.179.0. No migration.
+
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 
 - Typed rows, balances, reasons and roll dates stay when a colleague saves, the page is read again or a save fails. Where both changed one value the page says whose is shown. A save whose answer was lost is not called someone else's. When neither the save nor the read came through, "Read the page again" reads it under what was typed.

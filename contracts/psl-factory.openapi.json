@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.176.0",
+    "version": "1.179.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -93285,6 +93285,289 @@
                         }
                       ]
                     },
+                    "check_again": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "month": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "approved": {
+                              "type": "boolean"
+                            },
+                            "approved_by": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "approved_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "new_read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "count": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "changed": {
+                              "type": "boolean"
+                            },
+                            "can_start": {
+                              "type": "boolean"
+                            },
+                            "why": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "monthly_url": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "month",
+                            "approved",
+                            "approved_by",
+                            "approved_at",
+                            "read_at",
+                            "new_read_at",
+                            "count",
+                            "changed",
+                            "can_start",
+                            "why",
+                            "monthly_url"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "books_changes": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "approved_read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "new_read_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "approved_by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "approved_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "accounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "number": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "what": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "was": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "now": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "difference": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "minLength": 1
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "what",
+                                        "was",
+                                        "now",
+                                        "difference"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "notes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "number",
+                                  "kind",
+                                  "changes",
+                                  "notes"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "profit": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "what": {
+                                    "type": "string",
+                                    "enum": [
+                                      "month",
+                                      "year"
+                                    ]
+                                  },
+                                  "was": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "now": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "difference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "what",
+                                  "was",
+                                  "now",
+                                  "difference"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "maxItems": 2
+                            }
+                          },
+                          "required": [
+                            "approved_read_at",
+                            "new_read_at",
+                            "approved_by",
+                            "approved_at",
+                            "count"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "finance_lead": {
                       "anyOf": [
                         {
@@ -93330,6 +93613,8 @@
                     "month_reading",
                     "observation_basis",
                     "changed",
+                    "check_again",
+                    "books_changes",
                     "finance_lead",
                     "viewer_finance_lead",
                     "self_review"

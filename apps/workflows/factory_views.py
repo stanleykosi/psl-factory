@@ -670,6 +670,13 @@ def _presentation(actor,work,*,focus=None,include_progress=False,queue=False):
         if panel['readiness_changed']:row['state']='Supplied incumbent verification needs revalidation'
         elif panel['native']['stage']=='review':row.update(state='Awaiting independent Finance review',owner=', '.join(panel['reviewer_names']) or 'Unassigned',needs_me=panel['can_review'],department_wait=panel['can_review'])
         elif panel['native']['stage']=='observation':row.update(state='Awaiting current supplied incumbent observation',needs_me=permitted(actor,work,'ledger.verify'),department_wait=permitted(actor,work,'ledger.verify'))
+        # The work page only: newer books to check say so and whose turn it is. Lists stay as they are (10 Dec 2026).
+        if not queue:
+            from apps.finance import month_hub
+            again = month_hub.again(actor, work)
+            if again and again['changed']:
+                row.update(state='QuickBooks’ figures changed', blocker='', needs_me=again['can_start'],
+                           department_wait=again['can_start'], books_changed=again)
     if work.definition=='finance-schedules/v1':
         from .factory_schedules import projection
         row['schedules']=projection(actor,work,include_progress=include_progress);panel=row['schedules']

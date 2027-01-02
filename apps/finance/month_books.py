@@ -120,7 +120,7 @@ def newest_to_check(actor, case, period):
         return None
     if not _fresh(read, tag):
         day = timezone.localtime(read.created_at)
-        raise ValidationError(f'The books were last read on {day.day} {day:%B %Y}. Read them again to check the new figures.')
+        raise ValidationError(f'The books were last read on {day.day} {day:%b %Y}. Read them again to check the new figures.')
     return cfg, read
 
 

@@ -15,7 +15,8 @@ from apps.core.evidence_access import public_evidence
 from apps.core.models import Audit, Case
 from apps.core.read_budget import limit_queries
 from apps.core.services import add_evidence
-from apps.finance import ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution, month_books
+from apps.finance import (ledger as domain, ledger_check_facts as facts, ledger_resolution as resolution, month_books, month_finished,
+                          month_hub)
 from apps.finance.models import LedgerCheck, LedgerLineage, LedgerResolution
 from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import can
@@ -38,6 +39,37 @@ BINARY = {'type': 'string', 'format': 'binary'}
 RESPONSE = obj({**WORK_RESULT['properties'], 'record_id': ID})
 # 20 Dec 2026 (P26): each owner decision reads as its own reference and date, not "Policy decision · version N".
 REVIEW_PROOF = obj({**PROOF['properties'], 'reference': nullable(TEXT), 'at': DATETIME})
+CHECK_AGAIN = obj({'month': TEXT, 'approved': BOOLEAN, 'approved_by': nullable(TEXT), 'approved_at': nullable(DATETIME), 'read_at': DATETIME,
+                   'new_read_at': DATETIME, 'count': nullable(COUNT), 'changed': BOOLEAN, 'can_start': BOOLEAN, 'why': nullable(TEXT),
+                   'monthly_url': nullable(TEXT)})
+AMOUNTS = {'was': nullable(TEXT), 'now': nullable(TEXT), 'difference': nullable(TEXT)}
+BOOKS_CHANGES = obj({'approved_read_at': DATETIME, 'new_read_at': DATETIME, 'approved_by': TEXT, 'approved_at': DATETIME, 'count': COUNT,
+                     'accounts': array(obj({'name': {'type': 'string'}, 'number': {'type': 'string'}, 'kind': TEXT,
+                                            'changes': array(obj({'what': TEXT, **AMOUNTS})), 'notes': array(TEXT)})),
+                     'profit': array(obj({'what': choice('month', 'year'), **AMOUNTS}), limit=2)}, optional=('accounts', 'profit'))
+
+
+def books_changes(lineage, again, lead):
+    """What differs from the last approved reading of the month: before starting again, against the reading the start would use; on the
+    new check and after it, against that check's own reading. Accounts and amounts are sent to the Finance Lead only."""
+    if again:
+        if not again['approved']:
+            return None
+        approved = month_hub.approved_before(lineage)
+        after = again['after']
+    else:
+        after = month_finished.reviewed(lineage) if lineage and lineage.predecessor_id else None
+        approved = month_hub.approved_before(lineage.predecessor) if after else None
+    if not approved:
+        return None
+    decision, before = approved
+    found = month_finished.differences(month_finished.compared(before), month_finished.compared(after))
+    if not found['accounts']:
+        return None
+    return {'approved_read_at': before.created_at, 'new_read_at': after.created_at, 'approved_by': month_hub.name(decision.actor),
+            'approved_at': decision.created_at, 'count': len(found['accounts']), **(found if lead else {})}
+
+
 VERIFIED = obj({'lineage_id': ID, 'source': domain.SOURCE, 'check_id': ID, 'review_id': ID, 'incumbent': domain.RESPONSE,
                 'verification_mode': {'const': 'supplied_read_only'}, 'native_authenticity_verified': {'const': False},
                 'posting_performed': {'const': False}})
@@ -84,6 +116,7 @@ def suggested_evidence(case):
     'observation_basis': nullable(obj({'kind': choice('quickbooks_read', 'proof_file'), 'read_at': nullable(DATETIME),
                                        'amount': nullable(TEXT), 'currency': nullable(TEXT)})),
     'changed': nullable(array(obj({'field': TEXT, 'was': TEXT, 'now': TEXT}), limit=20)),
+    'check_again': nullable(CHECK_AGAIN), 'books_changes': nullable(BOOKS_CHANGES),
     'finance_lead': nullable(TEXT), 'viewer_finance_lead': BOOLEAN, 'self_review': BOOLEAN}),
     summary='Read the exact private incumbent source, duplicate status, observation and verified original reference')
 def detail(request, work_id):
@@ -139,6 +172,11 @@ def detail(request, work_id):
                 verified = domain.report(actor, work.case_id, lineage.pk)
         # The same authority the confirm and observe actions check (stored grants and the person's role, e.g. the Finance Lead).
         can_observe = active and lineage is not None and conflict is None and can(actor, work.case, 'ledger.verify')
+        again = month_hub.again(actor, work)
+        # A whole month takes no new check or decision once its figures differ, or while its approval stands (the commands refuse too).
+        if reading is not None and (month_finished.reopened(work) or decision and decision.verdict == 'approve'
+                                    and native.approval_stands(work, actor)):
+            can_observe, options = False, []
         if verified is not None:
             options = []   # 20 Dec 2026 (P28): an approved and verified check is finished; nothing is left to decide
         choices = work.case.evidence.only('id', 'kind', 'version', 'body', 'created_at').order_by('-pk')
@@ -148,6 +186,8 @@ def detail(request, work_id):
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
                 'supplied': facts.supplied(evidence), 'amount': amount, 'proof_required': amount is None and reading is None,
                 'month_reading': reading and {key: value for key, value in reading.items() if key != 'evidence'}, 'observation_basis': basis, 'changed': facts.changes(lineage),
+                'check_again': again and {key: again[key] for key in CHECK_AGAIN['properties']},
+                'books_changes': books_changes(lineage, again, viewer_lead),
                 'finance_lead': facts.name(lead) if lead is not None and finance_lead_membership(lead, work.case) else None,
                 'stage': 'duplicate' if conflict else 'rejected' if rejected else 'recheck_open' if reopened else panel['native']['stage'],
                 'finding': panel['finding'], 'source_id': evidence.pk, 'source': source,
