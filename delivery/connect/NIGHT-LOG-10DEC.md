@@ -486,3 +486,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 06:53 **"It's your turn" alerts for the PM lines: build started** (branch feature/alerts-your-turn). Nothing is sent by email or WhatsApp in this step.
 - 2 Jan 06:57 **#519 merged** (P142 unread months, P143 the month-end reminder's page). The failed job passed when re-run. Going live with #518.
 - 2 Jan 06:57 #522 opened: the follow-up to #518 (Chidi's next step after a press that made no draft) and the unreliable page test (P146).
+- 2 Jan 07:11 **#518 and #519 are live and checked**, reading only. November's Management accounts card says QuickBooks' figures changed since version 1, when they were read again, and to check the new figures first; the Business-unit report says the same. December's cards ask for a new read (its last one is from 17 December and covers part of the month) and no longer point to the project page. I pressed nothing.
