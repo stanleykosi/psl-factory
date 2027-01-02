@@ -527,7 +527,8 @@ class PressInBackground(GapCase):
         card = self.card('accounts')
         self.assertIn('No draft was made. The books or the records changed after you pressed.', card['text'])
         self.assertTrue(card['action']['enabled'])
-        self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'], job.findings['press']['reason'])
+        self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'],
+                         job.findings['press']['reason'] + ' To try again, use the report’s card on the monthly Finance page.')
         self.assertEqual(self.draft('accounts')['version'], 1)
 
     def test_a_source_change_while_it_is_being_worked_on_keeps_the_press(self):
