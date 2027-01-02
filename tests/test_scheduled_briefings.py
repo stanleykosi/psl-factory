@@ -51,7 +51,7 @@ class ScheduledBriefingsTests(TestCase):
                          ['Your weekly Finance summary is ready', 'Month end for December 2026 needs closing'])
         nudge = fin_end[1]
         self.assertEqual((nudge['group'], nudge['url'], nudge['api_url']),
-                         ('action', '/finance/month-end?period=2026-12', None))
+                         ('action', '/finance/reports?period=2026-12', None))
         self.assertNotIn('/close', nudge['detail'])
 
         # Into the next month it is the same alert (so a read one stays read), until the next month's takes over on the 25th.

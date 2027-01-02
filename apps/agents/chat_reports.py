@@ -165,6 +165,10 @@ def _url(state, edition=None):
     return '/finance/reports?' + urlencode(query)
 
 
+def _month_url(state):
+    return '/finance/reports?' + urlencode({'case': state['case_id'], 'period': state['period']})
+
+
 def _source(state, edition=None):
     return {'label': f"{TITLES[state['kind']]} · {state['period']}" +
                      (f" · v{state['version']}" if edition else ' · Inputs'),
@@ -682,9 +686,11 @@ def _progress(case, request, key, progress):
                    '. I’ll show the result here as soon as it’s ready.')
     else:
         status = 'Needs attention' if stage == 'failed' else SAVED.get(stage, 'Waiting for records')
+    pressed = progress.get('pressed')
     return Reply(message, state=state, title=f"{TITLES[state['kind']]} · {month_label(state['period'])}",
-                 status=status, links=[link('View preparation', _url(state) + '&prepare=1')],
-                 suggestions=['Check report status'] if live else ['Retry preparation', REFRESH],
+                 status=status, links=[link('Open the monthly page', _month_url(state)) if pressed else
+                                       link('View preparation', _url(state) + '&prepare=1')],
+                 suggestions=['Check report status'] if live or pressed else ['Retry preparation', REFRESH],
                  sources=[_source(state)], refresh=live, upload_case_id=state['case_id'] if live else '')
 
 
@@ -693,7 +699,11 @@ def _progress_reply(conversation, case, request, key, progress, *, refreshing=Fa
         row = reports.source(conversation.actor, case.pk, progress['edition'])
         if (row.kind, row.period) != (request['kind'], request['period']):
             raise PermissionDenied
-        return _edition(case, request, key, reports.read(conversation.actor, row), refreshing=refreshing)
+        answer = _edition(case, request, key, reports.read(conversation.actor, row), refreshing=refreshing)
+        if progress.get('pressed'):   # why the press made no newer version, and no retry that is not the press
+            answer.answer = f"{progress['message']}\n\n{answer.answer}"
+            answer.suggestions = [s for s in answer.suggestions if s not in ('Retry preparation', REFRESH)]
+        return answer
     if progress['state'] == 'waiting':
         run = generation.Run(case, request['period'], request['kind'], conversation.actor).calculate()
         return _readiness(conversation, case, request, key, run, waiting=True)
@@ -798,7 +808,8 @@ def _edition(case, request, key, view, question='', previous=None, *, refreshing
     lines.append(f"{_label(case)} · {title} · v{view['version']} · {status}")
     suggest, links, metrics = [], [], []
     if view['stale']:
-        lines.append('The records changed after this version was prepared. I’ve withheld its figures. '
+        lines.append(view['behind'] + ' I’ve withheld its figures.' if view.get('behind') else
+                     'The records changed after this version was prepared. I’ve withheld its figures. '
                      'Check the latest inputs before using it.')
         status = 'Sources changed'
         if history.offered(view):

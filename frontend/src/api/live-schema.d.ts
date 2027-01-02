@@ -374,7 +374,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Use the books’ figures and prepare the management accounts or unit draft in one press as Finance Lead */
+        /** As Finance Lead, ask for the management accounts or unit draft from the books shown, prepared in the background */
         post: operations["finance_reports_draft_with_books"];
         delete?: never;
         options?: never;
@@ -7849,6 +7849,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -9341,6 +9342,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -9401,6 +9403,7 @@ export interface operations {
                         message: string;
                         priority: string[];
                         refresh_books?: boolean;
+                        pressed?: boolean;
                     };
                 };
             };
@@ -9461,6 +9464,7 @@ export interface operations {
                         message: string;
                         priority: string[];
                         refresh_books?: boolean;
+                        pressed?: boolean;
                     };
                 };
             };
@@ -9509,77 +9513,20 @@ export interface operations {
         };
         responses: {
             /** @description Success */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        id: number;
                         /** @enum {string} */
-                        kind: "accounts" | "units" | "receivables" | "forecast";
-                        period: string;
-                        version: number;
-                        name: string;
-                        state: string;
-                        /** Format: date-time */
-                        created: string;
-                        sha256: string;
-                        provisional?: boolean;
-                        /** Format: uuid */
-                        case_id: string;
-                        current: boolean;
-                        stale: boolean;
-                        figures: {
-                            key: string;
-                            label: string;
-                            section: string;
-                            amount: string | null;
-                            basis: string;
-                            source: string;
-                            trace: string[];
-                            gap: string;
-                            support: string;
-                            note?: string;
-                        }[];
-                        checks: {
-                            label: string;
-                            difference: string | null;
-                            passed: boolean;
-                            action: string;
-                        }[];
-                        sheets: string[];
-                        activity: string | null;
-                        pending: number;
-                        allowed: string[];
-                        pin: string;
-                        history: {
-                            action: string;
-                            note: string;
-                            /** Format: date-time */
-                            at: string;
-                            key: string;
-                            actor: number;
-                        }[];
-                        preparation_steps?: {
-                            /** @enum {string} */
-                            step: "evidence" | "calculation";
-                            records: string[];
-                        }[];
-                        not_in?: {
-                            key: string;
-                            what: string;
-                            instead: string;
-                            who: string;
-                        }[];
-                        hold?: string;
-                        /** @enum {string} */
-                        approve_as?: "provisional";
-                        no_postings?: {
-                            account: string;
-                            months: string;
-                        }[];
-                        month_notes?: string[];
+                        state: "idle" | "queued" | "running" | "waiting" | "failed" | "draft" | "submitted" | "approved" | "returned";
+                        revision: number;
+                        edition: number | null;
+                        message: string;
+                        priority: string[];
+                        refresh_books?: boolean;
+                        pressed?: boolean;
                     };
                 };
             };
@@ -9683,6 +9630,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {
@@ -9802,6 +9750,7 @@ export interface operations {
                             who: string;
                         }[];
                         hold?: string;
+                        behind?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
                         no_postings?: {

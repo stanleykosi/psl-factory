@@ -137,8 +137,16 @@ def needs_check(actor, case, period, kind):
     return bool(current and not current_today(current[2], current[1]))
 
 
+def _connected(cfg):
+    """An Intuit outage while renewing access is not a reason to send anyone to an Admin."""
+    row = conn.IntuitConnection.objects.filter(home=conn.home_for(cfg)).first()
+    return conn.live_status(row, cfg) == 'connected'
+
+
 def obtain(job):
-    """No DB lock over an Intuit request. A superseded worker cannot publish a reply."""
+    """No DB lock over an Intuit request. A superseded worker cannot publish a reply. Returns why the books could not be read.
+
+    A press of "Prepare the draft" never stores a failed read over a usable one: the other reports go on working from that."""
     current = inspect_current(job.actor,job.case,job.period,job.kind)
     if not current:
         return
@@ -159,7 +167,7 @@ def obtain(job):
         else:
             result = adapter.capture(company, token, job.period, lane, today)
     except (qb.Unavailable, ValidationError) as exc:
-        reason = str(exc) if isinstance(exc,qb.Unavailable) else 'reconnect'
+        reason = str(exc) if isinstance(exc,qb.Unavailable) else 'unavailable' if _connected(cfg) else 'reconnect'
         result = {'error':reason if reason in ERRORS else 'unavailable'}
     with transaction.atomic():
         home = Case.objects.select_for_update().get(pk=job.case_id)
@@ -174,13 +182,19 @@ def obtain(job):
         if tag != after or latest(home,job.period,job.kind) != previous:
             event(job.actor,home,'finance.ledger_read_discarded',period=job.period,report=job.kind)
             return
+        if 'error' in result and 'draft' in job.findings and usable(previous,tag):
+            event(job.actor,home,'finance.ledger_read_failed',report=job.kind,period=job.period,reading=None,
+                  error=result['error'])
+            return result['error']
         signature = fingerprint(home,job.period,lane,tag,result)
         read = ReportLedgerReading.objects.create(case=home,actor=job.actor,period=job.period,
             lane=lane,grant=tag,fingerprint=signature,payload=result)
         event(job.actor,home,'finance.ledger_read_failed' if 'error' in result else 'finance.ledger_read',
               report=job.kind,period=job.period,reading=read.pk,signature=signature,
               through=result.get('through'),error=result.get('error'))
-    if lane == 'company' and 'error' not in result:
+    if 'error' in result:
+        return result['error']
+    if lane == 'company':
         # 18 Dec 2026: Chidi makes the month's starting records for the Finance lines from this read. They never stop the report.
         from . import month_books
         try:

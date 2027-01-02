@@ -136,7 +136,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
           : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
         {job && <p>{job.message}</p>}
         {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {midSentence(first.title)}</Button>}
-        {monitor && !corrects && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
+        {monitor && !corrects && !job?.pressed && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
           onClick={()=>void request()}>Retry preparation</Button>}
       </div>
     </Panel>

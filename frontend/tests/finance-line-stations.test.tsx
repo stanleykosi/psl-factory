@@ -1128,7 +1128,7 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     current.read = { ...current.read, expected_revision: 6 };
     fireEvent.click(screen.getByRole('button', { name: 'Read the page again' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Save the inputs' }) as HTMLButtonElement).disabled).toBe(false));
   });
 
   const landed = (base: { amount: string | null; expected_on: string | null; why: string | null }, now: typeof base, typed: { amount?: string; expected_on?: string; why?: string }) =>
