@@ -20,7 +20,7 @@ from apps.core.read_observation import observation_scope, read_observation
 from apps.workflows import (
     factory, factory_accounting, factory_change, factory_commercial, factory_emergency, factory_escalation,
     factory_forecast, factory_go_live, factory_handover, factory_leadership, factory_minutes, factory_planning,
-    factory_progress, factory_reporting, factory_rfp, factory_views,
+    factory_progress, factory_reporting, factory_rfp, factory_views, finished_needs,
 )
 from apps.workflows.factory_definitions import DEFINITIONS
 from apps.workflows.models import FactoryAttempt, HumanTask
@@ -301,12 +301,19 @@ def counts(request):
     evaluated = 0
     as_of = timezone.now()
     deadline = monotonic() + 8
+    # Finished work that asks nothing of this reader, on a line whose finished rows are never exceptions, counts the same
+    # without being prepared (apps/workflows/finished_needs).
+    quiet = finished_needs.nothing_asked(actor, [item for item in candidates[:50]
+        if item.definition not in finished_needs.CORRECTABLE], deadline=deadline)
     for item in candidates[:50]:
-        try:
-            with observation_scope(), limit_queries(1400, deadline=deadline):
-                row = factory_views.listed_presentation(actor, item)
-        except ReadLimit:
-            continue
+        if item.pk in quiet:
+            row = {'work': item, 'needs_me': False}
+        else:
+            try:
+                with observation_scope(), limit_queries(1400, deadline=deadline):
+                    row = factory_views.listed_presentation(actor, item)
+            except ReadLimit:
+                continue
         evaluated += 1
         active = item.status not in ('verified', 'cancelled')
         memberships = {

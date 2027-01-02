@@ -1,5 +1,14 @@
 # Build progress log
 
+## 2 January 2027 - My work no longer prepares finished work that asks nothing
+
+- Measured on the live site: six rows prepared and one shown for the Finance Lead, most of the 10 seconds spent on finished work.
+- "Needs me" now leaves out, in the query, finished work on the ten lines that can never ask anyone. On the other lines a cheap question (`apps/workflows/finished_needs.py`) comes first, and the row is prepared only when this reader could have a step. The counts use the same answer.
+- The counts still prepare finished rows that can also be "correction required": closure, schedules, fixed assets, escalation and the two reports.
+- Same rows and counts. Because skipped work no longer takes a place on a "needs me" page, pages fill with rows that ask something, so page numbers can differ and a total can now be complete.
+- `tests/test_finished_needs.py` takes each line to verified and compares the full row, the list and the counts, with permissions removed too. A new line must be decided in that file.
+- No migration or API change. Not measured on the live site.
+
 ## 2 January 2027 - Reports after a rehearsal of the Finance Lead's month
 
 - Preparing the accounts or the Business-unit report no longer makes the other look changed: a submitted one can still be approved and an approved one no longer claims newer records. Pins already saved read the same way. The two are still compared live, and a difference still holds an approval.
