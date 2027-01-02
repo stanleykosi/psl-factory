@@ -139,6 +139,28 @@ class MonthBooksTests(TestCase):
         self.assertEqual((schedules['action']['kind'], schedules['action']['label']), ('prepare', 'Draft the mapping'))
         self.assertEqual(Evidence.objects.count(), before)   # opening the page writes nothing
 
+    def test_a_month_nobody_has_read_says_to_read_the_books_and_asks_for_nothing_else(self):
+        """2 Jan 2027: the page's own "Read the books" comes first; no missing record is named and no button leads away from it."""
+        self.ledger_rules()
+        hub = self.hub()
+        self.assertEqual((hub['books']['state'], hub['books']['can_read'], hub['headline']), ('none', True, None))
+        for key in ('ledger', 'schedules'):
+            shown = item(hub, key)
+            self.assertEqual((shown['state'], shown['action'], shown['needs']), ('not_started', None, None), key)
+            self.assertEqual(shown['text'], 'Read the books for October 2026 first. Chidi prepares this from them.')
+        self.assertEqual(self.post('ledger/start').status_code, 400)   # nothing starts without a read
+
+    def test_a_read_too_old_to_use_asks_for_a_new_one(self):
+        self.ledger_rules()
+        self.read()
+        ReportLedgerReading.objects.update(created_at=timezone.now() - timedelta(days=400))
+        hub = self.hub()
+        self.assertTrue(hub['books']['can_read'])
+        for key in ('ledger', 'schedules'):
+            shown = item(hub, key)
+            self.assertEqual((shown['action'], shown['needs'], shown['text']),
+                             (None, None, 'Chidi needs a new read of the books for October 2026. Read them again first.'), key)
+
     def test_starting_the_ledger_makes_chidis_reading_and_runs_to_its_first_station(self):
         self.ledger_rules()
         self.read()

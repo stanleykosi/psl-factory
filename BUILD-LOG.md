@@ -15,6 +15,12 @@
 - The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
 - Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
 
+## 2 January 2027 - A month nobody has read yet says so
+
+- On the monthly Finance page, Ledger checks and Schedules asked for a "supplied reading" and sent the Finance Lead to the project page when a month's books had not been read. They now say to read the books first; the page's own "Read the books" does it. A read too old to use asks for a new one.
+- The month-end reminder opens the month's reports page, which lists the four reports and what is missing.
+- Tests: `tests/test_finance_month_books.py` (two new), `tests/test_finance_month_hub.py`, `tests/test_scheduled_briefings.py`.
+
 ## 2 January 2027 - Income schedule: the reviewer sees what they sign, in words
 
 - Review and held pages show the income total against QuickBooks first, then each line with its account, journal and date; an amount that is missing is "Not known yet", never zero. The decision is only on Review, and withdrawing an approval is behind its own link. Verify says where the last check stands.

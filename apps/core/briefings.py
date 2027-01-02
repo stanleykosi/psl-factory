@@ -189,7 +189,7 @@ def scheduled_alerts(actor, *, now=None, include_synthetic=False):
                 'label': f'Month end for {month_label} needs closing',
                 'subject': month_label,
                 'detail': 'Check the four monthly reports and anything still missing.',
-                'url': f'/finance/month-end?period={month_key}',
+                'url': f'/finance/reports?period={month_key}',   # the page that lists the four reports and what is missing
                 'api_url': None,
                 'target_kind': 'month_end_nudge',
                 'group': 'action',

@@ -804,16 +804,23 @@ def _unstarted(actor, case, period, key, item):
     if inputs is None:
         if need['upload'] and not structured(actor, case, key):
             need['upload'] = None
-        books = None if need['choices'] else month_books.offer(actor, case, period, key)
-        if books and books['ready']:
-            return _from_books(item, key, books['read'], where, permitted)
+        offered = None if need['choices'] else month_books.offer(actor, case, period, key)
+        if offered and offered['ready']:
+            return _from_books(item, key, offered['read'], where, permitted)
+        if offered is None and key in month_books.KEYS and not need['choices'] and not need['upload']:
+            shown = books(actor, case, period)
+            if shown:   # connected, with no read that serves: the page's own "Read the books" comes first, so nothing is asked for here
+                label = month_label(period)
+                _set(item, 'not_started', text=f'Read the books for {label} first. Chidi prepares this from them.' if shown['state'] == 'none'
+                     else f'Chidi needs a new read of the books for {label}. Read them again first.')
+                return item
         _set(item, 'not_started', text=need['text'])
-        if books:
+        if offered:
             # Chidi has the books but a rule PSL sets is missing: say which and link straight to where it is set.
             need['text'] = (f'Chidi has read the books for {month_label(period)}, but cannot make {UPLOADS[key]} from them until '
                             'these are set.')
-            link = books['where'] or month_books.SETUP
-            need['items'] = [{'state': 'confirm', 'title': title, 'text': text, 'url': link} for title, text in books['items']] + need['items']
+            link = offered['where'] or month_books.SETUP
+            need['items'] = [{'state': 'confirm', 'title': title, 'text': text, 'url': link} for title, text in offered['items']] + need['items']
             need['where'] = {'label': 'Open Setup › Finance rules', 'url': link}
             item['text'] = need['text']
         need['stations'] = stations_for(actor, case, stations)
