@@ -342,13 +342,26 @@ def _did_it_themselves(work, actor_id, since):
     return _hands(work, since) == {actor_id}
 
 
-def _seen_already(actor_id, work, station, source_at, asked_at):
-    """True when the person opened (or never had as New) their last turn here, and since then the work has been nowhere else,
-    nobody else has acted on the project, and there is no newer review, instruction or version of the work."""
-    last = WorkTurn.objects.filter(actor_id=actor_id, work_id=work.pk, station=station).order_by('-round').first()
-    if last is None or any(at and at > last.arrived_at for at in (source_at, asked_at)):
+def _newer(work, actor_id, since, review, asked_at):
+    """Is there something newer here than what this person had at `since`?
+
+    At a review that is any newer version or request, whoever made it. Anywhere else the person may have made the newer source by
+    doing their step (saving estimates, acknowledging an issue), so it is news only with somebody else behind it. The name on the
+    source is not enough: what Tola writes again after a return is saved under whoever started the work."""
+    source = work.source_head
+    newer_source = bool(source and source.created_at > since)
+    if review:
+        return newer_source or bool(asked_at and asked_at > since)
+    return newer_source and (source.created_by_id != actor_id or bool(_hands(work, since) - {actor_id}))
+
+
+def _seen_already(actor_id, work, want, review, asked_at):
+    """True when the person opened (or never had as New) their last turn of this kind here, and since then the work has been
+    nowhere else, nobody else has acted on the project, and there is no newer review, instruction or version of the work."""
+    last = WorkTurn.objects.filter(actor_id=actor_id, work_id=work.pk, station=want.station, kind=want.kind).order_by('-round').first()
+    if last is None or _newer(work, actor_id, last.arrived_at, review, asked_at):
         return False
-    if WorkTurn.objects.filter(work_id=work.pk, arrived_at__gt=last.arrived_at).exclude(station=station).exists():
+    if WorkTurn.objects.filter(work_id=work.pk, arrived_at__gt=last.arrived_at).exclude(station=want.station).exists():
         return False
     if _hands(work, last.arrived_at) - {actor_id}:
         return False
@@ -370,8 +383,6 @@ def update_turns(work_id, *, first_run=False, halt=lambda: False):
         return Result()
     wanted, unknown = _turns_now(work, halt)
     asked_at = _review_asked_at(work) if wanted else None
-    # Every correction, a person's or Tola's, gives the work a new source: what was sent back and came again is news.
-    source_at = work.source_head.created_at if wanted and work.source_head else None
     steps = words.STEPS.get(work.definition, {})
     now = timezone.now()
     raised = kept = cleared = 0
@@ -384,11 +395,10 @@ def update_turns(work_id, *, first_run=False, halt=lambda: False):
         standing = set()
         for turn in open_turns:
             want = wanted.get(turn.actor_id)
-            step = steps.get(turn.station)
+            review = getattr(steps.get(turn.station), 'review', False)
             # A turn can stay open from a return to the corrected work, when no pass fell in between. It is a new turn then.
-            newer = turn.kind == WorkTurn.Kind.TURN and any(at and at > turn.arrived_at for at in (
-                source_at, asked_at if getattr(step, 'review', False) else None))
-            if want and (want.station, want.kind) == (turn.station, turn.kind) and not newer:
+            if (want and (want.station, want.kind) == (turn.station, turn.kind)
+                    and not (turn.kind == WorkTurn.Kind.TURN and _newer(work, turn.actor_id, turn.arrived_at, review, asked_at))):
                 standing.add(turn.actor_id)
                 kept += 1
                 if want.sentence != turn.sentence:
@@ -407,7 +417,7 @@ def update_turns(work_id, *, first_run=False, halt=lambda: False):
             since = held.get((actor_id, before))
             review = getattr(steps.get(want.station), 'review', False)
             quiet = (first_run or (since is not None and _did_it_themselves(work, actor_id, since))
-                     or _seen_already(actor_id, work, want.station, source_at, asked_at if review else None))
+                     or _seen_already(actor_id, work, want, review, asked_at))
             WorkTurn.objects.create(
                 actor_id=actor_id, work_id=work.pk, station=want.station, kind=want.kind, sentence=want.sentence,
                 round=(last['round__max'] or 0) + 1, quiet=quiet, arrived_at=read_at)
@@ -432,18 +442,20 @@ def due(now):
     """[(work id, quiet as already waiting)] to check, most pressing first. One query; asks nobody's page.
 
     Changed since its last check comes first (never checked, a new status, a new audit entry on its project, a background
-    request a decision woke, or a writing request of Tola's that failed, which touches neither the work nor the trail), then whatever was checked longest ago once FULL_EVERY has passed. Stopped work is looked at only
-    while someone still has an open turn on it. Work that was already waiting at switch-on stays quiet until it has been read."""
+    request a decision woke, or a writing request of Tola's that was made or failed, which touches neither the work nor the
+    trail), then whatever was checked longest ago once FULL_EVERY has passed. Stopped work is looked at only while someone still
+    has an open turn on it. Work that was already waiting at switch-on stays quiet until it has been read."""
     switched_on = WorkTurnCheck.objects.aggregate(at=Min('first_checked_at'))['at'] or now
     latest = Audit.objects.filter(case=OuterRef('case')).order_by('-pk')
-    failed_writing = WeeklyWritingRequest.objects.filter(work=OuterRef('pk'), status='failed').order_by('-pk')
+    writing = WeeklyWritingRequest.objects.filter(work=OuterRef('pk')).order_by('-pk')
     rows = FactoryWork.objects.filter(definition__in=words.STEPS).exclude(lease_until__gt=now).annotate(
         audited_at=Subquery(latest.values('created_at')[:1]),
-        writing_failed_at=Subquery(failed_writing.values('finished_at')[:1]),
+        writing_asked_at=Subquery(writing.values('created_at')[:1]),
+        writing_failed_at=Subquery(writing.filter(status='failed').values('finished_at')[:1]),
         has_turn=Exists(WorkTurn.objects.filter(work=OuterRef('pk'), cleared_at=None)),
     ).values('pk', 'status', 'cancel_requested', 'updated_at', 'status_changed_at', 'audited_at', 'has_turn',
              'workturncheck__checked_at', 'workturncheck__read', 'workturncheck__failed_at', 'background_progress__updated_at',
-             'background_progress__observation', 'writing_failed_at')
+             'background_progress__observation', 'writing_asked_at', 'writing_failed_at')
     changed, stale = [], []
     for row in rows.iterator():
         if not row['has_turn'] and (row['cancel_requested'] or row['status'] in STOPPED):
@@ -460,7 +472,8 @@ def due(now):
             continue
         woken = row['background_progress__updated_at'] if row['background_progress__observation'] == '' else None
         if any(at and at > checked - MARGIN for at in (
-                row['updated_at'], row['status_changed_at'], row['audited_at'], row['writing_failed_at'], woken)):
+                row['updated_at'], row['status_changed_at'], row['audited_at'], row['writing_asked_at'],
+                row['writing_failed_at'], woken)):
             changed.append((checked, row['pk'], quiet))
         elif checked <= now - FULL_EVERY:
             stale.append((checked, row['pk'], quiet))

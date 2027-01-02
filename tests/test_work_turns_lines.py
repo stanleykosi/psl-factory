@@ -137,6 +137,31 @@ class Costing(Turns, test_psl_sow.PslLineTests):
         self.approve_all(f)
         at('sow', 'Prepare a SOW.')
 
+    def test_what_the_pm_saves_does_not_come_back_to_them_as_new(self):
+        f = self.make()
+        work = f['work']
+
+        def still_the_same(station):
+            self.run_line(f)
+            self.assertIn(station, {at for at, _ in self.told(work)})
+            [row] = [row for row in alerts.items(f['actor']) if row['target_kind'] == 'work_turn']
+            self.assertFalse(row['unread'], station)
+
+        self.run_line(f)
+        self.told(work)
+        alerts.mark_opened(f['actor'], work.pk)
+        self.scope(f)
+        still_the_same('estimates')   # the PM's own step before
+        row = self.estimates(f)
+        still_the_same('estimates')   # saved, no milestones yet
+        draft, _ = self.tola(f, 'milestones', test_psl_sow.MILESTONES_REPLY)
+        more = dict(test_psl_sow.DAYS)
+        more[next(iter(more))] += 1
+        row = self.estimates(f, draft['milestones'], predecessor=row.pk, days=more)
+        still_the_same('split')
+        self.estimates(f, draft['milestones'], predecessor=row.pk)
+        still_the_same('split')   # the days changed while the split is theirs
+
     def test_the_pm_is_told_to_send_the_bid(self):
         f = self.make(rfp=True)
         self.through_approvals(f)
@@ -164,10 +189,16 @@ class IssueClose(Turns, test_issue_line_end_to_end.OwnerReportsAfterAcknowledgin
                                     self.body(owner_id=self.owner.pk, severity='High'), content_type='application/json')
         issue = Issue.objects.get(pk=response.json()['issue_id'])
         work = self.run_worker(FactoryWork.objects.get(pk=IssueFollowUp.objects.get(issue=issue).work_id))
+        self.told(work)
+        alerts.mark_opened(self.owner, work.pk)
         task = domain.tasks(work).get(status='open')
         domain.respond(self.owner, work.pk, work.revision, rev(self.case), task.pk, task.revision, 'acknowledge',
                        self.evidence['requirements'].pk, 'Seen it', 'Look into the cause')
+        self.told(work)   # the owner's own answer is not news to them, before or after the worker has run
+        self.assertFalse(any(row['unread'] for row in alerts.items(self.owner) if row['target_kind'] == 'work_turn'))
         work = self.run_worker(FactoryWork.objects.get(pk=work.pk))
+        self.told(work)
+        self.assertFalse(any(row['unread'] for row in alerts.items(self.owner) if row['target_kind'] == 'work_turn'))
         fix = add_evidence(self.owner, self.case.pk, 'resolution', 'The fix', 'synthetic:Engineering')
         domain.respond(self.owner, work.pk, work.revision, rev(self.case), None, None, 'resolve', fix.pk, 'Fixed',
                        'PM to confirm', fix_id=fix.pk)
@@ -345,7 +376,12 @@ class ReturnedAndCorrected(Turns, TestCase):
                  {'rules': [{'role': role, 'actions': ['return', 'reject']} for role in ('PMO Lead', 'Head of PMO')]},
                  f.e['policy_decision'])
 
-        # One test person holds both jobs; a PMO Lead does not hold factory.manage, so it is switched off while they are the Lead.
+        # The PM corrects what the PMO Lead sent back; a PMO Lead does not hold factory.manage while they decide.
+        pm = get_user_model().objects.create_user('turns-closure-pm')
+        Grant.objects.bulk_create([Grant(case=f.case, user=pm, action=action) for action in sorted(set(
+            Grant.objects.filter(user=f.actor, case=f.case, active=True).values_list('action', flat=True))
+            - {'delivery.closure_decide'})])
+
         def as_lead(on):
             Grant.objects.filter(user=f.actor, case=f.case, action='factory.manage').update(active=not on)
 
@@ -363,7 +399,7 @@ class ReturnedAndCorrected(Turns, TestCase):
         as_lead(False)
         run()
         report = f.evidence('closure_report', 'Synthetic report corrected after return')
-        closure.correct(f.actor, f.work.pk, f.work.revision, rev(f.case), dict(f.inputs, report_evidence_id=report.pk),
+        closure.correct(pm, f.work.pk, f.work.revision, rev(f.case), dict(f.inputs, report_evidence_id=report.pk),
                         'Corrected after the return')
         run()
         self.assertNotEqual(closure.document(f.work).pk, first.pk)

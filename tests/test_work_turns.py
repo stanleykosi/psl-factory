@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from apps.core import alerts, turn_pages, turn_words as words, work_turns
 from apps.core.alert_models import AlertRead, WorkTurn, WorkTurnCheck
-from apps.core.models import Audit
+from apps.core.models import Audit, Evidence
 from apps.core.presentation import workspace_name
 from apps.core.read_observation import observation_scope
 from apps.identity.models import Grant
@@ -113,12 +113,13 @@ class Rules(TestCase):
         self.pm, self.lead, self.cover, self.admin = (users.create_user(f'turns-{n}') for n in ('pm', 'lead', 'cover', 'admin'))
         self.line, self.status = 'pmo-weekly-report/v1', 'waiting'
         self.pages, self.people, self.records, self.reviews = {}, {words.PM: [self.pm], words.PMO_LEAD: [self.lead]}, set(), ()
-        self.patchers = {}
+        self.patchers, self.source = {}, None
         real = work_turns._load
 
         def load(pk):
             work = real(pk)
             work.definition, work.status = self.line, self.status
+            work.source_head = self.source or work.source_head
             return work
 
         for name, stand_in in (('_load', load), ('page_for', lambda user, pk: self.pages.get(user.pk)),
@@ -233,6 +234,67 @@ class Rules(TestCase):
         self.at('owner', self.pm)
         self.run_it()
         self.assertFalse(WorkTurn.objects.get(cleared_at=None).quiet)
+
+    def new_source(self, user):
+        """The work gets a newer source under this person's name, as saving a step or a correction does."""
+        body = f'Synthetic source {uuid4()}'
+        number = Evidence.objects.filter(case=self.case, kind='turns_source').count() + 1
+        self.source = Evidence.objects.create(
+            case=self.case, kind='turns_source', version=number, body=body, source='synthetic:newer',
+            sha256=hashlib.sha256(body.encode()).hexdigest(), created_by=user)
+
+    def test_what_a_person_saves_themselves_does_not_come_back_as_new(self):
+        self.line = 'commercial/v1'
+        self.at('estimates', self.pm)
+        self.run_it()
+        alerts.mark_opened(self.pm, self.work.pk)
+        self.new_source(self.pm)
+        self.did(self.pm, 'costing.estimates_saved')
+        self.did(self.lead, 'factory.observed')
+        self.assertEqual(tuple(self.run_it()), (0, 1, 0))   # still the same turn
+        self.at('estimates', others=[self.pm])   # a pass fell while the work was being checked
+        self.run_it()
+        self.at('estimates', self.pm)
+        self.run_it()
+        turn = WorkTurn.objects.get(cleared_at=None)
+        self.assertEqual((turn.round, turn.quiet), (2, True))
+
+    def test_a_newer_source_with_somebody_else_behind_it_is_new(self):
+        self.line = 'commercial/v1'
+        for round_, made_by, also in ((2, self.actor, None), (3, self.pm, self.lead)):
+            self.at('estimates', self.pm)
+            self.run_it()
+            alerts.mark_opened(self.pm, self.work.pk)
+            self.new_source(made_by)   # round 3: saved under the PM's own name after a colleague sent it back
+            if also:
+                self.did(also, 'costing.returned')
+            self.run_it()
+            turn = WorkTurn.objects.get(cleared_at=None)
+            self.assertEqual((turn.round, turn.quiet), (round_, False))
+
+    def test_a_newer_version_at_a_review_is_new_whoever_made_it(self):
+        self.at('review', self.lead)
+        self.run_it()
+        alerts.mark_opened(self.lead, self.work.pk)
+        self.new_source(self.lead)
+        self.run_it()
+        turn = WorkTurn.objects.get(cleared_at=None)
+        self.assertEqual((turn.round, turn.quiet), (2, False))
+
+    def test_nobody_can_review_is_new_to_a_lead_who_had_opened_the_review(self):
+        self.at('review', self.lead)
+        self.run_it()
+        alerts.mark_opened(self.lead, self.work.pk)
+        self.reviews = ('PMO Lead',)
+        self.at('review', others=[self.lead])
+        with patch.object(work_turns, '_may_review', lambda *_: False):
+            self.run_it()
+        turn = WorkTurn.objects.get(cleared_at=None, actor=self.lead)
+        self.assertEqual((turn.kind, turn.quiet), ('no_reviewer', False))
+        self.at('review', self.lead)   # they may again: the review they had already opened
+        self.run_it()
+        turn = WorkTurn.objects.get(cleared_at=None, actor=self.lead)
+        self.assertEqual((turn.kind, turn.quiet), ('turn', True))
 
     def test_a_step_never_opened_is_still_new_when_it_comes_back(self):
         self.at('publish', self.pm)
@@ -571,6 +633,14 @@ class InTheAlertsList(TestCase):
         self.assertEqual((row['title'], row['read']), (self.turn.sentence, False))
         self.client.get(f'/api/v1/work/{self.work.pk}')
         self.assertTrue(self.about_the_work()[0]['read'])
+
+    def test_a_review_already_opened_does_not_come_back_as_new(self):
+        self.client.get(f'/api/v1/work/{self.work.pk}')   # reads the turn, not the older alert it hides
+        WorkTurn.objects.filter(pk=self.turn.pk).update(cleared_at=timezone.now())
+        WorkTurn.objects.create(actor=self.actor, work=self.work, station='review', round=2, kind='turn', quiet=True,
+                                sentence=self.turn.sentence, arrived_at=timezone.now())
+        [row] = self.about_the_work()
+        self.assertEqual((row['title'], row['read']), (self.turn.sentence, True))
 
     def test_a_quiet_turn_is_not_new_when_the_older_alert_was_read(self):
         self.turn.delete()

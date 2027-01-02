@@ -195,10 +195,16 @@ def _turn_rows(actor):
     return rows
 
 
-def _without_older(rows, turns, seen):
+def _opened_since(actor, work_id, at):
+    """Did they open this work, on any of its turns, after an alert about it came? Opening reads the turn, not the alert behind it."""
+    keys = [turn_key(pk) for pk in WorkTurn.objects.filter(actor=actor, work_id=work_id).values_list('pk', flat=True)]
+    return bool(at) and AlertRead.objects.filter(actor=actor, key__in=keys, read_at__gte=at).exists()
+
+
+def _without_older(actor, rows, turns, seen):
     """Drop the older alert that asks the same person to act on the same work. "Work you asked for has stopped" stays.
 
-    A turn that hides an alert the person has not read yet is not quiet: what was New stays New until they open it."""
+    A turn that hides an alert the person has not read yet is not quiet: what was New stays New until they open the work."""
     from apps.workflows.models import FactoryAttempt
 
     held = {turn['work_id']: turn for turn in turns if turn['turn']}
@@ -224,7 +230,8 @@ def _without_older(rows, turns, seen):
             kept.append(row)
         elif row['key'] not in seen:
             for work_id in under:
-                held[work_id]['quiet'] = False
+                if held[work_id]['quiet'] and not _opened_since(actor, work_id, row.get('at')):
+                    held[work_id]['quiet'] = False
     return kept
 
 
@@ -294,7 +301,7 @@ def items(actor):
     turns = _turn_rows(actor)
     seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in [*rows, *turns]])
                .values_list('key', flat=True))
-    rows = _without_older(rows, turns, seen) + turns
+    rows = _without_older(actor, rows, turns, seen) + turns
     for row in rows:
         # A turn that followed the person's own step, or was already waiting when this started, is never New.
         row['unread'] = row['key'] not in seen and not row.pop('quiet', False)
