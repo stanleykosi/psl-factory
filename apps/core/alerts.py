@@ -4,6 +4,7 @@ from django.db import transaction
 
 from apps.agents.assistant_models import AssistantTurn
 from apps.agents.assistant_presentation import owned_conversations
+from apps.core.models import Audit
 from apps.documents.contracts import digest
 from apps.workflows.factory_views import visible, work_grant_scope
 from apps.workflows.models import FactoryProgress
@@ -28,6 +29,116 @@ def assignment_key(item):
     return digest(['assignment', item])
 
 
+# What a person reads for a My work assignment. The row itself keeps its own words: the read mark is made from them.
+TITLES = {
+    'assigned_action': 'You have been given an action',
+    'owned_support': 'A support case is yours to look after',
+    'eligible_document_review': 'A document is ready for your review',
+    'eligible_summary_review': 'A complaint summary is ready for your review',
+    'received_department_request': 'A team has sent you a request',
+    'assigned_rfp': 'You are the project manager for a bid',
+}
+
+
+def _sources(assignments):
+    """When each assignment reached the person, and for a document review which version it is."""
+    from apps.baas.summary_models import ComplaintSummaryVersion
+    from apps.baas.support_models import SupportEvent
+    from apps.pmo.approval_models import ApprovalRouteReceipt
+    from apps.pmo.models import ActionItem
+    from apps.pmo.rfp_models import RFPAssignment
+    from apps.workflows.models import HumanTask
+
+    sources = {
+        'assigned_action': (ActionItem, ('pk', 'current__created_at')),
+        'owned_support': (SupportEvent, ('pk', 'created_at')),
+        'eligible_document_review': (HumanTask, ('pk', 'created_at', 'version_id', 'version__number')),
+        'eligible_summary_review': (ComplaintSummaryVersion, ('pk', 'created_at')),
+        'received_department_request': (ApprovalRouteReceipt, ('pk', 'created_at')),
+        'assigned_rfp': (RFPAssignment, ('pk', 'created_at')),
+    }
+    found = {}
+    for kind, (model, fields) in sources.items():
+        ids = [item['record_id'] for item in assignments if item['kind'] == kind]
+        if ids:
+            found.update({(kind, row[0]): row[1:] for row in model.objects.filter(pk__in=ids).values_list(*fields)})
+    return found
+
+
+def _weekly_report_work(actor, case_id, version_id):
+    """The weekly report where this version is reviewed, if the person can open it. The document page cannot approve it."""
+    from apps.workflows import factory_reporting
+    from apps.workflows.models import FactoryAttempt
+
+    ids = FactoryAttempt.objects.filter(
+        activity__work__case_id=case_id, activity__work__definition=factory_reporting.DEFINITION,
+        phase='observed', result__document_version=version_id,
+    ).values_list('activity__work_id', flat=True)
+    for found in visible(actor, candidates=list(ids)):
+        document = factory_reporting.document(found)
+        if document and document.pk == version_id:
+            return found.pk
+    return None
+
+
+def _assignment_rows(actor):
+    # Incumbent or fixed-charge settlement applies a further domain check.
+    assignments = [item for item in work(actor, limit=8)['rows'] if item['kind'] != 'initiated_finance_intent']
+    sources = _sources(assignments)
+    for item in assignments:
+        kind = item['kind']
+        # The key comes first, from the row as My work returns it, so an alert already read stays read.
+        row = {'key': assignment_key(item), 'label': TITLES.get(kind, item['label']),
+               'subject': workspace_name(item), 'detail': '' if kind == 'owned_support' else item['reference'],
+               'url': item['url'], 'group': 'action', 'target_kind': kind,
+               'api_url': None if item['url'] == '/my-work' else f"/api/v1/projects/{item['case_id']}"}
+        source = sources.get((kind, item['record_id']))
+        if source:
+            row['at'] = source[0]
+        if source and kind == 'eligible_document_review':
+            _, version_id, number = source
+            row['detail'] = f'Version {number}'
+            weekly = _weekly_report_work(actor, item['case_id'], version_id)
+            if weekly:
+                row.update(label='The weekly report is ready for your review', detail='',
+                           url=f'/work/{weekly}', api_url=f'/api/v1/work/{weekly}')
+        yield row
+
+
+def _open_work(actor, work_id):
+    """Whether this work is unfinished and the person can still open it."""
+    return visible(actor, work_id=work_id).filter(cancel_requested=False).exclude(status__in=['verified', 'cancelled']).exists()
+
+
+def _payroll_reminders(actor):
+    """Finance's payroll review reminders whose work still waits."""
+    from apps.workflows.finance_station_records import reminders_for
+
+    return [row for row in reminders_for(actor) if _open_work(actor, int(row['url'].rsplit('/', 1)[1]))]
+
+
+def _month_reminders(actor):
+    """Finance's month reminders whose work still waits. HR's ends when the month's payroll costs are published."""
+    from apps.finance import month_hub
+
+    rows = month_hub.alerts(actor)
+    if not rows:
+        return []
+    sent = {digest(['finance_month_reminder', audit.pk]): audit for audit in
+            Audit.objects.filter(action=month_hub.REMINDER, data__to=actor.pk).select_related('case').order_by('-pk')[:30]}
+    waiting = []
+    for row in rows:
+        audit = sent[row['key']]
+        if audit.data.get('work'):
+            still = _open_work(actor, audit.data['work'])
+        else:
+            payroll = month_hub.work_for(audit.case, audit.data['period'], 'payroll')
+            still = actor in month_hub.people(audit.case, 'hr') and (payroll is None or payroll.status != 'verified')
+        if still:
+            waiting.append(row)
+    return waiting
+
+
 def items(actor):
     from apps.core.briefings import scheduled_alerts
     from apps.pmo.rfp_followup import reminders
@@ -37,12 +148,10 @@ def items(actor):
     rows.extend(assigned_alerts(actor))
     from apps.finance.invoice_state import alerts as invoice_alerts
     rows.extend(invoice_alerts(actor))
-    from apps.workflows.finance_station_records import reminders_for
-    rows.extend(reminders_for(actor))
+    rows.extend(_payroll_reminders(actor))
     from apps.workflows.finance_line_records import request_alerts
     rows.extend(request_alerts(actor))
-    from apps.finance.month_hub import alerts as month_hub_alerts
-    rows.extend(month_hub_alerts(actor))
+    rows.extend(_month_reminders(actor))
     from apps.documents.models import PublicationReceipt
     reports = PublicationReceipt.objects.filter(recipient=actor, publication__factory_work__definition='pmo-weekly-report/v1',
         publication__version__audience='client').select_related('publication__factory_work__case','publication__version').order_by('-pk')[:25]
@@ -61,15 +170,7 @@ def items(actor):
         rows.append({'key': digest(['received_bid_pdf', receipt.pk]), 'label': 'Bid PDF ready to download',
                      'subject': '', 'detail': f'Approved bid, version {receipt.publication.version.number}',
                      'url': path, 'api_url': path, 'target_kind': 'bid_pdf', 'group': 'update', 'at': receipt.created_at})
-    for item in work(actor, limit=8)['rows']:
-        # Incumbent or fixed-charge settlement applies a further domain check.
-        if item['kind'] == 'initiated_finance_intent':
-            continue
-        rows.append({'key': assignment_key(item), 'label': item['label'],
-                     'subject': workspace_name(item), 'detail': item['reference'],
-                     'url': item['url'], 'group': 'action',
-                     'target_kind': item['kind'],
-                     'api_url': None if item['url'] == '/my-work' else f"/api/v1/projects/{item['case_id']}"})
+    rows.extend(_assignment_rows(actor))
     turns = AssistantTurn.objects.filter(conversation__in=owned_conversations(actor), status='answered').select_related(
         'conversation__case',
     ).defer('question', 'answer', 'sources').order_by('-created_at', '-pk')[:20]
@@ -87,13 +188,15 @@ def items(actor):
     visible_ids = set(visible(actor, candidates=[job.work_id for job in candidates]).values_list('pk', flat=True))
     jobs = [job for job in candidates if job.work_id in visible_ids][:20]
     for job in jobs:
-        rows.append({'key': digest(['held', job.pk, job.updated_at.isoformat()]), 'label': 'Background work needs attention',
+        rows.append({'key': digest(['held', job.pk, job.updated_at.isoformat()]), 'label': 'Work you asked for has stopped',
                      'subject': workspace_name(job.work.case), 'detail': '',
                      'url': f'/work/{job.work_id}', 'group': 'action',
                      'at': job.updated_at, 'target_kind': 'work', 'api_url': f'/api/v1/work/{job.work_id}'})
     seen = set(AlertRead.objects.filter(actor=actor, key__in=[row['key'] for row in rows]).values_list('key', flat=True))
     for row in rows:
         row['unread'] = row['key'] not in seen
+    # Newest first. The few with no recorded time keep their order at the end.
+    rows.sort(key=lambda row: (row['at'].timestamp() if row.get('at') else float('-inf')), reverse=True)
     return rows
 
 

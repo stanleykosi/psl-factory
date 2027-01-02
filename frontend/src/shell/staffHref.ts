@@ -88,6 +88,7 @@ function validParameter(path: string, name: string, value: string): boolean {
   if (path === '/my-work') {
     if (name === 'queue') return /^[a-z-]+$/.test(value);
     if (name === 'line') return /^[a-z0-9-]+\/v[1-9]\d*$/.test(value);
+    if (name === 'assign') return UUID.test(value);
   }
   return false;
 }

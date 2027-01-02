@@ -15,7 +15,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 
+from apps.core import alerts
 from apps.core.models import Audit
+from apps.core.services import event
+from apps.identity.models import Grant
 from apps.finance import month_hub
 from apps.finance.models import FinanceMonthWork
 from apps.identity.team_models import StaffMembership
@@ -121,10 +124,17 @@ class HubTests(TestCase):
         self.assertEqual(sent.status_code, 200, sent.content[:300])
         ppe_review(f, f['register'], 'register')
         factory.run_until_wait(work.pk)
+        self.assertEqual(self.post('ppe/remind').status_code, 200)
+
+        def reminders():
+            return [row for row in alerts.items(self.member) if row['url'] == f'/work/{work.pk}']
+
+        self.assertEqual(len(reminders()), 1)
         ppe_review(f, ppe_flow.schedule(work))
         factory.run_until_wait(work.pk)
         work.refresh_from_db()
         self.assertEqual(work.status, 'verified', work.finding)
+        self.assertEqual(reminders(), [])
         hub = self.board(self.lead)
         ppe = item(hub, 'ppe')
         self.assertEqual((ppe['state'], ppe['state_label']), ('ready', 'Ready'))
@@ -194,6 +204,43 @@ class HubTests(TestCase):
         self.assertIn('Invite a Finance member in Setup → Your team', alone['review']['message'])
         self.assertEqual(self.post('ppe/remind').status_code, 422)
         self.assertEqual(work.definition, 'finance-ppe/v1')
+
+    def test_a_reminder_goes_once_the_work_is_finished_or_the_person_cannot_open_it(self):
+        work = FactoryWork.objects.get(pk=self.post('ppe/start').json()['work_id'])
+        self.assertEqual(self.post('ppe/remind').status_code, 200)
+        # the payroll review reminder, as the payroll line records it
+        event(self.lead, self.case, 'factory.finance_station', station='reminder', values={'to': self.member.pk}, work=work.pk)
+
+        def reminded(user):
+            self.client.force_login(user)
+            items = self.client.get('/api/v1/notifications').json()['items']
+            return sorted(row['title'] for row in items if row['django_url'] == f'/work/{work.pk}')
+
+        both = ['Fixed asset schedule are waiting for your review', 'Payroll costs are waiting for your review']
+        self.assertEqual(reminded(self.member), both)
+        before = FactoryWork.objects.get(pk=work.pk).status
+        FactoryWork.objects.filter(pk=work.pk).update(status='cancelled')
+        self.assertEqual(reminded(self.member), [])
+        FactoryWork.objects.filter(pk=work.pk).update(status=before)
+        self.assertEqual(reminded(self.member), both)
+        StaffMembership.objects.filter(user=self.member).update(active=False)
+        Grant.objects.filter(user=self.member).update(active=False)
+        self.assertEqual(reminded(self.member), [])
+
+    def test_the_hr_payroll_reminder_goes_when_the_person_leaves_hr_or_the_costs_are_published(self):
+        hr = self.hr_person()
+        self.assertEqual(self.post('payroll/remind').status_code, 200)
+
+        def reminded():
+            self.client.force_login(hr)
+            items = self.client.get('/api/v1/notifications').json()['items']
+            return [row['title'] for row in items if row['title'] == 'Finance is waiting for payroll costs']
+
+        self.assertEqual(len(reminded()), 1)
+        with patch.object(month_hub, 'work_for', return_value=FactoryWork(status='verified')):
+            self.assertEqual(reminded(), [])
+        StaffMembership.objects.filter(user=hr).update(active=False)
+        self.assertEqual(reminded(), [])
 
     def test_the_business_unit_card_says_when_no_reviewer_is_set(self):
         work = FactoryWork.objects.get(pk=self.post('ppe/start').json()['work_id'])
