@@ -1,12 +1,13 @@
 """Whose turn it is, with each line's own page answering (no page stood in): the lines whose page offers its actions from its own
 read or permission, on the real services."""
 import os
+from copy import deepcopy
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connections, transaction
-from django.test import TransactionTestCase
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from apps.core import alerts, work_turns
@@ -16,7 +17,8 @@ from apps.policy.services import active_component, reference_values
 from apps.workflows import factory_reporting as reporting
 from apps.workflows.models import FactoryWork
 
-from . import test_delivery, test_factory_change, test_factory_closure, test_factory_reporting, test_issue_line_end_to_end, test_psl_sow
+from . import factory_rfp_helpers, test_delivery, test_factory_change, test_factory_closure, test_factory_delivery
+from . import test_factory_reporting, test_issue_line_end_to_end, test_psl_sow
 from .helpers import activate, rev
 from .test_work_turns import name_people
 
@@ -251,6 +253,121 @@ class Reports(Turns, test_factory_reporting.FactoryReportingTests):
         self.assertEqual((turn.station, turn.round, turn.quiet), ('review', 2, False))
         row = next(row for row in alerts.items(self.actor) if row['target_kind'] == 'work_turn')
         self.assertTrue(row['unread'])
+
+
+class ReturnedAndCorrected(Turns, TestCase):
+    """What a person sent back and now has to look at again is New for them, although they opened it the first time."""
+
+    def again(self, work, actor, station):
+        """(round, quiet) of the person's turn at this station, and whether the list shows it as New."""
+        self.told(work)
+        turn = WorkTurn.objects.get(work=work, actor=actor, cleared_at=None)
+        [row] = [row for row in alerts.items(actor) if row['target_kind'] == 'work_turn']
+        self.assertEqual((turn.station, turn.round, turn.quiet, row['unread']), (station, 2, False, True))
+
+    def opened(self, work, actor, station):
+        self.assertIn(station, {at for at, _ in self.told(work)})
+        alerts.mark_opened(actor, work.pk)
+
+    def test_a_release_sent_back_and_fixed_by_someone_else(self):
+        from apps.identity.models import Grant
+        from apps.pmo import delivery
+        from apps.pmo.issues import log_issue, update_issue
+        from apps.workflows import factory
+
+        from .document_helpers import artifact
+
+        f = test_factory_delivery.setup()
+        for kind in delivery.PLANNING:
+            f.source(kind, {'requires_ui': False, 'client_signoff_required': False} if kind == 'ui_applicability' else {})
+        artifact(f.actor, f.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': 'PMO Lead', 'actions': ['return', 'reject']}]}, f.e['policy_decision'])
+        owner = get_user_model().objects.create_user('turns-issue-owner')
+        Grant.objects.bulk_create([Grant(case=f.case, user=owner, action=action) for action in (
+            'case.read', 'issue.own', 'issue.work', 'issue.read', 'issue.respond', 'issue.log', 'issue.update', 'evidence.add',
+            'factory.read', 'delivery.read')])
+        state = log_issue(f.actor, f.case.pk, 'SYNTHETIC-RELEASE-BLOCKER', 'Sample login issue', 'Test defect', owner.pk,
+                          'Repair the login retry behavior', f.e['requirements'].pk, 'Synthetic issue evidence', rev(f.case),
+                          severity='Medium')
+        fix = f.evidence('resolution', 'Synthetic QA observation of the corrected login retry behavior')
+        factory.run_until_wait(f.work.pk)
+        work = FactoryWork.objects.get(pk=f.work.pk)
+        self.opened(work, f.actor, 'decision')
+        self.client.force_login(f.actor)
+        url = f'/api/v1/work/{work.pk}/planning-exit'
+        panel = self.client.get(url).json()
+        response = self.client.post(url, {**{key: panel[key] for key in ('expected_revision', 'case_revision', 'packet')},
+            'verdict': 'return', 'evidence_id': f.e['plan'].pk, 'note': 'Review this exact issue fix first',
+            'issue_id': state.issue_id}, content_type='application/json')
+        self.assertLess(response.status_code, 300, response.content)
+        self.told(work)
+        seen = update_issue(owner, f.case.pk, state.issue_id, state.pk, 'acknowledge', f.e['requirements'].pk, 'Owner confirmed',
+                            rev(f.case))
+        update_issue(owner, f.case.pk, state.issue_id, seen.pk, 'resolve', f.e['requirements'].pk, 'Owner recorded the fix',
+                     rev(f.case), fix_id=fix.pk)
+        factory.run_until_wait(work.pk)
+        self.again(work, f.actor, 'decision')
+
+    def test_a_bid_response_sent_back_and_prepared_again(self):
+        from apps.workflows import factory, factory_rfp
+
+        f = factory_rfp_helpers.configured()
+        work = factory_rfp_helpers.start(f)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.opened(work, f['actor'], 'review')
+        old = factory_rfp.response_for(work)
+        self.client.force_login(f['actor'])
+        response = self.client.post(f'/api/v1/work/{work.pk}/reviews', {
+            'kind': 'bid', 'subject': 'response', 'role': 'Engineering Lead', 'evidence_id': f['evidence']['policy_decision'].pk,
+            'target_id': old.pk, 'verdict': 'return', 'note': 'Clarify the quoted requirement coverage',
+            'expected_revision': work.revision, 'case_revision': rev(f['case'])}, content_type='application/json')
+        self.assertLess(response.status_code, 300, response.content)
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.told(work)
+        payload = deepcopy(f['payload'])
+        payload['matrix'][0]['response'] = 'Revised cited coverage after actual review'
+        factory_rfp.correct(f['actor'], work.pk, work.revision, rev(f['case']), payload, 'Address returned wording')
+        factory.run_until_wait(work.pk)
+        work.refresh_from_db()
+        self.assertNotEqual(factory_rfp.response_for(work).pk, old.pk)
+        self.again(work, f['actor'], 'review')
+
+    def test_a_closure_report_sent_back_and_corrected(self):
+        from apps.identity.models import Grant
+        from apps.workflows import factory, factory_closure as closure
+
+        from .document_helpers import artifact
+
+        f = test_factory_closure.setup(review=True)
+        artifact(f.actor, f.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': role, 'actions': ['return', 'reject']} for role in ('PMO Lead', 'Head of PMO')]},
+                 f.e['policy_decision'])
+
+        # One test person holds both jobs; a PMO Lead does not hold factory.manage, so it is switched off while they are the Lead.
+        def as_lead(on):
+            Grant.objects.filter(user=f.actor, case=f.case, action='factory.manage').update(active=not on)
+
+        def run():
+            factory.run_until_wait(f.work.pk)
+            f.work.refresh_from_db()
+
+        run()
+        first = closure.document(f.work)
+        as_lead(True)
+        self.opened(f.work, f.actor, 'decision')
+        closure.review(f.actor, f.work.pk, f.work.revision, rev(f.case), first.pk, 'return', 'Please correct the report evidence')
+        f.work.refresh_from_db()
+        self.told(f.work)
+        as_lead(False)
+        run()
+        report = f.evidence('closure_report', 'Synthetic report corrected after return')
+        closure.correct(f.actor, f.work.pk, f.work.revision, rev(f.case), dict(f.inputs, report_evidence_id=report.pk),
+                        'Corrected after the return')
+        run()
+        self.assertNotEqual(closure.document(f.work).pk, first.pk)
+        self.again(f.work, f.actor, 'decision')
 
 
 class HeldRow(TransactionTestCase):

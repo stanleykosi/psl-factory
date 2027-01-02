@@ -13,7 +13,7 @@ from time import monotonic
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
-from django.db.models import Exists, Max, Min, OuterRef, Subquery
+from django.db.models import Exists, Max, Min, OuterRef, Q, Subquery
 from django.http import Http404
 from django.utils import timezone
 
@@ -328,19 +328,29 @@ def _stamp(work_id, at, **fields):
     return True
 
 
+def _hands(work, since):
+    """Who has acted on the project since then. The factory's own entries are not a person's step, except a correction, which
+    a person makes (it is logged as "factory.…_corrected")."""
+    return set(Audit.objects.filter(case=work.case, created_at__gt=since)
+               .exclude(Q(action__startswith='factory.') & ~Q(action__endswith='_corrected'))
+               .values_list('actor_id', flat=True))
+
+
 def _did_it_themselves(work, actor_id, since):
-    """Did this person finish the step before? Only when theirs is the only hand on the project since that step reached them;
-    the factory's own entries are not a person's step. Anyone else, or no record, means it is news to them."""
-    return set(Audit.objects.filter(case=work.case, created_at__gt=since).exclude(action__startswith='factory.')
-               .values_list('actor_id', flat=True)) == {actor_id}
+    """Did this person finish the step before? Only when theirs is the only hand on the project since that step reached them.
+    Anyone else, or no record, means it is news to them."""
+    return _hands(work, since) == {actor_id}
 
 
-def _seen_already(actor_id, work_id, station, asked_at):
-    """True when the person opened (or never had as New) their last turn here and the work has been nowhere else since."""
-    last = WorkTurn.objects.filter(actor_id=actor_id, work_id=work_id, station=station).order_by('-round').first()
-    if last is None or (asked_at and asked_at > last.arrived_at):
+def _seen_already(actor_id, work, station, source_at, asked_at):
+    """True when the person opened (or never had as New) their last turn here, and since then the work has been nowhere else,
+    nobody else has acted on the project, and there is no newer review, instruction or version of the work."""
+    last = WorkTurn.objects.filter(actor_id=actor_id, work_id=work.pk, station=station).order_by('-round').first()
+    if last is None or any(at and at > last.arrived_at for at in (source_at, asked_at)):
         return False
-    if WorkTurn.objects.filter(work_id=work_id, arrived_at__gt=last.arrived_at).exclude(station=station).exists():
+    if WorkTurn.objects.filter(work_id=work.pk, arrived_at__gt=last.arrived_at).exclude(station=station).exists():
+        return False
+    if _hands(work, last.arrived_at) - {actor_id}:
         return False
     return last.quiet or AlertRead.objects.filter(actor_id=actor_id, key=turn_key(last.pk)).exists()
 
@@ -360,6 +370,8 @@ def update_turns(work_id, *, first_run=False, halt=lambda: False):
         return Result()
     wanted, unknown = _turns_now(work, halt)
     asked_at = _review_asked_at(work) if wanted else None
+    # Every correction, a person's or Tola's, gives the work a new source: what was sent back and came again is news.
+    source_at = work.source_head.created_at if wanted and work.source_head else None
     steps = words.STEPS.get(work.definition, {})
     now = timezone.now()
     raised = kept = cleared = 0
@@ -373,7 +385,9 @@ def update_turns(work_id, *, first_run=False, halt=lambda: False):
         for turn in open_turns:
             want = wanted.get(turn.actor_id)
             step = steps.get(turn.station)
-            newer = bool(asked_at and asked_at > turn.arrived_at and getattr(step, 'review', False))
+            # A turn can stay open from a return to the corrected work, when no pass fell in between. It is a new turn then.
+            newer = turn.kind == WorkTurn.Kind.TURN and any(at and at > turn.arrived_at for at in (
+                source_at, asked_at if getattr(step, 'review', False) else None))
             if want and (want.station, want.kind) == (turn.station, turn.kind) and not newer:
                 standing.add(turn.actor_id)
                 kept += 1
@@ -393,7 +407,7 @@ def update_turns(work_id, *, first_run=False, halt=lambda: False):
             since = held.get((actor_id, before))
             review = getattr(steps.get(want.station), 'review', False)
             quiet = (first_run or (since is not None and _did_it_themselves(work, actor_id, since))
-                     or _seen_already(actor_id, work.pk, want.station, asked_at if review else None))
+                     or _seen_already(actor_id, work, want.station, source_at, asked_at if review else None))
             WorkTurn.objects.create(
                 actor_id=actor_id, work_id=work.pk, station=want.station, kind=want.kind, sentence=want.sentence,
                 round=(last['round__max'] or 0) + 1, quiet=quiet, arrived_at=read_at)
