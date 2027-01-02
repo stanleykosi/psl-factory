@@ -447,3 +447,7 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - **Left for the design engineer:** whether an acceptance may stand when its own figures did not change. That would change the 24 December rule (later steps start over), so nothing was built.
   - **Receivables (P135): I changed my earlier decision.** Chidi won't fill it from QuickBooks: on the live books most of what PSL is owed is kept in other accounts, so QuickBooks' own customer list would give a nearly empty report. Finance keeps uploading the three files and Chidi's request will be clearer. Question for PSL: where is customer debt kept?
   - My work (P136): the speed fix is written up and starts when a build finishes.
+- 2 Jan 05:02 Finance re-test, live site, reading only:
+  - Invoice line: the paid Ogun invoice reads correctly from approval to paid. Finance can start the UAT passed invoice from Start work: the signed SOW and the milestone are both offered. I opened the form and sent nothing; that invoice is left for the design engineer's own test.
+  - P141, for the alerts work: the Notifications page is full of old "Assistant reply" lines, still lists invoice alerts from mid December, and one weekly message tells people to type a command ("run /close").
+  - Left to re-test: the income schedule page (after #513), the Ledger page (after its fix) and My work (after its fix).
