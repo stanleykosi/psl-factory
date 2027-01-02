@@ -13,6 +13,38 @@ class AlertRead(models.Model):
         constraints = [models.UniqueConstraint(fields=['actor', 'key'], name='factory_alert_read_once')]
 
 
+class WorkTurn(models.Model):
+    """One person's turn on one piece of work at one station. Never deleted: a finished or lost turn is marked cleared."""
+    class Kind(models.TextChoices):
+        TURN = 'turn', 'Your turn'
+        NO_PM = 'no_pm', 'The project has no PM'
+        NO_REVIEWER = 'no_reviewer', 'Nobody can review'
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    work = models.ForeignKey('workflows.FactoryWork', on_delete=models.PROTECT)
+    station = models.CharField(max_length=40)
+    round = models.PositiveIntegerField()
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    sentence = models.CharField(max_length=200)
+    quiet = models.BooleanField()
+    arrived_at = models.DateTimeField()
+    cleared_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['actor', 'work', 'station', 'round'], name='factory_work_turn_round'),
+            models.UniqueConstraint(fields=['actor', 'work', 'station'], condition=models.Q(cleared_at__isnull=True),
+                                    name='factory_work_turn_open'),
+        ]
+        indexes = [models.Index(fields=['actor', 'cleared_at'], name='factory_work_turn_actor')]
+
+
+class WorkTurnCheck(models.Model):
+    """When each piece of work was last checked for whose turn it is."""
+    work = models.OneToOneField('workflows.FactoryWork', on_delete=models.PROTECT, primary_key=True)
+    checked_at = models.DateTimeField(db_index=True)
+
+
 class AlertPreference(models.Model):
     actor = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     email_requested = models.BooleanField(default=False)
