@@ -7855,6 +7855,7 @@ export interface operations {
                             account: string;
                             months: string;
                         }[];
+                        month_notes?: string[];
                     };
                 };
             };
@@ -9346,6 +9347,7 @@ export interface operations {
                             account: string;
                             months: string;
                         }[];
+                        month_notes?: string[];
                     };
                 };
             };
@@ -9577,6 +9579,7 @@ export interface operations {
                             account: string;
                             months: string;
                         }[];
+                        month_notes?: string[];
                     };
                 };
             };
@@ -9686,6 +9689,7 @@ export interface operations {
                             account: string;
                             months: string;
                         }[];
+                        month_notes?: string[];
                     };
                 };
             };
@@ -9804,6 +9808,7 @@ export interface operations {
                             account: string;
                             months: string;
                         }[];
+                        month_notes?: string[];
                     };
                 };
             };

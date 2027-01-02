@@ -89,13 +89,16 @@ def sources(case,period,kind,*,activity_rules=ACTIVITY_RULES,historical=False,cl
         links['gap_rules'] = gap_rules
         if gap_rules in gaps_rules.MAPPED_RULES and ('costs' in ledger or gaps_rules.POSTED in ledger):
             from .ledger_schedules import assignments_current
-            maps, pools = gaps_rules.year_rules(case, period)
+            maps, pools = gaps_rules.year_rules(case, period, carry=gap_rules in gaps_rules.CARRY_RULES)
             links['account_maps'] = maps
             for source in ('costs', gaps_rules.POSTED):
                 if source in ledger and not assignments_current(ledger[source], maps, pools=pools, rows=active[source].records):
                     active[source].current_reading = None
         if kind == 'units':
-            links['setup_split'] = gaps_rules.split_mark(case, period)
+            links['setup_split'] = gaps_rules.split_mark(case, period, carry=gap_rules in gaps_rules.CARRY_RULES)
+            units, split = gaps_rules.carried(case, period) if gap_rules in gaps_rules.CARRY_RULES else ((), ())
+            if units or split:   # what the report says about its earlier months stays true, even when Finance sets the very same values
+                links['carried'] = [sorted(units), sorted(map(list, split))]
             if 'split' in active and split_rules:
                 # Drafts made under the previous pool aliases require recalculation before approval.
                 links['split_rules'] = split_rules
@@ -183,6 +186,7 @@ class Run:
                     self.result['split_rules'] = SPLIT_RULES
                 self.setup_split, self.excluded_units, self.pools = gaps_rules.split_policy(case, self.months)
                 self.result['setup_split'] = gaps_rules.split_mark(case, period)
+                self.carried = gaps_rules.carried(case, period)
                 self.lines_in = []
             else:
                 self.lines_in = gaps_rules.lines_in(case, period)

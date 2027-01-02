@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.174.0",
+    "version": "1.176.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -3217,6 +3217,13 @@
                           "months"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     }
                   },
@@ -8615,6 +8622,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -9386,6 +9400,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -9821,6 +9842,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -10233,6 +10261,13 @@
                           "months"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     }
                   },
