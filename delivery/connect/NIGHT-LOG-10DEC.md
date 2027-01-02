@@ -467,3 +467,8 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 05:41 **#513 merged** (income schedule page) and **#515 merged** (alerts step 1), after I read both changes. Going live now; each changed link gets a live check after that. To undo either: revert it.
 - 2 Jan 05:41 #517 (Receivables words) passed its checks, then needed the two merges brought in. Checks running again.
 - 2 Jan 05:41 Report draft fix (P124): built, now in review.
+- 2 Jan 05:54 **#513 and #515 are live and checked**, reading only. Schedules (work 51): the review step names each account with its journal and date, and the total matches QuickBooks. Alerts: plain titles, newest first, each opens its page; December's month-end reminder is there.
+- P142 (fixing now): a month whose books nobody has read asked for a "supplied reading" and sent the Finance Lead to the project page, a dead end. I decided Ledger checks and Schedules say "Read the books for December 2026 first", as Fixed assets already does, and the page's own button does it. To undo: revert the PR.
+- P143 (fixing now): the month-end reminder says "check the four monthly reports" but opened Month-end progress, which doesn't list them. It will open the month's reports page.
+- P144 (for the My work redesign): "1 ITEMS", "2+", a code instead of the workspace's name ("PRJ-1BECD2C0"), the cash forecast named twice, its station and state saying different things, and the reopened ledger check missing from the list.
+- P145 (small, later): the invoice form opened from a stage on the Money page doesn't pre-choose that stage.
