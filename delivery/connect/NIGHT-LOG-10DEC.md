@@ -457,3 +457,8 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - I decided: sample workspaces never keep a real month open in that reminder. To undo: revert #515.
   - For the design engineer to confirm: on the 25th the new month's reminder replaces the old one, even if the old month is still open.
 - 2 Jan 05:09 Receivables (P135): new words written, on fix/receivables-words, tests running. Chidi says what QuickBooks has for the month and exactly which invoices, payments and accounts to add. Words only.
+- 2 Jan 05:18 **#516 merged** (Overview, Money page, cash forecast, wording), going live now. To undo: revert #516.
+- 2 Jan 05:18 Income schedule page (#513): the second review found one thing to fix, headings broken in the middle on other Finance pages on a phone, and two smaller points. All corrected and looked at on three phone widths; checks running.
+- 2 Jan 05:18 Alerts step 1 (#515): both corrections tested and pushed; checks running.
+- 2 Jan 05:18 Receivables words (#517) opened; checks running.
+- 2 Jan 05:18 My work speed fix (P136) started, on fix/my-work-speed.
