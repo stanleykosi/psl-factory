@@ -1,3 +1,6 @@
+from copy import copy, deepcopy
+from apps.core.read_observation import observed_value
+from apps.identity.services import subject_scope
 from apps.core.evidence_access import forecast_private_query, other_private_query
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
@@ -185,6 +188,9 @@ def preflight(version):
 
 
 def current_version(case,version_id):
+    return copy(observed_value(('document.current-version',case.pk,version_id,subject_scope()),lambda:_current_version(case,version_id)))
+
+def _current_version(case,version_id):
     version=Version.objects.select_related('document__case','template').filter(document__case=case,pk=version_id).first()
     if not version:
         raise ValidationError('Document version is outside this case')
@@ -270,6 +276,9 @@ def withdraw_review(actor,case_id,version_id,note,expected):
 
 
 def publication_requirements(case,version):
+    return deepcopy(observed_value(('document.publication-requirements',case.pk,version.pk,version.payload_sha256,subject_scope()),lambda:_publication_requirements(case,version)))
+
+def _publication_requirements(case,version):
     configs=require_operation('document.publish',case)
     by_id={c.component:c.configuration for c in configs}
     storage=reference_values(by_id['D11.template_storage_retention_rules'])[0]
@@ -321,6 +330,9 @@ def ensure_replaceable(publication, *, lock=True):
 
 
 def validate_review(case,version):
+    return copy(observed_value(('document.review',case.pk,version.pk,version.payload_sha256,subject_scope()),lambda:_validate_review(case,version)))
+
+def _validate_review(case,version):
     if version.audience=='group':
         from apps.finance.group_forecast import approved
         return approved(version)

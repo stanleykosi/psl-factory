@@ -1028,7 +1028,7 @@ def responsibility_names(case,value,cache=None):
     from apps.policy.factory_routing_validators import principal
     labels={'process_owner_id':'Invoice process owner','activity_owner_id':'Review routing owner',
         'policy_owner_id':'Review policy owner','governance_resolver_id':'Responsibility resolver'}
-    rows=[];cache={} if cache is None else cache
+    rows=[];cache={} if cache is None else cache;people={}
     for key,label in labels.items():
         pk=value.get(key) if isinstance(value,dict) else None
         cache_key=(case._state.db,str(case.pk),pk,key=='governance_resolver_id') if pk is None or type(pk) is int else None
@@ -1036,7 +1036,8 @@ def responsibility_names(case,value,cache=None):
             rows.append({'label':label,**cache[cache_key]});continue
         person=None
         if type(pk) is int and pk>0:
-            person=get_user_model().objects.filter(pk=pk,grant__case=case).distinct().first()
+            if pk not in people:people[pk]=get_user_model().objects.filter(pk=pk,grant__case=case).distinct().first()
+            person=people[pk]
         name=(person.get_full_name() or person.username) if person else 'Not assigned' if pk is None else 'Account unavailable in this workspace'
         status='Unknown' if pk is None else 'Current workspace access' if person and principal(case,pk,key=='governance_resolver_id') else 'Access needs review'
         fact={'name':name,'status':status}

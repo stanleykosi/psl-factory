@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from functools import wraps
 from django.core.exceptions import ValidationError
+from .read_budget import ReadLimit
 
 _frame=ContextVar('psl_read_observation',default=None)
 MAX_FACTS=128  # Memory bound only; overflow computes normally and never blocks business work.
@@ -44,6 +45,7 @@ def observed_check(key, check):
         if answers[key] is not None:raise answers[key]
         return None
     try:check()
+    except ReadLimit:raise  # one item's read budget, not an answer about the record
     except Exception as error:
         answers[key]=error;raise
     answers[key]=None
@@ -60,6 +62,7 @@ def observed_value(key, compute):
         if ok:return value
         raise value
     try:value=compute()
+    except ReadLimit:raise
     except Exception as error:
         values[key]=(False,error);raise
     values[key]=(True,value)

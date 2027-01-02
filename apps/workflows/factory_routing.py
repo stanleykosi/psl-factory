@@ -1,4 +1,7 @@
 """ACT10 resolves trusted native facts; it cannot grant a Finance business role."""
+from copy import deepcopy
+from apps.core.read_observation import observed_value
+from apps.identity.services import subject_scope
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from django.utils import timezone
@@ -28,6 +31,9 @@ def _binding(work):
         'configuration':config.pk if config is not None else None,'value':value}
 
 def evaluate(work):
+    return deepcopy(observed_value(('invoice.routing',work.pk,work.case_id,work.invoice_id,work.revision,subject_scope()),lambda:_evaluate(work)))
+
+def _evaluate(work):
     from . import factory
     from apps.finance import invoices
     from apps.finance.fixed_charge import preparation_access
@@ -84,6 +90,9 @@ def evaluate(work):
 
 
 def availability_authority(invoice,actor):
+    return deepcopy(observed_value(('invoice.availability',invoice.pk,actor.pk,subject_scope()),lambda:_availability_authority(invoice,actor)))
+
+def _availability_authority(invoice,actor):
     """Read trusted native scope; never infer presence from a role or a calendar gap."""
     from .models import FactoryWork
     from apps.policy.factory_routing_validators import METHOD_V3

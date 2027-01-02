@@ -1,3 +1,4 @@
+from apps.core.read_observation import observed_value
 from django.core.exceptions import ValidationError
 from django.contrib.auth import get_user_model
 from .document_validators import typed,ROLES
@@ -33,7 +34,7 @@ def validate_reference(component,target,case,runtime=False):
     name,schema=SCHEMAS[component];v=typed(target,'schema:psl/'+name+'/v1',schema)
     if component=='D08.adapter_contract_ref':
         from apps.identity.models import Grant
-        if not get_user_model().objects.filter(pk=v['recipient_id'],is_active=True).exists():raise ValidationError('Invoice recipient must be an active configured principal')
+        if not observed_value(('active-user',v['recipient_id']),lambda:get_user_model().objects.filter(pk=v['recipient_id'],is_active=True).exists()):raise ValidationError('Invoice recipient must be an active configured principal')
         if not runtime and not Grant.objects.filter(case=case,user_id=v['recipient_id'],action='finance.invoice.receive',active=True).exists():raise ValidationError('Invoice recipient requires explicit case receive grant')
 
 def validate_collection(component,values):

@@ -28,7 +28,7 @@ AWAITING_INVOICE_SEND = 'Approved. A Finance Lead can now issue the invoice. Sen
 INVOICE_ISSUE_WAIT_STATES = (AWAITING_INVOICE_SEND, 'Approved. A Finance Lead can now confirm sending this invoice.')
 
 def access(actor,case,action='factory.read',envelope='pmo-finance/v1'):
-    if not observed_value(('factory-active-actor',actor.pk), lambda: get_user_model().objects.filter(pk=actor.pk,is_active=True).exists()):
+    if not observed_value(('active-user',actor.pk), lambda: get_user_model().objects.filter(pk=actor.pk,is_active=True).exists()):
         raise PermissionDenied('Current active actor required')
     if action=='factory.execute' and envelope in ('finance-bu/v1','finance-payroll/v1'):
         # A department lead's execute action never opens these two: their private reads stay with the named readers.

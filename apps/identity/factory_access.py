@@ -393,6 +393,12 @@ def _named_payroll_cases(actor):
 
 def _named_reader_cases(actor, roles, component):
     """Projects in the person's organisation whose current `component` rule lists them in `reader_ids`."""
+    # A page read holds the same person as several objects, so the answer on the object alone is asked again.
+    return list(observed_value(('named-readers', actor.pk, roles, component),
+                               lambda: _find_named_reader_cases(actor, roles, component)))
+
+
+def _find_named_reader_cases(actor, roles, component):
     memberships = StaffMembership.objects.filter(user=actor, user__is_active=True, active=True, role__in=roles,
                                                  case__kind='project')
     if not memberships.exists():

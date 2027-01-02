@@ -1,5 +1,6 @@
 """Versioned forecast assumptions and actual reconciliation; never money execution."""
 import hashlib,json,re
+from copy import copy,deepcopy
 from calendar import monthrange
 from datetime import date,timedelta
 from decimal import Decimal,localcontext
@@ -8,9 +9,9 @@ from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from apps.core.read_observation import observed_fact
+from apps.core.read_observation import observed_check,observed_fact,observed_value
 from apps.core.services import lock_case,event,bump
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.identity.factory_access import finance_lead_self_review
 from apps.identity.models import Grant
 from apps.pmo.services import subject
@@ -383,10 +384,13 @@ def prepare(actor,case_id,scenario_id,expected):
     run=ForecastRun.objects.create(case=case,scenario=s,manifest=manifest,result=result,sha256=h,actor=actor)
     event(actor,case,'forecast.prepared',run=run.pk,status=result['status']);bump(case);return run
 
-@observed_fact
 def ensure_current(run):
+    # Asked once for each page read, its refusal too: a calculation that is out of date is asked about again and again.
+    observed_check(('forecast.ensure-current',run.pk,run.sha256,subject_scope()),lambda:_ensure_current(run))
+
+def _ensure_current(run):
     require(run.actor,run.case,'finance.forecast.calculate');require(run.scenario.actor,run.case,'finance.forecast.capture')
-    if ForecastScenario.objects.filter(case=run.case,reference=run.scenario.reference,number__gt=run.scenario.number).exists():raise ValidationError('A newer forecast scenario revision exists')
+    if revised(run.scenario):raise ValidationError('A newer forecast scenario revision exists')
     manifest,result=calculate(run.scenario)
     if run.sha256!=digest({'manifest':manifest,'result':result}):raise ValidationError('Forecast sources, actuals, matches, date or policy changed; calculate and review current evidence')
 
@@ -419,12 +423,18 @@ def approval_inputs(s, *, run=None):
         'receivables':[[x.pk,number(cash.open_amount(x)),bool(corrections.unresolved(x))] for x in selected],'saved_changes':saved_changes(s)})
 
 def latest_review(run):
+    return copy(observed_value(('forecast.latest-review',run.pk),lambda:_latest_review(run)))
+
+def _latest_review(run):
     return ForecastReview.objects.filter(run=run).defer('reason').order_by('-pk').first()
 
 SIGNED='forecast.approval_signed'
 
 def signed_for(review):
     """What this approval was signed with: the records it rests on, and what was not in. None for one recorded before 24 Dec 2026."""
+    return deepcopy(observed_value(('forecast.signed-for',review.pk),lambda:_signed_for(review)))
+
+def _signed_for(review):
     row=review.run.case.audit.filter(action=SIGNED,data__review=review.pk).order_by('-pk').first()
     return row.data if row else None
 
@@ -450,8 +460,10 @@ NEEDS_ACCESS = (SAVE_AGAIN, GIVE_ACCESS_BACK)
 GAPS_CHANGED = 'What is not in this forecast has changed. Read the list on the review page, then approve again.'
 
 
-def _revised(s):
-    return ForecastScenario.objects.filter(case=s.case, reference=s.reference, number__gt=s.number).exists()
+def revised(s):
+    """A later revision of this forecast exists."""
+    return observed_value(('forecast.revised', s.case_id, s.reference, s.number), lambda: ForecastScenario.objects.filter(
+        case_id=s.case_id, reference=s.reference, number__gt=s.number).exists())
 
 
 def _same_gaps(signed, missing):
@@ -503,7 +515,7 @@ def approval_stands(run):
         return False
     from . import forecast_gaps
     try:
-        if _revised(run.scenario):
+        if revised(run.scenario):
             return False
         check_sources(run)
         if not _same_gaps(signed_for(r), forecast_gaps.missing(run)):
@@ -601,6 +613,9 @@ def for_approval_again(preparer, run, expected, shown=None):
 
 
 def check_sources(run):
+    observed_check(('forecast.check-sources',run.pk,run.scenario_id,subject_scope()),lambda:_check_sources(run))
+
+def _check_sources(run):
     from .month_forecast import opening_changed
     if opening_changed(run.scenario):
         raise ValidationError('The balances in the books changed. Prepare the forecast from the corrected reading.')
@@ -656,6 +671,9 @@ def review_authority_matches(current, recorded):
 
 
 def approved(run,current=True):
+    return copy(observed_value(('forecast.approved',run.pk,run.sha256,current,subject_scope()),lambda:_approved(run,current)))
+
+def _approved(run,current):
     r=latest_review(run)
     if not r or r.verdict!='approve':raise ValidationError('Exact configured human forecast approval is required')
     if not current:
@@ -671,7 +689,7 @@ def approved(run,current=True):
         require(run.actor, run.case, 'finance.forecast.calculate')
         require(run.scenario.actor, run.case, 'finance.forecast.capture')
         if (r.snapshot.get('run_hash') != run.sha256 or
-                ForecastScenario.objects.filter(case=run.case, reference=run.scenario.reference, number__gt=run.scenario.number).exists()
+                revised(run.scenario)
                 or signed['inputs'] != approval_inputs(run.scenario, run=run)):
             raise ValidationError('The forecast’s records changed after this was approved. Approve the updated forecast.')
     elif r.snapshot!=review_snapshot(run):raise ValidationError('Exact current forecast review is stale')

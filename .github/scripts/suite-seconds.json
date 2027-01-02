@@ -139,6 +139,7 @@
   "tests.test_listed_row_cache": 1,
   "tests.test_minutes_line": 21,
   "tests.test_minutes_queue_reads": 8,
+  "tests.test_my_work_reads": 60,
   "tests.test_minutes_reporting": 13,
   "tests.test_minutes_transcript": 64,
   "tests.test_organisation_templates": 12,
