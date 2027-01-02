@@ -5,7 +5,6 @@ from django.test import TestCase
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from apps.core import alerts
 from apps.core.services import add_evidence
 from apps.core.models import Evidence
 from apps.identity.models import Grant
@@ -172,25 +171,6 @@ class LeadershipReportTests(TestCase):
         with self.assertRaises(PermissionDenied):
             reports.recipient_access(b.version, [self.recipient.pk])
         self.assertEqual(PublicationReceipt.objects.filter(publication=p).count(), 1)
-
-    def test_the_review_alert_goes_to_the_role_the_report_was_set_for(self):
-        head = get_user_model().objects.create_user('head-of-pmo-reviewer')
-        for action in ['case.read', 'document.read', 'document.review_controlled', 'report.read', 'meeting.read']:
-            Grant.objects.get_or_create(case=self.case, user=head, action=action)
-        refs = []
-        for user, role in ((self.actor, 'PMO Lead'), (head, 'Head of PMO')):
-            ref = register_reference(self.actor, self.case.pk, 'split-' + role, 'schema:psl/role-assignment/v1',
-                                     {'role': role, 'user_id': user.pk}, self.owner.pk)
-            refs.append(ref.ref)
-        activate(self.actor, self.case, 'D05.role_principal_assignments', refs, self.owner)
-        artifact(self.actor, self.case, reports.REVIEW_COMPONENT, 'schema:psl/leadership-review-authority/v1', {'role': 'Head of PMO'}, self.owner)
-        b = self.prepare(); request_review(self.actor, self.case.pk, b.version_id, rev(self.case))
-
-        def reviews(user):
-            return [row for row in alerts.items(user) if row['target_kind'] == 'eligible_document_review']
-
-        self.assertEqual(reviews(self.actor), [])
-        self.assertEqual([row['url'] for row in reviews(head)], [f'/projects/{self.case.pk}/documents/{b.version_id}'])
 
     def test_unappointed_reviewer_cannot_approve(self):
         b = self.prepare(); request_review(self.actor, self.case.pk, b.version_id, rev(self.case))

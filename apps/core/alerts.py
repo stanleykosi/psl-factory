@@ -1,6 +1,7 @@
 """Current alert projection and durable personal read state."""
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.http import Http404
 
 from apps.agents.assistant_models import AssistantTurn
 from apps.agents.assistant_presentation import owned_conversations
@@ -65,19 +66,35 @@ def _sources(assignments):
     return found
 
 
-def _weekly_report_work(actor, case_id, version_id):
-    """The weekly report where this version is reviewed, if the person can open it. The document page cannot approve it."""
-    from apps.workflows import factory_reporting
+def _review_page(actor, case_id, version_id):
+    """The page where this person can open a document waiting for review: ('documents', None), ('work', work), or None.
+
+    The documents page opens only plain status reports and closure reports. Any other document is reviewed on the work that holds it."""
+    from apps.core.factory_api import documents
+    from apps.documents.models import Version
+    from apps.identity.role_factory_decisions import document_handlers
+    from apps.pmo.leadership_reporting import binding_access
+    from apps.workflows import factory_commercial, factory_rfp
     from apps.workflows.models import FactoryAttempt
 
-    ids = FactoryAttempt.objects.filter(
-        activity__work__case_id=case_id, activity__work__definition=factory_reporting.DEFINITION,
-        phase='observed', result__document_version=version_id,
-    ).values_list('activity__work_id', flat=True)
+    try:
+        documents.report(actor, case_id, version_id, review=True)
+        return 'documents', None
+    except (Http404, PermissionDenied, ValidationError):
+        pass
+    try:
+        binding_access(actor, Version.objects.get(pk=version_id))   # a leadership report also needs its sources to be readable
+    except (Http404, PermissionDenied, ValidationError):
+        return None
+    ids = FactoryAttempt.objects.filter(activity__work__case_id=case_id, phase='observed',
+                                        result__document_version=version_id).values_list('activity__work_id', flat=True)
+    holders = {**document_handlers()[0], factory_commercial.DEFINITION: factory_commercial.document,
+               factory_rfp.DEFINITION: factory_rfp.review_document}
     for found in visible(actor, candidates=list(ids)):
-        document = factory_reporting.document(found)
-        if document and document.pk == version_id:
-            return found.pk
+        source = holders.get(found.definition)
+        held = source(found) if source else None
+        if any(version and version.pk == version_id for version in (held if isinstance(held, list) else [held])):
+            return 'work', found
     return None
 
 
@@ -98,10 +115,14 @@ def _assignment_rows(actor):
         if source and kind == 'eligible_document_review':
             _, version_id, number = source
             row['detail'] = f'Version {number}'
-            weekly = _weekly_report_work(actor, item['case_id'], version_id)
-            if weekly:
-                row.update(label='The weekly report is ready for your review', detail='',
-                           url=f'/work/{weekly}', api_url=f'/api/v1/work/{weekly}')
+            page = _review_page(actor, item['case_id'], version_id)
+            if page is None:
+                continue   # nothing would open, so the person is not told of it
+            place, held_by = page
+            if place == 'work':
+                row.update(url=f'/work/{held_by.pk}', api_url=f'/api/v1/work/{held_by.pk}')
+                if held_by.definition == 'pmo-weekly-report/v1':
+                    row.update(label='The weekly report is ready for your review', detail='')
         yield row
 
 

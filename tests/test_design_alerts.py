@@ -107,5 +107,5 @@ class WeeklyReportAlertTests(TestCase):
         self.assertIsNotNone(alert['at'])
         # Without access to the weekly report, the alert does not point at it.
         Grant.objects.filter(user=self.actor, case=self.case, action='factory.read').update(active=False)
-        urls = [item['django_url'] for item in self.client.get('/api/v1/notifications').json()['items']]
-        self.assertNotIn(f'/work/{self.work.pk}', urls)
+        kinds = [item['target_kind'] for item in self.client.get('/api/v1/notifications').json()['items']]
+        self.assertNotIn('eligible_document_review', kinds)

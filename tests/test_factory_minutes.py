@@ -8,6 +8,7 @@ from django.db import connection,transaction,DatabaseError
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from apps.agents.models import CaseUpload
+from apps.core import alerts
 from apps.core.models import Audit
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -213,6 +214,9 @@ class FactoryMinutesTests(TestCase):
         progress.refresh_from_db()
         self.assertLessEqual(progress.available_at, timezone.now())
         self.assertFalse(self.read_api(api + '/minutes')['document']['can_request_review'])
+        # The documents page does not open minutes, so the review alert opens the minutes work.
+        self.assertEqual([row['url'] for row in alerts.items(self.actor) if row['target_kind'] == 'eligible_document_review'],
+                         [f'/work/{self.work.pk}'])
         duplicate = self.post_api(request_url, command | {'case_revision': rev(self.case)}, 422)
         self.assertIn('Review was already requested', duplicate['message'])
         self.assertEqual(HumanTask.objects.filter(version=draft.version).count(), 1)

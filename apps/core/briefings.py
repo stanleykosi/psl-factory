@@ -6,8 +6,9 @@ from django.utils import timezone
 
 from apps.core.design_views import discoverable_work
 from apps.documents.contracts import digest
-from apps.finance import overview_revenue, revenue
+from apps.finance import overview_revenue, reports, revenue
 from apps.finance.models import FinanceMonthWork
+from apps.finance.report_models import ReportEdition
 from apps.identity.factory_access import project_cases
 from apps.identity.role_work import workspace_positions
 
@@ -78,9 +79,18 @@ CLOSE_REPORTS = ('accounts', 'units', 'forecast')
 
 
 def _month_closed(actor, period):
-    done = FinanceMonthWork.objects.filter(case__in=revenue.finance_cases(actor).values('pk'), period=period,
-                                           input__in=CLOSE_REPORTS, work__status='verified')
-    return set(done.values_list('input', flat=True)) == set(CLOSE_REPORTS)
+    """Every workspace with any of these reports for the month has all of them finished. One workspace never makes up for another.
+
+    As on the monthly page, a saved report version decides for Management accounts and the Business-unit report, and the work where
+    none is saved. The forecast is finished when its work is."""
+    cases = revenue.finance_cases(actor).values('pk')
+    works = FinanceMonthWork.objects.filter(case__in=cases, period=period, input__in=CLOSE_REPORTS)
+    finished = {(case, key): state == 'verified' for case, key, state in works.values_list('case_id', 'input', 'work__status')}
+    saved = ReportEdition.objects.filter(case__in=cases, period=period, kind__in=('accounts', 'units')).order_by(
+        'version').defer('result').prefetch_related('actions')
+    # Oldest first, so the current version of each report is the one that stays.
+    finished.update({(row.case_id, row.kind): reports.status(row) == 'approved' for row in saved})
+    return bool(finished) and all(finished.get((case, key)) for case, _ in finished for key in CLOSE_REPORTS)
 
 
 def scheduled_alerts(actor, *, now=None, include_synthetic=False):
