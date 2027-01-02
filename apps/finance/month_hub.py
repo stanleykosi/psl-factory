@@ -288,7 +288,7 @@ def candidates(case, period, key):
 
 
 MISSING = {
-    'ledger': lambda label: ('A ledger reading for ' + label, f'No supplied reading of the books for {label} has been added yet.',
+    'ledger': lambda label: ('A ledger reading for ' + label, f'Chidi has no reading of the books for {label} yet.',
                              'The supplied read of the books for the month, with its treatment and posting evidence.'),
     'ppe': lambda label: ('A fixed asset register for ' + label, f'There is no fixed asset register for {label} yet, so Chidi cannot work out depreciation.',
                           'What PSL owns, what each item cost, when it was bought and anything sold or scrapped.'),

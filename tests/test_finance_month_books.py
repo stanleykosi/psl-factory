@@ -148,7 +148,10 @@ class MonthBooksTests(TestCase):
             shown = item(hub, key)
             self.assertEqual((shown['state'], shown['action'], shown['needs']), ('not_started', None, None), key)
             self.assertEqual(shown['text'], 'Read the books for October 2026 first. Chidi prepares this from them.')
-        self.assertEqual(self.post('ledger/start').status_code, 400)   # nothing starts without a read
+        refused = self.post('ledger/start')   # nothing starts without a read, and the answer says so plainly
+        self.assertEqual(refused.status_code, 422, refused.content[:300])
+        self.assertIn('Chidi has no reading of the books for October 2026 yet.', refused.content.decode())
+        self.assertFalse(FactoryWork.objects.filter(definition='finance-ledger/v1').exists())
 
     def test_a_read_too_old_to_use_asks_for_a_new_one(self):
         self.ledger_rules()
