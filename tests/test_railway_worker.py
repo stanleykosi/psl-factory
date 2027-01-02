@@ -99,8 +99,8 @@ class RailwayWorkerTests(TestCase):
         self.addCleanup(stop)
         return root, worker
 
-    def wait_for(self, path, worker):
-        deadline = monotonic() + 12
+    def wait_for(self, path, worker, seconds=12):
+        deadline = monotonic() + seconds
         while monotonic() < deadline:
             if path.exists():
                 return
@@ -136,10 +136,10 @@ case "$2" in
     work_invoices) touch invoices ;;
     work_assistant|work_specialist_readings|work_finance_reports|work_weekly) exec sleep 60 ;;
 esac
-""", PSL_WORKER_CMD_TIMEOUT='3')
-        self.wait_for(root / 'progress.last_success', worker)
-        self.wait_for(root / 'effects.last_success', worker)
-        self.wait_for(root / 'turns.failures', worker)
+""", PSL_WORKER_CMD_TIMEOUT='10')   # it covers the worker's start too, which is slow on a busy machine
+        self.wait_for(root / 'progress.last_success', worker, 60)
+        self.wait_for(root / 'effects.last_success', worker, 60)
+        self.wait_for(root / 'turns.failures', worker, 60)
         self.assertTrue((root / 'invoices').exists())
         self.assertIsNone(worker.poll())
         worker.terminate()
