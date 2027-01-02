@@ -163,6 +163,20 @@ class ReopenedMonthTests(age.Organisation, TestCase):
         line = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
         self.assertEqual(line['next_step']['text'], finding)
 
+    def test_a_stop_that_resume_only_repeats_does_not_advise_it_and_the_card_agrees(self):
+        work = self.reading_fails()
+        for kept, said in (('BUDGET_EXHAUSTED: aggregate work allowance includes retries', factory_ledger.ALLOWANCE_USED),
+                           ('Current configured supplied evidence required', factory_ledger.OLD_SOURCE)):
+            FactoryWork.objects.filter(pk=work.pk).update(finding=str(ValidationError(kept)))
+            self.assertEqual(self.detail(work, self.lead)['finding'], said)
+            card = self.card()
+            self.assertEqual((card['state'], card['text']), ('attention', said))
+
+    def test_several_stored_reasons_read_as_sentences(self):
+        self.assertEqual(factory_ledger.stored_reasons(str(ValidationError(['One thing.', "The books' file is missing"]))),
+                         ['One thing.', "The books' file is missing"])
+        self.assertEqual(factory_ledger.stored_reasons('Plain words'), ['Plain words'])
+
     def paused_and_stopped(self):
         work = self.approved()
         self.moved()

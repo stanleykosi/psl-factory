@@ -606,8 +606,9 @@ def _work_item(actor, case, period, key, item, work):
         _forecast_item(actor, case, item, work, row, prepared)
     elif _in_review(item['station']):
         _review_item(actor, case, key, item, work, row, prepared)
-    elif key == 'ledger' and _ledger_stage(row) == 'capture' and work.status not in HOLDS:
-        _set(item, 'attention' if row['ledger'].get('stalled') else 'in_progress',   # Chidi's turn, not the reader's
+    elif key == 'ledger' and _ledger_stage(row) == 'capture':
+        stopped = row['ledger'].get('stalled') or work.status in HOLDS
+        _set(item, 'attention' if stopped else 'in_progress',   # Chidi's turn, not the reader's
              text=_next_words(actor, work, row, 'Chidi is reading the books.'))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif row.get('needs_me'):

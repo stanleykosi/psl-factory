@@ -1,5 +1,5 @@
 """F01 coordination of supplied incumbent references, never ledger posting."""
-import hashlib,json,re
+import ast,hashlib,json,re
 from copy import copy,deepcopy
 from datetime import timedelta
 from django.core.exceptions import ValidationError,PermissionDenied
@@ -309,6 +309,19 @@ def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reas
     before=w.source_head_id;w.source_head=capture_intake(actor,c,new,'factory.ledger_intake' if reopened else 'factory.ledger_source');w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,c,'factory.ledger_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
 
 STOPPED_READING = 'Chidi has stopped before reading this. Under More actions, choose Continue background work.'
+# Two stops that Resume only repeats, so it is not offered as the way on.
+ALLOWANCE_USED = ('Chidi has used all that is allowed for this work, so he has stopped before reading this. '
+                  'Ask the set-up account to check Chidi’s working settings.')
+OLD_SOURCE = 'Chidi has stopped before reading this: what he was given is too old now. A newer reading is needed first.'
+
+
+def stored_reasons(finding):
+    """The reasons kept on a stopped work. Django keeps a refusal as the text of a list."""
+    try:
+        kept = ast.literal_eval(finding) if finding.startswith('[') else finding
+    except (SyntaxError, ValueError):
+        kept = finding
+    return [str(reason) for reason in kept] if isinstance(kept, list) else [str(kept)]
 
 
 def stopped_reading(actor, work):
@@ -321,15 +334,15 @@ def stopped_reading(actor, work):
     if can_continue(work):
         return STOPPED_READING if can_control(actor, work) else (
             'Chidi has stopped before reading this. Someone who manages this work has to continue it.')
-    stored = work.finding
-    if stored.startswith("['") and stored.endswith("']"):
-        stored = stored[2:-2]
+    reasons = stored_reasons(work.finding)
+    if any('BUDGET_EXHAUSTED' in reason for reason in reasons):
+        return ALLOWANCE_USED
+    if any('Current configured supplied evidence required' in reason for reason in reasons):
+        return OLD_SOURCE
     how = ('Under More actions, choose Resume.' if permitted(actor, work, 'factory.manage')
            else 'Someone who manages this work has to resume it.')
-    why = plain(DEFINITION, stored).strip()
-    if why and not why.endswith('.'):
-        why += '.'
-    return ' '.join(part for part in ('Chidi has stopped before reading this.', why, how) if part)
+    why = [said if said.endswith('.') else said + '.' for reason in reasons if (said := plain(DEFINITION, reason).strip())]
+    return ' '.join(['Chidi has stopped before reading this.', *why, how])
 
 
 def projection(actor,work,*,include_progress=False):
