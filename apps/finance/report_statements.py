@@ -7,7 +7,6 @@ from .report_inputs import NOTES, PRODUCTS, SALES, DIRECT, PAY, POSITION, CASH, 
 from .report_layout import col
 from .report_calculations import CASH_SUMS, POSITION_SUMS, money
 from . import report_gaps as gaps, revenue
-from .month_books import NO_POSTINGS_WORDS
 from .ledger_schedules import account_words, identity, line_name
 
 PL = 'Income statement'
@@ -456,7 +455,7 @@ def units(run,tx):
     names = {'GL-'+identity(a): gaps.account_name(a) for link in run.ledger.values() for a in link.reading.payload['accounts']}
     # One line for each cause, with its months, not one for each amount.
     unassigned, pool_months, excluded = defaultdict(set), defaultdict(set), defaultdict(set)
-    # Kobo left over when shares are rounded: held apart, as the rounding rule in Setup says, and never given to a unit.
+    # (code, kobo left over) when shares are rounded: listed apart and never given to a unit (decided 2 Jan 2027, PSL to confirm).
     leftover = defaultdict(list)
     # The earlier months whose amounts took the reported month's units or percentages, and the accounts whose unit the maps chose.
     took_units, took_split = set(), set()
@@ -469,9 +468,8 @@ def units(run,tx):
             company_level.add(month)
             continue
         unit = gaps.checked_unit(unit, r.get('account'), r['code'], run.pools[month])
-        # A month with nothing posted holds no money: with no unit to hold it there is nothing to assign or split.
-        quiet = r.get('account', '').endswith(NO_POSTINGS_WORDS)
-        if quiet and (unit==gaps.UNASSIGNED or unit.startswith('@') and not (weights.get((month, unit)) or run.setup_split.get((month, unit)))):
+        # A month with nothing in it holds no money: with no unit to hold it there is nothing to assign or split.
+        if not amount and (unit==gaps.UNASSIGNED or unit.startswith('@') and not (weights.get((month, unit)) or run.setup_split.get((month, unit)))):
             continue
         if unit==gaps.UNASSIGNED:
             account = r['reference'].removesuffix('-'+month)
@@ -494,14 +492,14 @@ def units(run,tx):
         if not total:
             unsplit[month].append((r['code'],amount,True))
             if month not in excluded.get(unit, ()):
-                pool_months[unit, gaps.waits_for_hr(run.pools[month], unit)].add(month)
+                pool_months[unit, gaps.split_step(run.pools[month], unit, month in run.detail_months.get('pay',()))].add(month)
             layout.row('Sheet2',n,[ref[0],*[None]*len(UNITS),amount,gaps.months_text([month]),gaps.pool_name(unit)])
             continue
         if amount and unit.startswith('@') and not weights.get(key) and key in run.carried[1]:
             took_split.add(month)
         rest = amount-sum_known(split.values())
         if rest:
-            leftover[month].append(rest)
+            leftover[month].append((r['code'],rest))
             company_level.add(month)
         for u,value in split.items():
             # Retain the activity and Finance classification on direct sales.
@@ -515,8 +513,8 @@ def units(run,tx):
         run.need('assignment', f'Account maps are missing for {gaps.months_text(unassigned.pop(None))}. Set them in {where}')
     for account, months in unassigned.items():
         run.need('assignment', f'{account} has no business unit for {gaps.months_text(months)}. Choose it in {where}')
-    for (pool, hr), months in pool_months.items():
-        run.need('split', gaps.split_missing(pool, months, hr=hr))
+    for (pool, step), months in pool_months.items():
+        run.need('split', gaps.split_missing(pool, months, step=step))
     for pool, months in excluded.items():
         run.need('split', f'The split of {gaps.pool_name(pool)} gives a share to a business unit that Setup leaves out, for '
                           f'{gaps.months_text(months)}. Correct the split.')
@@ -615,11 +613,13 @@ def units(run,tx):
                     layout.set(BU,'A'+str(row),name)
                     run.figure(key,name,BU,c+str(row),sum_known(amounts),'Company',
                                'Posted amounts that no business unit holds yet.')
-            if leftover[m]:
-                name = 'Shared costs · left over after rounding'
-                layout.set(BU,'A18',name)
-                run.figure('rounding',name,BU,c+'18',sum_known(leftover[m]),'Company',
-                           'Shares are rounded to the kobo. What is left over is listed here and given to no business unit.')
+            for row,key,name,wanted in [(18,'rounding','Shared costs · left over after rounding',False),
+                                        (19,'rounding_income','Shared income · left over after rounding',True)]:
+                rest = sum((v for code,v in leftover[m] if (code in (*SALES,'sales_total'))==wanted), Decimal(0))
+                if rest:
+                    layout.set(BU,'A'+str(row),name)
+                    run.figure(key,name,BU,c+str(row),rest,'Company',
+                               'Shares are rounded to the kobo. What is left over is listed here and given to no business unit.')
         compared.append((m, company[14], op_total(values,RULES[27]), waits(values,RULES[27])))
     run.check_months('unit profit less ledger profit', compared, 'Trace unit assignments and expense splits.')
     c = col(5*width+5)

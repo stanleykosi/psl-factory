@@ -728,6 +728,75 @@ class EarlierMonths(YearCase):
         self.assertNotIn('split', {m['key'] for m in row['not_in']})
         self.assertEqual(self.act(row, 'submitted').json()['hold'], '')
 
+    def says_the_same(self):
+        """The card before the press and the draft made from it: the same sentences, and the same words for a missing split."""
+        card = self.card('units')
+        row = self.draft('units')
+        for words in (self.UNITS, self.SPLIT):
+            self.assertEqual(words in card['text'], words in row.get('month_notes', []), (words, card['text'], row.get('month_notes')))
+        said = {m['key']: m['instead'] for m in card['missing']}.get('split', '')
+        check = next((c for c in row['checks'] if c['label'] == 'How shared costs are divided' and not c['passed']), None)
+        self.assertEqual(bool(said), bool(check), (said, check))
+        if said:
+            self.assertIn(said.split('not filled. ', 1)[1], check['action'])
+        return row, said
+
+    def staff_by_salaries(self):
+        rule, = self.rules['D07.allocation_pool_rules']
+        self.rules['D07.allocation_pool_rules'].append(
+            {**rule, 'pool': 'staff-costs', 'metric': 'staff_cost', 'method': 'salary_weighted', 'weights': []})
+
+    def test_a_staff_split_with_the_payroll_in_asks_for_the_percentages(self):
+        """HR's payroll is in, some of it shared. The report does not work percentages out from pay, so it never says to wait for it."""
+        self.set_up(NOV, NOV)
+        self.staff_by_salaries()
+        self.read_books(books())
+        rows = '\n'.join(f'2026-{m:02d}-04,P{m},salary,SaaS,150\n2026-{m:02d}-04,Q{m},allowances,@staff-costs,50' for m in range(1, 12))
+        self.client.force_login(self.lead)
+        self.supply('pay', fixtures.with_zero_inventory('pay', rows), period=NOV)
+        said = self.says_the_same()[1]
+        self.assertIn('The split of staff costs for January to November 2026 uses salaries or headcount', said)
+        self.assertIn('Supply the percentages in a split file.', said)
+        self.assertNotIn('waits for', said)
+        self.supply('split', '\n'.join(f'2026-{m:02d}-01,W{m}{u},@staff-costs,{u},50' for m in range(1, 12) for u in ('BaaS', 'SaaS')), period=NOV)
+        self.assertEqual(self.act(self.draft('units'), 'submitted').json()['hold'], '')
+
+    def test_a_shared_account_stated_as_zero_needs_no_split(self):
+        self.set_up(NOV, NOV)
+        self.rules['D07.allocation_pool_rules'] = []
+        data = books()
+        next(a for a in data['accounts'] if a['number'] == '502').update(monthly=['0.00'] * 11, closing='0.00')
+        self.read_books(finish(data))
+        self.assertEqual(self.says_the_same()[1], '')
+
+    def test_costs_the_draft_leaves_out_are_not_spoken_for_on_the_card(self):
+        """A books schedule from an earlier read, and a new read with an expense that has no report line: the costs are withheld."""
+        self.set_up(NOV, NOV)
+        self.read_books(books())
+        self.draft('accounts')
+        data = books()
+        data['accounts'].append(account('599', 'Expense', '110.00', months=['10.00'] * 11))
+        self.read_books(finish(data))
+        self.assertNotIn(self.SPLIT, self.says_the_same()[0].get('month_notes', []))
+
+    def test_income_and_cost_left_over_are_two_lines(self):
+        self.set_up(NOV, NOV)
+        self.rules['D07.allocation_pool_rules'] = []
+        for rule in self.rules['D06.account_bu_maps']:
+            if rule['account'] == '401':
+                rule.update(treatment='pool', bu=None, pool='shared-costs')
+        data = books()
+        for number, november in (('401', '-500.01'), ('502', '100.01')):
+            row = next(a for a in data['accounts'] if a['number'] == number)
+            row.update(monthly=[None] * 10 + [november], closing=november)
+        self.read_books(finish(data))
+        self.client.force_login(self.lead)
+        self.supply('split', '2026-11-01,W1,@shared-costs,BaaS,50\n2026-11-01,W2,@shared-costs,SaaS,50', period=NOV)
+        row = self.draft('units')
+        names = {f['key']: f['label'] for f in row['figures'] if f['key'].startswith('rounding')}
+        self.assertEqual(names, {'rounding': 'Shared costs · left over after rounding', 'rounding_income': 'Shared income · left over after rounding'})
+        self.assertEqual((self.amount(row, 'rounding'), self.amount(row, 'rounding_income')), (D('-0.01'), D('-0.01')))
+
     def test_the_next_rules_version_leaves_an_approved_report_as_it_was_signed(self):
         self.set_up(NOV, NOV)
         self.read_books(books())

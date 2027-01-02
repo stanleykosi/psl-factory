@@ -290,8 +290,8 @@ def _placed(case, period, found, by_month, pools):
             unit = (by_month[month].get(key) or (None, None))[1]
             if Decimal(figures[account['id']][int(month[5:]) - 1][0] or 0):
                 result.add((month, checked_unit(unit or UNASSIGNED, key, code, pools[month]), True))
-    for source in ('sales', 'costs', 'pay'):
-        if source in batches and source not in books:
+    for source in ('sales', 'costs', 'pay'):   # files as supplied; a books schedule the draft would leave out is not one
+        if source in batches and source not in books and source not in found['withheld']:
             result |= {(r['date'][:7], r['unit'], False) for r in batches[source].records
                        if r.get('unit') and Decimal(r.get('amount') or 1)}
     return {row for row in result if row[1] not in (UNASSIGNED, 'Company')}
@@ -499,12 +499,14 @@ def unit_gaps(case, period, found=None):
     needed = ({(m, unit) for m, unit, _ in _placed(case, period, found, by_month, rules_by_month)} if found else
               {(m, rule[1]) for m in months for rule in (by_month[m] or by_month[period]).values()
                if rule and rule[1] and rule[2] != 'staff_cost'})   # staff costs stay one total until HR's payroll, which is listed
+    pay = inputs.current(case, period).get('pay')
+    paid = {r['date'][:7] for r in pay.records} if pay else set()
     pools = {}
     for month, pool in needed - weights:
         if pool.startswith('@') and pool != UNASSIGNED:
-            pools.setdefault((pool, waits_for_hr(rules_by_month[month], pool)), set()).add(month)
+            pools.setdefault((pool, split_step(rules_by_month[month], pool, month in paid)), set()).add(month)
     if pools:
-        result['split'] = ' '.join(split_missing(pool, found_months, dict(POOLS), hr=hr) for (pool, hr), found_months in sorted(pools.items()))
+        result['split'] = ' '.join(split_missing(pool, found_months, dict(POOLS), step=step) for (pool, step), found_months in sorted(pools.items()))
     return result
 
 
@@ -514,15 +516,20 @@ def pool_name(pool, names=None):
     return (names or dict(POOLS)).get(key) or key.replace('-', ' ')
 
 
-def waits_for_hr(rules, pool):
-    """Setup divides this pool by salaries or headcount, so there is nothing more to set there."""
-    return (rules.get(pool[1:]) or {}).get('method', 'fixed_weights') != 'fixed_weights'
+def split_step(rules, pool, paid):
+    """What closes a missing split: 'setup', or for a pool Setup divides by salaries or headcount, 'hr' until the month's payroll is in and
+    'file' after it, because this report does not work percentages out from payroll."""
+    if (rules.get(pool[1:]) or {}).get('method', 'fixed_weights') == 'fixed_weights':
+        return 'setup'
+    return 'file' if paid else 'hr'
 
 
-def split_missing(pool, months, names=None, *, hr=False):
+def split_missing(pool, months, names=None, *, step='setup'):
     name = pool_name(pool, names)
-    if hr:
-        return f'The split of {name[0].lower() + name[1:]} for {months_text(months)} uses salaries or headcount, so it waits for HR’s payroll.'
+    if step != 'setup':
+        said = f'The split of {name[0].lower() + name[1:]} for {months_text(months)} uses salaries or headcount'
+        return f'{said}, so it waits for HR’s payroll.' if step == 'hr' else (
+            f'{said}, which this report can’t work out from the payroll yet. Supply the percentages in a split file.')
     return (f'The split of {name[0].lower() + name[1:]} is missing for {months_text(months)}. '
             'Set it in Setup › Finance rules › Business unit splits.')
 
@@ -611,7 +618,7 @@ def plan(actor, case, period, kind):
     pin = digest(['finance-gap-draft/v2', edition, read.pk, read.fingerprint, by_month, layout.pk if layout else None, accept, records,
                   {k: v.pk if v else None for k, v in active.items()}, split_mark(case, period)])
     return dict(pin=pin, read=read, layout=layout, accept=accept, left=left, used=used, filled=filled, totals=totals,
-                other_short=other_short,
+                other_short=other_short, withheld=[s for s in linked if s not in used],
                 posted=records if post else None, rows=rows, by_month=by_month, pools=pools)
 
 
