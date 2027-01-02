@@ -1,5 +1,10 @@
 # PSL Operations Factory build state
 
+
+## 2 January 2027 - Management accounts draft
+
+On `fix/accounts-draft-complete` a complete read's blank months count as ₦0 with the label "No postings in QuickBooks this month", an income account keeps one report line all year, an unread supporting count no longer empties figures, the report cards name only what will be filled and keep the next step, a draft stays current when no amount changed, and the review screen and workbook use plain words. API 1.172.0, no migration. Gap rules are `listed-gaps/v3`: unapproved drafts show as out of date once; approved editions are not changed.
+
 ## 26 December 2026 - Final five High findings
 
 On `fix/final-5-high-root-causes` from `3d2dce6a7`, forecast intake enforces calendar dates. Legacy ISO dates stay in monthly calculations and reconciliation. Verified receipts follow Month End in Lagos. API 1.168.0 supplies separate case-scoped actual and match choices. The work page handles held and uncertain deliveries and lets business unit recipients acknowledge the published totals. Finance Leads retain authority to approve their own and their team's work. No migration or live settings change.

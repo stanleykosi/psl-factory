@@ -32,7 +32,8 @@ export function useWriteLock() {
 // again. Only pending writes and unresolved holds need to outlive the components.
 
 // An uncertain keyed operation keeps its original idempotency key alongside the hold, even across remounts.
-type Shared = { pending: string | null; locked: ReadonlyMap<string, string | undefined>; unread: symbol | null };
+// `resend` holds the read a press was made from, for the locks a later read lifts at the same revision.
+type Shared = { pending: string | null; locked: ReadonlyMap<string, string | undefined>; unread: symbol | null; resend?: ReadonlyMap<string, symbol> };
 const EMPTY: Shared = { pending: null, locked: new Map(), unread: null };
 const states = new Map<string, Shared>();
 const listeners = new Set<() => void>();
@@ -80,6 +81,8 @@ export function useScopedWriteLock(scope: string, item?: { revision: number | nu
     for (const key of retained.keys()) {
       const previous = /@(\d+)$/.exec(key);
       if (previous && item.revision !== null && Number.parseInt(previous[1], 10) < item.revision) retained.delete(key);
+      const from = current.resend?.get(key);
+      if (from && from !== readStamp(item)) retained.delete(key);
     }
     const unread = current.unread === readStamp(item) ? current.unread : null;
     if (retained.size !== current.locked.size || unread !== current.unread) change(scope, { locked: retained, unread });
@@ -96,7 +99,15 @@ export function useScopedWriteLock(scope: string, item?: { revision: number | nu
   const end = useCallback(() => {
     change(scope, { pending: null });
   }, [scope]);
-  const lock = useCallback((key: string, operation?: string) => change(scope, { locked: new Map(read(scope).locked).set(key, operation) }), [scope]);
+  const lock = useCallback(
+    (key: string, operation?: string, from?: object) => {
+      const resend = new Map(read(scope).resend);
+      if (from) resend.set(key, readStamp(from));
+      else resend.delete(key);
+      change(scope, { locked: new Map(read(scope).locked).set(key, operation), resend });
+    },
+    [scope],
+  );
   const setUnread = useCallback((item: object | null) => change(scope, { unread: item ? readStamp(item) : null }), [scope]);
   return { pending, locked, unread, begin, end, lock, setUnread };
 }

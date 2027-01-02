@@ -4,6 +4,7 @@ from django.http import HttpResponse
 
 from apps.agents.report_answers import reply
 from apps.finance import reports, revenue, generation, report_inputs, preparation, report_ledger, report_register, ledger_sales, month_books, month_hub, report_gaps
+from apps.core.read_observation import read_observation
 from apps.core.services import event
 from apps.finance.report_calculations import TITLES
 from .http import Problem, BOOLEAN, ID, TEXT, UUID, DATETIME, array, choice, endpoint, nullable, obj
@@ -24,8 +25,9 @@ ACTION = obj(dict(action=TEXT,note=TEXT,at=DATETIME,key=STR,actor=ID))
 STEP = obj(dict(step=choice('evidence','calculation'),records=array(TEXT)))
 DETAIL = obj(dict(**TITLE,case_id=UUID,current=BOOLEAN,stale=BOOLEAN,figures=array(FIGURE),checks=array(CHECK),
                   sheets=array(TEXT),activity=AMOUNT,pending={'type':'integer'},allowed=array(TEXT),pin=TEXT,history=array(ACTION),
-                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional')),
-             optional=('preparation_steps','not_in','hold','approve_as','provisional'))
+                  preparation_steps=array(STEP),not_in=array(MISSING_INPUT),hold=STR,approve_as=choice('provisional'),
+                  no_postings=array(obj(dict(account=TEXT,months=TEXT))),month_notes=array(TEXT)),
+             optional=('preparation_steps','not_in','hold','approve_as','provisional','no_postings','month_notes'))
 NOTE = {**TEXT,'maxLength':800}
 ENTRY = obj(dict(id=ID,day=DATE,unit=TEXT,service=TEXT,reference=TEXT,customer=TEXT,quantity=TEXT,rate=AMOUNT,
                  amount=AMOUNT,evidence=TEXT,state=TEXT,reason=STR,can_review=BOOLEAN))
@@ -73,7 +75,7 @@ SELECTION = obj(dict(ref={**TEXT,'pattern':'^[a-f0-9]{24}$'},code={**STR,'maxLen
 JOURNAL = obj(dict(entries=COUNT,debits=TEXT,credits=TEXT))
 LEDGER_ROW = obj(dict(ref=TEXT,name=TEXT,number=STR,category=TEXT,opening=AMOUNT,closing=AMOUNT,
                       opening_basis=choice('','opening_not_listed'),opening_words=STR,
-                      months=array(AMOUNT,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
+                      months=array(AMOUNT,limit=12),months_words=array(STR,limit=12),source=STR,options=array(TEXT),code=STR,unit=STR,
                       reused=BOOLEAN,template=nullable(ID),comparison=choice('','matches','different'),
                       journal=nullable(JOURNAL)))
 SCHEDULE = obj(dict(source=LEDGER_SOURCE,title=TEXT,guidance=TEXT,accepted=BOOLEAN))
@@ -83,7 +85,7 @@ SALE_REVIEW = obj(dict(count=COUNT,carried=COUNT,pin=TEXT,message=TEXT,accepted=
                        products=array(TEXT),units=array(TEXT)))
 LEDGER_DETAIL = dict(sales_review=SALE_REVIEW,through=DATE,observed=DATETIME,reading=ID,pin=TEXT,complete=BOOLEAN,has_layout=BOOLEAN,
                      summaries=array(TEXT),rows=array(LEDGER_ROW,limit=1000),income_lines=array(POSTED_SALE,limit=6),
-                     amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT)),limit=12),
+                     amounts=array(obj(dict(month=MONTH,sales=AMOUNT,profit=AMOUNT,note=STR),optional=('note',)),limit=12),
                      schedules=array(SCHEDULE),guidance=array(obj(dict(source=TEXT,message=TEXT))))
 BOOKS = obj(dict(state=choice('pending','failed','ready'),message=TEXT,**LEDGER_DETAIL),optional=tuple(LEDGER_DETAIL))
 
@@ -155,6 +157,7 @@ def link_invoices(request,case_id,period,*,body):
 @endpoint(response=obj(dict(pin=TEXT,inputs=array(REQUIREMENT),checks=array(CHECK),books=BOOKS,register=BOOLEAN,
                             corrects=CORRECTS), optional=('books','register','corrects')),
           summary='Find required input files, missing periods and unresolved checks before generation')
+@read_observation
 def readiness(request,case_id,period,kind):
     return generation.plan(request.user,case_id,period,kind)
 
@@ -188,6 +191,7 @@ def scopes(cases):
 @endpoint(response=obj(dict(more=BOOLEAN,items=array(obj(dict(edition=ID,case_id=UUID,title=TEXT,period=MONTH,
           version=ID,state=choice('draft','submitted','returned'),workspace=TEXT,sample=BOOLEAN)),limit=50))),
           summary='Find current Finance drafts, returns and pending Lead reviews for My work')
+@read_observation
 def inbox(request):
     return reports.inbox(request.user)
 
@@ -333,6 +337,7 @@ def prepare(request,case_id,period):
 
 
 @endpoint(response=DETAIL,summary='Trace reported amounts to source cells, calculations and unresolved evidence')
+@read_observation
 def report(request,case_id,edition_id):
     row = reports.source(request.user,case_id,edition_id)
     result = reports.read(request.user,row)

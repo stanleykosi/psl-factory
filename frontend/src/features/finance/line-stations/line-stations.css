@@ -77,10 +77,15 @@
 .fls-inline > * { min-width: 160px; }
 
 /* a bar chart of the months' closing cash (the board draws the weekly line; the read gives months) */
-.fls-chart { display: flex; align-items: flex-end; gap: 8px; height: 160px; padding: 12px 14px 0; background: var(--surface); border-bottom: 1px solid var(--rule-soft); }
-.fls-chart__bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; font-size: 11px; text-align: center; }
-.fls-chart__fill { background: var(--ink); min-height: 2px; }
-.fls-chart__bar[data-low='true'] .fls-chart__fill { background: var(--signal); }
+.fls-chart { display: flex; align-items: flex-end; height: 160px; padding: 12px 14px 0; background: var(--surface); border-bottom: 1px solid var(--rule-soft); }
+/* every week has the same bottom border, drawn only under an unknown one, so the zero line stays level */
+.fls-chart__bar { border-bottom: 2px solid transparent; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; height: 100%; font-size: 11px; text-align: center; }
+.fls-chart__plot { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fls-chart__up { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+/* the zero line: the bars sit side by side with no gap, so it runs unbroken across the weeks */
+.fls-chart__down { min-height: 0; border-top: 1px solid var(--ink); }
+.fls-chart__fill { margin: 0 4px; background: var(--ink); min-height: 2px; }
+.fls-chart__bar[data-low='true'] .fls-chart__fill, .fls-chart__fill[data-over='true'] { background: var(--signal); }
 .fls-chart__bar[data-unknown='true'] { border-bottom: 2px dotted var(--rule-soft); }
 .fls-chart__bar span { padding: 3px 0; color: var(--ink-muted); }
 
@@ -105,11 +110,17 @@
   .st-row__field:has(> .fls-aside) { flex-basis: 100%; flex-wrap: wrap; }
   .st-row__field:has(> .fls-aside) > * { flex: 1 1 170px; }
   .st-row__field > .fls-aside { flex-basis: 100%; }
+  /* a carried item's amount, tick, date and reason each take a line, so the date and what is wrong with it can be read */
+  #station-roll .st-row__field:has(> .st-text) { flex-basis: 100%; flex-wrap: wrap; }
+  #station-roll .st-row__field:has(> .st-text) > * { flex: 1 1 100%; }
 }
 .fls-add { padding: 12px 16px; }
 .fls-added { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--rule-soft); }
 .fls-added__part { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .fls-added__part > * { max-width: 100%; }
+.fls-added__note { justify-self: start; white-space: normal; }
+.fls-horizon { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.fls-horizon .st-field { flex: 0 0 72px; }
 .fls-books { list-style: none; margin: 0; padding: 0; }
 .fls-books li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--rule-soft); }
 .fls-books__name { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }

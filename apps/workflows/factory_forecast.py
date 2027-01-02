@@ -1,6 +1,7 @@
 """Forecast factory connection. Native Finance owns money, reviews and priorities."""
 import hashlib
 import json
+import re
 from datetime import timedelta
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
@@ -41,13 +42,27 @@ def source(work, actor=None, current=True):
     if not audit or scenario.reference != work.request['scenario_reference']:
         raise ValidationError('Exact native scenario intake provenance required')
     if current:
-        # who may have written this intake: the starter; or, for a later source, the person who corrects sources or Finance adding rows on
-        # the forecast page (the database guard knows these two audit actions only)
-        wrote = 'factory.start' if audit.action == 'factory.forecast_intake' else (
-            'factory.manage' if can(audit.actor, work.case, 'factory.manage') else 'finance.forecast.capture')
-        for action in ['case.read', 'finance.read', 'evidence.add', wrote]:
+        for action in _intake_actions(work, audit):
             require(e.created_by, work.case, action)
     return scenario, value
+
+
+def _intake_actions(work, audit):
+    # who may have written this intake: the starter; or, for a later source, the person who corrects sources or Finance adding rows on
+    # the forecast page (the database guard knows these two audit actions only)
+    wrote = 'factory.start' if audit.action == 'factory.forecast_intake' else (
+        'factory.manage' if can(audit.actor, work.case, 'factory.manage') else 'finance.forecast.capture')
+    return ['case.read', 'finance.read', 'evidence.add', wrote]
+
+
+def saver_lost_access(work, scenario):
+    """Whether the person who last saved this forecast may no longer do so: nothing runs on it, and nobody can save over it, until they may."""
+    if not can(scenario.actor, work.case, 'finance.forecast.capture'):
+        return True
+    e = work.source_head
+    audit = Audit.objects.filter(case=work.case, actor_id=e.created_by_id, action__in=['factory.forecast_intake', 'factory.forecast_source'],
+                                 data={'evidence_id': e.pk, 'sha256': e.sha256}).first()
+    return bool(audit) and not all(can(e.created_by, work.case, action) for action in _intake_actions(work, audit))
 
 
 def capture(actor, case, value, action):
@@ -559,6 +574,113 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
     return result
 
 
+STOPPED = ('blocked', 'configuration_needed', 'owner_needed', 'preparer_needed', 'waiting_effect')
+# A 'waiting' run is held only by these; anything else it says is a person's turn, or left over from an earlier step.
+HELD_WHILE_WAITING = ('Required forecast evidence missing or stale', 'Native calculation changed', 'Who does what')
+NOT_WORKED_OUT = 'The forecast can’t be worked out'
+NOT_APPROVABLE = 'The forecast can’t be approved'
+SAVER_LOST = 'the person who last saved it no longer has access to do that. Give them that access again.'
+ALLOWANCE_USED = ('Chidi has used all that is allowed for this work. Saving the figures again won’t help. '
+                  'Ask the set-up account to check Chidi’s working settings.')
+ANSWER_UNKNOWN = 'Chidi’s last answer did not arrive, so it has to be checked before anything else is done. Ask the set-up account to check it.'
+SETTINGS_CHANGED = 'Chidi’s working settings have changed since this work started. Ask the set-up account to move this work to the new settings.'
+SETTING_OFF = 'a setting Chidi works under is not in force. Ask the set-up account to put it in force in Setup.'
+NOBODY_ABLE = 'nobody is named, or allowed, to do the next step. Ask the set-up account to check Who does what.'
+TRY_AGAIN = ('Chidi could not finish. Whoever manages this work can start it again with Resume, under More actions. '
+             'If it stops again, tell the set-up account.')
+# Refusals about the figures or records themselves that are already written for people.
+PLAIN_REFUSALS = ('The invoice was not issued at the opening date.',
+                  'The balances in the books changed. Prepare the forecast from the corrected reading.')
+
+
+def not_worked_out(actor, work, scenario, stage, issue, worked_out=False):
+    """(why the calculation is stopped and where to put it right, in plain words; whether that is in the figures on this page). None while it
+    is being worked out or already is. `worked_out`: it has been, and only its records can no longer be used."""
+    if stage not in ('source', 'calculate', 'rework') or work.status in ('verified', 'cancelled', 'followup_needed'):
+        return None
+    raw = _stop(work, issue)
+    if not raw:
+        return None
+    lead = NOT_APPROVABLE if worked_out and stage == 'source' else NOT_WORKED_OUT
+    if 'exceeds configured precision' in raw:
+        words = _too_fine(actor, work, scenario)
+        if words:
+            return words, True
+    return _stop_words(work, scenario, raw, lead), False
+
+
+def _stop(work, issue):
+    """The stop as recorded, or '': what this read ran into, or the reason the held work keeps. A missing permission recorded by the work
+    names it, so it is used before the bare refusal."""
+    held = work.status in STOPPED or (work.status == 'waiting' and any(words in work.finding for words in HELD_WHILE_WAITING))
+    stored = work.finding if held else ''
+    raw = stored if stored.startswith('Stopped:') else issue or stored
+    return raw[2:-2] if raw.startswith("['") and raw.endswith("']") else raw
+
+
+def _stop_words(work, scenario, raw, lead=NOT_WORKED_OUT):
+    """Any other stop, by its cause. Only a cause in the figures sends the person to the figures; an exception's own words are never shown."""
+    from apps.core.factory_api.plain_words import SAID
+    if 'BUDGET_EXHAUSTED' in raw:
+        return f'{lead}: {ALLOWANCE_USED}'
+    if work.status == 'waiting_effect':
+        return f'{lead}: {ANSWER_UNKNOWN}'
+    # Before the recorded permission: that names whoever the work runs as, and it is the saver who lost it.
+    if saver_lost_access(work, scenario):
+        return f'{lead}: {SAVER_LOST}'
+    raw = raw.removeprefix('owner_needed: ')
+    # These already say who puts them right.
+    if raw.startswith('Stopped:') or 'Who does what' in raw:
+        return raw
+    if raw.startswith('Required forecast evidence missing or stale'):
+        return f'{lead}: some records it needs are missing or too old. Read them again from the monthly Finance page.'
+    if 'D10.forecast_inclusion_rule_id' in raw:
+        return f'{lead}: the calculation method is not set up. Ask the set-up account to put it in force.'
+    if 'policy_changed' in raw or 'settings changed' in raw:
+        return f'{lead}: {SETTINGS_CHANGED}'
+    if (work.status == 'configuration_needed' or re.search(r'\b[A-Z]+\d*\.[a-z_]+: [A-Z]+', raw)
+            or any(w in raw for w in ('configuration_needed', 'policy_unconfigured', 'Factory execution is disabled', 'coordinator principal'))):
+        return f'{lead}: {SETTING_OFF}'
+    if work.status in ('owner_needed', 'preparer_needed') or 'lacks current native permissions' in raw:
+        return f'{lead}: {NOBODY_ABLE}'
+    if raw in PLAIN_REFUSALS:
+        return f'{lead}. {raw}'
+    said = SAID.get(raw)
+    return f'{lead}. {said}' if said else f'{lead}: {TRY_AGAIN}'
+
+
+def approval_held(run):
+    """Why nobody can approve this worked-out forecast, as the review station says it; None when approval is not held."""
+    from apps.finance import forecast_gaps
+    try:
+        if run.result['status'] == 'held' and 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']):
+            return forecast_gaps.NO_METHOD
+        return forecast_gaps.hold(run)
+    except (ValidationError, PermissionDenied):
+        return None
+
+
+def _too_fine(actor, work, scenario):
+    """The rows and balances with more decimals than the forecast's method can use, named for a reader who may read Finance."""
+    from apps.identity.services import can
+    from . import finance_forecast_records as records
+    rule = records.amount_rule(work.case)
+    if rule is None:
+        return None
+    rows = [i['key'] for i in scenario.payload['items'] if not records.usable(i['amount'], rule)]
+    balances = [o['account'] for o in scenario.payload['openings'] if not records.usable(o['amount'], rule)]
+    if not rows and not balances:
+        return None
+    if can(actor, work.case, 'finance.read'):
+        labels = month_forecast.item_labels(actor, scenario)
+        accounts = month_forecast.account_labels(scenario)
+        names = ' for ' + ', '.join([labels.get(k, k) for k in rows] + [accounts.get(a, a) for a in balances])
+    else:
+        names = ''
+    where = ' and '.join(w for w, found in (('Money in and out', rows), ('Opening cash', balances)) if found)
+    return f'{NOT_WORKED_OUT}: use {records.decimals_words(rule["decimal_places"])}{names}. Correct it in {where} and save.'
+
+
 def projection(actor, work, *, include_progress=False):
     from .factory import access, profile
     from .factory_progress import current_plan_step
@@ -605,6 +727,13 @@ def projection(actor, work, *, include_progress=False):
         status={'stage':'publication','finding':'','audience':selected['audience']}
         if why := internal_waits(work, selected):  # the next step says the same reason as the page
             status['waits'] = why
+    if why := not_worked_out(actor, work, scenario, status['stage'], '' if current else issue, bool(r)):
+        status['not_worked_out'], status['fix_in_figures'] = why
+    if r and status['stage'] == 'review':
+        # Worked out, and then the work itself was stopped: nobody is offered a decision, so the page says why.
+        why = approval_held(r) or (None if current else _stop_words(work, scenario, _stop(work, issue), NOT_APPROVABLE))
+        if why:
+            status['approval_held'] = why
     for job in jobs:
         job.can_operate=False;job.can_retry=False
         job.receipts=list(PublicationReceipt.objects.filter(publication=job.publication).order_by('pk'))

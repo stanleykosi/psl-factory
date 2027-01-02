@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PSL Operations Factory live API",
-    "version": "1.171.0",
+    "version": "1.176.0",
     "description": "Use the current same-origin Django session. Read the CSRF token from GET /api/v1/session or GET /api/v1/me. Use the typed API routes for the Next.js app."
   },
   "security": [
@@ -3141,6 +3141,34 @@
                       "enum": [
                         "provisional"
                       ]
+                    },
+                    "no_postings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "months": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "months"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -7839,6 +7867,13 @@
                                 },
                                 "maxItems": 12
                               },
+                              "months_words": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "maxItems": 12
+                              },
                               "source": {
                                 "type": "string"
                               },
@@ -7919,6 +7954,7 @@
                               "opening_basis",
                               "opening_words",
                               "months",
+                              "months_words",
                               "source",
                               "options",
                               "code",
@@ -8041,6 +8077,9 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "note": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -8506,6 +8545,34 @@
                       "enum": [
                         "provisional"
                       ]
+                    },
+                    "no_postings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "months": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "months"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -9256,6 +9323,34 @@
                       "enum": [
                         "provisional"
                       ]
+                    },
+                    "no_postings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "months": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "months"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -9670,6 +9765,34 @@
                       "enum": [
                         "provisional"
                       ]
+                    },
+                    "no_postings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "months": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "months"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -10062,6 +10185,34 @@
                       "enum": [
                         "provisional"
                       ]
+                    },
+                    "no_postings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "months": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "months"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "month_notes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "required": [
@@ -64681,6 +64832,27 @@
                         }
                       ]
                     },
+                    "decimals": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "not_worked_out": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "approve_again": {
                       "anyOf": [
                         {
@@ -64988,6 +65160,8 @@
                     "not_in",
                     "hold",
                     "internal_waits",
+                    "decimals",
+                    "not_worked_out",
                     "approve_again",
                     "approve_by",
                     "earlier",
@@ -65208,7 +65382,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65238,7 +65412,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65287,7 +65461,7 @@
                                     {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     {
                                       "type": "null"

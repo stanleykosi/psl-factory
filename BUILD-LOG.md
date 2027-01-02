@@ -1,5 +1,33 @@
 # Build progress log
 
+
+## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
+
+- Typed rows, balances, reasons and roll dates stay when a colleague saves, the page is read again or a save fails. Where both changed one value the page says whose is shown. A save whose answer was lost is not called someone else's. When neither the save nor the read came through, "Read the page again" reads it under what was typed.
+- An amount with more decimals than the forecast method allows is refused at the save by row or account name. Nothing is rounded.
+- A stopped forecast says why and who can put it right on the page, the next step and the monthly card: the figures, a Setup setting, the working allowance, an answer that did not arrive, or the person who last saved it having lost access. It is the reader's turn only when the figures on the page put it right.
+- The weekly chart draws overdrawn weeks below a level zero line and names them. API 1.176.0. No migration, and no calculation, approval or fingerprint changed.
+
+## 2 January 2027 - Earlier months use the reported month's business units
+
+- Design engineer's decision: in the Business-unit report, an earlier month of the year with no account maps uses the reported month's, and a shared cost pool with no rule for a month uses the reported month's percentages. One shared rule (`report_gaps._carried`) serves the draft, Connected books and the card.
+- A supplied split file wins over the carried percentages for the months and pools it covers, including what it may hold. The two sentences are worked out from the amounts the report used, not from Setup, and the draft is pinned to the months carried, not to their wording.
+- Kobo left over when shares are rounded are listed apart, costs and income on their own lines, and given to no unit. Before, one kobo stopped the whole report with "Correct the split", which no split could fix. The report does not read the saved rounding rule (`D07.rounding_residual_rule_id`); see BUILD-DECISIONS.
+- A split by salaries or headcount is never sent to Setup: it waits for HR's payroll, and once that is in the report asks for a split file, because it does not work percentages out from pay. The card asks only for splits an amount needs.
+- A month's own rule is never replaced, an unclear rule is never carried, another year is never used and a supplied split still wins. Staff costs still wait for HR's salaries.
+- The report, workbook, card and Chidi's answer each say it once. Gap rules are `listed-gaps/v4`: approved reports read as signed, unapproved drafts go out of date once. API 1.175.0, no migration.
+
+## 2 January 2027 - Connected books opens again
+
+- Once a month's Schedules is approved, Connected books and a saved report check that approval again in full. Outside a read observation that asked for the same rules 192 times and took over 30 seconds on the live books, so the page gave up. The check is now one read (`report_gaps.lines_in`), and the three read-only report endpoints are observations. Measured on the live books, read only: 2.5 seconds, the same answer. No contract change, no migration.
+
+## 2 January 2027 - Management accounts draft
+
+- Reused the one no-postings rule from the account mapping (`month_books.no_postings`) for reports, Connected books, the chat reviews and the workbook. The stored read and its fingerprint are unchanged.
+- One line all year: workbook line, else the reported month's map, else the latest earlier map. With none, no income total is worked out. Units stay month by month.
+- Cards, holds and draft checks say one line per cause, in words. Balance sheet accounts are shown by number and type, never name.
+- After review: a later read that answers more makes a draft out of date; other income is empty when the books' income total is not worked out; unit cards and holds name only gaps the draft still has; a sales or payroll file that stops short of the year is listed before the press.
+
 ## 26 December 2026 - Final five High findings
 
 - Fixed both forecast date findings, scoped the two evidence selectors, aligned matched-row behavior with Django, restored recipient acknowledgement and mounted delivery recovery on the live forecast stations. Updated the API snapshot and generated types to 1.168.0. Regression evidence is in BUILD-TESTS.md.
