@@ -109,7 +109,7 @@ const HOLDS: Record<string, string> = {
   'Configured policy holds this incomplete forecast': 'PSL’s rules hold this forecast until what is missing is in.',
   'Supplied support declaration authority changed; record a current authorized correction': 'Who may confirm some of the support has changed. Record a correction.',
 };
-/** The server's own refusal once QuickBooks' balances differ from the ones this draft starts from. */
+/** The server's own refusal once the balances in the books differ from the ones this draft starts from. */
 const BOOKS_MOVED = 'The balances in the books changed. Prepare the forecast from the corrected reading.';
 /** The monthly page that prepares the fresh draft: the month whose closing balances this forecast starts from. Null while the books still agree. */
 export function redraftPage(st: ForecastRead): string | null {
