@@ -476,3 +476,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 06:01 P142 and P143 are in #519, in checks.
 - 2 Jan 06:01 Report draft fix (#518): the review found three must-fix points (no reason shown when an approved report's update finds changed figures; a wrong reason after a failed QuickBooks read; main to be brought in). Being corrected, then a second review.
 - 2 Jan 06:11 **#517 is live and checked**, reading only: the Receivables card and Chidi's message say what QuickBooks has and what Finance needs to add.
+- 2 Jan 06:30 #519 (P142, P143): one of my new tests expected the wrong refusal code; corrected, and the refusal reads plainly now. 20 tests pass here; GitHub's checks are running again.
+- 2 Jan 06:30 **Ledger page (#520) built, in review.** It says what changed in QuickBooks since the approved reading, lists the accounts (Finance Lead only) and has one button, "Check the new figures". I looked at it on desktop and phone.
+- 2 Jan 06:30 **My work speed (#521) built, in review.** Database calls fall by 70% for a finished cash forecast and 41% for a finished contract; invoices 30%, a waiting forecast 33%, schedules 13%, ledger checks 8%. The 40% aim is met for two of six kinds. I decided to take this gain now and measure My work on the live site before doing more.
