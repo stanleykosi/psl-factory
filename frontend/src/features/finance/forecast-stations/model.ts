@@ -109,6 +109,14 @@ const HOLDS: Record<string, string> = {
   'Configured policy holds this incomplete forecast': 'PSL’s rules hold this forecast until what is missing is in.',
   'Supplied support declaration authority changed; record a current authorized correction': 'Who may confirm some of the support has changed. Record a correction.',
 };
+/** The server's own refusal once QuickBooks' balances differ from the ones this draft starts from. */
+const BOOKS_MOVED = 'The balances in the books changed. Prepare the forecast from the corrected reading.';
+/** The monthly page that prepares the fresh draft: the month whose closing balances this forecast starts from. Null while the books still agree. */
+export function redraftPage(st: ForecastRead): string | null {
+  if (st.hold !== BOOKS_MOVED || !st.inputs) return null;
+  const [year, month] = st.inputs.as_of.split('-').map(Number);
+  return `/finance/reports?period=${month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`}`;
+}
 export function plainHold(hold: string | null): string | null {
   if (!hold) return null;
   return HOLDS[hold] ?? (/\b(native|exact|configured|digest|evidence|binding|readiness)\b/i.test(hold) ? 'Something here has to be checked before this can be approved.' : hold);

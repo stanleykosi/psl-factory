@@ -10,7 +10,7 @@ import { ToastProvider } from '@/components';
 import { AddedRows, addedHeld, additionLimit } from '@/features/finance/forecast-stations/AddedRows';
 import { forecastStationsAdapter } from '@/features/finance/forecast-stations/forecastStationsAdapter';
 import { laidOver, rebaseAdded } from '@/features/finance/forecast-stations/drafts';
-import { forecastStationCommands, plainHold, type Readback } from '@/features/finance/forecast-stations/model';
+import { forecastStationCommands, plainHold, redraftPage, type ForecastRead, type Readback } from '@/features/finance/forecast-stations/model';
 import { millions } from '@/features/finance/line-stations/common';
 import { financeHeading } from '@/features/finance/line-stations/heading';
 import { LiveWorkItemView } from '@/features/work-item/live/LiveWorkItemView';
@@ -975,6 +975,21 @@ describe('FL8 Cash forecast, a forecast Chidi drafted', () => {
     expect(screen.getByText('USD')).toBeTruthy();
     expect(screen.getAllByText('USD 125').length).toBeGreaterThan(0);
     expect(screen.queryByText(/₦/)).toBeNull();
+  });
+
+  it.each(['inputs', 'opening', 'review'])('says on the %s station that the books changed, with the way to a fresh draft', async (at) => {
+    await open('forecast', /The balances in the books changed after this draft was made/, { stage: 'review', hold: 'The balances in the books changed. Prepare the forecast from the corrected reading.' }, at);
+    expect(screen.getAllByText('The balances in the books changed after this draft was made')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Open the monthly page' }).getAttribute('href')).toMatch(/^\/finance\/reports\?period=\d{4}-\d{2}$/);
+  });
+
+  it('points at the month whose closing balances the forecast starts from', () => {
+    const at = (as_of: string, hold: string | null = 'The balances in the books changed. Prepare the forecast from the corrected reading.') =>
+      redraftPage({ hold, inputs: { as_of } } as ForecastRead);
+    expect(at('2026-12-01')).toBe('/finance/reports?period=2026-11');
+    expect(at('2027-01-01')).toBe('/finance/reports?period=2026-12');
+    expect(at('2026-12-01', 'PSL to confirm.')).toBeNull();
+    expect(at('2026-12-01', null)).toBeNull();
   });
 
   it('retains an amount and its reason when an unrelated case revision refreshes the page', async () => {
