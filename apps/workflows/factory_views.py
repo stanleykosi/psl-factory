@@ -276,6 +276,11 @@ def listed_presentation(actor,work,*,decision_marker=None):
     release = work.definition == 'delivery-release/v1'
     uses_project_sources = release or work.definition in ('pmo-weekly-report/v1', 'pmo-minutes/v1')
     source_revision = repr((work.case_id, work.case.revision, work.status, decision_marker)) if uses_project_sources else ''
+    if work.definition == 'finance-schedules/v1':
+        # A schedule's review changes neither the work's revision nor its time: its own id stops the card offering "Remind" after it.
+        from apps.finance.schedule_models import ScheduleReview
+        source_revision = repr(ScheduleReview.objects.filter(work__case_id=work.case_id, work__reference=(work.request or {}).get('reference'))
+                               .order_by('-pk').values_list('pk', flat=True).first())
     key='work-row:'+hashlib.sha256('|'.join([str(actor.pk),str(work.pk),str(work.revision),source_revision,
         work.updated_at.isoformat() if work.updated_at else '',repr(access)]).encode()).hexdigest()
     row=cache.get(key)

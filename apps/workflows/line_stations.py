@@ -240,6 +240,12 @@ def next_step(work, row, current, panels, actor=None):
             return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
         return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
+    state = None
+    if work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income' and actor is not None:
+        from . import factory_schedules
+        state, review = factory_schedules.now(work, actor)
+        if state in ('returned', 'withdrawn'):   # before the changed-record words, so the work page and the monthly card agree
+            return _step(factory_schedules.now_words(state, review), bool(row.get('needs_me')))
     if row.get('readiness_changed'):
         mine = bool(row.get('can_reassess') or row.get('needs_me'))
         return _step('A record this work relied on has changed. Check the change before the work goes on.' if mine
@@ -303,6 +309,7 @@ def next_step(work, row, current, panels, actor=None):
     if work.definition == 'finance-ledger/v1' and current == 'observe' and ((row.get('ledger') or {}).get('native') or {}).get('stage') == 'capture':
         return _step('Chidi is reading the supplied reference. Nothing is needed from you now.')   # 14 Dec 2026: the working state of the first station
     mine = bool(row.get('needs_me'))
+    mine = mine and state != 'working'   # an income schedule: the app takes the next step itself
     if (work.definition == 'pmo-finance/v1' and station.kind in (AGENT, AUTO)
             and getattr(getattr(work, 'background_progress', None), 'status', None) in ('queued', 'running')):
         mine = False
@@ -860,7 +867,7 @@ def _schedules(work, row):
     panel = row['schedules']
     stage = (panel.get('native') or {}).get('stage')
     if (work.request or {}).get('kind') == 'income':
-        return {'investigate': investigated(work) or panel['schedule'] is not None, 'prepare': stage in ('output_review', 'complete'),
+        return {'investigate': investigated(work) or panel['schedule'] is not None, 'prepare': stage in ('output_review', 'complete', 'withdrawn'),
                 'review': stage == 'complete', 'export': SKIP}
     from . import finance_line_records as records
     prepared = stage in ('output_review', 'complete')

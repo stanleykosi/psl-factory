@@ -212,7 +212,7 @@ describe('settle duplicates (8410)', () => {
     await settleUp();
     const block = within(screen.getByRole('region', { name: 'Duplicates' }));
     expect(block.getByText('Unknown')).toBeTruthy();
-    expect(block.getByText('Evidence 61')).toBeTruthy();
+    expect(block.getByText('Finance review note · 1 Oct 09:00')).toBeTruthy();
     expect(block.getAllByRole('radiogroup')).toHaveLength(2);
     expect(btn('Save and prepare again')!.disabled).toBe(true);
     expect(screen.getAllByText('Choose a treatment for every row.').length).toBeGreaterThan(0);
@@ -222,7 +222,7 @@ describe('settle duplicates (8410)', () => {
     fireEvent.click(radio('Merge it: already in the accounts', 0));
     fireEvent.click(radio('Keep it: a separate item', 1));
     expect(screen.getAllByText('Choose the evidence this rests on.').length).toBeGreaterThan(0);
-    pick(/Evidence/, /^note/);
+    pick(/Evidence/, /^Finance review note/);
     expect(screen.getAllByText('Add a reason.').length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: '   ' } });
     expect(btn('Save and prepare again')!.disabled).toBe(true);
@@ -230,14 +230,14 @@ describe('settle duplicates (8410)', () => {
     fireEvent.click(btn('Save and prepare again')!);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save and prepare again' })).toBeNull());
     expect(await sent()).toEqual([
-      { path: '/api/v1/work/8410/finance-schedule', csrf: 't', body: { action: 'resolve_duplicates', expected_revision: 7, case_revision: 20, schedule_id: 12, decisions: [{ key: 'row-36', treatment: 'already_represented' }, { key: 'row-37', treatment: 'separately_justified' }], evidence_id: 62, reason: 'Checked the ledger.' } },
+      { path: '/api/v1/work/8410/finance-schedule', csrf: 't', body: { action: 'resolve_duplicates', expected_revision: 7, case_revision: 20, schedule_id: 12, decisions: [{ key: 'row-36', treatment: 'already_represented' }, { key: 'row-37', treatment: 'separately_justified' }], evidence_id: 61, reason: 'Checked the ledger.' } },
     ]);
   });
   it('a reason over 2000 characters is stopped before any request', async () => {
     await settleUp();
     fireEvent.click(radio('Merge it: already in the accounts', 0));
     fireEvent.click(radio('Merge it: already in the accounts', 1));
-    pick(/Evidence/, /^document/);
+    pick(/Evidence/, /^Finance review note/);
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'x'.repeat(2001) } });
     expect(btn('Save and prepare again')!.disabled).toBe(true);
     fireEvent.click(btn('Save and prepare again')!);
@@ -248,13 +248,13 @@ describe('settle duplicates (8410)', () => {
     await settleUp();
     fireEvent.click(radio('Merge it: already in the accounts', 0));
     fireEvent.click(radio('Keep it: a separate item', 1));
-    pick(/Evidence/, /^document/);
+    pick(/Evidence/, /^Finance review note/);
     fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'keep me' } });
     fireEvent.click(btn('Save and prepare again')!);
     await screen.findByText(/This schedule changed while you were reading it, so nothing was recorded\./);
     await screen.findByText(/Your choice for row-36 was dropped/);
     expect((screen.getByLabelText(/Reason/) as HTMLTextAreaElement).value).toBe('keep me');
-    expect(screen.getByRole('combobox', { name: /Evidence/ }).textContent).toMatch(/document/);
+    expect(screen.getByRole('combobox', { name: /Evidence/ }).textContent).toMatch(/Finance review note/);
     expect(posts()).toHaveLength(1);
   });
   it('with no evidence the message shows and there is no button or free-text id', async () => {
@@ -279,7 +279,7 @@ describe('export as an adjustment (8412)', () => {
     expect(screen.getByText(/Total from the schedule: Unknown/)).toBeTruthy();
     fireEvent.click(radio('Additive'));
     expect(screen.getByText(/Total from the schedule: 600,000\.00 NGN/)).toBeTruthy();
-    pick(/Evidence/, /^document/);
+    pick(/Evidence/, /^Finance review note/);
     expect(posts()).toHaveLength(0);
     fireEvent.click(btn('Export adjustment')!);
     await screen.findByText('View adjustment 71');

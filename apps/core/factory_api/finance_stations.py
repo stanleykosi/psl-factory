@@ -6,6 +6,7 @@ with the line's exact decimals so the page never adds anything. Unknown stays nu
 disclosure commands are the lines' existing ones (assets, finance-schedule, forecast routes); the one new command is
 POST /work/{id}/station-record, which records that the person checked a station (apps/workflows/finance_line_records).
 """
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -21,7 +22,7 @@ from apps.finance.models import ForecastReview, ScheduleWork
 from apps.finance.rules import number, total
 from apps.identity.services import can
 from apps.policy.services import resolve
-from apps.workflows import factory_forecast, factory_ppe, factory_schedules
+from apps.workflows import factory_forecast, factory_ppe, factory_schedules, line_stations
 from apps.workflows import finance_forecast_records as forecast_records
 from apps.workflows import finance_line_records as records
 
@@ -258,7 +259,15 @@ def people_on(case):
 SCHEDULE_ROW = obj({'key': TEXT, 'purpose': TEXT, 'feeds': array(TEXT), 'owner_id': nullable(ID), 'owner': nullable(TEXT), 'owner_named_in_workbook': BOOLEAN,
                     'needs': array(TEXT), 'restricted': BOOLEAN, 'request': nullable(TEXT), 'reminded': BOOLEAN,
                     'delivery': nullable(obj({'to': TEXT, 'at': DATETIME, 'seen_at': nullable(DATETIME), 'reminders': {'type': 'integer'}})),
-                    'reply': nullable(obj({'by': TEXT, 'at': DATETIME, 'note': NOTE, 'evidence_id': ID}))})
+                    'reply': nullable(obj({'by': TEXT, 'at': DATETIME, 'note': NOTE, 'evidence_id': ID})),
+                    # income only: the line itself, in parts the page lays out
+                    'line': nullable(obj({'account': TEXT, 'journal': nullable(TEXT), 'line': nullable(TEXT), 'day': nullable(TEXT),
+                                          'amount': AMOUNT, 'currency': nullable(TEXT), 'unit': nullable(TEXT),
+                                          'group': choice('breakdown', 'added', 'moved')}))})
+INCOME_TOTALS = obj({'count': {'type': 'integer'}, 'total': AMOUNT, 'quickbooks_total': AMOUNT, 'label': nullable(TEXT), 'difference': AMOUNT,
+                     'allowed': AMOUNT, 'result': choice('same', 'within', 'apart', 'unknown'), 'total_after': AMOUNT,
+                     'currency': nullable(TEXT), 'unit': nullable(TEXT), 'by_account': BOOLEAN, 'line_label': TEXT})
+CHECK = obj({'state': choice('not_reviewed', 'checking', 'not_running', 'checked', 'changed', 'withdrawn'), 'at': nullable(DATETIME)})
 MINE = obj({'schedule': TEXT, 'text': TEXT, 'at': DATETIME, 'answered': BOOLEAN})
 REQUEST = obj({'schedule': TEXT, 'owner_id': ID, 'owner': TEXT, 'text': TEXT})
 
@@ -275,6 +284,110 @@ def income_row_words(row, body, names):
     """One income row in words: its account, its amount and what it is treated as."""
     accounts = ', '.join(names.get(a) or a for a in row.get('source_accounts') or []) or row['key']
     return f"{accounts} · {income_amount(row.get('amount'), body.get('currency'))} · " + RELATIONSHIP.get(row['relationship'], 'Treated as ' + row['relationship'].replace('_', ' ') + '.')
+
+
+def income_value(amount):
+    """A stored amount as a Decimal, or None when it cannot be read (never 0)."""
+    try:
+        value = Decimal(str(amount).replace(',', '').strip())
+    except (ArithmeticError, ValueError):
+        return None
+    return value if value.is_finite() else None
+
+
+def income_said(value, turn):
+    """A stored figure for the page, or None. A mapping drawn from QuickBooks keeps the books' signs (a sale is negative there), so it is
+    turned round to read as money earned; a reduction of income stays negative."""
+    value = income_value(value) if value is not None else None
+    if value is None:
+        return None
+    return format(abs(value) if value == 0 else value.copy_negate() if turn else value, 'f')
+
+
+def income_lines(actor, work, parent, body):
+    """{row key: its line} for the page: account names, journal and day, only for a person who may open the books."""
+    from apps.finance import month_books
+    say = month_books.account_words(actor, parent)
+    turn = month_books.read_of(parent) is not None
+    evidence = factory_schedules.source(work, actor, False)[1]
+    sales = {}
+    for origin in (parent.source.evidence.source, evidence.source):
+        read = month_books.opened_read(actor, work.case, origin)
+        sales.update({s['ref']: s for s in (read.payload.get('sales') or [])} if read else {})
+    lines = {}
+    for r in body['rows']:
+        sale = sales.get(r['key']) or {}
+        accounts = ', '.join(say(a) for a in r.get('source_accounts') or [])
+        target = r.get('unit')
+        lines[r['key']] = {'account': accounts or ('Income line' if re.fullmatch('[0-9a-f]{32}', r['key']) else r['key']),
+                           'journal': sale.get('journal'), 'line': sale.get('line'), 'day': sale.get('date'),
+                           'amount': income_said(r.get('amount'), turn), 'currency': body.get('currency'),
+                           'unit': None if target == month_books.MAJOR or not target else target.replace('_', ' '),
+                           'group': {'additive': 'added', 'reclassification': 'moved'}.get(r['relationship'], 'breakdown')}
+    return lines
+
+
+def income_totals(parent, body, schedule):
+    """The total being signed and what it is compared with, from the saved result: nothing is worked out again but the sign."""
+    from apps.finance import month_books
+    from apps.finance.books_rules import LINE_NAMES
+    from apps.finance.schedules import INCOME
+    from apps.policy.models import Configuration
+    from apps.policy.services import reference_values
+    result = schedule.result
+    turn = month_books.read_of(parent) is not None
+    children = [r for r in body['rows'] if r['relationship'] == 'disaggregation']
+    extra = any(r['relationship'] != 'disaggregation' for r in body['rows'])
+    total = income_said(result.get('child_total'), turn) if children else None
+    quickbooks = income_said(result.get('converted_parent'), turn)
+    gap = income_value(result.get('child_residual')) if result.get('child_residual') is not None else None
+    allowed = None
+    pinned = Configuration.objects.filter(case_id=schedule.case_id, component=INCOME, pk=(schedule.snapshot.get('policy') or {}).get('id')).first()
+    if pinned:
+        try:
+            allowed = reference_values(pinned)[0]['child_tolerance']
+        except (ValidationError, PermissionDenied, KeyError):
+            pass
+    outcome = ('unknown' if total is None or quickbooks is None or gap is None
+               else 'apart' if 'child_parent_difference' in result['findings'] else 'same' if gap == 0 else 'within')
+    unit = result.get('target_unit')
+    accounts = [r['source_accounts'][:1] for r in body['rows']]
+    return {'count': len(children), 'total': total, 'quickbooks_total': quickbooks,
+            'label': result.get('parent_label') if result.get('parent_basis') else 'Income for the year so far' if turn else None,
+            'difference': None if outcome == 'unknown' else format(abs(gap), 'f'), 'allowed': allowed, 'result': outcome,
+            'total_after': income_said(result.get('adjusted_total'), turn) if extra else None,
+            'currency': body.get('currency'), 'unit': None if unit == month_books.MAJOR or not unit else unit.replace('_', ' '),
+            'line_label': LINE_NAMES.get(result.get('report_line'), result.get('report_line') or ''),
+            # Over the most one detail holds, each row is an account's total for the month (month_books.income_body).
+            'by_account': turn and all(a and r['key'] == f'{a[0]}-{body["period"]}' for a, r in zip(accounts, body['rows']))}
+
+
+def drawn_from_books(evidence, data):
+    """Whether the income detail itself was drawn from the books: Chidi's record, with no other figures supplied in its place."""
+    from apps.finance import month_books
+    from adapters.schedules import SuppliedScheduleAdapter
+
+    if not month_books.made_by_chidi(evidence):
+        return False
+    if data['payload'] is None:
+        return True
+    rows = lambda body: sorted((r['key'], str(r['amount']), r['source_accounts']) for r in body['rows'])
+    return rows(data['payload']) == rows(SuppliedScheduleAdapter().read(evidence, 'income_detail'))
+
+
+def schedule_check(work, row, schedule, latest, stage):
+    """Where the factory's check of this exact schedule stands, each state with its own time."""
+    from .work import verification_events
+    if latest and latest.verdict == 'revoke':
+        return {'state': 'withdrawn', 'at': latest.created_at}
+    if not latest or latest.verdict != 'approve':
+        return {'state': 'not_reviewed', 'at': None}
+    at = verification_events().filter(activity__work=work, result__schedule=schedule.pk).values_list('created_at', flat=True).first()
+    if stage != 'complete':
+        return {'state': 'changed', 'at': at}
+    if at is not None and work.status == 'verified':
+        return {'state': 'checked' if line_stations.verified(work, row) else 'changed', 'at': at}
+    return {'state': 'checking' if factory_schedules.running(work) else 'not_running', 'at': None}
 
 
 def income_amount(amount, currency):
@@ -364,11 +477,12 @@ def maps_to_confirm(actor, case, parent, body, names, latest=None):
     'people': array(PERSON, limit=50), 'inventory': WHEN, 'requests': WHEN, 'reminder': WHEN,
     'monthly_performance': obj({'policy': TEXT, 'recorded': nullable(TEXT)}), 'rules': CONFIRMED, 'review_hold': nullable(TEXT),
     'reviewers': array(TEXT, limit=20), 'can_record': BOOLEAN, 'can_review': BOOLEAN, 'links': {'type': 'integer'},
-    'mine': array(MINE, limit=100), 'replies': {'type': 'integer'}}),
+    'mine': array(MINE, limit=100), 'replies': {'type': 'integer'},
+    'income': nullable(INCOME_TOTALS), 'drawn_from_books': BOOLEAN, 'decision': DECISION, 'check': nullable(CHECK)}),
     summary='Read the schedule inventory as its stations: what each schedule feeds, owns and still needs, the requests and what came back')
 @read_observation
 def schedules_read(request, work_id):
-    from apps.finance.schedules import INVENTORY
+    from apps.finance.schedules import INCOME, INVENTORY
     actor = request.user
     work, row, _ = observed_work(actor, work_id)
     if work.definition != factory_schedules.DEFINITION:
@@ -377,9 +491,10 @@ def schedules_read(request, work_id):
     kind = (work.request or {}).get('kind', 'income')
     stage = (panel['native'] or {}).get('stage') or 'preparation'
     investigated = work.activities.filter(kind='ACT04', status='succeeded').exists()
-    body, parent = {}, None
+    body, parent, drawn = {}, None, False
     if can(actor, work.case, 'schedules.read'):
-        _, _, parent, body = factory_schedules.source(work, actor, False)
+        data, evidence, parent, body = factory_schedules.source(work, actor, False)
+        drawn = kind == 'income' and drawn_from_books(evidence, data)
     held = panel['schedule'].result if panel.get('schedule') and panel['schedule'].result['status'] == 'held' else None
     saved, asked, reminded = records.latest(work, 'inventory'), records.latest(work, 'requests'), records.latest(work, 'reminder')
     chosen = records.said(saved)['payload'] if saved else {}
@@ -400,7 +515,9 @@ def schedules_read(request, work_id):
     ready = panel['schedule'].result if panel.get('schedule') else None
     gaps = {r['key']: r['gaps'] for r in (ready or {}).get('schedules', [])}
     schedules = []
-    names = month_books.account_names(actor, work.case, body.get('period')) if kind == 'income' and body.get('period') else {}
+    say = month_books.account_words(actor, parent) if kind == 'income' and parent is not None else None
+    names = {r['account']: say(r['account']) for r in parent.result['rows']} if say else {}
+    lines = income_lines(actor, work, parent, body) if say and body.get('rows') else {}
     if kind == 'income':
         # the income schedule's own rows, read from the same record the schedule page shows
         needs = {}
@@ -411,7 +528,7 @@ def schedules_read(request, work_id):
         for r in body.get('rows', []):
             schedules.append({'key': r['key'], 'purpose': income_row_words(r, body, names), 'feeds': [body['report_line']], 'owner_id': None,
                               'owner': None, 'owner_named_in_workbook': False, 'needs': needs.get(r['key'], []), 'restricted': False, 'request': None,
-                              'reminded': False, 'delivery': None, 'reply': None})
+                              'reminded': False, 'delivery': None, 'reply': None, 'line': lines.get(r['key'])})
     for s in body.get('schedules', []):
         owner_id = int(chosen.get('owners', {}).get(s['key']) or 0) or s['owner_id']
         if s['key'] in gaps:
@@ -425,7 +542,8 @@ def schedules_read(request, work_id):
         schedules.append({'key': s['key'], 'purpose': s['purpose'], 'feeds': s['consumer_refs'], 'owner_id': owner_id or None,
                           'owner': name(users.get(owner_id)), 'owner_named_in_workbook': bool(s['owner_id']), 'needs': [gap_words(c) for c in codes],
                           'restricted': s['restricted'], 'request': sent.get(s['key']), 'reminded': s['key'] in nudged,
-                          'delivery': delivery_of(sent_rows.get(s['key']), people, seen, nudges.get(s['key'], 0)), 'reply': reply_of(answers.get(s['key']))})
+                          'delivery': delivery_of(sent_rows.get(s['key']), people, seen, nudges.get(s['key'], 0)), 'reply': reply_of(answers.get(s['key'])),
+                          'line': None})
     policy = (ready or {}).get('monthly_performance')
     if policy is None:
         try:
@@ -459,6 +577,11 @@ def schedules_read(request, work_id):
             pass
     texts = {'inventory': None if investigated else 'Chidi is working', 'ask': None, 'wait': None, 'review': None, 'verify': None}
     from apps.core.factory_api.schedule_work import review_hold
+    # The saved version of exactly what is on the page: after a correction and before the rebuild there is none.
+    saved_schedule = panel.get('schedule')
+    if saved_schedule is not None and (not body or saved_schedule.payload != body or saved_schedule.parent_id != (parent.pk if parent else None)):
+        saved_schedule = None
+    latest_review = saved_schedule.reviews.select_related('actor').order_by('-pk').first() if saved_schedule else None
     return {'expected_revision': work.revision, 'case_revision': work.case.revision, 'kind': kind, 'stage': stage, 'investigated': investigated,
             'texts': texts, 'header': header(work, plain_entity(body.get('entity')), month_name(body.get('period') or '') or None),
             'workbook': 'The workbook is attached' if body.get('workbook_evidence_id') else None, 'coverage': body.get('coverage'),
@@ -472,7 +595,11 @@ def schedules_read(request, work_id):
             'requests': records.said(asked) and {k: v for k, v in records.said(asked).items() if k != 'payload'},
             'reminder': records.said(reminded) and {k: v for k, v in records.said(reminded).items() if k != 'payload'},
             'monthly_performance': {'policy': policy, 'recorded': chosen.get('monthly_performance')},
-            'rules': active(work.case, INVENTORY), 'review_hold': review_hold(work.case, kind, stage) if can(actor, work.case, 'schedules.read') else None,
+            'income': income_totals(parent, body, saved_schedule) if kind == 'income' and saved_schedule and parent is not None else None,
+            'drawn_from_books': drawn,
+            'decision': decision_of(latest_review),
+            'check': schedule_check(work, row, saved_schedule, latest_review, stage) if saved_schedule else None,
+            'rules': active(work.case, INCOME if kind == 'income' else INVENTORY), 'review_hold': review_hold(work.case, kind, stage) if can(actor, work.case, 'schedules.read') else None,
             'reviewers': panel['reviewer_names'], 'can_record': records.may_record(actor, work, 'inventory'), 'can_review': bool(panel['can_review']),
             'links': len(panel.get('links') or []),
             'mine': [{'schedule': k, 'text': a.data['text'], 'at': a.created_at, 'answered': k in answers} for k, a in sent_rows.items() if a.data['to'] == actor.pk],

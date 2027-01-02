@@ -42,7 +42,7 @@ const schedule = (patch) => ({
   review_verdicts: [],
   can_export: false,
   review_hold_code: null,
-  evidence: [{ id: 61, version: 1, kind: 'document' }],
+  evidence: [{ id: 61, version: 1, kind: 'finance_review', label: 'Finance review note · 1 Oct 09:00', at: '2026-10-01T09:00:00Z' }],
   exports: [],
   income: INCOME,
   inventory: null,

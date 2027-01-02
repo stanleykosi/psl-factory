@@ -452,6 +452,8 @@ def _work_item(actor, case, period, key, item, work):
         return item
     item['station'] = _station(work, row)
     prepared = name(work.actor)
+    if key == 'schedules' and _schedules_now(actor, work, row, item):
+        return item
     if key == 'forecast' and _needs_redraft(actor, work, period):
         _set(item, 'attention', text='The books changed. Prepare a fresh draft and review the previous adjustments again.')
         item['action'] = _action('start', 'Redraft from corrected books', **(
@@ -477,20 +479,35 @@ def _work_item(actor, case, period, key, item, work):
     elif _in_review(item['station']):
         _review_item(actor, case, key, item, work, row, prepared)
     elif row.get('needs_me'):
-        _set(item, 'needs_you', text=row.get('next_action') or row.get('state') or '')
+        _set(item, 'needs_you', text=plain(row.get('next_action') or row.get('state') or ''))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif work.status in HOLDS:
-        _set(item, 'attention', text=row.get('next_action') or row.get('state') or '')
+        _set(item, 'attention', text=plain(row.get('next_action') or row.get('state') or ''))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif key == 'schedules' and (held := _held(work)):
         _set(item, 'attention', text=f'Held for {held} reason{"" if held == 1 else "s"}. Open it to see what each one needs.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     else:
-        _set(item, 'in_progress', text=row.get('state') or 'Chidi is working on it.')
+        _set(item, 'in_progress', text=plain(row.get('state') or 'Chidi is working on it.'))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     if key == 'forecast' and work.status == 'verified':
         _say_provisional(actor, work, item)
     return item
+
+
+def _schedules_now(actor, work, row, item):
+    """A returned or withdrawn schedule says so; an income schedule whose next step is the app's own says that, never "Needs you"."""
+    from apps.workflows import factory_schedules
+    from apps.workflows.factory_execution import can_control
+    state, review = factory_schedules.now(work, actor)
+    income = (work.request or {}).get('kind') == 'income'
+    if state is None or (state in ('working', 'stopped') and not income):
+        return False
+    words = factory_schedules.now_words(state, review) or _next_words(actor, work, row, 'Chidi is working on it.')
+    _set(item, 'in_progress' if state == 'working' else 'needs_you' if state == 'stopped' and can_control(actor, work) else 'attention',
+         text=words)
+    item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
+    return True
 
 
 def _approval(actor, work):
@@ -506,14 +523,14 @@ def _approval(actor, work):
         return None
 
 
-def _next_words(actor, work, row):
+def _next_words(actor, work, row, unread='Open the forecast to see where it is.'):
     """The line's own plain sentence for what happens now. The factory's status text is never shown on the card."""
     from apps.workflows import line_stations
     try:
         walked = line_stations.progress(work, row)
         return line_stations.next_step(work, row, walked[1], [], actor)['text']
     except (ValidationError, PermissionDenied, ReadLimit):
-        return 'Open the forecast to see where it is.'
+        return unread
 
 
 def _forecast_item(actor, case, item, work, row, prepared):
@@ -835,6 +852,7 @@ def _from_books(item, key, read, where, permitted):
 def _confirming(actor, case, period, item, run, stations):
     """The mapping Chidi drafted waits for Finance to confirm it (the mapping service's source review) before the schedules start."""
     rows, total = month_books.unmapped(run)
+    say = month_books.account_words(actor, run)
     label = month_label(period)
     first = month_books.unconfirmed(case, run)
     need = _need(f'Confirm the account mapping for {label}',
@@ -842,9 +860,9 @@ def _confirming(actor, case, period, item, run, stations):
                   f'Chidi drafted the account mapping for {label} from the {PROVIDER} trial balance. Check it, then confirm it so the schedules can start.'
                   if first else f'The review of the account maps is not recorded for {label}. Check the mapping, then confirm it so the schedules can start.')
                  + (f' {total} account{"s are" if total != 1 else " is"} not mapped; they stay unmapped until Finance confirms them.' if total else ''),
-                 [{'state': 'finance', 'title': r['account'], 'text': 'Not mapped. Finance to confirm.'} for r in rows])
+                 [{'state': 'finance', 'title': say(r['account']), 'text': 'Not mapped. Finance to confirm.'} for r in rows])
     need['stations'] = stations_for(actor, case, stations)
-    need['mapping'] = month_books.mapping_view(run)
+    need['mapping'] = month_books.mapping_view(actor, run)
     item['needs'] = need
     permitted = month_books.can_confirm(actor, case) and can(actor, case, 'finance.calculate')
     state = month_books.standing(actor, run) if permitted else 'open'

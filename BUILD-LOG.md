@@ -8,6 +8,12 @@
 - The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
 - Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
 
+## 2 January 2027 - Income schedule: the reviewer sees what they sign, in words
+
+- Review and held pages show the income total against QuickBooks first, then each line with its account, journal and date; an amount that is missing is "Not known yet", never zero. The decision is only on Review, and withdrawing an approval is behind its own link. Verify says where the last check stands.
+- Mapping lists, evidence and held lines use names in place of references, also in a month with too many lines to list one by one. Someone who may not open the books still sees no account name or journal.
+- The Schedules card says when the app is working and when a schedule was returned or withdrawn. API 1.177.0, additions only. No migration; saved schedules, fingerprints and approvals are unchanged.
+
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 
 - Typed rows, balances, reasons and roll dates stay when a colleague saves, the page is read again or a save fails. Where both changed one value the page says whose is shown. A save whose answer was lost is not called someone else's. When neither the save nor the read came through, "Read the page again" reads it under what was typed.

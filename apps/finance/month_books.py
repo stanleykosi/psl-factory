@@ -21,7 +21,7 @@ import hashlib
 import io
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from decimal import Decimal
 
@@ -706,13 +706,63 @@ def maps_unreviewed(case):
     return False
 
 
-def account_names(actor, case, period):
-    """{account key: its QuickBooks name} from the month's stored read, or {} when this person may not read it."""
+HIDDEN_ACCOUNT = 'Account name is for Finance'
+
+
+def opened_read(actor, case, origin_source):
+    """The stored read named by a record's source, whatever its age, for a person who may open the books today (the same people as
+    before); None for anyone else, or for a record that did not come from the books."""
+    if not origin_source.startswith(ORIGIN):
+        return None
     try:
-        found = current(actor, case, period)
+        cfg, _, tag = report_ledger.grant(actor, case)
     except (PermissionDenied, ValidationError):
-        return {}
-    return {account_key(a): a['name'] for a in found[1].payload['accounts'] if a.get('name')} if found else {}
+        return None
+    read = ReportLedgerReading.objects.filter(case=case, pk=origin_source[len(ORIGIN):].split(':', 1)[0]).first()
+    if not read or read.grant not in report_ledger.company_grants(case, cfg) | {tag} or not report_ledger.usable(read, read.grant):
+        return None
+    return read
+
+
+def account_words(actor, run):
+    """A function from an account key of this mapping to the words this person may see: never the key itself for a mapping drawn from
+    QuickBooks. A mapping from a supplied file shows the account as the file wrote it."""
+    source = run.source.evidence.source
+    if not source.startswith(ORIGIN):
+        return lambda key: key
+    read = opened_read(actor, run.case, source)
+    if read is None:
+        return lambda key: HIDDEN_ACCOUNT
+    accounts = read.payload['accounts']
+    repeated = Counter(a.get('name') for a in accounts)
+    said = {}
+    for position, a in enumerate(accounts, 1):   # the order of the trial balance (trial_balance_csv)
+        name, number = a.get('name'), a.get('number')
+        if name:
+            said[account_key(a)] = name if repeated[name] == 1 else f'{name} ({number or f"line {position} of the trial balance"})'
+        else:
+            said[account_key(a)] = f'Account {number}' if number else f'Line {position} of the trial balance, no name given'
+    # A key the read does not have: an account a rule names but these books do not.
+    return lambda key: said.get(key) or ('An account not in this month’s books' if key.startswith('qbo-') else f'Account {key}')
+
+
+def mapping_words(case):
+    """A function from a mapping row to (report line or None, business unit) in words, by the same rules as Setup's mapped accounts."""
+    from . import business_units
+    from .books_rules import LINE_NAMES, POOLS, needs_unit, unit_key
+    units = {unit_key(u): u for u in business_units.names(case)}
+    pools = dict(POOLS)
+
+    def words(row):
+        if not row.get('report_line'):
+            return None, 'Not set'
+        line = LINE_NAMES.get(row['report_line'], row['report_line'])
+        if row.get('treatment') == 'company':
+            return line, 'Company level' if needs_unit(row.get('metric')) else 'Company-wide'
+        if row.get('treatment') == 'pool' and row.get('pool'):
+            return line, pools.get(row['pool'], f'Shared: {row["pool"]}')
+        return line, units.get(row.get('bu'), row.get('bu')) or 'Not set'
+    return words
 
 
 def needs_confirming(actor, case, run):
@@ -916,13 +966,16 @@ def unmapped(run, limit=8):
     return rows[:limit], len(rows)
 
 
-def mapping_view(run, limit=60):
+def mapping_view(actor, run, limit=60):
     """The drafted mapping to check before Finance confirms it, read only: each imported account with the line and business unit Chidi gave it
-    (unmapped first, never a guessed line)."""
-    from .books_rules import LINE_NAMES
+    (unmapped first, never a guessed line), then the accounts a rule names that this month's books do not have."""
+    from . import finding_words
+    say, words = account_words(actor, run), mapping_words(run.case)
+    absent, absent_total = finding_words.accounts([r for r in run.result['rows'] if r['origin'] == 'missing_source'],
+                                                  {r['account']: say(r['account']) for r in run.result['rows']})
     rows = [r for r in run.result['rows'] if r['origin'] == 'import']
     shown = sorted(rows, key=lambda r: bool(r['mapping_key']))[:limit]
     return {**mapping_review(run),
-            'rows': [{'account': r['account'], 'line': LINE_NAMES.get(r['report_line'], r['report_line']) if r['mapping_key'] else None,
-                      'unit': r.get('bu') or None} for r in shown],
-            'total': len(rows), 'unmapped': sum(not r['mapping_key'] for r in rows)}
+            'rows': [{'account': say(r['account']), **dict(zip(('line', 'unit'), words(r)))} for r in shown],
+            'total': len(rows), 'unmapped': sum(not r['mapping_key'] for r in rows),
+            'absent': [{'account': a['account'], 'why': a['why']} for a in absent], 'absent_total': absent_total}
