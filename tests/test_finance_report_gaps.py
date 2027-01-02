@@ -591,11 +591,16 @@ class PressInBackground(GapCase):
         before = self.job()
         for _ in range(2):
             answer = preparation.request_run(self.lead, self.case.pk, PERIOD, 'accounts')
-        self.assertEqual((answer['pressed'], answer['message']), (True, 'No draft was made. Chidi could not read QuickBooks.'))
+        again = 'To try again, use the report’s card on the monthly Finance page.'
+        self.assertEqual((answer['pressed'], answer['message']), (True, 'No draft was made. Chidi could not read QuickBooks. ' + again))
+        # a member has no button on that card: they are told who has
+        told = preparation.request_run(self.member, self.case.pk, PERIOD, 'accounts')
+        self.assertEqual(told['message'], 'No draft was made. Chidi could not read QuickBooks. '
+                         'The Finance Lead can try again from the report’s card on the monthly Finance page.')
         self.assertEqual((self.job().revision, self.job().state), (before.revision, 'failed'))
         conversation = AssistantConversation.objects.create(case=self.case, actor=self.lead, persona='chidi')
         reply = chat_reports.handle(conversation, f'Check report status for {report_gaps._month(PERIOD)} management accounts', {}, str(uuid4()))
-        self.assertIn(chat_reports.PRESS_AGAIN, reply.answer)
+        self.assertEqual(reply.answer.count(again), 1)
         self.assertNotIn('Retry preparation', reply.suggestions)
         self.assertNotIn(chat_reports.REFRESH, reply.suggestions)
         self.assertEqual([link['label'] for link in reply.links], ['Open the monthly page'])
@@ -633,8 +638,13 @@ class PressInBackground(GapCase):
             self.assertIn('No draft was made. QuickBooks’ figures for', card['text'])
             self.assertIn('Check the new figures first, under Ledger checks.', card['text'])
             self.assertEqual(ReportEdition.objects.filter(kind='accounts').count(), 1)
+            self.assertIn('Check the new figures first', preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'])
             with patch.object(month_finished, 'covers', return_value=True):   # the new figures checked: nothing left to say
                 self.assertNotIn('No draft was made', self.card('accounts')['text'])
+                # nor is anyone sent to check them again: Chidi and the progress page say what is left to do
+                self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'],
+                                 'The new figures are checked, but no draft has been made from them yet. '
+                                 'To try again, use the report’s card on the monthly Finance page.')
 
     def test_the_other_report_woken_by_the_draft_needs_no_second_read(self):
         """The live incident: the draft saves the shared figures, which wakes the waiting Business-unit preparation."""
