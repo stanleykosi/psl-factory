@@ -475,3 +475,4 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
 - 2 Jan 06:01 **#517 merged** (Receivables wording), going live now. To undo: revert it.
 - 2 Jan 06:01 P142 and P143 are in #519, in checks.
 - 2 Jan 06:01 Report draft fix (#518): the review found three must-fix points (no reason shown when an approved report's update finds changed figures; a wrong reason after a failed QuickBooks read; main to be brought in). Being corrected, then a second review.
+- 2 Jan 06:11 **#517 is live and checked**, reading only: the Receivables card and Chidi's message say what QuickBooks has and what Finance needs to add.
