@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 
 import type { ApiError } from '@/api/errors';
 import { EmptyState, formatDate, formatDayMonth, Link, Unknown, When } from '@/components';
+import { PrepareInvoiceButton } from '@/features/finance/PrepareInvoiceButton';
 import { WorkErrorCard } from '@/features/work-item/WorkItemStates';
 import { LoadingState, SignedOutState } from '@/shell/FrameStates';
 
@@ -31,13 +32,14 @@ function StateTag({ row }: { row: StageRow }) {
 }
 
 /** "Met Mon 7 Dec 2026" on the stage billed at signing, "Completed Wed 14 Apr 2027" once done, else "Planned". */
-function MilestoneStatus({ row }: { row: StageRow }) {
-  const done = weekdayDate(row.completedAt);
+function MilestoneStatus({ row, signedOn }: { row: StageRow; signedOn: string | undefined }) {
+  // The signed SOW is what the stage billed on signing waits for, so it is met from the day the client signed.
+  const done = weekdayDate(row.completedAt) ?? (row.onSigning ? signedOn : undefined);
   if (!done) return <span className="money__sub">Planned</span>;
   return <span className="money__met">{row.onSigning ? 'Met' : 'Completed'} {done}</span>;
 }
 
-function Stage({ row }: { row: StageRow }) {
+function Stage({ row, caseId, signedOn }: { row: StageRow; caseId: string; signedOn: string | undefined }) {
   const due = weekdayDate(row.due);
   const milestone = row.milestone ?? (row.onSigning ? 'Signed SOW received' : undefined);
   const reference = row.reference && (row.document ? <Link href={row.document}>{row.reference}</Link> : row.reference);
@@ -52,7 +54,7 @@ function Stage({ row }: { row: StageRow }) {
       <Amount row={row} />
       <span className="money__milestone">
         {milestone ? <span className="money__ms">{milestone}</span> : <Unknown />}
-        <MilestoneStatus row={row} />
+        {milestone && <MilestoneStatus row={row} signedOn={signedOn} />}
       </span>
       <span className="money__due">
         <span className="money__label">Planned due </span>
@@ -65,6 +67,7 @@ function Stage({ row }: { row: StageRow }) {
           {reference && detail && ' · '}
           {detail}
         </span>
+        {row.state.code === 'ready' && <PrepareInvoiceButton caseId={caseId} stage={row.name} />}
       </span>
     </li>
   );
@@ -129,7 +132,7 @@ function Summary({ title, rows, asOf, record, base }: { title: string; rows: Sta
               <span className="money__nextdate">{weekdayDate(next.due)?.split(' ').slice(1, 3).join(' ') ?? <Unknown />}</span>
             </div>
             <p className="money__sub money__nextnote">
-              {next.name} · {stageAmount(next.amount, next.currency) ?? 'amount unknown'}{next.milestone ? `, when ${next.milestone} is done` : ''}.
+              {next.name} · {stageAmount(next.amount, next.currency) ?? 'amount unknown'}{next.state.code === 'ready' ? ', ready to invoice now' : next.milestone ? `, when ${next.milestone} is done` : ''}.
             </p>
           </>
         )}
@@ -153,9 +156,10 @@ function Summary({ title, rows, asOf, record, base }: { title: string; rows: Sta
 
 /** What happens next, in the PM's and Finance's words: the next stage's milestone and any overdue invoice. */
 function Next({ rows }: { rows: StageRow[] }) {
-  const next = rows.find((r) => r.state.code === 'waiting' || r.state.code === 'ready');
+  const ready = rows.filter((r) => r.state.code === 'ready');
+  const next = rows.find((r) => r.state.code === 'waiting' && r.milestone);
   const overdue = rows.filter((r) => r.state.code === 'overdue');
-  if (!next && overdue.length === 0) return null;
+  if (!next && ready.length === 0 && overdue.length === 0) return null;
   const due = weekdayDate(next?.due);
   return (
     <>
@@ -164,7 +168,8 @@ function Next({ rows }: { rows: StageRow[] }) {
         <span>YOU AND FINANCE</span>
       </div>
       <p className="money__note">
-        {next && next.milestone && (
+        {ready.length > 0 && `${new Intl.ListFormat('en-GB').format(ready.map((row) => row.name))} ${ready.length === 1 ? 'is' : 'are'} ready to invoice. Finance prepares ${ready.length === 1 ? 'the invoice' : 'the invoices'} next. `}
+        {next && (
           <>
             {next.milestone} is planned to end {due ? <strong>{due}</strong> : <Unknown />}. When you mark it complete, Finance is alerted at once to prepare the {next.name} invoice.{' '}
           </>
@@ -222,7 +227,7 @@ function BillingRecord({ journey, rows, items, base, record }: { journey: Journe
       </div>
       <ol className="money__stages" aria-label="Billing stages">
         {rows.map((row) => (
-          <Stage key={row.position} row={row} />
+          <Stage key={row.position} row={row} caseId={journey.case_id} signedOn={signedOn} />
         ))}
       </ol>
       {contract && (

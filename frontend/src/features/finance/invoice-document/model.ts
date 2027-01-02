@@ -51,6 +51,7 @@ export function billingPeriod(from: string | null, to: string | null): string {
 export type InvoiceDocumentModel = {
   reference: string;
   dateIssued: string;
+  dueDate: string;
   billingPeriod: string;
   customer: string;
   address: string[];
@@ -78,6 +79,7 @@ export function documentModel(invoice: LiveInvoice): InvoiceDocumentModel {
   return {
     reference: invoice.printable?.number ?? invoice.reference,
     dateIssued: dateIssued(invoice.issued_at),
+    dueDate: dateIssued(doc.due_date),
     billingPeriod: doc.stage === 'usage' ? usageMonths : billingPeriod(doc.period_from, doc.period_to),
     customer: doc.customer_legal_name ?? doc.customer ?? DASH,
     address: doc.customer_address ? doc.customer_address.split('\n').filter(Boolean) : [DASH],
