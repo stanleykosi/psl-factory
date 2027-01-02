@@ -157,6 +157,10 @@ class ProvisionalCorrection(gaps.GapCase):
         self.checked.return_value = False
         answer = self.ask_chat(row)
         self.assertIn('Check the new figures first, under Ledger checks', answer.answer)
+        self.read_books()   # the reason is out of date now, but still no draft was made
+        later = chat_reports.refresh(AssistantConversation.objects.get(actor=self.lead, persona='chidi'), answer.state)
+        self.assertIn('No draft was made.', later.answer)
+        self.assertNotIn('approved this version', later.answer)
         self.assertEqual(ReportEdition.objects.count(), 1)
 
     def test_the_card_says_the_books_changed_and_offers_the_updated_version(self):
