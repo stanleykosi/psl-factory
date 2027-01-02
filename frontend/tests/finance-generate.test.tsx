@@ -82,6 +82,8 @@ it('carries only the reviewed invoice selection and coverage into receivables', 
   fireEvent.click(await screen.findByText(/Use issued invoices/));
   fireEvent.click(await screen.findByRole('checkbox',{name:'PSL-INV-2026-0001'}));
   expect(screen.getByText('Already included')).toBeTruthy();
+  expect(screen.getAllByText('Issued 10 Jan 2026 · Due 28 Jan 2026')).toHaveLength(3);
+  expect(screen.getByText(/up to the end of January 2026/)).toBeTruthy();
   expect(screen.queryByRole('checkbox',{name:'PSL-INV-2026-0002'})).toBeNull();
   const add=screen.getByRole('button',{name:'Add selected invoices'}) as HTMLButtonElement;
   expect(add.disabled).toBe(true);

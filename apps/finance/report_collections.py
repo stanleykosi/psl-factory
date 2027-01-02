@@ -59,7 +59,8 @@ def receivables(run):
             run.need('settlements','Check unapplied cash, reversal or void on '+row['reference']+'.')
         ledger.append((row,amount if kind in ('debit','reversal') else -amount))
     if run.period not in run.coverage.get('settlements', set()):
-        run.need('settlements', f'Confirm payment coverage through {run.period}.')
+        from .month_books import month_label
+        run.need('settlements', f'Confirm that all payments for {month_label(run.period)} are in.')
     complete = all(run.batches[s] and not run.missing.get(s) for s in ('bills','settlements'))
     groups = defaultdict(lambda:[Decimal(0)]*6)
     debt = []

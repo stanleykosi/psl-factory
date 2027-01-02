@@ -1,6 +1,12 @@
 # Build progress log
 
 
+## 2 January 2027 - Receivables: what Chidi asks Finance to add, in plain words
+
+- Chidi says how many customer invoices, payments and credit notes QuickBooks has for the month, that it has only the number of lines on the list of what customers owe, and exactly what to add: every invoice still unpaid at the month end, each payment against its invoice, and the accounts that hold what customers owe. A count that could not be read is said, and no invoices is never called nothing owed.
+- The monthly page says what a waiting receivables report needs. The invoice list shows written dates. The note on the monthly page no longer says Receivables uses the same reading as the other reports.
+- Words only: no API change, migration or calculation change. Filling the report from QuickBooks is not built: PSL is asked first where it keeps what customers owe.
+
 ## 2 January 2027 - Alerts, step 1: each alert opens the right page and reaches the right person
 
 - A document waiting for review is an alert only for the role it was set for, and only when a page opens for that person: the documents page, or the work that holds it (weekly report, leadership report, minutes, SOW, bid, change, go-live, handover). Stopped work asks for no review.

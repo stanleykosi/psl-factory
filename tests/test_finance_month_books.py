@@ -1035,4 +1035,5 @@ class MonthBooksTests(TestCase):
         running = month_hub.report_item(self.lead, self.case, PERIOD, 'accounts', ready, {}, [{'kind': 'accounts', 'state': 'running', 'revision': 1}])
         self.assertEqual(running['text'], 'Chidi is preparing this from the available records.')
         done = month_hub.report_item(self.lead, self.case, PERIOD, 'receivables', ready, {}, [{'kind': 'receivables', 'state': 'waiting', 'revision': 1}])
-        self.assertEqual(done['text'], 'Waiting for the records Chidi asked for.')
+        self.assertEqual(done['text'], 'Chidi needs the unpaid invoices, the payments against them and the accounts that hold what customers '
+                                       'owe. Open it to see what is still missing.')
