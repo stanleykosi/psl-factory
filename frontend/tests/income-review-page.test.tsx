@@ -135,7 +135,7 @@ const open = async (which: keyof typeof LINES, wait: RegExp | string, patch: Rec
 const body = async (i = 0) => JSON.parse(await writes()[i][0].clone().text()) as Record<string, unknown>;
 
 const REF = ['0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210'];
-const line = (account: string, journal: string, day: string, amount: string | null, group = 'breakdown') => ({ account, journal, line: '1', day, amount, currency: 'NGN', unit: null, group });
+const line = (account: string, journal: string | null, day: string | null, amount: string | null, group = 'breakdown') => ({ account, journal, line: '1', day, amount, currency: 'NGN', unit: null, group });
 const row = (key: string, of: ReturnType<typeof line>, needs: string[] = []) => ({ key, purpose: `${of.account} · A breakdown row.`, feeds: ['revenue'], owner_id: null, owner: null, owner_named_in_workbook: false, needs, restricted: false, request: null, reminded: false, delivery: null, reply: null, line: of });
 const ROWS = [row(REF[0], line('Consulting', '1042', '2026-11-12', '1800.00')), row(REF[1], line('Training', '1066', '2026-11-29', '-250.00'))];
 const TOTALS = { count: 2, total: '1550.00', quickbooks_total: '1550.00', label: 'Income in November 2026, from QuickBooks', difference: '0', allowed: '1', result: 'same', total_after: null, currency: 'NGN', unit: null, by_account: false, line_label: 'Revenue' };
@@ -334,6 +334,17 @@ describe('what the income pages say, and to whom', () => {
     expect(screen.getAllByText(/may repeat something already in the accounts/).map((e) => e.textContent)).toEqual(['This line may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.']);
     expect(screen.getByText('This line has no amount yet. It is not counted as zero.')).toBeTruthy();
     expect(heard()).not.toMatch(/[0-9a-f]{32}/);
+  });
+
+  it('names a whole account the same way in a month with too many lines to list', async () => {
+    // over 100 sales lines: each row is one account's total, and its reference is the account and the month
+    const keys = ['sales-2026-11', 'qbo-77-2026-11'];
+    const held = (key: string) => `Row ${key} may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.`;
+    const rows = [row(keys[0], line('Consulting', null, null, '1800.00'), [held(keys[0])]), row(keys[1], line('Training', null, null, '200.00'))];
+    await open('schedules', /The income schedule/, income({ stage: 'source_correction', holds: [held(keys[0]), `Row ${keys[1]} has no amount yet. It is not counted as zero.`], schedules: rows, check: null }), 'prepare');
+    expect(screen.getAllByText(/may repeat something already in the accounts/).map((e) => e.textContent)).toEqual(['This line may repeat something already in the accounts. Keep it as a separate item, or merge it into the accounts.']);
+    expect(screen.getByText(/^Training · ₦200 has no amount yet/)).toBeTruthy();
+    expect(heard()).not.toMatch(/Row |2026-11/);
   });
 
   it('draws two ₦0 accounts that read the same to this person as two rows', async () => {

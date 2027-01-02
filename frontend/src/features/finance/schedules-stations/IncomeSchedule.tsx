@@ -31,9 +31,13 @@ const journalWords = (line: Line) => (line.journal ? `Journal ${line.journal}${l
 export const rowNames = (st: St): Record<string, string> =>
   Object.fromEntries(st.schedules.flatMap((r) => (r.line ? [[r.key, [r.line.account, journalWords(r.line), incomeMoney(r.line.amount, r.line)].filter(Boolean).join(' · ')]] : [])));
 
-/** The server's hold sentences name a row by its reference ("Row 0123… has no amount yet"). On the page it goes by its own name. */
-export const namedHold = (text: string, names: Record<string, string>) => text.replace(/\b([Rr])ow ([0-9a-f]{32})\b/g, (_, r: string, key: string) => names[key] ?? (r === 'R' ? 'This line' : 'this line'));
-const rowNeeds = (r: Row) => [...new Set(r.needs.map((n) => namedHold(n, {})))].join(' ');
+/** The server's hold sentences name a row by its reference ("Row 0123… has no amount yet"). On the page it goes by its own name, or "This line"
+ *  where it has none. In a long month the reference is the account and the month, so each row's own key is looked for, not only the long ones. */
+export const namedHold = (text: string, names: Record<string, string>, own: string[] = []) => {
+  const keys = [...Object.keys(names), ...own].map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return text.replace(new RegExp(`\\b([Rr])ow (${[...keys, '[0-9a-f]{32}'].join('|')})(?![\\w-])`, 'g'), (_, r: string, key: string) => names[key] ?? (r === 'R' ? 'This line' : 'this line'));
+};
+const rowNeeds = (r: Row) => [...new Set(r.needs.map((n) => namedHold(n, {}, [r.key])))].join(' ');
 
 /** The side the total is compared with: QuickBooks, or the accounts when the mapping came from a file. */
 export const comparedWith = (st: St) => (st.income && st.income.label === null ? 'the accounts' : 'QuickBooks');
