@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import DatabaseError, transaction, connection
 from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
+from apps.core import alerts
 from apps.core.models import Case
 from apps.core.services import add_evidence
 from apps.identity.models import Grant
@@ -29,6 +30,13 @@ class ControlledDocumentTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.actor,cls.case,cls.owner,cls.source,cls.template,cls.recipient,cls.recipients,cls.storage=publication_fixture()
+
+    def test_the_review_alert_for_a_plain_status_report_opens_the_documents_page(self):
+        version = create_version(self.actor, self.case.pk, self.template.pk, 'Client status update', 'client',
+                                 fields(self.source), rev(self.case))
+        request_review(self.actor, self.case.pk, version.pk, rev(self.case))
+        urls = [row['url'] for row in alerts.items(self.actor) if row['target_kind'] == 'eligible_document_review']
+        self.assertEqual(urls, [f'/projects/{self.case.pk}/documents/{version.pk}'])
 
     def test_cancelled_standalone_report_requires_new_review_and_recipients(self):
         from apps.documents.design_review import revise_report

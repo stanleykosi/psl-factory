@@ -173,9 +173,9 @@ function Board({ body, more, onMore }: { body: MonthEnd; more: 'idle' | 'loading
       <CashLines body={body} />
       <div className="monthend-row">
         {empty ? (
-          <EmptyState className="monthend-empty" title="Nothing to close this month">
-            Tasks appear here when month-end work you can see starts.{' '}
-            <Link href={'/finance/reports?period='+body.month}>Prepare or review this month’s reports</Link>
+          <EmptyState className="monthend-empty" title="No separate month-end tasks">
+            The ledger checks, schedules and reports for {names?.long ?? body.month} are on the monthly page.{' '}
+            <Link href={'/finance/reports?period='+body.month}>Open the monthly page</Link>
           </EmptyState>
         ) : (
           <TaskTable tasks={body.work} />

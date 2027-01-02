@@ -413,14 +413,18 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
 type Again = NonNullable<Readback['check_again']>;
 
 function againWords(a: Again): string {
-  if (!a.changed) return 'This reading is older than the ledger rules allow, and Chidi has a newer one.';
-  if (!a.approved || !a.approved_at || a.count === null) return `QuickBooks’ figures for ${a.month} changed after Chidi read them for this check. Chidi read them again on ${formatDate(a.new_read_at)}.`;
+  if (!a.changed) return a.words;
+  if (!a.approved || !a.approved_at || !a.new_read_at || a.count === null) return `QuickBooks’ figures for ${a.month} changed after Chidi read them for this check.${a.new_read_at ? ` Chidi read them again on ${formatDate(a.new_read_at)}.` : ''}`;
   return `${a.approved_by} approved this month on ${formatDate(a.approved_at)}, from the books as Chidi read them on ${formatDate(a.read_at)}. Chidi read them again on ${formatDate(a.new_read_at)} and ${accountsDiffer(a.count)}. The approved check is kept in the history.`;
 }
-const againHead = (a: Again) => (a.changed ? `QuickBooks’ figures for ${a.month} changed` : `A newer reading of ${a.month} is ready`);
+/** The reviewer's own words when the check was sent back. */
+const sentBack = (r: Readback) => {
+  const d = r.latest_decision;
+  return d?.verdict === 'reject' ? ` ${d.reviewer} sent it back${d.reason ? `: “${d.reason}”` : '.'}` : '';
+};
 const againLines = (a: Again): ReceiptLine[] => [
   { key: 'read', label: a.approved ? 'Approved reading' : 'Reading on this check', value: formatDate(a.read_at) },
-  { key: 'new', label: 'Newer reading', value: formatDate(a.new_read_at) },
+  ...(a.new_read_at ? [{ key: 'new', label: 'Newer reading', value: formatDate(a.new_read_at) }] : []),
   ...(a.count === null ? [] : [{ key: 'count', label: 'Accounts that differ', value: String(a.count) }]),
   { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
 ];
@@ -435,7 +439,7 @@ function AgainStation({ readback: r, ctx, reload, again, phone, references }: Li
     setProblem(null);
     try {
       await hubStart(ctx.caseId, r.month_reading!.period, 'ledger');
-      toast.show('Checking the new figures. Chidi is reading them.');
+      toast.show(again.changed ? 'Checking the new figures. Chidi is reading them.' : 'Checking the newest reading. Chidi is reading it.');
       await reload();
     } catch (e) {
       setProblem(errorText(e));
@@ -448,13 +452,14 @@ function AgainStation({ readback: r, ctx, reload, again, phone, references }: Li
     <StationLayout
       id="station-incumbent-reference"
       label="Check a transaction"
-      title={chidi(againHead(again))}
+      title={chidi(again.heading)}
       badge={again.can_start ? <Tag tone="person">YOUR TURN</Tag> : <Tag tone="waiting">WAITING</Tag>}
       work={
         <>
           <div className="lg-again">
             <Callout kind="warning" announce={false}>
               {againWords(again)}
+              {!again.changed && sentBack(r)}
               {again.approved && !r.viewer_finance_lead && ' The Finance Lead can see which accounts changed and checks the new figures.'}
               {monthly && <> {monthly}</>}
             </Callout>
@@ -464,7 +469,7 @@ function AgainStation({ readback: r, ctx, reload, again, phone, references }: Li
       }
       receipt={
         <Receipt
-          title={again.changed ? 'New figures' : 'Newer reading'}
+          title={again.changed ? 'New figures' : 'Check again'}
           lines={againLines(again)}
           card={phone}
           action={{ label: again.changed ? 'Check the new figures' : 'Check the newest reading', reason: again.can_start ? null : again.why, busy, busyLabel: 'Working…', onClick: () => void start() }}
@@ -482,7 +487,7 @@ function EarlierStation({ r, again, phone, references }: { r: Readback; again: A
   const pick = useContext(StationPickContext);
   const words = again.approved && again.approved_at
     ? `Approved by ${again.approved_by} on ${formatDate(again.approved_at)}. QuickBooks’ figures changed since, so the month is checked again at station 1.`
-    : `${againHead(again)}${again.changed ? ' after Chidi read them for this check' : ''}. The month is checked again at station 1.`;
+    : `${again.heading}${again.changed ? ' after Chidi read them for this check' : ''}. The month is checked again at station 1.`;
   return (
     <StationLayout
       id="station-incumbent-reference"
@@ -493,6 +498,7 @@ function EarlierStation({ r, again, phone, references }: { r: Readback; again: A
         <div className="lg-again">
           <Callout kind="warning" announce={false}>
             {words}
+            {!again.changed && sentBack(r)}
           </Callout>
           {pick && (
             <Button kind="text" onClick={() => pick('observe')}>

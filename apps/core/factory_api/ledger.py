@@ -40,7 +40,7 @@ RESPONSE = obj({**WORK_RESULT['properties'], 'record_id': ID})
 # 20 Dec 2026 (P26): each owner decision reads as its own reference and date, not "Policy decision · version N".
 REVIEW_PROOF = obj({**PROOF['properties'], 'reference': nullable(TEXT), 'at': DATETIME})
 CHECK_AGAIN = obj({'month': TEXT, 'approved': BOOLEAN, 'approved_by': nullable(TEXT), 'approved_at': nullable(DATETIME), 'read_at': DATETIME,
-                   'new_read_at': DATETIME, 'count': nullable(COUNT), 'changed': BOOLEAN, 'can_start': BOOLEAN, 'why': nullable(TEXT),
+                   'new_read_at': nullable(DATETIME), 'heading': TEXT, 'words': TEXT, 'count': nullable(COUNT), 'changed': BOOLEAN, 'can_start': BOOLEAN, 'why': nullable(TEXT),
                    'monthly_url': nullable(TEXT)})
 AMOUNTS = {'was': nullable(TEXT), 'now': nullable(TEXT), 'difference': nullable(TEXT)}
 BOOKS_CHANGES = obj({'approved_read_at': DATETIME, 'new_read_at': DATETIME, 'approved_by': TEXT, 'approved_at': DATETIME, 'count': COUNT,
@@ -169,7 +169,7 @@ def detail(request, work_id):
             elif attachment is not None:
                 basis = {'kind': proof_storage.FILE, 'read_at': None, 'amount': None, 'currency': None}
             if work.status == 'verified' and not panel['readiness_changed']:
-                verified = domain.report(actor, work.case_id, lineage.pk)
+                verified = domain.report(actor, work.case_id, lineage.pk, True)   # a finished month does not expire
         # The same authority the confirm and observe actions check (stored grants and the person's role, e.g. the Finance Lead).
         can_observe = active and lineage is not None and conflict is None and can(actor, work.case, 'ledger.verify')
         again = month_hub.again(actor, work)

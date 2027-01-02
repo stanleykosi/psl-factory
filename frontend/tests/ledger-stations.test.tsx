@@ -198,12 +198,13 @@ describe('the ledger line’s Check a transaction station when Chidi read the mo
 const AGAIN: NonNullable<Readback['check_again']> = {
   month: 'November 2026', approved: true, approved_by: 'Ada Sample', approved_at: '2026-12-17T10:00:00Z', read_at: '2026-12-17T09:00:00Z',
   new_read_at: '2026-12-20T09:00:00Z', count: 6, changed: true, can_start: true, why: null, monthly_url: null,
+  heading: 'QuickBooks’ figures for November 2026 changed', words: 'QuickBooks’ figures for November 2026 changed after this was approved.',
 };
 const account = (n: number): NonNullable<NonNullable<Readback['books_changes']>['accounts']>[number] => ({
   name: `Sample account ${n}`, number: `${n}`, kind: 'Expense', changes: [{ what: 'This month', was: '100.00', now: null, difference: null }], notes: [],
 });
 const CHANGES: NonNullable<Readback['books_changes']> = {
-  approved_read_at: AGAIN.read_at, new_read_at: AGAIN.new_read_at, approved_by: 'Ada Sample', approved_at: '2026-12-17T10:00:00Z', count: 6,
+  approved_read_at: AGAIN.read_at, new_read_at: '2026-12-20T09:00:00Z', approved_by: 'Ada Sample', approved_at: '2026-12-17T10:00:00Z', count: 6,
   accounts: [1, 2, 3, 4, 5, 6].map(account),
   profit: [{ what: 'month', was: '500.00', now: '400.00', difference: '-100.00' }, { what: 'year', was: '900.00', now: null, difference: null }],
 };
@@ -236,6 +237,20 @@ describe('a month whose books changed in QuickBooks', () => {
     expect(screen.getByText(/The Finance Lead can see which accounts changed/)).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText(/Profit for/)).toBeNull();
+  });
+
+  it('says why a sent-back or old reading waits, and where to read the books again', () => {
+    const again = { ...AGAIN, approved: false, approved_by: null, approved_at: null, count: null, changed: false, can_start: false, new_read_at: null,
+      heading: 'November 2026 needs a new reading', words: 'This check was sent back, and there is no newer reading yet.',
+      why: 'Read the books again from the monthly reports page.', monthly_url: '/finance/reports?case=1&period=2026-11' };
+    const latest_decision = { id: 1, verdict: 'reject' as const, reason: 'Wrong month', reviewer: 'Ada Sample', at: '2026-12-18T10:00:00Z' };
+    page(8102, 'observe', { month_reading: MONTH, check_again: again, books_changes: null, latest_decision });
+    expect(screen.getByText(/sent back, and there is no newer reading yet\. Ada Sample sent it back: “Wrong month”/)).toBeTruthy();
+    expect(button('Check the newest reading').disabled).toBe(true);
+    expect(screen.getByText(again.why)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open monthly reports' })).toBeTruthy();
+    expect(screen.queryByText(/newer reading of November 2026 is ready/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Confirm/ })).toBeNull();
   });
 
   it('station 2 never asks for a second person, and offers no decision', () => {

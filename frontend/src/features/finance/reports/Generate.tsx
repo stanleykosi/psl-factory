@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { LedgerPanel } from './LedgerPanel';
 import { InvoiceRegister } from './InvoiceRegister';
+import { midSentence, monthName } from './words';
 import { Button, Callout, Checkbox, Disclosure, FileUpload, Loading, Panel, Table, Tag, useToastWhen } from '@/components';
 import { coordinate, progress, readiness, receive, generate, errorText, naira, useData, type Kind, type Source, type Preparation } from './service';
 
@@ -16,9 +17,9 @@ const guidance:Record<string,string> = {
   position:'Use opening and month-end account balances, including bank accounts.',
   cash:'Include cash movements and adjustments for items that did not move cash.',
   budget:'Use the approved monthly targets for the year.',
-  bills:'Include opening debts and invoices. Use the Factory invoice number for issued bills already here.',
-  settlements:'Match receipts and corrections to invoices. Factory allocations are read automatically for linked bills.',
-  control:'Supply the independent customer debt balance from the ledger.',
+  bills:'Add every invoice still unpaid at the month end, old or new, once each.',
+  settlements:'Add each payment and correction against its invoice. For invoices made in the factory, payments are read automatically.',
+  control:'Add the balance of each account that holds what customers owe.',
   banks:'Use the amount available in each bank account on the first day.',
   plan:'Use expected dates and amounts. Linked invoices need the previous month’s approved receivables.',
 };
@@ -134,13 +135,13 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         <p>{fromRegister ? 'Choose issued invoices below. I’ll use their recorded payments and check the balance against the books.'
           : first ? suggestion ?? guidance[first.source] ?? first.title : 'I have the listed records for this period.'}</p>
         {job && <p>{job.message}</p>}
-        {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {first.title.toLowerCase()}</Button>}
+        {first && !fromRegister && !accountsFor(first) && <Button kind="secondary" disabled={working || !!file} onClick={()=>setSource(first)}>Check {midSentence(first.title)}</Button>}
         {monitor && !corrects && (!automatic || notice) && <Button kind="secondary" disabled={working || busy || !!file}
           onClick={()=>void request()}>Retry preparation</Button>}
       </div>
     </Panel>
     <div className="fr-head">
-      <div className="fr-head__main"><p>Records for {period}</p><h3 className="fr-sub">{ready} of {listed.length} sources ready</h3></div>
+      <div className="fr-head__main"><p>Records for {monthName(period)}</p><h3 className="fr-sub">{ready} of {listed.length} sources ready</h3></div>
       <div className="fr-actions">
         {!!prior && <Button kind="secondary" disabled={working} onClick={()=>open(prior)}>View latest report</Button>}
         {draftButton}
@@ -164,7 +165,7 @@ function InputList({ scope,period,kind,prior,submitted,open,message,refresh,moni
         {key:'note',header:'What we have',cell:s=><>{note(s)}{!!s.gaps.length && <><br /><small>{s.gaps[0]}</small></>}</>},
         {key:'state',header:'State',cell:s=><Tag tone={s.status==='received' ? 'done' : 'person'}>{s.status==='received' ? 'Received' : 'Needed'}</Tag>},
         {key:'open',header:'Add or replace',hideHeader:true,cell:s=><Button kind="secondary" size="sm" disabled={working || !!file}
-          onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>{s.version ? 'Replace '+s.title.toLowerCase() : 'Add '+s.title.toLowerCase()}</Button>},
+          onClick={()=>{setSource(s); setNotice(''); setAttested(false);}}>{s.version ? 'Replace '+midSentence(s.title) : 'Add '+midSentence(s.title)}</Button>},
       ]} />
     {source && <Panel head={source.title} headingLevel={3} kind="decide"><div className="fr-stack">
       {postedSales && source.source==='sales' &&

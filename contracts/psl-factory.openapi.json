@@ -1198,6 +1198,32 @@
                                               "unmapped": {
                                                 "type": "integer",
                                                 "minimum": 0
+                                              },
+                                              "absent": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "why": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "why"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "maxItems": 30
+                                              },
+                                              "absent_total": {
+                                                "type": "integer",
+                                                "minimum": 0
                                               }
                                             },
                                             "required": [
@@ -1206,7 +1232,9 @@
                                               "review_fingerprint",
                                               "rows",
                                               "total",
-                                              "unmapped"
+                                              "unmapped",
+                                              "absent",
+                                              "absent_total"
                                             ],
                                             "additionalProperties": false
                                           },
@@ -2192,6 +2220,32 @@
                                               "unmapped": {
                                                 "type": "integer",
                                                 "minimum": 0
+                                              },
+                                              "absent": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "account": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    },
+                                                    "why": {
+                                                      "type": "string",
+                                                      "minLength": 1
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "account",
+                                                    "why"
+                                                  ],
+                                                  "additionalProperties": false
+                                                },
+                                                "maxItems": 30
+                                              },
+                                              "absent_total": {
+                                                "type": "integer",
+                                                "minimum": 0
                                               }
                                             },
                                             "required": [
@@ -2200,7 +2254,9 @@
                                               "review_fingerprint",
                                               "rows",
                                               "total",
-                                              "unmapped"
+                                              "unmapped",
+                                              "absent",
+                                              "absent_total"
                                             ],
                                             "additionalProperties": false
                                           },
@@ -60960,12 +61016,22 @@
                           "kind": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
                           }
                         },
                         "required": [
                           "id",
                           "version",
-                          "kind"
+                          "kind",
+                          "label",
+                          "at"
                         ],
                         "additionalProperties": false
                       },
@@ -63297,6 +63363,106 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "line": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "account": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "journal": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "line": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "day": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "currency": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "unit": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "group": {
+                                    "type": "string",
+                                    "enum": [
+                                      "breakdown",
+                                      "added",
+                                      "moved"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "account",
+                                  "journal",
+                                  "line",
+                                  "day",
+                                  "amount",
+                                  "currency",
+                                  "unit",
+                                  "group"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -63311,7 +63477,8 @@
                           "request",
                           "reminded",
                           "delivery",
-                          "reply"
+                          "reply",
+                          "line"
                         ],
                         "additionalProperties": false
                       },
@@ -63532,6 +63699,211 @@
                     },
                     "replies": {
                       "type": "integer"
+                    },
+                    "income": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quickbooks_total": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "label": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "difference": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "allowed": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "result": {
+                              "type": "string",
+                              "enum": [
+                                "same",
+                                "within",
+                                "apart",
+                                "unknown"
+                              ]
+                            },
+                            "total_after": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "unit": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "by_account": {
+                              "type": "boolean"
+                            },
+                            "line_label": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "total",
+                            "quickbooks_total",
+                            "label",
+                            "difference",
+                            "allowed",
+                            "result",
+                            "total_after",
+                            "currency",
+                            "unit",
+                            "by_account",
+                            "line_label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drawn_from_books": {
+                      "type": "boolean"
+                    },
+                    "decision": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "by": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "note": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "by",
+                            "at",
+                            "note"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "check": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "not_reviewed",
+                                "checking",
+                                "not_running",
+                                "checked",
+                                "changed",
+                                "withdrawn"
+                              ]
+                            },
+                            "at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -63566,7 +63938,11 @@
                     "can_review",
                     "links",
                     "mine",
-                    "replies"
+                    "replies",
+                    "income",
+                    "drawn_from_books",
+                    "decision",
+                    "check"
                   ],
                   "additionalProperties": false
                 }
@@ -70500,6 +70876,25 @@
                           "origin": {
                             "type": "string",
                             "minLength": 1
+                          },
+                          "account_name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "line_label": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "unit_label": {
+                            "type": "string",
+                            "minLength": 1
                           }
                         },
                         "required": [
@@ -70509,7 +70904,10 @@
                           "source_evidence_id",
                           "report_line",
                           "unit",
-                          "origin"
+                          "origin",
+                          "account_name",
+                          "line_label",
+                          "unit_label"
                         ],
                         "additionalProperties": false
                       },
@@ -93324,8 +93722,23 @@
                               "format": "date-time"
                             },
                             "new_read_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "heading": {
                               "type": "string",
-                              "format": "date-time"
+                              "minLength": 1
+                            },
+                            "words": {
+                              "type": "string",
+                              "minLength": 1
                             },
                             "count": {
                               "anyOf": [
@@ -93374,6 +93787,8 @@
                             "approved_at",
                             "read_at",
                             "new_read_at",
+                            "heading",
+                            "words",
                             "count",
                             "changed",
                             "can_start",

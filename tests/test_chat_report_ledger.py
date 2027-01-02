@@ -312,8 +312,8 @@ class LedgerReviewTests(TestCase):
 
         answer = self.ask('What can QuickBooks fill in?', previous)
         self.assertIn('ledger reading through 2026-01-31', answer.answer)
-        self.assertIn('0 invoice records', answer.answer)
-        self.assertIn('unpaid opening invoices', answer.answer)
+        self.assertIn("QuickBooks has no customer invoices for January 2026. That doesn't mean nobody owes money.", answer.answer)
+        self.assertIn('Add every invoice still unpaid at 31 January 2026', answer.answer)
         self.assertNotIn('=SUM(', answer.answer)
         self.assertEqual(answer.sources[-1]['record']['pk'], entry.pk)
         self.assertEqual(answer.state['stage'], 'gaps')
@@ -334,7 +334,7 @@ class LedgerReviewTests(TestCase):
         previous = chat._readiness(self.chat, self.case, dict(case_id=str(self.case.pk), kind=run.kind,
                                    period=run.period, cutoff='2026-01-14'), str(uuid4()), run, preview=True)
         reply = self.ask(guide.QUESTION, previous)
-        self.assertNotIn('invoice records', reply.answer)
+        self.assertNotIn('QuickBooks has', reply.answer)
         self.assertNotIn('guide_pin', reply.state)
         self.assertIn('due date', reply.answer)
         self.assertEqual(reply.state['cutoff'], '2026-01-14')

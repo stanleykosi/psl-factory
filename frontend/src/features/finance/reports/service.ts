@@ -38,9 +38,12 @@ export const hubConfirm = (case_id: string, period: string, key: HubKey, { mappi
     return receipt;
   });
 
+export class OldServer extends Error {}
+
 /** The hub includes only a preview. Fetch all pages of this exact run before allowing confirmation. Naming it by its fingerprint lets it be read after a rule changed, while its rows are still the same. */
 export async function mappedAccounts(case_id: string, period: string | null, { mapping_id, review_fingerprint }: MappingReview, total: number | null, signal: AbortSignal) {
   const rows: { account: string; line: string | null; unit: string | null }[] = [];
+  const absent: string[] = [];
   let offset = 0;
   for (;;) {
     const page = await call(liveApi.GET('/api/v1/projects/{case_id}/accounting-mappings/{mapping_id}', {
@@ -49,17 +52,23 @@ export async function mappedAccounts(case_id: string, period: string | null, { m
     expectResponse(page.id === mapping_id && (period === null || page.period === period) && Array.isArray(page.rows) &&
       typeof page.has_more_rows === 'boolean' && (!page.has_more_rows || page.rows.length > 0));
     for (const row of page.rows) {
-      if (row.origin !== 'import') continue;
-      expectResponse(typeof row.account === 'string' && (row.report_line === null || typeof row.report_line === 'string'));
-      expectResponse(row.unit === null || typeof row.unit === 'string');
-      rows.push({ account: row.account, line: row.report_line, unit: row.unit });
+      if (row.origin !== 'import' && row.origin !== 'missing_source') continue;
+      // a server older than this page sends no words: never show the account's key in their place
+      if (typeof row.account_name !== 'string' || typeof row.unit_label !== 'string') throw new OldServer();
+      if (row.origin === 'missing_source') {
+        absent.push(row.account_name);
+        continue;
+      }
+      expectResponse(row.line_label === null || typeof row.line_label === 'string');
+      rows.push({ account: row.account_name, line: row.line_label, unit: row.unit_label });
     }
     expectResponse(total === null || rows.length <= total);
     if (!page.has_more_rows) break;
     offset += page.rows.length;
   }
   expectResponse(total === null || rows.length === total);
-  return rows;
+  // unmapped first, as the short list has them
+  return { rows: rows.sort((a, b) => Number(a.line !== null) - Number(b.line !== null)), absent };
 }
 /** The Finance Lead's one press: use the books' figures shown on the card (the pin says which) and prepare the draft. */
 export const draftWithBooks = (case_id: string, period: string, kind: Kind, pin: string) =>

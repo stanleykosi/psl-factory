@@ -299,7 +299,7 @@ def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reas
     if reopened:
         # an approval that no longer stands starts over from any later complete reading: changed figures, or a reading grown too old
         _,read=month_reading_of(w)
-        if read is None or approval_stands(w,actor):raise ValidationError('QuickBooks’ figures have not changed since this month was approved.')
+        if read is None or not month_finished.reopened(w) and approval_stands(w,actor):raise ValidationError('QuickBooks’ figures have not changed since this month was approved.')
         if not month_finished.newer(read):raise ValidationError('There is no newer reading of these books. Read them again from the monthly reports page.')
     if not isinstance(reason,str) or not reason.strip() or len(reason)>2000:raise ValidationError('Bounded correction rationale required')
     old=source(w,actor,False)[0];new,e,body=inputs(actor,c,evidence_id,predecessor_id);s=lineage(w)

@@ -6,7 +6,34 @@
 - Once QuickBooks' figures differ, or while the Finance Lead's approval stands, Chidi's whole-month check takes no new confirmation, decision or re-check, on the server as well as the page. Old unit totals cannot be approved on a changed month. A single supplied transaction behaves as before.
 - The Ledger page shows what changed since the approved reading and one button, "Check the new figures", in place of the old reading and its confirm button. The list stays on the new check and at its review. Accounts and amounts are sent to the Finance Lead only; others get the dates and how many accounts differ.
 - A check that was never approved starts again too, when the figures differ or its reading is too old and a newer one exists. Who cannot start it sees why before pressing. The work page says whose turn it is; the work lists are unchanged.
+- After review: a sent-back check, or one past the age rule, says to read the books again and starts again once they are read, and the monthly page offers that read. A finished month still opens after the age. A change that arrives before Chidi finishes can be checked at once.
 - Still to do (steps 7 to 10 of the plan): stations 3 to 5, Schedules, the reports and Chidi's chat. API 1.179.0. No migration.
+
+## 2 January 2027 - Receivables: what Chidi asks Finance to add, in plain words
+
+- Chidi says how many customer invoices, payments and credit notes QuickBooks has for the month, that it has only the number of lines on the list of what customers owe, and exactly what to add: every invoice still unpaid at the month end, each payment against its invoice, and the accounts that hold what customers owe. A count that could not be read is said, and no invoices is never called nothing owed.
+- The monthly page says what a waiting receivables report needs. The invoice list shows written dates. The note on the monthly page no longer says Receivables uses the same reading as the other reports.
+- Words only: no API change, migration or calculation change. Filling the report from QuickBooks is not built: PSL is asked first where it keeps what customers owe.
+
+## 2 January 2027 - Alerts, step 1: each alert opens the right page and reaches the right person
+
+- A document waiting for review is an alert only for the role it was set for, and only when a page opens for that person: the documents page, or the work that holds it (weekly report, leadership report, minutes, SOW, bid, change, go-live, handover). Stopped work asks for no review.
+- An overdue invoice opens the invoice. Finance reminders end when the work is finished, cancelled or no longer open to the person.
+- The month-end reminder opens that month and stays until Management accounts, the Business-unit report and the cash forecast are finished in every workspace that has any of them, as the monthly page sees it. Sample workspaces never keep a real month open. Which reports close a month is an engineering proposal; PSL to confirm.
+- Plain titles, newest first; alerts already read stay read. No API change or migration.
+
+## 2 January 2027 - Finance re-test: small faults on the Finance pages
+
+- The Overview counts a contract from the day the client's signature is recorded, at the signed SOW's total, and once only: a project whose baseline is set still uses its current signed price. Before, a signed project with no baseline yet was left out of Signed and of "signed not yet invoiced".
+- A project's Money page lets a person who may start an invoice do it from each stage that is ready, which is where the alert "Invoice ready to prepare" leads. It no longer asks for a milestone that is already complete, shows the signed SOW as met, and does not call a milestone planned when the plan has no place for it.
+- The cash forecast says on every preparing station that the books changed after the draft, with a link to prepare a fresh one. Before, only the review said so.
+- Plain words: "None recorded" for payments when every project was read and none is recorded, the month-end page's empty state, invoice and delivery dates, "Covers up to" on unit splits, the Overview's Chidi and Tola buttons, and months and dates on Connected books. No API change, migration or calculation change.
+
+## 2 January 2027 - Income schedule: the reviewer sees what they sign, in words
+
+- Review and held pages show the income total against QuickBooks first, then each line with its account, journal and date; an amount that is missing is "Not known yet", never zero. The decision is only on Review, and withdrawing an approval is behind its own link. Verify says where the last check stands.
+- Mapping lists, evidence and held lines use names in place of references, also in a month with too many lines to list one by one. Someone who may not open the books still sees no account name or journal.
+- The Schedules card says when the app is working and when a schedule was returned or withdrawn. API 1.177.0, additions only. No migration; saved schedules, fingerprints and approvals are unchanged.
 
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 

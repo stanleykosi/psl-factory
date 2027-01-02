@@ -112,6 +112,32 @@ class SignedBillingRecordTests(SignedSow, TestCase):
                                                                contract=coverage.contract, customer=coverage.customer, currency='NGN',
                                                                amount_basis=coverage.amount_basis)))
 
+    def test_the_overview_counts_a_contract_once_from_the_day_the_client_signs(self):
+        from apps.finance import overview_revenue
+        from apps.pmo.models import Baseline
+
+        f, _, _, _ = self.signed_sow()
+        case, today = f['case'], timezone.localdate()
+        total = signed_billing.record(case)[1]['total']
+
+        def totals(period='7d', **days):
+            return overview_revenue.read(f['actor'], period, days.get('start'), days.get('end'))['totals']
+        self.assertFalse(Baseline.objects.filter(case=case, signed__isnull=False).exists())
+        self.assertEqual((Decimal(totals()['signed']['value']), totals()['contracts_won']), (Decimal(total), 1))
+        before = totals('custom', start=today - timedelta(days=9), end=today - timedelta(days=3))
+        self.assertEqual((Decimal(before['signed']['value']), before['contracts_won']), (Decimal(0), 0))
+
+    def test_the_overview_counts_a_project_with_its_baseline_once(self):
+        from apps.finance import overview_revenue
+
+        a, c = setup_case(username='overview-baseline')
+        signed(a, c)
+        price, record = {'currency': 'NGN', 'total': '500.00'}, {'currency': 'NGN', 'total': '900.00', 'signed_on': timezone.localdate().isoformat()}
+        with mock.patch('apps.pmo.sow_document.signed_price', return_value=price), \
+                mock.patch.object(signed_billing, 'record', return_value=(object(), record)):
+            totals = overview_revenue.read(a, '7d', None, None)['totals']
+        self.assertEqual((Decimal(totals['signed']['value']), totals['contracts_won']), (Decimal('500.00'), 1))
+
     def test_the_backfill_makes_one_record_for_a_signed_project_without_one_and_nothing_on_a_second_run(self):
         with mock.patch.object(signed_billing, 'create'):          # signed before this build: no record was made
             f, revision, version, response = self.signed_sow()

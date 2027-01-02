@@ -14,7 +14,7 @@ from apps.workflows.factory_execution import can_control
 
 from .commands import require_line
 from .delivery import PROOF, proof_rows, recorded
-from .http import BOOLEAN, ID, TEXT, array, choice, endpoint, nullable, obj
+from .http import BOOLEAN, DATETIME, ID, TEXT, array, choice, endpoint, nullable, obj
 from .reviews import VERSIONS
 from .work import WORK_RESULT
 
@@ -65,6 +65,29 @@ def review_hold(case, kind, stage):
     return None
 
 
+def evidence_rows(case, rows):
+    """The records a decision can cite, named in words with their time: never a kind code, version or record number."""
+    from django.utils import timezone
+
+    from apps.finance import month_books
+    from apps.finance.models import FinanceReview
+    confirmations = [row for row in rows if row.source.startswith('hub-confirm:')]
+    # A source can be typed by hand, so only a record a Finance review cites is called a confirmation.
+    cited = set(FinanceReview.objects.filter(case=case, evidence_id__in=[row.pk for row in confirmations])
+                .values_list('evidence_id', flat=True)) if confirmations else set()
+
+    def label(row):
+        if row.pk in cited:
+            try:
+                said = f'Account mapping for {month_books.month_label(row.source.split(":")[1])} confirmed'
+            except (ValueError, IndexError):
+                said = 'Finance review note'
+        else:
+            said = 'Adjustment record' if row.kind == 'finance_adjustment' else 'Finance review note'
+        return said + ' · ' + timezone.localtime(row.created_at).strftime('%d %b %H:%M').lstrip('0')
+    return [{**plain, 'label': label(row), 'at': row.created_at} for plain, row in zip(proof_rows(rows), rows)]
+
+
 def summary(result):
     keys = ('status', 'adjusted_total', 'parent_amount', 'additive_total', 'reclassification_total', 'target_unit',
             'coverage', 'complete_inventory')
@@ -80,7 +103,7 @@ def summary(result):
     'returned': nullable(obj({'review_id': ID, 'rows': array(obj({'key': ROW_KEY, 'relationship': RELATIONSHIP}), limit=100)})),
     'review_id': nullable(ID), 'review_verdicts': array(REVIEW), 'can_export': BOOLEAN,
     'review_hold_code': nullable(choice('review_rule_missing', 'reviewer_missing')),
-    'evidence': array(PROOF, limit=35), 'exports': array(obj({'id': ID, 'kind': ADJUSTMENT, 'adjustment_id': ID}), limit=20),
+    'evidence': array(obj({**PROOF['properties'], 'label': TEXT, 'at': DATETIME}), limit=35), 'exports': array(obj({'id': ID, 'kind': ADJUSTMENT, 'adjustment_id': ID}), limit=20),
     'income': nullable(schedules.DETAIL), 'inventory': nullable(schedules.INVENTORY_BODY), 'result': nullable(RESULT)}),
     summary='Read the exact schedule, scoped duplicate and returned rows, reviews and adjustment handoffs')
 @read_observation
@@ -114,7 +137,7 @@ def detail(request, work_id):
         } <= grants
         returned = native.returned_income_review(current) if can_fix and stage in ('returned', 'source_correction') and actor.pk == work.actor_id else None
         exports = list(current.scheduleadjustment_set.order_by('-pk').values('id', 'kind', 'adjustment_id')[:20]) if current and can_read else []
-        proof = public_evidence(work.case.evidence.filter(kind__in=('finance_review', 'finance_adjustment'))).only('id', 'kind', 'version')
+        proof = public_evidence(work.case.evidence.filter(kind__in=('finance_review', 'finance_adjustment'))).only('id', 'kind', 'version', 'source', 'created_at')
         show_current = current and can_read and stage in ('source_correction', 'output_review', 'complete')
         payload = current.payload if show_current else None
         return {'expected_revision': work.revision, 'case_revision': work.case.revision,
@@ -125,7 +148,7 @@ def detail(request, work_id):
                 'review_id': last.pk if last else None, 'review_verdicts': review_options(actor, current, stage, last) if live else [],
                 'review_hold_code': review_hold(work.case, facts['kind'], stage) if can_read and live else None,
                 'can_export': stage == 'complete' and facts['kind'] == 'income' and {'schedules.adjust', 'finance.adjust'} <= grants,
-                'evidence': proof_rows(proof.order_by('-pk')[:35]) if can_read else [], 'exports': exports,
+                'evidence': evidence_rows(work.case, list(proof.order_by('-pk')[:35])) if can_read else [], 'exports': exports,
                 'income': payload if facts['kind'] == 'income' else None, 'inventory': payload if facts['kind'] == 'inventory' else None,
                 'result': summary(current.result) if show_current else None}
 

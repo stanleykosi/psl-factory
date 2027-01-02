@@ -32,7 +32,7 @@ it('directs the preparer to the missing record in context and keeps manual uploa
       help:'Staff totals',version:0,status:'missing'}],checks:[]}));
   render(<Generate monitor scope="test" period="2026-01" kind="units" prior={0} submitted={false} open={vi.fn()}/>);
   expect(await screen.findByText('Waiting for payroll')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from hr'}));
+  fireEvent.click(screen.getByRole('button',{name:'Check staff costs from HR'}));
   expect(await screen.findByText('Download column headings')).toBeTruthy();
   expect(screen.queryByText('Generate draft')).toBeNull();
 });
@@ -82,6 +82,8 @@ it('carries only the reviewed invoice selection and coverage into receivables', 
   fireEvent.click(await screen.findByText(/Use issued invoices/));
   fireEvent.click(await screen.findByRole('checkbox',{name:'PSL-INV-2026-0001'}));
   expect(screen.getByText('Already included')).toBeTruthy();
+  expect(screen.getAllByText('Issued 10 Jan 2026 · Due 28 Jan 2026')).toHaveLength(3);
+  expect(screen.getByText(/up to the end of January 2026/)).toBeTruthy();
   expect(screen.queryByRole('checkbox',{name:'PSL-INV-2026-0002'})).toBeNull();
   const add=screen.getByRole('button',{name:'Add selected invoices'}) as HTMLButtonElement;
   expect(add.disabled).toBe(true);

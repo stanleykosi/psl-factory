@@ -72,6 +72,11 @@ def books(*, sales=True, complete=True, changed=False):
     return data
 
 
+def day(at):
+    at = timezone.localtime(at)
+    return f'{at.day} {at:%b %Y}'
+
+
 def item(hub, key):
     return next(row for row in hub['inputs'] + hub['reports'] if row['key'] == key)
 
@@ -749,9 +754,94 @@ class MonthBooksTests(TestCase):
     def test_an_open_check_past_the_age_rule_starts_again_from_a_newer_reading_of_the_same_figures(self):
         work = self.open_check()
         with self.later(hours=2):
-            self.assertIsNone(self.detail(work, self.lead)['check_again'])   # nothing newer to check yet
+            self.assertFalse(self.detail(work, self.lead)['check_again']['can_start'])   # nothing newer to check yet
             self.read()
             self.assertEqual(self.state()[2], 'Check the newest reading')
+            self.start_newest(work)
+
+    def send_back(self, work):
+        check = factory_ledger.lineage(work).checks.get()
+        sent = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': self.f['e']['policy_decision'].pk,
+                                   'verdict': 'reject', 'reason': 'Read it again'}, self.lead)
+        self.assertEqual(sent.status_code, 201, sent.content[:400])
+        factory.run_until_wait(work.pk)
+
+    def next_step(self, work):
+        self.client.force_login(self.lead)
+        return self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['next_step']
+
+    def test_a_sent_back_check_says_to_read_again_and_starts_again_on_the_same_figures(self):
+        work = self.open_check()
+        self.send_back(work)
+        asked = 'Read the books again from the monthly reports page.'
+        page = self.detail(work, self.lead)['check_again']
+        self.assertEqual((page['changed'], page['can_start'], page['why'], page['new_read_at'], page['words']),
+                         (False, False, asked, None, 'This check was sent back, and there is no newer reading yet.'))
+        self.assertEqual((self.state()[0], item(self.hub(), 'ledger')['action']['enabled']), ('attention', False))
+        self.assertTrue(self.hub()['books']['can_read'])   # the way out is offered although the reading is fresh
+        self.read()
+        page = self.detail(work, self.lead)['check_again']
+        self.assertEqual((page['can_start'], page['words']),
+                         (True, 'This check was sent back, and Chidi has a newer reading of the same figures.'))
+        self.assertNotIn('can_read', self.hub()['books'])
+        self.assertEqual(self.state()[2], 'Check the newest reading')
+        step = self.next_step(work)
+        self.assertEqual((step['for_you'], step['text']), (True, f'{page["words"]} Check the newest reading.'))
+        self.check_newest(work)
+
+    def test_past_the_age_rule_with_nothing_newer_or_only_old_readings_asks_for_a_new_read(self):
+        work = self.open_check()
+        with self.later(hours=2):
+            page = self.detail(work, self.lead)['check_again']
+            self.assertEqual((page['can_start'], page['heading']), (False, 'October 2026 needs a new reading'))
+            self.assertEqual(page['words'], 'This reading is older than the ledger rules allow, and there is no newer one.')
+            self.assertTrue(self.hub()['books']['can_read'])
+        newer = self.read()
+        with self.later(hours=4):   # the newer reading is too old as well: nothing is called ready
+            page = self.detail(work, self.lead)['check_again']
+            seen = day(newer.created_at)
+            self.assertEqual((page['can_start'], page['heading'], page['words'], page['why']), (
+                False, 'October 2026 needs a new reading', 'Both readings of October 2026 are older than the ledger rules allow.',
+                f'The books were last read on {seen}. Read the books again from the monthly reports page.'))
+            self.assertTrue(self.hub()['books']['can_read'])
+            self.read()
+            self.start_newest(work)
+
+    def test_a_finished_month_still_opens_past_the_age_rule(self):
+        self.stay_connected()
+        work = self.finished_month()
+        with self.later(hours=2):
+            page = self.detail(work, self.lead)
+            self.assertIsNotNone(page['verified'])
+            self.assertIsNone(page['check_again'])
+
+    def test_figures_that_change_before_chidi_finishes_can_be_checked_at_once(self):
+        work = self.open_check()
+        check = factory_ledger.lineage(work).checks.get()
+        approved = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': self.f['e']['policy_decision'].pk,
+                                       'verdict': 'approve', 'reason': ''}, self.lead)
+        self.assertEqual(approved.status_code, 201, approved.content[:400])
+        work.refresh_from_db()
+        self.assertNotEqual(work.status, 'verified')
+        self.read(self.moved())
+        self.assertTrue(self.detail(work, self.lead)['check_again']['can_start'])
+        started = self.post('ledger/start')
+        self.assertIn(started.status_code, (200, 201), started.content[:400])
+        self.assertEqual(Evidence.objects.filter(case=self.case, kind='ledger_source').count(), 2)
+
+    def test_a_stray_press_past_the_age_rule_leads_to_a_new_read(self):
+        self.stay_connected()
+        work = self.finished_month()
+        self.stray_press(work)
+        with self.later(hours=2):
+            self.assertEqual(self.state()[:2], ('attention', 'This reading is older than the ledger rules allow, and there is no newer one.'))
+            self.assertTrue(self.hub()['books']['can_read'])
+            step = self.next_step(work)
+            self.assertEqual((step['for_you'], step['text'].endswith('Read the books again from the monthly reports page.')), (False, True))
+        self.read()
+        with self.later(hours=4):   # an approved month's readings do not go stale elsewhere, but this check would refuse them
+            self.assertFalse(self.detail(work, self.lead)['check_again']['can_start'])
+            self.read()
             self.start_newest(work)
 
     def test_who_cannot_start_it_sees_why_before_pressing(self):
@@ -1127,7 +1217,7 @@ class MonthBooksTests(TestCase):
         # the Finance Lead confirms the drafted account mapping directly on the monthly reports page
         shown = item(self.hub(), 'schedules')
         self.assertEqual((shown['action']['kind'], shown['action']['label'], shown['action']['enabled']), ('confirm', 'Confirm the account mapping', True))
-        self.assertIn({'state': 'finance', 'title': 'travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
+        self.assertIn({'state': 'finance', 'title': 'Account travel', 'text': 'Not mapped. Finance to confirm.'}, shown['needs']['items'])
         self.assertEqual(self.post('schedules/start').status_code, 422)
         confirm_body = {k: shown['needs']['mapping'][k] for k in ('mapping_id', 'source_version', 'review_fingerprint')}
         confirmed = self.post('schedules/confirm', **confirm_body)
@@ -1274,4 +1364,5 @@ class MonthBooksTests(TestCase):
         running = month_hub.report_item(self.lead, self.case, PERIOD, 'accounts', ready, {}, [{'kind': 'accounts', 'state': 'running', 'revision': 1}])
         self.assertEqual(running['text'], 'Chidi is preparing this from the available records.')
         done = month_hub.report_item(self.lead, self.case, PERIOD, 'receivables', ready, {}, [{'kind': 'receivables', 'state': 'waiting', 'revision': 1}])
-        self.assertEqual(done['text'], 'Waiting for the records Chidi asked for.')
+        self.assertEqual(done['text'], 'Chidi needs the unpaid invoices, the payments against them and the accounts that hold what customers '
+                                       'owe. Open it to see what is still missing.')

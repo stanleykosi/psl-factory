@@ -520,7 +520,7 @@ function PoolsSection({ caseId, read, done }: { caseId: string; read: Read; done
     <Section stamp={pools}>
       <p className="setup-help">How shared company costs are divided across PSL’s business units in the Business Unit report. Shared Services and Operating Expenses use fixed percentages; Other Staff Cost can switch between each unit’s share of direct salaries or headcount.</p>
       <Facts rows={[
-        ['Month', notSet(pools.period ? monthName(pools.period) : null)],
+        ['Covers up to', notSet(pools.period ? monthName(pools.period) : null)],
         ['Shared Services & OPEX split', notSet(summary)],
         ['Other Staff Cost split', notSet(pools.staff_method_label)],
       ]} />

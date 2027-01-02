@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { Button, Callout, Checkbox, Disclosure, Loading } from '@/components';
+import { Button, Callout, Checkbox, Disclosure, formatDate, Loading } from '@/components';
 import { errorText, invoiceRegister, linkInvoices, naira, useData, type RegisterPage } from './service';
+import { monthName } from './words';
 
 type Props = { scope:string; period:string; disabled:boolean; saved:(text:string)=>void };
 type Row = RegisterPage['items'][number];
@@ -52,14 +53,14 @@ function Page({scope,period,disabled,saved,before,move}:Props & { before?:number
     }
   }
   return <div className="fr-account-review">
-    <p>Choose the invoices that belong in the report through {period}. Applied payments and approved corrections
-      follow each invoice. Keep other opening balances and bills in your file.</p>
+    <p>Choose the invoices that belong in the report up to the end of {monthName(period)}. Their payments and approved corrections
+      come with them. Keep every other unpaid invoice in your file.</p>
     <div className="fr-account-list">
       {data.items.map(row=><div className="fr-account-row" key={row.id}>
         <div className="fr-account-meta">
           <strong>{row.customer}</strong>
           <div>{row.project}</div>
-          <small>Issued {row.date} · {row.due ? 'Due '+row.due : 'Due date missing'}</small>
+          <small>Issued {formatDate(row.date)} · {row.due ? `Due ${formatDate(row.due)}` : 'Due date missing'}</small>
         </div>
         <div className="fr-account-choice">
           {row.state==='ready'

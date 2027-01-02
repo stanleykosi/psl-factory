@@ -7497,6 +7497,11 @@ export interface operations {
                                         }[];
                                         total: number;
                                         unmapped: number;
+                                        absent: {
+                                            account: string;
+                                            why: string;
+                                        }[];
+                                        absent_total: number;
                                     } | null;
                                 } | null;
                                 review: {
@@ -7647,6 +7652,11 @@ export interface operations {
                                         }[];
                                         total: number;
                                         unmapped: number;
+                                        absent: {
+                                            account: string;
+                                            why: string;
+                                        }[];
+                                        absent_total: number;
                                     } | null;
                                 } | null;
                                 review: {
@@ -23683,6 +23693,9 @@ export interface operations {
                             id: number;
                             version: number;
                             kind: string;
+                            label: string;
+                            /** Format: date-time */
+                            at: string;
                         }[];
                         exports: {
                             id: number;
@@ -24134,6 +24147,17 @@ export interface operations {
                                 note: string;
                                 evidence_id: number;
                             } | null;
+                            line: {
+                                account: string;
+                                journal: string | null;
+                                line: string | null;
+                                day: string | null;
+                                amount: string | null;
+                                currency: string | null;
+                                unit: string | null;
+                                /** @enum {string} */
+                                group: "breakdown" | "added" | "moved";
+                            } | null;
                         }[];
                         people: {
                             id: number;
@@ -24177,6 +24201,34 @@ export interface operations {
                             answered: boolean;
                         }[];
                         replies: number;
+                        income: {
+                            count: number;
+                            total: string | null;
+                            quickbooks_total: string | null;
+                            label: string | null;
+                            difference: string | null;
+                            allowed: string | null;
+                            /** @enum {string} */
+                            result: "same" | "within" | "apart" | "unknown";
+                            total_after: string | null;
+                            currency: string | null;
+                            unit: string | null;
+                            by_account: boolean;
+                            line_label: string;
+                        } | null;
+                        drawn_from_books: boolean;
+                        decision: {
+                            verdict: string;
+                            by: string;
+                            /** Format: date-time */
+                            at: string;
+                            note: string;
+                        } | null;
+                        check: {
+                            /** @enum {string} */
+                            state: "not_reviewed" | "checking" | "not_running" | "checked" | "changed" | "withdrawn";
+                            at: string | null;
+                        } | null;
                     };
                 };
             };
@@ -26098,6 +26150,9 @@ export interface operations {
                             report_line: string | null;
                             unit: string | null;
                             origin: string;
+                            account_name: string;
+                            line_label: string | null;
+                            unit_label: string;
                         }[];
                         has_more_rows: boolean;
                         /** @constant */
@@ -31875,8 +31930,9 @@ export interface operations {
                             approved_at: string | null;
                             /** Format: date-time */
                             read_at: string;
-                            /** Format: date-time */
-                            new_read_at: string;
+                            new_read_at: string | null;
+                            heading: string;
+                            words: string;
                             count: number | null;
                             changed: boolean;
                             can_start: boolean;

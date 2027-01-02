@@ -21,10 +21,10 @@ export function CaughtUp({ started, onSeeStarted }: { started: number | undefine
             <h2>You&rsquo;re all caught up</h2>
             <p>
               {started === undefined
-                ? 'Things you started keep moving. We’ll alert you on WhatsApp when one needs you.'
+                ? 'Things you started keep moving. We’ll alert you here when one needs you.'
                 : started === 0
-                  ? 'Nothing you started is still open. We’ll alert you on WhatsApp when something needs you.'
-                  : `${started} ${started === 1 ? 'thing' : 'things'} you started ${started === 1 ? 'is' : 'are'} moving. We’ll alert you on WhatsApp when one needs you.`}
+                  ? 'Nothing you started is still open. We’ll alert you here when something needs you.'
+                  : `${started} ${started === 1 ? 'thing' : 'things'} you started ${started === 1 ? 'is' : 'are'} moving. We’ll alert you here when one needs you.`}
             </p>
             <div className="my-work__nothingactions">
               {me.startable_lines.length > 0 && <StartWorkButton variant="bar" />}
