@@ -676,15 +676,17 @@ def _stop_words(work, scenario, raw, lead=NOT_WORKED_OUT):
 
 
 def returned_words(work, actor):
-    """Who returned the forecast as it is worked out now and why, and what to do; None when the latest review did not return it. The
-    reason can name accounts and amounts, so only the Finance Lead and the person who prepared it read it."""
+    """Who returned or rejected the forecast as it is worked out now and why, and what to do; None when the latest review did neither.
+    The first word is the card's label. The reason can name accounts and amounts, so only the Finance Lead and the person who
+    prepared it read it."""
     run = calculation(work, actor)
     review = run and forecast.latest_review(run)
-    if not review or review.verdict != 'return':
+    said_as = {'return': 'Returned', 'reject': 'Rejected'}.get(review.verdict) if review else None
+    if not said_as:
         return None
     reads = actor is not None and (actor.pk == work.actor_id or finance_lead_membership(actor, work.case) is not None)
     said = f': {review.reason.rstrip(".")}' if reads else ''
-    return f'Returned by {review.actor.get_full_name() or review.actor.get_username()}{said}. Change the inputs or opening cash.'
+    return f'{said_as} by {review.actor.get_full_name() or review.actor.get_username()}{said}. Change the inputs or opening cash.'
 
 
 def approval_held(run):

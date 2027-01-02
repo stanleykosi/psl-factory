@@ -672,7 +672,7 @@ def _forecast_item(actor, case, item, work, row, prepared):
     if back:
         from apps.workflows import finance_line_records
         mine = finance_line_records.may_record(actor, work, 'inputs')
-        _set(item, 'needs_you' if mine else 'in_progress', 'Returned', back)
+        _set(item, 'needs_you' if mine else 'in_progress', back.split(' ', 1)[0], back)
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
         return
     if _in_review(item['station']) and not (status.get('not_worked_out') or held):
@@ -1230,6 +1230,10 @@ def _after_press(actor, case, period, key, item, press, edition=None):
         behind = approved and provisional(edition) and edition.result.get('ledger_sources')
         if not approved or behind or month_finished.covers(report_ledger.latest(case, period, key)):
             said = None
+    # A refused correction kept what this card works out for itself: not said twice, and not after the checks are finished.
+    if said and said.get('behind') and ((item['action'] or {}).get('kind') == 'draft'
+                                        or said['reason'].removeprefix('No draft was made. ') in item['text']):
+        said = None
     if said:
         item['text'] = f"{item['text']} {said['reason']}"
     action = item['action']
