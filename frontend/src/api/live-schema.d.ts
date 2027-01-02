@@ -7851,6 +7851,10 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
+                        no_postings?: {
+                            account: string;
+                            months: string;
+                        }[];
                     };
                 };
             };
@@ -9180,6 +9184,7 @@ export interface operations {
                                 opening_basis: "" | "opening_not_listed";
                                 opening_words: string;
                                 months: (string | null)[];
+                                months_words: string[];
                                 source: string;
                                 options: string[];
                                 code: string;
@@ -9208,6 +9213,7 @@ export interface operations {
                                 month: string;
                                 sales: string | null;
                                 profit: string | null;
+                                note?: string;
                             }[];
                             schedules?: {
                                 /** @enum {string} */
@@ -9336,6 +9342,10 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
+                        no_postings?: {
+                            account: string;
+                            months: string;
+                        }[];
                     };
                 };
             };
@@ -9563,6 +9573,10 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
+                        no_postings?: {
+                            account: string;
+                            months: string;
+                        }[];
                     };
                 };
             };
@@ -9668,6 +9682,10 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
+                        no_postings?: {
+                            account: string;
+                            months: string;
+                        }[];
                     };
                 };
             };
@@ -9782,6 +9800,10 @@ export interface operations {
                         hold?: string;
                         /** @enum {string} */
                         approve_as?: "provisional";
+                        no_postings?: {
+                            account: string;
+                            months: string;
+                        }[];
                     };
                 };
             };

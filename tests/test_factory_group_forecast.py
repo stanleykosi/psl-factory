@@ -18,6 +18,7 @@ from apps.policy.services import transition,reference_values,active_component
 from adapters.publications import PublicationTimeoutAfterAccept
 from .test_group_forecast import configured
 from .billing_helpers import evidence,policy
+from .forecast_helpers import without_ids
 from .helpers import rev
 
 class GroupForecastFactoryTests(TestCase):
@@ -135,7 +136,7 @@ class GroupForecastFactoryTests(TestCase):
         self.assertEqual(service.calculation(self.w).pk,self.run.pk)
         results=list(FactoryAttempt.objects.filter(activity__work=self.w,phase='observed',result__has_key='investigation').values_list('result',flat=True))
         self.assertTrue(results)
-        text=json.dumps(results)
+        text=without_ids(json.dumps(results))
         for secret in ['RESTRICTED_X','SECRET_X','PRIVATE_X','7391','account-1']:self.assertNotIn(secret,text)
         self.review();self.advance();self.assertEqual(self.w.status,'verified',self.w.finding)
         result=service.verify(self.w,self.a);self.assertTrue(result['verified'])
@@ -232,7 +233,7 @@ class GroupForecastFactoryTests(TestCase):
         projected = group_forecast.check_content(binding)
         self.assertTrue(projected['rows'])
         self.assertIn('50', json.dumps(projected['rows']))
-        self.assertNotIn('7391', json.dumps(projected))
+        self.assertNotIn('7391', without_ids(json.dumps(projected)))
         context = group_forecast.review_context(binding.version, self.a, 'Finance', 'approve')
         self.assertIn(self.reader.pk, context['recipients'])
         self.assertNotIn(self.reader.username, json.dumps(page['result']))

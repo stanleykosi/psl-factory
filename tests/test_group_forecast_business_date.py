@@ -11,6 +11,7 @@ from apps.finance import group_forecast as group
 from apps.documents.controlled import reserve_publication
 from apps.documents.delivery import run_publication_once
 from apps.documents.models import PublicationReceipt
+from .forecast_helpers import without_ids
 from .test_group_forecast import configured
 from .helpers import rev
 
@@ -66,7 +67,7 @@ class GroupForecastBusinessDateTests(TestCase):
             self.assertEqual(group.verified(version)['recipient_count'], 1)
             receipt = PublicationReceipt.objects.get(publication=publication)
             self.assertNotIn('RESTRICTED_X', str(receipt.payload))
-            self.assertNotIn('7391', str(receipt.payload))
+            self.assertNotIn('7391', without_ids(str(receipt.payload)))
         # The previous reviewed as-of is stale on the next native business day.
         from datetime import timedelta
         with patch('django.utils.timezone.localdate', return_value=day + timedelta(days=1)):

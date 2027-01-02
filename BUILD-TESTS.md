@@ -1,5 +1,10 @@
 # Actual test execution ledger
 
+
+## 2 January 2027 - Management accounts draft
+
+`tests/test_finance_accounts_draft.py` (made-up books, real services and PostgreSQL) covers each change. Existing Finance and chat modules for the touched code were run locally module by module; `test_finance_rescan.test_csv_width_and_count` also depends on the local Python and is left to CI. Front end: the Finance Vitest files, type check and lint. No live QuickBooks, provider or production call.
+
 ## 26 December 2026 - Final five High findings
 
 - 79 distinct Django tests passed using synthetic data and local PostgreSQL 16.15 where required. The isolated copy of the stopped test cluster had 537 migration records and used the fast Django test hasher. The fresh cluster setup was stopped in favour of that migrated copy. No live delivery or accounting integration was used.

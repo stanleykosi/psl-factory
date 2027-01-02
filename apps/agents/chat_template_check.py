@@ -310,7 +310,8 @@ def detail(conversation, case, previous, key, action):
             return f'₦{Decimal(amount):,.2f}' if amount is not None else 'unknown'
         lines.append('Sales · Profit for each month in the QuickBooks reading')
         for row in report_ledger.monthly_summary(read.payload):
-            lines.append(f"{month_label(row['month'])} · {value(row['sales'])} · {value(row['profit'])}")
+            said = f" · {row['note']}" if row.get('note') else ''
+            lines.append(f"{month_label(row['month'])} · {value(row['sales'])} · {value(row['profit'])}{said}")
         lines.append('Income follows the posting month. Finance still needs to check when each amount was earned.')
         if not read.payload['complete']:
             lines.append('The final month is still open.')

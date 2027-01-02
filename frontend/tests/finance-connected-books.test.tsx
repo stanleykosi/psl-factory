@@ -188,3 +188,15 @@ it('holds the balance schedule and says why when a balance is not in',async()=>{
   expect(screen.getByText('Held until every balance is in.')).toBeTruthy();
   expect((screen.getByRole('button',{name:'Confirm opening and closing balances'}) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('says beside a month that it had no postings in QuickBooks',async()=>{
+  const row={ref:'c'.repeat(24),source:'costs',category:'Expense',number:'502',name:'Made-up rent',months:['5.00','0.00'],
+    months_words:['','No postings in QuickBooks this month'],closing:'5.00',opening:null,unit:'Company',code:'rent',reused:false,
+    options:['rent'],comparison:'',journal:null};
+  vi.stubGlobal('fetch',async()=>reply({inputs:[{...inputs[0],source:'costs',title:'Costs'}],checks:[],
+    books:{...books,rows:[row],guidance:[],schedules:[{source:'costs',title:'Costs',guidance:'Review them.',accepted:false}]}}));
+  render(<Generate {...props} kind="accounts"/>);
+  fireEvent.click(await screen.findByText(/Review accounts/));
+  expect(screen.getByText('February · ₦0.00 · No postings in QuickBooks this month')).toBeTruthy();
+  expect(screen.getByText('January · ₦5.00')).toBeTruthy();
+});
