@@ -11,6 +11,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 
 from apps.core.read_budget import ReadLimit
+from apps.core.read_observation import read_observation
 from apps.core.services import event
 from apps.documents.contracts import digest
 from . import report_inputs as inputs
@@ -245,8 +246,12 @@ def setup_split(case, months):
     return split_policy(case, months)[0]
 
 
+@read_observation
 def lines_in(case, period):
-    """Which of the lines a report goes ahead without have finished for the month."""
+    """Which of the lines a report goes ahead without have finished for the month.
+
+    One read: a finished line is checked again in full, and without the observation that asks for the same rules and access over and over
+    (15 seconds on the live books in January 2027, where a page is given up on after 30)."""
     from apps.workflows import factory_ppe, factory_schedules
     from . import asset_books
     from .month_hub import work_for
