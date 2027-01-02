@@ -1,6 +1,13 @@
 # Build progress log
 
 
+## 2 January 2027 - Alerts, step 1: each alert opens the right page and reaches the right person
+
+- A document waiting for review is an alert only for the role it was set for, and only when a page opens for that person: the documents page, or the work that holds it (weekly report, leadership report, minutes, SOW, bid, change, go-live, handover). Stopped work asks for no review.
+- An overdue invoice opens the invoice. Finance reminders end when the work is finished, cancelled or no longer open to the person.
+- The month-end reminder opens that month and stays until Management accounts, the Business-unit report and the cash forecast are finished in every workspace that has any of them, as the monthly page sees it. Sample workspaces never keep a real month open. Which reports close a month is an engineering proposal; PSL to confirm.
+- Plain titles, newest first; alerts already read stay read. No API change or migration.
+
 ## 2 January 2027 - Finance re-test: small faults on the Finance pages
 
 - The Overview counts a contract from the day the client's signature is recorded, at the signed SOW's total, and once only: a project whose baseline is set still uses its current signed price. Before, a signed project with no baseline yet was left out of Signed and of "signed not yet invoiced".
