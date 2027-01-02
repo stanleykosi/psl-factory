@@ -75,9 +75,12 @@ def failed_press(job):
 
 def press_answer(job,said,actor):
     """Why the press made no draft and who can press again. Once the changed figures are checked, nobody is sent to check them again."""
+    from .month_hub import ledger_checked
     words, latest = said['reason'], report_ledger.latest(job.case,job.period,job.kind)
     if said.get('changed') and latest and month_finished.covers(latest):
         words = 'The new figures are checked, but no draft has been made from them yet.'
+    elif said.get('behind') and latest and ledger_checked(actor,job.case,job.period,latest):
+        words = 'The ledger checks are finished, but no draft has been made yet.'
     lead = finance_lead_membership(actor,job.case) is not None
     return words+(' To try again, use' if lead else ' The Finance Lead can try again from')+' the report’s card on the monthly Finance page.'
 
@@ -185,9 +188,9 @@ def request_draft(actor,case_id,period,kind,pin,read):
 
 class NotDrafted(Exception):
     """Why a press made no draft, in the words the person reads."""
-    def __init__(self,words,*,changed=False):
+    def __init__(self,words,*,changed=False,behind=False):
         super().__init__(words)
-        self.words, self.changed = words, changed
+        self.words, self.changed, self.behind = words, changed, behind
 
 
 @transaction.atomic
@@ -238,7 +241,8 @@ def not_drafted(claimed,error):
     job.state = reports.status(old) if old else 'failed'
     job.edition = old
     job.findings = {'press': {'reason': 'No draft was made. '+press_words(error), 'at': timezone.now().isoformat(),
-                              'reading': latest.pk if latest else None, 'changed': getattr(error,'changed',False)}}
+                              'reading': latest.pk if latest else None, 'changed': getattr(error,'changed',False),
+                              **({'behind': True} if getattr(error,'behind',False) else {})}}
     job.save()
     log(job,'not_drafted',error=type(error).__name__)
 
@@ -481,6 +485,9 @@ def finish(claimed,pin,routing):
         job.save(update_fields=['state','findings'])
         log(job,'failed',error='unverified_provider',**job.findings)
         return
+    if correction and old and reports.provisional(old):
+        correct_with_gaps(job,run,old,pin)
+        return
     job.findings = {**correction, 'gaps':[{'source':x['source']} for x in result['gaps']]}
     job.state = 'waiting'
     if not result['gaps'] and any(run.batches.values()):
@@ -493,6 +500,29 @@ def finish(claimed,pin,routing):
             log(job,'correction_drafted',edition=row.pk,previous=old.pk)
     job.save()
     log(job,job.state,edition=job.edition_id,pin=pin)
+
+
+def correct_with_gaps(job,run,old,pin):
+    """A correction of a version signed as provisional is drafted now with what is not in listed, as "Prepare the draft" drafts it. It
+    never waits for those records. Where the books can't be used yet it says why, and the signed version stays."""
+    from .month_hub import ledger_checked
+    found = report_gaps.plan(job.actor,job.case,job.period,job.kind)
+    checked = found and ledger_checked(job.actor,job.case,job.period,found['read'])
+    if not checked and (old.result.get('ledger_sources') or run.withheld_ledger):
+        news, step = report_gaps.behind(old,checked=False,lead=True)
+        not_drafted(job,NotDrafted(f'{news} {step}',changed=news.startswith('QuickBooks'),behind=True))
+        return
+    if checked:   # it records the edition and the job's new state itself
+        # The files it writes from the books must not queue this same job again: a request is answered on its own revision.
+        ReportPreparation.objects.filter(pk=job.pk).update(state=reports.status(old))
+        row = report_gaps.draft(job.actor,job.case_id,job.period,job.kind,found['pin'])
+    else:
+        row = generation.generate(job.actor,job.case_id,job.period,job.kind,{'pin':pin,'prior':str(old.pk)})
+        ReportPreparation.objects.filter(pk=job.pk).update(state=reports.status(row),edition=row,findings={})
+    job.state, job.edition = reports.status(row), row
+    if row.pk!=old.pk:
+        log(job,'correction_drafted',edition=row.pk,previous=old.pk)
+    log(job,job.state,edition=row.pk,pin=row.result['source_pin'])
 
 
 def process():

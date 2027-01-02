@@ -221,3 +221,12 @@ it.each([['Management accounts 2026-01.xlsx',false],['Auditors copy.xlsx',true]]
   expect(screen.getByText(shown ? 'Version 1 · Auditors copy.xlsx' : 'Version 1')).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/2026-01/);
 });
+
+it('asks nobody to send a draft that cannot be sent, and links to the ledger checks',async()=>{
+  const behind = 'QuickBooks’ figures for January 2026 changed since this version. Check the new figures first, under Ledger checks, then make an updated version.';
+  vi.stubGlobal('fetch',async()=>reply({id:41,case_id:'test',period:'2026-01',name:'Management accounts',title:'Management accounts',kind:'accounts',version:1,
+    state:'draft',stale:true,current:true,behind,pin:'p',pending:0,checks:[],allowed:[],actions:[],files:[],sheets:[],history:[],reviews:[],versions:[],activity:null,preparation_steps:null,not_in:[],figures:[]}));
+  render(<ReportReader scope="test" period="2026-01" edition={41} reload={vi.fn()} replace={vi.fn()} />);
+  expect((await screen.findByRole('link',{name:'Go to Ledger checks'})).getAttribute('href')).toBe('#mh-inputs');
+  expect(screen.queryByText('Check the figures and send this version for Finance Lead review.')).toBeNull();
+});

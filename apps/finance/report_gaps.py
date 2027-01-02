@@ -64,8 +64,9 @@ def waiting_for(sources, *, total=False):
     return ('Can’t be worked out yet · waiting for ' if total else 'Not in yet · waiting for ') + words
 
 
-def missing_items(keys, *, used=()):
-    """The "What's not in yet" list: what is missing, what the report does instead and who supplies it."""
+def missing_items(keys, *, used=(), bank=None):
+    """The "What's not in yet" list: what is missing, what the report does instead and who supplies it. `bank` is where the closing
+    bank cash comes from, 'books' or 'file'; None says it is not in either."""
     instead = {
         'sales': ('Income is the total QuickBooks has recorded, not split by customer or product.' if 'sales' in used
                   else 'Income lines that need it are not filled.'),
@@ -75,7 +76,9 @@ def missing_items(keys, *, used=()):
         'assignment': 'Unassigned amounts are listed separately. Confirm their treatment before approval.',
         'split': 'Shared costs are shown as one amount. Lines that would hold a share of them are not filled.',
         'position': 'Balance sheet lines that need them are not filled.',
-        'cash': 'Cash flow lines that need them are not filled. Closing bank cash comes from the books.',
+        'cash': 'Cash flow lines that need them are not filled. ' + {
+            'books': 'Closing bank cash comes from the books.', 'file': 'Closing bank cash comes from the balances supplied.',
+            None: 'Closing bank cash is not in yet.'}[bank],
         'budget': 'Budget columns read “Not in yet”.',
         'register': REGISTER_NOTE,
         'schedules': 'Balances come straight from the books.',
@@ -812,7 +815,7 @@ def behind(edition, *, checked, lead):
     elif checked:
         step = 'Make an updated version to use them.'
     elif newer:
-        step = 'Check the new figures first, then make an updated version.'
+        step = 'Check the new figures first, under Ledger checks, then make an updated version.'
     else:
         step = 'Finish the ledger checks, then make an updated version.'
     return news, step
