@@ -119,10 +119,12 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const prep = st.header.preparer ?? 'The preparer';
 
   // what the person has typed, laid over what was saved: the receipts recalculate from this and the save sends only what differs from the source
-  const theySaved = (theirs: { amount: boolean; date: boolean }, now: { amount: string | null; expected_on: string | null }) =>
+  const theySaved = (theirs: { amount: boolean; date: boolean; why: boolean }, now: { amount: string | null; expected_on: string | null; why: string | null }) =>
     theirs.amount || theirs.date
       ? `Someone else changed this to ${[theirs.amount ? amountText(now.amount) : null, theirs.date ? day(now.expected_on) : null].filter(Boolean).join(' · ')} while you were typing. Yours is kept.`
-      : undefined;
+      : theirs.why
+        ? `Someone else changed the reason to “${now.why ?? ''}” while you were typing. Yours is kept.`
+        : undefined;
   const rows = (inp?.items ?? []).filter((i) => !i.added).map((i) => {
     const baseAmount = i.changed.includes('amount') ? i.was_amount : i.amount;
     const baseDate = i.changed.includes('expected_on') ? i.was_expected_on : i.expected_on;
@@ -133,8 +135,11 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
     .filter((i) => i.added)
     .map((i) => ({ id: i.key, key: i.key, book_key: i.book_key ?? undefined, direction: i.kind === 'outflow' ? 'out' : 'in', what: i.label, amount: i.amount ?? '', unknown: i.amount === null, expected_on: i.expected_on ?? '', why: i.why ?? '' }));
   const merged = addedDraft && inp ? rebaseAdded(addedDraft, savedAdded) : addedDraft;
+  // While a save is on its way the boxes hold still: what is typed then would be read against the figures just sent.
+  const saving = send.pending !== null;
+  const closed = !st.can_record || saving;
   const added: AddedRow[] = merged?.rows ?? savedAdded;
-  const editAdded = (next: AddedRow[]) => setAddedDraft({ base: savedAdded, rows: next, notes: merged?.notes ?? {} });
+  const editAdded = (next: AddedRow[]) => setAddedDraft({ base: savedAdded, rows: next, notes: merged?.notes ?? {}, sent: addedDraft?.sent });
   const group = (kinds: string[]) => {
     const part = [
       ...rows.filter((x) => kinds.includes(x.i.kind)).map((x) => x.amount),
@@ -158,6 +163,8 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   const badRow = rows.find((x) => (x.amountChanged || x.dateChanged) && (x.why.trim() === '' || (x.amountChanged && units(x.amount) === null) || (x.dateChanged && x.date === '')));
   const addedLimit = additionLimit(rows.length);
   const places = st.decimals;
+  // With the method's limit known, the box takes what was typed and says that limit; its own would name another one.
+  const boxDecimals = places === null || places === undefined ? 8 : 30;
   const fineRow = rows.find((x) => x.amountChanged && decimalsError(x.amount, places))?.i.label ?? added.find((x) => !x.unknown && decimalsError(x.amount, places))?.what;
   const inputsHeld = !st.investigated ? 'Chidi has not finished reading the sources.' : fineRow !== undefined ? decimalsError('', places, fineRow.trim() || 'the added row')! : badRow ? (badRow.why.trim() === '' ? `Give a reason for ${badRow.i.label}.` : `Write a whole amount and date for ${badRow.i.label}.`) : addedHeld(added, inp?.months ?? [], addedLimit);
   const inputChanges: ForecastInputs['changes'] = rows
@@ -214,16 +221,17 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
   type Patch = Omit<Edit, 'base'>;
   const put = (key: string, patch: Patch) => {
     const i = inp!.items.find((x) => x.key === key)!;
-    setEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: i.label, amount: i.amount, expected_on: i.expected_on } }), ...patch } }));
+    setEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: i.label, amount: i.amount, expected_on: i.expected_on, why: i.why ?? null } }), ...patch } }));
   };
   const putOpen = (key: string, patch: Patch) => {
     const o = inp!.openings.find((x) => x.account === key)!;
-    setOpenEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: o.label, amount: o.amount, expected_on: null } }), ...patch } }));
+    setOpenEdit((e) => ({ ...e, [key]: { ...(e[key] ?? { base: { label: o.label, amount: o.amount, expected_on: null, why: o.why ?? null } }), ...patch } }));
   };
   // A save clears its own entries and nothing else. It was accepted even when the page could not be read again.
   const accepted = (outcome: string) => outcome === 'sent' || outcome === 'pending_verification';
   const saveInputs = () => {
-    const [sent, sentRows] = [edit, addedDraft];
+    const [sent, sentRows] = [edit, addedDraft && { ...addedDraft, sent: added }];
+    setAddedDraft(sentRows);
     void send.run(byId(SAVE_INPUTS)!, { payload: inputPayload }).then((o) => {
       if (!accepted(o)) return;
       setEdit((now) => withoutSent(now, sent));
@@ -322,18 +330,18 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                         note={x.note}
                         why={`${KIND[i.kind] ?? i.kind}${i.owner ? ` from ${i.owner}` : ''}. ${i.amount === null && !x.amountChanged ? 'The source gives no amount, so it stays unknown and is left out of the totals.' : 'The amount is as the source gives it unless you change it.'}${i.original_due ? ` It was due ${day(i.original_due)}.` : ''}${i.uncertainty ? ` ${i.uncertainty}` : ''}`}
                       >
-                        <MoneyBox maxDecimals={8} error={decimalsError(x.amount, places)} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
-                        <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={!st.can_record} />
+                        <MoneyBox maxDecimals={boxDecimals} error={decimalsError(x.amount, places)} currency={inp.currency} label={`${i.label}, amount`} value={x.amount} onChange={(v) => put(i.key, { amount: v })} readOnly={closed} placeholder={UNKNOWN} />
+                        <RowDate label={`${i.label}, expected date`} value={x.date} onChange={(v) => put(i.key, { expected_on: v })} readOnly={closed} />
                         <span className="fls-aside">{[KIND[i.kind] ?? i.kind, i.owner].filter(Boolean).join(' · ')}</span>
-                        {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={!st.can_record} />}
+                        {changed && <RowInput label={`${i.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => put(i.key, { why: v })} readOnly={closed} />}
                       </FieldRow>
                     );
                   })}
-                  <AddedRows currency={inp.currency} places={places} notes={merged?.notes ?? {}} limit={addedLimit} rows={added} months={inp.months} readOnly={!st.can_record} onChange={editAdded} />
+                  <AddedRows currency={inp.currency} places={places} notes={merged?.notes ?? {}} limit={addedLimit} rows={added} months={inp.months} readOnly={closed} onChange={editAdded} />
                   {keptAside('No longer in this forecast, so not saved', goneRows)}
                   {keptAside('Changed by someone else', Object.entries(merged?.notes ?? {}).filter(([id]) => id.startsWith('removed:')).map(([key, words]) => ({ key, words })))}
-                  <BooksOwed items={books} amountText={amountText} full={added.length >= addedLimit} readOnly={!st.can_record} onAdd={addFromBooks} />
-                  <EarlierTyped lines={earlierRows} readOnly={!st.can_record} />
+                  <BooksOwed items={books} amountText={amountText} full={added.length >= addedLimit} readOnly={closed} onAdd={addFromBooks} />
+                  <EarlierTyped lines={earlierRows} readOnly={closed} />
                   {inp.omissions.some((o) => !o.startsWith(NO_PAYMENTS)) && (
                     <Fact tone="held" lead={<strong>Left out on purpose</strong>}>
                       <span className="fls-aside">{inp.omissions.filter((o) => !o.startsWith(NO_PAYMENTS)).join(' ')}</span>
@@ -378,12 +386,12 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                     note={x.note}
                     why={`${st.basis ? `The closing balance at ${day(addDays(x.o.observed_on, -1))} in the books Chidi read` : `The balance observed on ${day(x.o.observed_on)}, as the source gives it`} unless you change it. Chidi does not estimate balances.`}
                   >
-                    <MoneyBox allowNegative maxDecimals={8} error={decimalsError(x.amount, places)} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={!st.can_record} placeholder={UNKNOWN} />
+                    <MoneyBox allowNegative maxDecimals={boxDecimals} error={decimalsError(x.amount, places)} currency={inp?.currency} label={`${x.o.label}, balance`} value={x.amount} onChange={(v) => putOpen(x.o.account, { amount: v })} readOnly={closed} placeholder={UNKNOWN} />
                     <span className="fls-aside">{st.basis ? `At close of ${day(addDays(x.o.observed_on, -1))}` : `Observed ${day(x.o.observed_on)}`}</span>
-                    {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={!st.can_record} />}
+                    {x.changed && <RowInput label={`${x.o.label}, your reason`} value={x.why} maxLength={WHY_LIMIT} onChange={(v) => putOpen(x.o.account, { why: v })} readOnly={closed} />}
                   </FieldRow>
                 ))}
-                <EarlierTyped lines={earlierOpenings} readOnly={!st.can_record} />
+                <EarlierTyped lines={earlierOpenings} readOnly={closed} />
                 {keptAside('No longer in this forecast, so not saved', goneOpenings)}
                 <FieldRow label="Currency scope" bare agent="Chidi" whyHeading="why I leave this to you." why="Whether balances in other currencies are in or out of this forecast is a PSL decision. Chidi does not choose it.">
                   <RowText label="Currency scope">
@@ -568,7 +576,7 @@ function ForecastEditor({ readback: r, ctx, commands, send }: LineActionsProps<R
                       {open && (
                         <>
                           <Checkbox label="Carry forward" checked={on} onChange={(e) => putCarry(u.key, { on: e.target.checked, label: u.label })} disabled={!st.roll.can_roll || st.roll.done !== null} />
-                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v, label: u.label })} readOnly={!st.roll.can_roll || rolled} error={rolled ? undefined : outsidePeriod(date)} unavailable={(iso) => outsidePeriod(iso)} />}
+                          {on && <RowDate label={`${u.label}, new date`} value={date} onChange={(v) => putCarry(u.key, { date: v, label: u.label })} readOnly={!st.roll.can_roll || rolled} error={rolled ? undefined : outsidePeriod(date)} unavailable={(iso) => outsidePeriod(iso)} keepTyped />}
                           {on && <RowInput label={`${u.label}, your reason`} value={c.why ?? saved?.why ?? ''} maxLength={WHY_LIMIT} onChange={(v) => putCarry(u.key, { why: v, label: u.label })} readOnly={!st.roll.can_roll || st.roll.done !== null} />}
                         </>
                       )}

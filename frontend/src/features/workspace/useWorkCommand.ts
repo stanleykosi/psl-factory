@@ -117,7 +117,7 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
         if (!fresh) {
           setUnreadAt(latest.current);
           setNotice({ kind: 'error', text: command.id === 'invoice.release' ? 'Issue requested. We couldn’t reload the invoice. Refresh the page to check its status.' : WORK_COMMAND_TEXT.unreadable });
-          if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision), command.idempotency.value ?? undefined);
+          if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision), command.idempotency.value ?? undefined, command.refusedIfStale ? item : undefined);
           return 'pending_verification';
         }
         const now = STATE_TAGS[fresh.state]?.text ?? fresh.status_label;
@@ -157,7 +157,7 @@ export function useWorkCommand({ item, reload, onAccessLost }: Args) {
             return 'refused';
           default:
             // Network or server: it may or may not have happened. Re-read to show what did; never send again on our own.
-            if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision), command.idempotency.value ?? undefined);
+            if (!LOOKUPS.has(command.id)) lock(lockKey(command.id, sentRevision), command.idempotency.value ?? undefined, command.refusedIfStale ? item : undefined);
             setNotice({ kind: 'error', text: WORK_COMMAND_TEXT.uncertain });
             await reload();
             return 'unknown';

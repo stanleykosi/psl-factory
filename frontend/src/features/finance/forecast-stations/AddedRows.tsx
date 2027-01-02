@@ -62,7 +62,7 @@ export function AddedRows({ rows, months, currency, limit, readOnly, onChange, p
               <ChoiceGroup label={`${name}, money in or out`} choices={[{ value: 'in', label: 'Money in' }, { value: 'out', label: 'Money out' }]} value={row.direction} onChange={(v) => put(row.id, { direction: v as AddedRow['direction'] })} readOnly={readOnly} />
             </Part>
             <Part title="Amount">
-              <MoneyBox maxDecimals={8} error={row.unknown ? undefined : decimalsError(row.amount, places)} currency={currency} label={`${name}, amount`} value={row.unknown ? '' : row.amount} onChange={(v) => put(row.id, { amount: v, unknown: false })} readOnly={readOnly || row.unknown} placeholder={UNKNOWN} />
+              <MoneyBox maxDecimals={places === null || places === undefined ? 8 : 30} error={row.unknown ? undefined : decimalsError(row.amount, places)} currency={currency} label={`${name}, amount`} value={row.unknown ? '' : row.amount} onChange={(v) => put(row.id, { amount: v, unknown: false })} readOnly={readOnly || row.unknown} placeholder={UNKNOWN} />
               <Checkbox label="Not known yet" checked={row.unknown} onChange={(e) => put(row.id, { unknown: e.target.checked })} disabled={readOnly} />
             </Part>
             <Part title="Expected on">

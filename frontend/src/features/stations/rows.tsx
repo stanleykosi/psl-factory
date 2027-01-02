@@ -163,8 +163,8 @@ export function RowInput({ label, value, onChange, readOnly = false, inputMode, 
 }
 
 /** The date (or, with `time`, date and time) of a row, from the design system's calendar; the label is read, not drawn. */
-export function RowDate({ label, value, onChange, readOnly = false, time = false, unavailable, error }: { error?: string; label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; time?: boolean; unavailable?: (iso: string) => string | undefined }) {
-  return <DateField hideLabel error={error} label={label} value={value} onChange={onChange} time={time} disabled={readOnly} unavailable={unavailable} fieldClassName="st-date" />;
+export function RowDate({ label, value, onChange, readOnly = false, time = false, unavailable, error, keepTyped }: { keepTyped?: boolean; error?: string; label: string; value: string; onChange: (v: string) => void; readOnly?: boolean; time?: boolean; unavailable?: (iso: string) => string | undefined }) {
+  return <DateField hideLabel error={error} label={label} value={value} onChange={onChange} time={time} disabled={readOnly} unavailable={unavailable} keepTyped={keepTyped} fieldClassName="st-date" />;
 }
 
 /** A value the page shows but this step cannot change: plain words in the field's place. */

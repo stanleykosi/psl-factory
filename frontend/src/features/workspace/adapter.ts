@@ -95,6 +95,8 @@ export type CommandDescriptor = {
   contentType?: 'application/json' | 'multipart/form-data';
   /** Live commands answer 200, 201 or 202. */
   successStatuses: (200 | 201 | 202)[];
+  /** The server refuses a repeat from an old revision: after an unknown result, a later read at the same revision lets it be pressed again. */
+  refusedIfStale?: boolean;
 };
 
 type CommandSpec = Pick<CommandDescriptor, 'id' | 'label' | 'url' | 'tokens' | 'disabledReason' | 'successStatuses' | 'contentType'> & {

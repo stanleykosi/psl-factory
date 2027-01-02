@@ -156,7 +156,8 @@ export function forecastStationCommands(r: Readback, ctx: LineContext): CommandD
   if (!validForecastRead(r)) return [];
   const out: CommandDescriptor[] = [];
   if (r.st.can_record) {
-    out.push(recordCommand(SAVE_INPUTS, 'Save the inputs', 'inputs', ctx.workId, r.st), recordCommand(SAVE_OPENING, 'Save the opening cash', 'opening', ctx.workId, r.st));
+    // The server refuses these from an old revision, so one that may not have landed can be pressed again once the page is read again.
+    out.push(...[recordCommand(SAVE_INPUTS, 'Save the inputs', 'inputs', ctx.workId, r.st), recordCommand(SAVE_OPENING, 'Save the opening cash', 'opening', ctx.workId, r.st)].map((c) => ({ ...c, refusedIfStale: true })));
   }
   if (!r.forecast || r.st.weeks.some(w => !validDate(w.from) || !validDate(w.to))) return out;
   if (approvalCurrent(r.st) && r.st.release.can_release) out.push(recordCommand(RELEASE, 'Approve the internal release', 'release', ctx.workId, r.st));
