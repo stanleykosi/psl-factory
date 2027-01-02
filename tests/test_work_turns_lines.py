@@ -282,6 +282,33 @@ class Reports(Turns, test_factory_reporting.FactoryReportingTests):
         self.assertEqual(self.told(self.work), returned)
         self.assertFalse(WorkTurn.objects.get(work=self.work, cleared_at=None).quiet)
 
+    def test_a_report_returned_again_before_any_check_saw_the_correction_is_new(self):
+        artifact(self.actor, self.case, 'D05.decision_action_matrix', 'schema:psl/decision-actions/v1',
+                 {'rules': [{'role': role, 'actions': ['return']} for role in ('PMO Lead', 'Head of PMO')]}, self.owner)
+        lead = get_user_model().objects.create_user('turns-weekly-lead')
+        held = set(Grant.objects.filter(user=self.actor, case=self.case, active=True).values_list('action', flat=True))
+        Grant.objects.bulk_create([Grant(case=self.case, user=lead, action=action) for action in held - {'factory.manage'}])
+        name_people(self.case, self.owner, ('PM', self.actor), ('PMO Lead', lead), ('Head of PMO', lead))
+
+        def send_back():
+            self.work.refresh_from_db()
+            reporting.review(lead, self.work.pk, self.work.revision, rev(self.case), reporting.document(self.work).pk, 'return',
+                             'Please correct the timeline', source_check=None)
+            self.advance()
+
+        self.start_work()
+        self.advance()
+        send_back()
+        self.told(self.work)
+        alerts.mark_opened(self.actor, self.work.pk)
+        self.correct()
+        self.advance()
+        send_back()
+        self.assertEqual({station for station, _ in self.told(self.work)}, {'returned'})
+        turn = WorkTurn.objects.get(work=self.work, cleared_at=None)
+        self.assertEqual((turn.actor_id, turn.round, turn.quiet), (self.actor.pk, 2, False))
+        self.assertEqual(tuple(work_turns.update_turns(self.work.pk)), (0, 1, 0))
+
     def test_a_report_corrected_while_its_review_waits_is_new_again(self):
         self.start_work()
         self.advance()

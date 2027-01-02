@@ -20,6 +20,7 @@ from django.utils import timezone
 from apps.core.models import Audit
 from apps.core.read_observation import assert_command_allowed, observation_scope
 from apps.documents.contracts import digest
+from apps.documents.models import ControlledReview
 from apps.identity.services import can
 from apps.identity.team_models import StaffMembership
 from apps.pmo.weekly_writing_model import WeeklyWritingRequest
@@ -102,8 +103,8 @@ def _instant(value):
     return instant(value)
 
 
-def _review_tasks(work):
-    """The reviews now waiting on this work's documents."""
+def _documents(work):
+    """The ids of the document versions this work has now."""
     from apps.identity.role_factory_decisions import document_handlers
     from apps.workflows import factory_commercial, factory_rfp
 
@@ -115,8 +116,12 @@ def _review_tasks(work):
         held = source(work)
     except line_stations.UNREADABLE:
         return []
-    versions = [version.pk for version in (held if isinstance(held, list) else [held]) if version]
-    return list(HumanTask.objects.filter(case=work.case, version_id__in=versions, status='open').select_related('version'))
+    return [version.pk for version in (held if isinstance(held, list) else [held]) if version]
+
+
+def _review_tasks(work):
+    """The reviews now waiting on this work's documents."""
+    return list(HumanTask.objects.filter(case=work.case, version_id__in=_documents(work), status='open').select_related('version'))
 
 
 def _review_roles(work):
@@ -363,8 +368,12 @@ def _newer(work, actor_id, since, review, asked_at):
         return newer_source or bool(asked_at and asked_at > since)
     if newer_source and (source.created_by_id != actor_id or _hands(work, since, source.created_at) - {actor_id}):
         return True
-    return (work.definition == 'pmo-weekly-report/v1'
-            and work.weekly_writing.filter(status='failed', finished_at__gt=since).exists())
+    if (work.definition == 'pmo-weekly-report/v1'
+            and work.weekly_writing.filter(status='failed', finished_at__gt=since).exists()):
+        return True
+    # Sent back again after their own correction, before any check had seen the corrected work.
+    return ControlledReview.objects.filter(version_id__in=_documents(work), created_at__gt=since).exclude(
+        actor_id=actor_id).exclude(verdict='approve').exists()
 
 
 def _seen_already(actor_id, work, want, review, asked_at):
