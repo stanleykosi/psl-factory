@@ -1,4 +1,7 @@
 """Accountability nominations are not business-role assignments or approval grants."""
+from copy import copy
+from apps.core.read_observation import observed_value
+from apps.identity.services import subject_scope
 from django.core.exceptions import ValidationError
 from adapters.forecast import obj
 from .document_validators import typed
@@ -20,6 +23,9 @@ VALUE_V3=obj({**VALUE_V2['properties'],'method':{'const':METHOD_V3},
     'availability_mode':{'enum':[None,'not_applied','current_window_required']}})
 
 def principal(case,pk,governance=False):
+    return copy(observed_value(('routing.principal',case.pk,pk,governance,subject_scope()),lambda:_principal(case,pk,governance)))
+
+def _principal(case,pk,governance):
     from django.contrib.auth import get_user_model
     from apps.identity.services import require
     from django.core.exceptions import PermissionDenied

@@ -338,6 +338,12 @@ def organisation_setting(config):
     """Whether this configuration is the organisation's execution setting (the home's own, or a project's copy)."""
     if config.component not in COMPONENTS or config.case.synthetic:
         return False
+    from apps.core.read_observation import observed_value
+
+    return observed_value(('execution.organisation-setting', config.pk), lambda: _put_in_force(config))
+
+
+def _put_in_force(config):
     return Audit.objects.filter(case_id=config.case_id, action__in=(IN_FORCE, COPIED),
                                 data__configuration=config.pk).exists()
 

@@ -1,4 +1,7 @@
 """Versioned income explanations and selected-scope schedule inventory, never a ledger."""
+from copy import copy
+from apps.core.read_observation import observed_check,observed_value
+from apps.identity.services import subject_scope
 import re,json
 from decimal import Decimal, localcontext
 from django.db import transaction
@@ -213,6 +216,10 @@ def stale_comparison(w):
  return previous is None or Decimal(month['amount'])!=Decimal(previous)
 
 def current(w):
+ observed_check(('schedule.current',w.pk,w.sha256,subject_scope()),lambda:_current(w))
+ return w
+
+def _current(w):
  if ScheduleWork.objects.filter(case=w.case,kind=w.kind,reference=w.reference,version__gt=w.version).exists():raise ValidationError('Work was superseded; preserve historical review and create a successor')
  w.actor.refresh_from_db(fields=['is_active'])
  if inputs(w.actor,w.case,w.kind,w.parent,w.payload)!=w.snapshot:raise ValidationError('Source, policy, acceptance or access changed; rebuild and review')
@@ -227,6 +234,9 @@ def authority(actor,w):
  return dict(decision_authority(actor,w.case,'Finance'),**{AUTH:config.pk},**own)
 
 def approved(w):
+ return copy(observed_value(('schedule.approved',w.pk,w.sha256,subject_scope()),lambda:_approved(w)))
+
+def _approved(w):
  current(w);r=w.reviews.order_by('-pk').first()
  if not r or r.verdict!='approve':raise ValidationError('Current exact human approval required')
  r.actor.refresh_from_db(fields=['is_active'])

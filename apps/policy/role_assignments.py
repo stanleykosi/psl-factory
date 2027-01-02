@@ -1,4 +1,5 @@
 """D05 nomination/eligibility interfaces; explicit owner values, never action grants."""
+from apps.core.read_observation import observed_value
 import json
 from collections import defaultdict
 from contextvars import ContextVar
@@ -223,7 +224,7 @@ def assigned_projects(actor, projects, role):
 
 
 def assert_assigned(actor,case,values,role):
-    if not get_user_model().objects.filter(pk=actor.pk,is_active=True).exists():raise PermissionDenied('Current active nominated human required')
+    if not observed_value(('active-user',actor.pk),lambda:get_user_model().objects.filter(pk=actor.pk,is_active=True).exists()):raise PermissionDenied('Current active nominated human required')
     if not any(v['role']==role and principal_id(v['user_id'])==actor.pk for v in values):raise PermissionDenied('Human role is not assigned by current policy')
     result=eligibility(case,values,actor.pk,active=True)
     if not result['eligible_role_bundle']:

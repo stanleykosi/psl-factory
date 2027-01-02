@@ -1,3 +1,6 @@
+from copy import copy
+from apps.core.read_observation import observed_check, observed_value
+from apps.identity.services import subject_scope
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from apps.core.evidence_access import public_evidence
@@ -40,6 +43,9 @@ def note_required(note):
 
 
 def current_revision(case, pk):
+    return copy(observed_value(('commercial.current-revision', case.pk, pk),lambda:_current_revision(case, pk)))
+
+def _current_revision(case, pk):
     revision = CommercialRevision.objects.select_related('dossier__case').filter(pk=pk, dossier__case=case).first()
     if not revision or revision.dossier.current_id != revision.pk:
         raise ValidationError('Select this case current commercial revision')
@@ -49,6 +55,9 @@ def current_revision(case, pk):
 
 
 def latest_decisions(revision):
+    return dict(observed_value(('commercial.decisions', revision.pk),lambda:_latest_decisions(revision)))
+
+def _latest_decisions(revision):
     result = {}
     for decision in revision.decisions.order_by('pk'):
         result[decision.role] = decision
@@ -68,6 +77,9 @@ def decision_for_role(decisions, role):
 
 
 def check_decision(decision):
+    observed_check(('commercial.decision', decision.pk, subject_scope()),lambda:_check_decision(decision))
+
+def _check_decision(decision):
     case = decision.revision.dossier.case
     from apps.identity.services import require
     require(decision.actor, case, 'commercial.decide')

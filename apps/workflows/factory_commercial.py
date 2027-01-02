@@ -1,4 +1,7 @@
 """Commercial coordination; costing, source owners and controlled documents keep authority."""
+from apps.identity.services import subject_scope
+from copy import copy,deepcopy
+from apps.core.read_observation import observed_value
 from datetime import timedelta
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
@@ -40,14 +43,23 @@ def observed(work,kind):
     return row.result if row else {}
 
 def calculation(work):
+    return copy(observed_value(('commercial.calculation',work.pk,work.source_head_id),lambda:_calculation(work)))
+
+def _calculation(work):
     pk=observed(work,'ACT08').get('costing_run')
     return CostingRun.objects.filter(case=work.case,pk=pk).first() if pk else None
 
 def proposal(work):
+    return copy(observed_value(('commercial.proposal',work.pk,work.source_head_id),lambda:_proposal(work)))
+
+def _proposal(work):
     pk=Attempt.objects.filter(activity__work=work,phase='observed',result__head=work.source_head_id,result__has_key='commercial_revision').order_by('-pk').values_list('result__commercial_revision',flat=True).first()
     return CommercialRevision.objects.select_related('dossier__case').filter(dossier__case=work.case,pk=pk).first() if pk else None
 
 def document(work):
+    return copy(observed_value(('commercial.document',work.pk,work.source_head_id),lambda:_document(work)))
+
+def _document(work):
     revision=proposal(work)
     binding=CommercialDocumentBinding.objects.filter(revision=revision).select_related('version__document').order_by('-pk').first() if revision else None
     return binding.version if binding else None
@@ -237,6 +249,9 @@ def act(work,choice,value,latest,missing,tasks,jobs):
     raise ValidationError('FORBIDDEN: unregistered commercial activity')
 
 def verify(work,actor=None):
+    return deepcopy(observed_value(('commercial.verify',(actor or work.actor).pk,work.pk,work.source_head_id,work.status,subject_scope()),lambda:_verify(work,actor)))
+
+def _verify(work,actor):
     data=intake.read(actor or work.actor,work.case,work.source_head)
     if intake.latest(work.case).pk!=work.source_head_id:raise ValidationError('Commercial inputs changed after publication')
     row=calculation(work);revision=proposal(work);version=document(work)

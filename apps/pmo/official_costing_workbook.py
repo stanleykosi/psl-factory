@@ -13,6 +13,7 @@ from adapters import case_uploads, costing_workbook
 from apps.agents.models import CaseUpload
 from apps.agents.upload_views import upload_file
 from apps.core.models import Audit
+from apps.core.read_observation import observed_value
 from apps.core.services import add_evidence, event
 from apps.documents.contracts import digest
 from apps.identity.factory_access import department_cases
@@ -55,6 +56,11 @@ def can_upload(actor, case):
 
 
 def receipt(case, rule, value):
+    key = ('costing.workbook', case.pk, rule.pk, rule.sha256, value['upload_id'], value['upload_sha256'], value['rule_sha256'])
+    return observed_value(key, lambda: _receipt(case, rule, value))
+
+
+def _receipt(case, rule, value):
     upload = CaseUpload.objects.filter(pk=value['upload_id'], case=case, sha256=value['upload_sha256']).first()
     audit = Audit.objects.filter(case=case, actor_id=rule.actor_id, action=ACTIVATED,
                                  data__rule=rule.pk, data__upload=value['upload_id'],

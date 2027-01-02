@@ -2,14 +2,16 @@
 import hashlib
 import json
 import re
+from copy import copy, deepcopy
 from datetime import timedelta
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from apps.core.models import Audit
+from apps.core.read_observation import observed_value
 from apps.core.services import lock_case, add_evidence, event
-from apps.identity.services import can, require
+from apps.identity.services import can, require, subject_scope
 from apps.documents.contracts import digest
 from apps.documents.models import Publication, PublicationJob, PublicationReceipt
 from apps.finance import forecast, forecast_documents, month_forecast
@@ -30,6 +32,12 @@ def finding(exc):
 
 def source(work, actor=None, current=True):
     actor = actor or work.actor
+    key = ('forecast.source', actor.pk, work.pk, work.source_head_id, current, subject_scope())
+    scenario, value = observed_value(key, lambda: _source(work, actor, current))
+    return copy(scenario), deepcopy(value)
+
+
+def _source(work, actor, current):
     e = work.source_head
     if not e or e.case_id != work.case_id or e.kind != KIND or e.sha256 != hashlib.sha256(e.body.encode()).hexdigest():
         raise ValidationError('Exact forecast intake required')
@@ -102,6 +110,10 @@ def observed(work, field):
 
 def calculation_pin(work):
     """The calculation the work shows: the one it made, or a newer one of the same forecast that a person approved again."""
+    return observed_value(('forecast.pin', work.pk, work.source_head_id), lambda: _calculation_pin(work))
+
+
+def _calculation_pin(work):
     pk = observed(work, 'forecast_run')
     if not pk:
         return None
@@ -121,6 +133,10 @@ def calculation(work, actor=None):
 
 
 def document(work):
+    return copy(observed_value(('forecast.document', work.pk, work.source_head_id),lambda:_document(work)))
+
+
+def _document(work):
     return ForecastBinding.objects.select_related('version__document', 'version__template').filter(version_id=observed(work, 'document_version'), run__case=work.case).first()
 
 
@@ -425,6 +441,12 @@ def publication_scope(actor, case, version, work_id):
 
 
 def verify(work, actor=None):
+    # The stations, the page and the changed-since check all verify: once for each reader in one page read.
+    key = ('forecast.verify', getattr(actor, 'pk', None), work.pk, work.source_head_id, work.status, subject_scope())
+    return deepcopy(observed_value(key, lambda: _verify(work, actor)))
+
+
+def _verify(work, actor=None):
     from .factory import profile
     from apps.documents.controlled import current_version, validate_review, publication_requirements
     _, selected = source(work,actor)

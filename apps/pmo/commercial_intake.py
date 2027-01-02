@@ -1,11 +1,13 @@
 """Capture unknown commercial inputs before configuration; native services own all decisions."""
 import json,hashlib
+from copy import copy,deepcopy
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
 from apps.core.models import Evidence,Audit
 from apps.core.evidence_access import public_evidence
+from apps.core.read_observation import observed_value
 from apps.core.services import add_evidence,event
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.documents.contracts import validate
 from apps.documents.models import Template
 from adapters.commercial_intake import KIND,PROTOCOL,VALUE,CommercialIntakeAdapter
@@ -15,7 +17,8 @@ from .models import CommercialRevision
 
 PUBLIC={'requirements':'requirements','plan':'plan','engineering_estimate':'engineering_estimate','security_estimate':'security_estimate','sow':'sow'}
 
-def latest(case):return Evidence.objects.filter(case=case,kind=KIND).order_by('-version').first()
+def latest(case):
+    return copy(observed_value(('commercial.latest-intake',case.pk),lambda:Evidence.objects.filter(case=case,kind=KIND).order_by('-version').first()))
 
 def psl_template(case):
     """The project's current PSL-layout SOW template (PSL's way of working), or None."""
@@ -54,6 +57,11 @@ def capture(actor,case_id,value,predecessor=None,expected=None):
     return row
 
 def read(actor,case,evidence):
+    # The page and the verification both read the intake: once for each reader in one page read.
+    key=('commercial.intake',actor.pk,case.pk,getattr(evidence,'pk',None),getattr(evidence,'sha256',None),subject_scope())
+    return deepcopy(observed_value(key,lambda:_read(actor,case,evidence)))
+
+def _read(actor,case,evidence):
     costing.readable(actor,case,True)
     if not evidence or evidence.case_id!=case.pk or evidence.kind!=KIND or evidence.sha256!=hashlib.sha256(evidence.body.encode()).hexdigest():raise ValidationError('Exact private commercial intake and hash required')
     if not Audit.objects.filter(case=case,actor=evidence.created_by,action='factory.commercial_intake',data={'evidence_id':evidence.pk,'sha256':evidence.sha256}).exists():raise ValidationError('Native commercial intake provenance required')

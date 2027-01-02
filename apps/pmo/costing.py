@@ -1,12 +1,13 @@
 """P14 evidence discovery, declared calculation and independent examples; no invented model approvals."""
+from copy import copy,deepcopy
 from django.db import transaction
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.contrib.auth import get_user_model
 from apps.core.models import Case
-from apps.core.read_observation import read_observation
+from apps.core.read_observation import read_observation,observed_check,observed_value
 from apps.core.services import lock_case,event,bump,add_evidence
 from apps.identity.models import Grant
-from apps.identity.services import require
+from apps.identity.services import require,subject_scope
 from apps.documents.contracts import digest,validate
 from apps.policy.services import active_component,reference_values,decision_authority
 from apps.policy.costing_validators import COMPONENT
@@ -15,6 +16,9 @@ from .services import subject
 from .costing_models import CostingRule,CostingOracle,CostingReview,CostingRun,CostingBinding,CostingAF13Binding
 
 def readable(a,c,source=False):
+    observed_check(('costing.readable',a.pk,c.pk,source,subject_scope()),lambda:_readable(a,c,source))
+
+def _readable(a,c,source):
     if not get_user_model().objects.filter(pk=a.pk,is_active=True).exists():raise PermissionDenied('Current active principal required')
     require(a,c,'case.read');require(a,c,'costing.read')
     if source:require(a,c,'costing.source.read')
@@ -25,11 +29,17 @@ def locked(a,case_id,action,expected=None):
     return c
 
 def rule_for(c,pk):
+    return copy(observed_value(('costing.rule',c.pk,pk),lambda:_rule_for(c,pk)))
+
+def _rule_for(c,pk):
     r=CostingRule.objects.select_related('case','actor').filter(case=c,pk=pk).first()
     if not r:raise ValidationError('Exact case costing rule required')
     return r
 
 def oracle_for(r,pk):
+    return copy(observed_value(('costing.oracle',r.pk,pk),lambda:_oracle_for(r,pk)))
+
+def _oracle_for(r,pk):
     o=CostingOracle.objects.filter(rule=r,pk=pk).first()
     if not o:raise ValidationError('Oracle must identify this exact rule')
     return o
@@ -60,6 +70,9 @@ def finance_only(v):
     return by_role(v) and v['owner_role']==v['oracle_role']
 
 def current_source(r,o=None,kept=False):
+    observed_check(('costing.current-source',r.pk,r.sha256,getattr(o,'pk',None),getattr(o,'sha256',None),kept),lambda:_current_source(r,o,kept))
+
+def _current_source(r,o,kept):
     # kept: a priced project's own version after the organisation put a newer one in use (6 Dec 2026, costing_studio.kept)
     if (superseded(r) and not kept) or r.sha256!=digest(r.payload):raise ValidationError('Rule source superseded or hash changed')
     from .costing_proposals import validate_adoption
@@ -168,6 +181,10 @@ def confirmed(r,o=None,kept=False):
     return row
 
 def configured(c,actor=None):
+    p,r,o,v=observed_value(('costing.configured',c.pk,getattr(actor,'pk',None),subject_scope()),lambda:_configured(c,actor))
+    return copy(p),copy(r),copy(o),deepcopy(v)
+
+def _configured(c,actor):
     p=active_component(COMPONENT,c);v=reference_values(p)[0]
     source_case=c
     if 'studio_source_id' in v:
@@ -213,6 +230,10 @@ def run(a,case_id,plan_id,engineering_id,security_id,inputs_id,operation_key,exp
     row=CostingRun.objects.create(case=c,rule=r,operation_key=operation_key,snapshot=pins,inputs=inputs,result=result,evidence=e,actor=a);event(a,c,'costing.calculated',run=row.pk,status=result['status']);bump(c);return row
 
 def current_run(row,require_known=True):
+    r,o=observed_value(('costing.current-run',row.pk,require_known,subject_scope()),lambda:_current_run(row,require_known))
+    return copy(r),copy(o)
+
+def _current_run(row,require_known):
     readable(row.actor,row.case,True);require(row.actor,row.case,'costing.calculate');p,r,o,v=configured(row.case,row.actor)
     if row.rule_id!=r.pk or row.snapshot['policy']!=p.pk or row.snapshot['contract']!=v:raise ValidationError('Costing policy/rule/oracle changed; calculate a new exact version')
     from .project_rates import applied
@@ -231,6 +252,9 @@ def bind(a,case_id,run_id,expected=None):
     b=CostingBinding.objects.create(run=row,costing=e,snapshot={'run':digest(row.snapshot),'plan':row.snapshot['sources']['plan'][0]},actor=a);event(a,c,'costing.bound',binding=b.pk);bump(c);return b
 
 def verify_costing(cost,plan_id):
+    observed_check(('costing.verify',cost.pk,plan_id,subject_scope()),lambda:_verify_costing(cost,plan_id))
+
+def _verify_costing(cost,plan_id):
     b=CostingBinding.objects.select_related('run__case','run__actor','actor').filter(costing=cost).first()
     if not b:return # Legacy supplied costing remains independent; no global invented gate.
     readable(b.actor,cost.case,True);require(b.actor,cost.case,'costing.bind');current_run(b.run)

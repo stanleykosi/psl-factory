@@ -3,13 +3,15 @@
 Selections are not calculation pins: every native case actual remains in the
 native manifest even when it was not selected as a scenario assumption.
 """
-from copy import deepcopy
+import json
+from copy import copy, deepcopy
 from datetime import date
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from apps.core.models import Evidence
+from apps.core.read_observation import observed_value
 from apps.core.services import lock_case, event
-from apps.identity.services import require
+from apps.identity.services import require, subject_scope
 from apps.finance import forecast
 from apps.finance.models import ForecastItemSupport, ForecastScenario, ForecastRun
 from apps.documents.models import Template
@@ -21,6 +23,16 @@ FIELDS = {'protocol', 'scenario_id', 'as_of', 'months', 'source_ids', 'template_
 
 def selection(actor, case, value, *, current=True):
     """Validate an explicit selection, without inventing or silently refreshing it."""
+    try:
+        chosen = json.dumps(value, sort_keys=True, allow_nan=False)
+    except (ValueError, TypeError):
+        return _selection(actor, case, value, current)
+    scenario, rows = observed_value(('forecast.selection', actor.pk, case.pk, chosen, current, subject_scope()),
+                                    lambda: _selection(actor, case, value, current))
+    return copy(scenario), list(rows)
+
+
+def _selection(actor, case, value, current):
     require(actor, case, 'case.read')
     require(actor, case, 'finance.read')
     if not isinstance(value, dict) or set(value) != FIELDS or value['protocol'] != PROTOCOL:

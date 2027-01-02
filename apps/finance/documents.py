@@ -1,3 +1,5 @@
+from copy import copy
+from apps.core.read_observation import observed_value
 import json
 from django.core.exceptions import ValidationError,PermissionDenied
 from django.db import transaction
@@ -10,6 +12,9 @@ from .models import FinanceRun,FinanceDocumentBinding,FinancePerformance,Finance
 from .analysis import ensure_current,certification_findings,current_review,digest
 
 def binding_for(version):
+    return copy(observed_value(('finance.document-binding',version.pk),lambda:_binding_for(version)))
+
+def _binding_for(version):
     return FinanceDocumentBinding.objects.filter(version=version).first() or FinancePerformanceBinding.objects.filter(version=version).first() or ForecastBinding.objects.filter(version=version).first()
 
 

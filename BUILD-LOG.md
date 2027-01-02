@@ -1,5 +1,12 @@
 # Build progress log
 
+## 2 January 2027 - My work asks each question once in a page read
+
+- The live Finance Lead's list took about 10 seconds and could say it may be incomplete. One row asked the database the same questions again and again: access, costing rules, the commercial intake, forecast approval and verification, invoice routing.
+- Those are now remembered only inside one read-only observation (`apps/core/read_observation.py`), keyed by reader, record and the one-decision scope, refusals included. Commands and workers still ask every time. A spent read budget is no longer remembered as an answer.
+- Calls for one row, on test records, before and after: verified contract work 208 to 123, cash forecast waiting for review 145 to 97, verified forecast 503 to 153, completion invoice 94 to 66, schedule 96 to 84, ledger check 75 to 69. `tests/test_my_work_reads.py` sets an upper limit for each and compares the list, counts and work JSON with the memory switched off.
+- The aim of 40% fewer is met for contract work and the verified forecast only. Invoice, waiting forecast, schedule and ledger check need rows loaded together or passed along, not only remembered.
+- `/work` and `/work/counts` still each work out the rows when asked together: the one-minute row cache is per server process, and waiting on it was left out. No migration, API or wording change. Not measured on the live site.
 
 ## 2 January 2027 - Cash forecast keeps what is typed and says why it stopped
 

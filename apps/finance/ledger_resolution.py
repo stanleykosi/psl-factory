@@ -1,4 +1,7 @@
 """Human adjudication of supplied claims. No incumbent posting, reversal or retry interface."""
+from copy import deepcopy
+from apps.core.read_observation import observed_value
+from apps.identity.services import subject_scope
 from django.db import transaction
 from django.db.models import Q
 from django.core.exceptions import ValidationError,PermissionDenied
@@ -149,6 +152,9 @@ def review(a,case_id,pk,verdict,evidence_id,expected=None):
  event(a,c,'agent.data.ledger_resolution_review',review=rr.pk,verdict=verdict,**own);bump(c);return rr
 
 def exclusions(w):
+    return deepcopy(observed_value(('ledger.exclusions',w.pk,subject_scope()),lambda:_exclusions(w)))
+
+def _exclusions(w):
  # Resolve only the newest relevant packet. No fallback after withdrawal, staleness or a pending successor.
  p=w.payload;related_ids=d.LedgerLineage.objects.filter(case__tenant=w.case.tenant).filter(Q(identity=w.identity)|Q(payload__provider=p['provider'],payload__realm=p['realm'],payload__target_reference=p['target_reference'])).values_list('pk',flat=True)
  r=Resolution.objects.filter(members__lineage_id__in=related_ids).order_by('-pk').first()
