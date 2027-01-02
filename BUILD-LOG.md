@@ -1,5 +1,14 @@
 # Build progress log
 
+## 2 January 2027 - Work opened again starts by itself
+
+- Live fault: "Check the new figures" put the ledger month back to ready, but its background request stayed finished, so nothing ran. The worker's claim (`factory_progress.claim`) now queues again any finished request whose work is ready with no stop asked for. It is done there so no line has to remember, and work already left this way carries on. A paused request, work nobody asked to run, and the check of who asked are unchanged. After a correction or a month checked again, the person who pressed becomes the one asking.
+- Still waiting for "Continue background work": a reassessment of finished work whose first asker can no longer control it.
+- A reopened month bound to the older record age reads as what it is; only page reads accept it, and claiming still moves it.
+- While Chidi reads a month the Ledger page shows the month and what changed, with none of a single transaction's fields. If the request is held or paused it says so and how to continue.
+- The monthly card says who the check waits for, in plain words.
+- Tests go through the real background runner (`tests/test_reopened_work.py`). No migration or contract change. Not checked on the live site.
+
 ## 2 January 2027 - My work asks each question once in a page read
 
 - The live Finance Lead's list took about 10 seconds and could say it may be incomplete. One row asked the database the same questions again and again: access, costing rules, the commercial intake, forecast approval and verification, invoice routing.

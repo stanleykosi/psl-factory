@@ -121,6 +121,26 @@ describe('the ledger line’s Check a transaction station', () => {
     expect(screen.getByText('A proof file the person attached')).toBeTruthy();
   });
 
+  it('while Chidi reads a month again it shows the month and what changed, and none of a single transaction', () => {
+    const reading = { finding: '', month_reading: MONTH, lineage_id: null, predecessor_id: 11, check_id: null, observation: null, can_observe: false, books_changes: CHANGES, viewer_finance_lead: true };
+    const r = page(8102, 'observe', reading);
+    expect(screen.getByText(`Chidi is reading the ${MONTH.month} books again`)).toBeTruthy();
+    expect(screen.getByText('CHIDI IS WORKING')).toBeTruthy();
+    expect(screen.getByRole('region', { name: /What changed since the month approved on/ })).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    for (const text of [/Amount/, /What you saw in QuickBooks/, /Found in QuickBooks/, /Chidi can’t see QuickBooks/, /first capture/, /reading the reference/, /Your turn/i]) expect(screen.queryByText(text)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Confirm/ })).toBeNull();
+    expect(ledgerHeading(r, false, false).badge).toBeTruthy();
+    cleanup();
+    page(8102, 'review', { ...reading, predecessor_id: null, books_changes: null });
+    expect(screen.getByText(`Chidi is reading the ${MONTH.month} books`)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /What changed/ })).toBeNull();
+    cleanup();
+    page(8102, 'observe', { ...reading, finding: 'Chidi has stopped before reading this.' });
+    expect(screen.getByText('Chidi has stopped before reading this.')).toBeTruthy();
+    expect(screen.queryByText('CHIDI IS WORKING')).toBeNull();
+  });
+
   it('while Chidi has not captured the reference it is the working state, with no button', () => {
     page(8101, 'observe', { lineage_id: null });
     expect(screen.getByText('Chidi is reading the reference')).toBeTruthy();

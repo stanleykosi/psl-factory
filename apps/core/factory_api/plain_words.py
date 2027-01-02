@@ -16,6 +16,8 @@ SAID = {
     'Awaiting native Finance review': 'Waiting for Finance review',
     'Awaiting independent Finance review': 'Waiting for Finance review',
     'Awaiting current supplied incumbent observation': 'Waiting for someone to check the books',
+    'Chidi has stopped before reading this. Under More actions, choose Continue background work.':
+        'Chidi has stopped before reading this. Under More actions, choose Continue background work.',
     'Supplied incumbent verification needs revalidation': 'The check needs doing again',
     'Reviewed income detail or schedule inventory needs revalidation': 'The schedules need reviewing again',
     'Reviewed asset schedule needs revalidation': 'The asset schedule needs reviewing again',

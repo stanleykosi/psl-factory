@@ -6,6 +6,7 @@ round the background request and hid this fault. Real services and PostgreSQL, m
 from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 
+from apps.finance.forecast_models import ForecastRun
 from apps.policy.services import resolve
 from apps.workflows import factory, factory_archive, factory_ledger, factory_progress, factory_schedules
 from apps.workflows.models import FactoryProgress, FactoryWork
@@ -76,6 +77,9 @@ class ReopenedMonthTests(age.Organisation, TestCase):
         work.refresh_from_db()
         self.assertEqual((work.status, work.background_progress.status), ('ready', 'finished'))
 
+    def card(self, who=None):
+        return books.item(self.hub(who or self.lead), 'ledger')
+
     def assert_read_again(self, work):
         self.assertEqual(run(work), 'waiting', work.finding)
         lineage = factory_ledger.lineage(work)
@@ -88,9 +92,12 @@ class ReopenedMonthTests(age.Organisation, TestCase):
         first.requested_by = self.confirmer_without_the_work()
         first.save(update_fields=['requested_by'])
         self.moved()
-        self.assertEqual(self.post('ledger/start').status_code, 200)
+        pressed = self.post('ledger/start')
+        self.assertEqual(pressed.status_code, 200, pressed.content[:600])
         self.assertEqual(FactoryProgress.objects.get(work=work).requested_by, self.lead)
         self.assert_read_again(work)
+        # someone with nothing to press reads who it waits for, not the engine's words
+        self.assertEqual(self.card(self.member)['text'], 'Chidi has read the books. Waiting for the Finance Lead to check them.')
 
     def confirmer_without_the_work(self):
         from django.contrib.auth import get_user_model
@@ -107,6 +114,11 @@ class ReopenedMonthTests(age.Organisation, TestCase):
         self.reopen_without_queuing(work)
         self.assertEqual(run(work), 'held')
         self.assertEqual(work.status, 'ready')
+        # nothing will run by itself, so the page says so and how to start it
+        self.assertIn('Continue background work', self.detail(work, self.lead)['finding'])
+        line = self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']
+        self.assertIn('Continue background work', line['next_step']['text'])
+        self.assertEqual(self.card()['state'], 'attention')
 
     def test_a_paused_request_and_a_work_nobody_asked_for_stay_still(self):
         work = self.approved()
@@ -156,6 +168,8 @@ class ReopenedMonthTests(age.Organisation, TestCase):
                 for words in ('policy_changed', 'revalidation', 'Execution rules need review', 'has to be checked before'):
                     self.assertNotIn(words, text)
             self.assertNotIn('adopt_profile', item.json()['available_control'])
+            self.assertEqual([s['agent'] for s in line['stations'] if s['key'] == 'observe'], [True])
+            self.assertIn('Chidi is reading the October 2026 books again', self.card()['text'])
             # outside a page read the older setting is still refused
             stored = FactoryWork.objects.select_related('case', 'actor', 'policy').get(pk=work.pk)
             for recovery in (False, True):
@@ -202,7 +216,7 @@ class ReopenedForecastTests(approval.ForecastApprovalTests):
         self.read(approval.books(savings='510.00'))
         self.assertEqual(self.started().pk, work.pk)
         run(work)
-        latest = approval.ForecastRun.objects.filter(case=self.case).order_by('-pk').first()
+        latest = ForecastRun.objects.filter(case=self.case).order_by('-pk').first()
         self.assertNotEqual(latest.scenario_id, first.scenario_id, work.finding)
 
 

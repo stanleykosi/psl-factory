@@ -308,12 +308,15 @@ def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reas
     if s and predecessor_id!=s.pk:raise ValidationError('Correction must explicitly extend this captured lineage')
     before=w.source_head_id;w.source_head=capture_intake(actor,c,new,'factory.ledger_intake' if reopened else 'factory.ledger_source');w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,c,'factory.ledger_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
 
+STOPPED_READING = 'Chidi has stopped before reading this. Under More actions, choose Continue background work.'
+
+
 def projection(actor,work,*,include_progress=False):
     from .factory import profile
     from .factory_execution import available_actor
     from .factory_progress import current_plan_step
 
-    readable(actor,work.case);source(work,actor,False);n={'stage':'held'};options=[];message='';changed=False
+    readable(actor,work.case);source(work,actor,False);n={'stage':'held'};options=[];message='';changed=False;stalled=False
     progress = None; books = None
     try:
         _,v=profile(work,recovery=True);state,latest,missing,stale,tasks,jobs=snapshot(work,v,reader=actor);n=state['native'];options,message=eligible(work,v,state,latest,missing,stale,tasks,jobs)
@@ -323,6 +326,8 @@ def projection(actor,work,*,include_progress=False):
             data,e,body=source(work,actor,False)
             reading,_=awaited_reading(work.case,e,body,data['predecessor_id'])
             books=reading and {'month':reading['month'],'again':bool(data['predecessor_id'])}
+            # Nothing will run by itself: the page must not go on saying Chidi is reading.
+            stalled=getattr(getattr(work,'background_progress',None),'status',None) in ('held','paused')
         if include_progress and current_plan_step(work, state['hash'], options) == 'ACT04':
             worker = available_actor(work)
             if worker is not None:
@@ -343,7 +348,7 @@ def projection(actor,work,*,include_progress=False):
             try:readable(reviewer,work.case);native.authority(reviewer,x)
             except (ValidationError,PermissionDenied):continue
             names.append(reviewer.get_full_name() or reviewer.username);can_review=can_review or reviewer.pk==actor.pk
-    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':message if not options else '', 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress,'books':books}
+    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':STOPPED_READING if stalled else message if not options else '', 'stalled':stalled, 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress,'books':books}
 
 @transaction.atomic
 def recheck(actor,work_id,expected,case_expected,reason):

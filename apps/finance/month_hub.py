@@ -566,6 +566,10 @@ def _held(work):
     return factory_schedules.held_count(work)
 
 
+def _ledger_stage(row):
+    return ((row.get('ledger') or {}).get('native') or {}).get('stage')
+
+
 def _work_item(actor, case, period, key, item, work):
     if key == 'payroll':
         return _payroll_item(actor, case, period, item, work)
@@ -600,6 +604,10 @@ def _work_item(actor, case, period, key, item, work):
         _forecast_item(actor, case, item, work, row, prepared)
     elif _in_review(item['station']):
         _review_item(actor, case, key, item, work, row, prepared)
+    elif key == 'ledger' and _ledger_stage(row) == 'capture' and work.status not in HOLDS:
+        _set(item, 'attention' if row['ledger'].get('stalled') else 'in_progress',   # Chidi's turn, not the reader's
+             text=_next_words(actor, work, row, 'Chidi is reading the books.'))
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif row.get('needs_me'):
         _set(item, 'needs_you', text=plain(row.get('next_action') or row.get('state') or ''))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
@@ -610,7 +618,8 @@ def _work_item(actor, case, period, key, item, work):
         _set(item, 'attention', text=f'Held for {held} reason{"" if held == 1 else "s"}. Open it to see what each one needs.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     else:
-        _set(item, 'in_progress', text=plain(row.get('state') or 'Chidi is working on it.'))
+        _set(item, 'in_progress', text='Chidi has read the books. Waiting for the Finance Lead to check them.'
+             if key == 'ledger' and _ledger_stage(row) == 'observation' else plain(row.get('state') or 'Chidi is working on it.'))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     if key == 'forecast' and work.status == 'verified':
         _say_provisional(actor, work, item)
