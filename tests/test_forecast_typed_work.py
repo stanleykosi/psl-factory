@@ -1,6 +1,7 @@
 """An amount the calculation can't use is refused at the save, and a stopped calculation says why (1 Jan 2027). All figures are made up."""
 from unittest.mock import patch
 
+from apps.finance import forecast_gaps
 from apps.finance.models import ForecastScenario
 from apps.workflows import factory_forecast
 
@@ -57,14 +58,64 @@ class ForecastAmountTests(MonthForecastBase):
         self.run_of(self.work)
         self.assertIsNone(self.stations(self.work)['not_worked_out'])
 
-    def test_any_other_stop_is_said_in_plain_words(self):
-        self.work.status, self.work.finding = 'blocked', "['Supply the exact native binding']"
-        words = factory_forecast.not_worked_out(self.lead, self.work, ForecastScenario.objects.get(), 'calculate', '')
-        self.assertEqual(words, 'The forecast can’t be worked out: something in its records has to be checked. '
-                                'Check Money in and out and Opening cash, then save them again.')
-        self.work.status, self.work.finding = 'waiting', 'Checking the source evidence.'
-        self.assertIsNone(factory_forecast.not_worked_out(self.lead, self.work, ForecastScenario.objects.get(), 'calculate', ''))
-        self.work.finding = ('owner_needed: Waiting for a Finance Lead: Who does what names no Finance Lead for this project. '
-                             'Name one in Setup, Who does what; the work carries on the next time it runs.')
-        words = factory_forecast.not_worked_out(self.lead, self.work, ForecastScenario.objects.get(), 'calculate', '')
-        self.assertTrue(words.startswith('Waiting for a Finance Lead: Who does what'), words)
+    def test_more_than_eight_decimals_is_refused_by_name_with_the_method_limit(self):
+        saved = self.save_inputs(self.work, {'changes': [], 'added': [self.row(amount='100.123456789')]})
+        self.assertEqual(saved.json()['message'], f'{FINE} Sample office rent.', saved.content[:500])
+        item = self.stations(self.work)['inputs']['items'][0]
+        changed = self.save_inputs(self.work, {'changes': [{'key': item['key'], 'amount': '100.123456789', 'why': 'Tax share'}]})
+        self.assertEqual(changed.json()['message'], f'{FINE} {item["label"]}.')
+        self.assertEqual(self.save_inputs(self.work, {'changes': []}).status_code, 200)
+        self.run_of(self.work)
+        read = self.stations(self.work)
+        account = read['inputs']['openings'][0]
+        response = self.client.post(f'/api/v1/work/{self.work.pk}/station-record', {
+            'station': 'opening', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+            'payload': {'changes': [{'account': account['account'], 'amount': '-900.123456789', 'why': 'Statement'}]}},
+            content_type='application/json')
+        self.assertEqual(response.json()['message'], f'{FINE} {account["label"]}.', response.content[:500])
+
+    def words(self, status, finding):
+        self.work.status, self.work.finding = status, finding
+        return factory_forecast.not_worked_out(self.lead, self.work, ForecastScenario.objects.get(), 'calculate', '')
+
+    def test_each_cause_of_a_stop_says_what_can_put_it_right(self):
+        stopped = factory_forecast.NOT_WORKED_OUT
+        cases = [
+            ('blocked', "['BUDGET_EXHAUSTED: aggregate work allowance includes retries and plan, child and reading records']",
+             f'{stopped}: {factory_forecast.ALLOWANCE_USED}'),
+            ('blocked', "['OPS.factory_forecast_execution: REVOKED ']", f'{stopped}: {factory_forecast.SETTING_OFF}'),
+            ('configuration_needed', "['configuration_needed: select a factory coordinator']", f'{stopped}: {factory_forecast.SETTING_OFF}'),
+            ('blocked', "['policy_changed: explicit revalidation required; budget is not reset']",
+             f'{stopped}: {factory_forecast.SETTINGS_CHANGED}'),
+            ('owner_needed', "['owner_needed: Configure the forecast preparer']", f'{stopped}: {factory_forecast.NOBODY_ABLE}'),
+            ('blocked', 'The read operation timed out', f'{stopped}: {factory_forecast.TRY_AGAIN}'),
+            ('blocked', "['Unsupported citation']", f'{stopped}: {factory_forecast.TRY_AGAIN}'),
+            ('blocked', 'FORBIDDEN: model choice is outside current capabilities', f'{stopped}: {factory_forecast.TRY_AGAIN}'),
+            ('waiting_effect', 'Original planning response uncertain; check its receipt without sending another request',
+             f'{stopped}: {factory_forecast.ANSWER_UNKNOWN}'),
+        ]
+        for status, finding, expected in cases:
+            with self.subTest(finding):
+                self.assertEqual(self.words(status, finding), expected)
+                self.assertNotIn('Money in and out', expected)
+        self.assertIsNone(self.words('waiting', 'Checking the source evidence.'))
+        said = self.words('waiting', 'owner_needed: Waiting for a Finance Lead: Who does what names no Finance Lead for this project. '
+                                     'Name one in Setup, Who does what; the work carries on the next time it runs.')
+        self.assertTrue(said.startswith('Waiting for a Finance Lead: Who does what'), said)
+
+    def test_a_forecast_nobody_can_approve_says_why_on_the_next_step_and_the_card(self):
+        self.assertEqual(self.save_inputs(self.work, {'changes': []}).status_code, 200)
+        self.run_of(self.work)
+        read = self.stations(self.work)
+        opening = self.client.post(f'/api/v1/work/{self.work.pk}/station-record', {
+            'station': 'opening', 'expected_revision': read['expected_revision'], 'case_revision': read['case_revision'],
+            'payload': {'changes': []}}, content_type='application/json')
+        self.assertEqual(opening.status_code, 200, opening.content[:500])
+        self.run_of(self.work)
+        with patch('apps.finance.forecast_gaps.hold', return_value=forecast_gaps.NO_METHOD):
+            self.assertEqual(self.stations(self.work)['hold'], forecast_gaps.NO_METHOD)
+            tracking = self.client.get(f'/api/v1/work/{self.work.pk}/tracking').json()
+            self.assertEqual(tracking['line']['next_step']['text'], forecast_gaps.NO_METHOD)
+            card = self.card()
+        self.assertEqual(card['text'], forecast_gaps.NO_METHOD)
+        self.assertEqual(card['state_label'], 'Needs attention')

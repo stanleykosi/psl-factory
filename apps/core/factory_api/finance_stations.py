@@ -698,7 +698,8 @@ def earlier_typed(actor, work, scenario):
 
 # --- the one new command -------------------------------------------------------------------------------------------------------
 
-INPUT_AMOUNT = {**TEXT, 'pattern': r'^[0-9]{1,23}(\.[0-9]{1,8})?$'}
+# More than eight decimals reaches the service, which names the row and the forecast method's own limit.
+INPUT_AMOUNT = {**TEXT, 'pattern': r'^[0-9]{1,23}(\.[0-9]{1,30})?$'}
 INPUT_DATE = {**TEXT, 'format': 'date'}
 INPUT_WHY = {**TEXT, 'maxLength': forecast_records.WHY_LIMIT}
 INPUT_CHANGE = {'anyOf': [

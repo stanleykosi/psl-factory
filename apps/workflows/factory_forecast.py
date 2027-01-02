@@ -1,6 +1,7 @@
 """Forecast factory connection. Native Finance owns money, reviews and priorities."""
 import hashlib
 import json
+import re
 from datetime import timedelta
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
@@ -559,10 +560,21 @@ def human_action(actor, work_id, expected, case_expected, scenario_id, action, d
     return result
 
 
-STOPPED = ('blocked', 'configuration_needed', 'owner_needed', 'preparer_needed')
+STOPPED = ('blocked', 'configuration_needed', 'owner_needed', 'preparer_needed', 'waiting_effect')
 # A 'waiting' run is held only by these; anything else it says is a person's turn, or left over from an earlier step.
 HELD_WHILE_WAITING = ('Required forecast evidence missing or stale', 'Native calculation changed', 'Who does what')
 NOT_WORKED_OUT = 'The forecast can’t be worked out'
+ALLOWANCE_USED = ('Chidi has used all that is allowed for this work. Saving the figures again won’t help. '
+                  'Ask the set-up account to check Chidi’s working settings.')
+ANSWER_UNKNOWN = 'Chidi’s last answer did not arrive, so it has to be checked before anything else is done. Ask the set-up account to check it.'
+SETTINGS_CHANGED = 'Chidi’s working settings have changed since this work started. Ask the set-up account to move this work to the new settings.'
+SETTING_OFF = 'a setting Chidi works under is not in force. Ask the set-up account to put it in force in Setup.'
+NOBODY_ABLE = 'nobody is named, or allowed, to do the next step. Ask the set-up account to check Who does what.'
+TRY_AGAIN = ('Chidi could not finish. Whoever manages this work can start it again with Resume, under More actions. '
+             'If it stops again, tell the set-up account.')
+# Refusals about the figures or records themselves that are already written for people.
+PLAIN_REFUSALS = ('The invoice was not issued at the opening date.',
+                  'The balances in the books changed. Prepare the forecast from the corrected reading.')
 
 
 def not_worked_out(actor, work, scenario, stage, issue):
@@ -581,16 +593,44 @@ def not_worked_out(actor, work, scenario, stage, issue):
             return words
     if raw.startswith('Required forecast evidence missing or stale'):
         return (f'{NOT_WORKED_OUT}: some records it needs are missing or too old. Read them again from the monthly Finance page.')
-    from apps.core.factory_api.plain_words import plain
+    return _stop_words(work, raw)
+
+
+def _stop_words(work, raw):
+    """Any other stop, by its cause. Only a cause in the figures sends the person to the figures; an exception's own words are never shown."""
+    from apps.core.factory_api.plain_words import SAID
+    if 'BUDGET_EXHAUSTED' in raw:
+        return f'{NOT_WORKED_OUT}: {ALLOWANCE_USED}'
+    if work.status == 'waiting_effect':
+        return f'{NOT_WORKED_OUT}: {ANSWER_UNKNOWN}'
     raw = raw.removeprefix('owner_needed: ')
-    said = plain(DEFINITION, raw, '')
     # These already say who puts them right.
-    if said.startswith('Stopped:') or 'Who does what' in said:
-        return said
-    if work.status == 'configuration_needed':
-        return f'{NOT_WORKED_OUT}: a setting is missing. An administrator sets it in Setup, under Finance rules.'
-    said = said.rstrip('.') or 'something in its records has to be checked'
-    return f'{NOT_WORKED_OUT}: {said[0].lower()}{said[1:]}. Check Money in and out and Opening cash, then save them again.'
+    if raw.startswith('Stopped:') or 'Who does what' in raw:
+        return raw
+    if 'D10.forecast_inclusion_rule_id' in raw:
+        return f'{NOT_WORKED_OUT}: the calculation method is not set up. Ask the set-up account to put it in force.'
+    if 'policy_changed' in raw or 'settings changed' in raw:
+        return f'{NOT_WORKED_OUT}: {SETTINGS_CHANGED}'
+    if (work.status == 'configuration_needed' or re.search(r'\b[A-Z]+\d*\.[a-z_]+: [A-Z]+', raw)
+            or any(w in raw for w in ('configuration_needed', 'policy_unconfigured', 'Factory execution is disabled', 'coordinator principal'))):
+        return f'{NOT_WORKED_OUT}: {SETTING_OFF}'
+    if work.status in ('owner_needed', 'preparer_needed') or 'lacks current native permissions' in raw:
+        return f'{NOT_WORKED_OUT}: {NOBODY_ABLE}'
+    if raw in PLAIN_REFUSALS:
+        return f'{NOT_WORKED_OUT}. {raw}'
+    said = SAID.get(raw)
+    return f'{NOT_WORKED_OUT}. {said}' if said else f'{NOT_WORKED_OUT}: {TRY_AGAIN}'
+
+
+def approval_held(run):
+    """Why nobody can approve this worked-out forecast, as the review station says it; None when approval is not held."""
+    from apps.finance import forecast_gaps
+    try:
+        if run.result['status'] == 'held' and 'D10.forecast_inclusion_rule_id' in ' '.join(run.result['findings']):
+            return forecast_gaps.NO_METHOD
+        return forecast_gaps.hold(run)
+    except (ValidationError, PermissionDenied):
+        return None
 
 
 def _too_fine(actor, work, scenario):
@@ -662,6 +702,8 @@ def projection(actor, work, *, include_progress=False):
             status['waits'] = why
     if why := not_worked_out(actor, work, scenario, status['stage'], '' if current else issue):
         status['not_worked_out'] = why
+    if r and status['stage'] == 'review' and (why := approval_held(r)):
+        status['approval_held'] = why
     for job in jobs:
         job.can_operate=False;job.can_retry=False
         job.receipts=list(PublicationReceipt.objects.filter(publication=job.publication).order_by('pk'))

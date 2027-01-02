@@ -65066,7 +65066,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65096,7 +65096,7 @@
                                     "amount": {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     "expected_on": {
                                       "type": "string",
@@ -65145,7 +65145,7 @@
                                     {
                                       "type": "string",
                                       "minLength": 1,
-                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,8})?$"
+                                      "pattern": "^[0-9]{1,23}(\\.[0-9]{1,30})?$"
                                     },
                                     {
                                       "type": "null"

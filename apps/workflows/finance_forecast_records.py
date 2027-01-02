@@ -73,8 +73,15 @@ def usable(amount, rule):
     return True
 
 
-def _fits(amount, rule, name):
-    if not usable(amount, rule):
+def usable_text(amount, rule, *, signed=False):
+    """False only for a plain decimal, of any length, with more decimals than the method can use."""
+    plain = r'-?[0-9]{1,23}\.[0-9]+' if signed else r'[0-9]{1,23}\.[0-9]+'
+    return not (isinstance(amount, str) and re.fullmatch(plain, amount)) or usable(amount, rule)
+
+
+def _fits(amount, rule, name, *, signed=False):
+    # Asked before `_amount`, which would refuse a ninth decimal without the row's name or the method's real limit.
+    if not usable_text(amount, rule, signed=signed):
         raise ValidationError(f'Use {decimals_words(rule["decimal_places"])} for {name}.')
 
 
@@ -122,10 +129,10 @@ def inputs_payload(actor, work, given):
         if 'amount' in row:
             if row['amount'] is None:
                 raise ValidationError('An amount you do not know stays as the source gives it; leave it unchanged.')
-            amount = _amount(row['amount'])
-            if not usable(amount, rule):
+            if not usable_text(row['amount'], rule):
                 labels = labels or month_forecast.item_labels(actor, scenario)
-                _fits(amount, rule, labels.get(key, key))
+                _fits(row['amount'], rule, labels.get(key, key))
+            amount = _amount(row['amount'])
             if amount != items[key]['amount']:
                 change['amount'] = amount
         if 'expected_on' in row:
@@ -169,8 +176,8 @@ def _added(rows, current, months, rule):
             raise ValidationError(f'Say what each row is (up to {WHAT_LIMIT} characters).')
         amount = None
         if row.get('amount') is not None:
+            _fits(row['amount'], rule, what.strip())
             amount = _amount(row['amount'])
-            _fits(amount, rule, what.strip())
         on = _day(row.get('expected_on'))
         if on.isoformat()[:7] not in months:
             raise ValidationError(f'Choose an expected date inside the forecast, from {_month(months[0])} to {_month(months[-1])}.')
@@ -202,9 +209,9 @@ def opening_payload(actor, work, given):
         if account not in openings or account in seen or row.get('amount') is None:
             raise ValidationError('Change each account of the opening cash once, to an amount.')
         seen.add(account)
+        if not usable_text(row['amount'], rule, signed=True):
+            _fits(row['amount'], rule, month_forecast.account_labels(scenario).get(account, account), signed=True)
         amount = _amount(row['amount'], signed=True)
-        if not usable(amount, rule):
-            _fits(amount, rule, month_forecast.account_labels(scenario).get(account, account))
         if amount == openings[account]['amount']:
             raise ValidationError('Each listed account must change its amount.')
         out.append({'account': account, 'amount': amount, 'why': _why(row)})

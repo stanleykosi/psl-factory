@@ -219,6 +219,10 @@ def next_step(work, row, current, panels, actor=None):
         mine = records.may_record(actor, work, 'inputs') if actor else bool(row.get('needs_me'))
         target = 'forecast-stations' if mine and 'forecast-stations' in panels else None
         return _step(stopped, mine, target, 'Go to the forecast' if target else None)
+    # A forecast nobody can approve says why, not "approve or return it".
+    held = ((row.get('forecast') or {}).get('status') or {}).get('approval_held')
+    if work.definition == 'finance-forecast/v1' and held and current == 'review':
+        return _step(held)
     check = invoice_check(work)
     if check == 'review':
         return _step('Invoice preparation is paused until the billing evidence is checked.')
