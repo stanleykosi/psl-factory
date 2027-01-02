@@ -387,3 +387,6 @@ Plan: NIGHT-PLAN-10DEC.md. Newest entries at the bottom.
   - **I decided: I'll press "Prepare the draft" for November's Management accounts and Business-unit report** once the fixes are live and checked. It approves, posts and sends nothing, and a newer draft replaces it. I won't approve either report: that stays for the design engineer's own test.
   - **I decided: alerts and notifications planning starts now,** read only, beside the Finance builds.
   - Housekeeping: removed my own clean copy of the live code (955 MB, all of it on GitHub). 4.3 GB free. Railway is now linked to a small empty folder, `psl-factory-worktrees/_railway`.
+- 2 Jan 02:10 Ten new cash forecast boards are on the Finance lines canvas, page FL8: record the actuals by month (part filled, and recorded) and the forecast not sent, not confirmed and cancelled. The weekly board stays beside the monthly one. The phone row moved down so nothing overlaps. Nothing is built: they wait for the design engineer's look.
+  - **I decided: the boards show the Finance Lead recording actuals, and three sample recipients** as board 4 already does. Who really receives it is PSL's to name.
+  - Not drawn yet: the proof box after "It was delivered", the reason box after "Send it again" or "Cancel delivery", and the not-sent board as seen by someone who can't send again.
