@@ -15,7 +15,8 @@ from apps.documents.contracts import digest
 from .report_calculations import TITLES, WORKBOOK_RULES, calculate, money, period_start
 from .report_models import ReportEdition, ReportAction, ReportPreparation
 from . import revenue
-from .report_gaps import PLAIN_RULES, UNIT_INPUTS, WAITING
+from .report_gaps import PLAIN_RULES, UNIT_INPUTS, WAITING, behind
+from . import month_finished, report_ledger
 
 # A report that lists what is not in yet may be approved, as provisional (design engineer, 23 Dec 2026). Only the missing inputs are
 # waived, and only for these two reports: receivables and the cash forecast keep the complete rule. The rule lives here.
@@ -229,6 +230,10 @@ def read(actor,row,*,rows=None):
     # A later read of the books with other figures already makes a version stale (generation.outdated), which refuses approval.
     hold = approval_hold(row,missing,checks)
     checks = [{k:v for k,v in c.items() if k not in ('across','listed_inputs')} for c in checks]
+    why = {}
+    if current and relevant and stale and state in ('draft','returned'):   # the two reports made from the books
+        latest = report_ledger.latest(row.case,row.period,'accounts')
+        why = {'behind': ' '.join(behind(row, checked=bool(latest and month_finished.covers(latest)), lead=reviewer))}
     actions = []
     if current and state=='draft' and (editor or reviewer) and not stale:
         actions = ['support','submitted']
@@ -238,7 +243,7 @@ def read(actor,row,*,rows=None):
             actions.append('approved')
     elif current and state=='submitted' and editor:
         actions = ['returned']
-    return dict(**heading(row),case_id=str(row.case_id),current=current,stale=stale,
+    return dict(**heading(row),case_id=str(row.case_id),current=current,stale=stale,**why,
                 figures=figures,checks=checks,sheets=row.result['sheets'],activity=activity,
                 pending=len(missing),allowed=actions,pin=pin,
                 not_in=row.result.get('not_in',[]),hold=hold or '',

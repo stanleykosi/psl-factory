@@ -1,6 +1,15 @@
 # Build progress log
 
 
+## 2 January 2027 - "Prepare the draft" drafts from books read that day
+
+- The press now only asks, and the report's own background preparation does the work: it reads QuickBooks first when the reading is not from today, then drafts. Before, a draft was made and QuickBooks was read again seconds later by the other report's preparation, so a new draft could be out of date at once.
+- Same figures: the draft goes on and an approved month stays finished. Different figures: no draft, and the card says they changed since the date of the earlier reading and to check the new figures first. QuickBooks not reachable or needing reconnection: no draft, said in the app's words, and the earlier reading is kept.
+- One press makes one draft; a second press or person joins it. The presser's rights are checked again when the draft is made. The other report's button waits while one is being prepared. No AI request is made for a press.
+- A draft that has fallen behind says why (QuickBooks' figures changed, with the date, or the records did) and the next step, on the card, the report page and in Chidi's answer.
+- The ledger check inside the draft is now asked once per read, which was most of the measured time. API 1.178.0: the press answers with the preparation's state, not the report. No migration. Release the site and the worker together.
+- Review fixes: an approved version says on its card why no updated one was made; a draft behind a failed read says the read failed and to read the books again, not that records changed; after a press that made no draft, the progress page and Chidi send the person back to the report's card, and an ordinary retry starts nothing until something newer has been read.
+
 ## 2 January 2027 - Receivables: what Chidi asks Finance to add, in plain words
 
 - Chidi says how many customer invoices, payments and credit notes QuickBooks has for the month, that it has only the number of lines on the list of what customers owe, and exactly what to add: every invoice still unpaid at the month end, each payment against its invoice, and the accounts that hold what customers owe. A count that could not be read is said, and no invoices is never called nothing owed.

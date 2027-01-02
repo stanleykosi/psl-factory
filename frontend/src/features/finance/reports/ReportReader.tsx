@@ -79,7 +79,7 @@ export function ReportReader({ scope, period, edition, reload, replace }: Props)
     <p>Private copy · {row.sheets.length} source sheets with saved values and a review tab. Check access before sharing.</p>
     {(!row.current || row.stale) && (row.state==='approved'
       ? <Callout kind="info" announce={false}>{row.current ? 'This report stays as approved. There are newer figures or records, and a new version can be prepared.' : 'This report stays as approved. A newer version of it has been prepared.'}</Callout>
-      : <Callout kind="warning">There is a newer version or newer records. Check the current report before relying on these figures.</Callout>)}
+      : <Callout kind="warning">{(row.current && row.behind) || 'There is a newer version or newer records. Check the current report before relying on these figures.'}</Callout>)}
     <Table caption="Report totals" rows={[
         ['Report figures', String(row.figures.length)],
         [row.kind==='receivables' && row.sheets.includes('Book comparison') ? 'Balance checks passed' : 'Checks passed', `${row.checks.length-fails.length} / ${row.checks.length}`],

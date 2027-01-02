@@ -458,7 +458,7 @@ const goAhead = (over: Partial<HubItem> = {}): Hub => hub({ reports: [item({ key
   action: { kind: 'draft', label: 'Prepare the draft', url: null, enabled: true, why: null, report: null }, ...over })] });
 
 it('says what the books fill and what is not in yet, then prepares the draft in one press', async () => {
-  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ id: 12, version: 1 }, 201); });
+  const fetcher = vi.fn(async (request: Request) => { void request; return reply({ state: 'queued', revision: 1, edition: null, message: 'Queued.', priority: [] }); });
   vi.stubGlobal('fetch', fetcher);
   const shared = props(goAhead());
   render(<MonthHub {...shared} />);
@@ -470,11 +470,24 @@ it('says what the books fill and what is not in yet, then prepares the draft in 
   expect(within(card).getByText(gaps[0].instead)).toBeTruthy();
   expect(within(card).getByText('HR supplies it')).toBeTruthy();
   fireEvent.click(within(card).getByRole('button', { name: 'Prepare the draft' }));
-  await waitFor(() => expect(shared.onReport).toHaveBeenCalledWith('accounts', 12));
+  await waitFor(() => expect(shared.reload).toHaveBeenCalled());
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(shared.onReport).not.toHaveBeenCalled();   // the page stays; the card shows Chidi preparing
   const request = fetcher.mock.calls[0][0];
   expect(new URL(request.url).pathname).toBe('/api/v1/finance/reports/case-1/month/2026-11/draft/accounts');
   expect(await request.json()).toEqual({ pin: 'pin-1' });
-  expect(await screen.findByText('Draft of the management accounts prepared, version 1.')).toBeTruthy();
+  expect(await screen.findByText('Chidi is preparing the management accounts. You can leave this page.')).toBeTruthy();
+});
+
+it('keeps the saved version open, with no second press, while an updated one is prepared', () => {
+  const shared = props(goAhead({ state: 'in_progress', state_label: 'Preparing', edition: 4, pin: null, from_books: [],
+    text: 'Version 1, draft. Chidi is preparing an updated version.',
+    action: { kind: 'report', label: 'Open the accounts', url: null, enabled: true, why: null, report: 4 } }));
+  render(<MonthHub {...shared} />);
+  expect(screen.getByText('Version 1, draft. Chidi is preparing an updated version.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Prepare the draft|updated version/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open the accounts' }));
+  expect(shared.onReport).toHaveBeenCalledWith('accounts', 4);
 });
 
 it('keeps the saved version open beside “Make an updated version”', () => {

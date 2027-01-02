@@ -18,13 +18,14 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from adapters import quickbooks_reports as qb
 from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.evidence_access import restricted
 from apps.core.models import Audit, Case, Evidence
 from apps.core.read_observation import observation_scope
-from apps.finance import intuit_connection as oauth, ledger, month_books, month_hub, ppe, report_ledger
+from apps.finance import generation, intuit_connection as oauth, ledger, month_books, month_hub, ppe, preparation, report_ledger
 from apps.finance.models import FinanceRun, FinancialImport, FinanceMonthWork, LedgerStationRecord, ScheduleWork
-from apps.finance.report_models import ReportLedgerReading, ReportPreparation
+from apps.finance.report_models import ReportEdition, ReportInput, ReportLedgerReading, ReportPreparation
 from apps.identity.factory_access import finance_lead_membership
 from apps.identity.services import subject_actions
 from apps.policy import organisation_rules
@@ -1037,3 +1038,178 @@ class MonthBooksTests(TestCase):
         done = month_hub.report_item(self.lead, self.case, PERIOD, 'receivables', ready, {}, [{'kind': 'receivables', 'state': 'waiting', 'revision': 1}])
         self.assertEqual(done['text'], 'Chidi needs the unpaid invoices, the payments against them and the accounts that hold what customers '
                                        'owe. Open it to see what is still missing.')
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=[grants.ORIGIN])
+class PressReadsFirst(TestCase):
+    """2 January 2027: "Prepare the draft" reads QuickBooks, when the reading is not from today, before the draft and never after it.
+    The ledger check is really approved, the press goes through the API and Chidi's worker does the rest; QuickBooks' reply is replaced."""
+    setUp = MonthBooksTests.setUp
+    read = MonthBooksTests.read
+    ledger_rules = MonthBooksTests.ledger_rules
+    url = MonthBooksTests.url
+
+    @staticmethod
+    def month():
+        """The month's read, with an income account QuickBooks gives every month for, so a draft has something to hold."""
+        data = books()
+        data['accounts'][0]['monthly'] = ['0.00'] * 10
+        return data
+    hub = MonthBooksTests.hub
+    post = MonthBooksTests.post
+    month_line = MonthBooksTests.month_line
+    confirmer = MonthBooksTests.confirmer
+    review_rules = MonthBooksTests.review_rules
+    detail = MonthBooksTests.detail
+    command = MonthBooksTests.command
+    finished_month = MonthBooksTests.finished_month
+    later = MonthBooksTests.later
+    stay_connected = MonthBooksTests.stay_connected
+    rich_month = MonthBooksTests.rich_month
+
+    @contextmanager
+    def next_day(self):
+        """An approved month, looked at a day later: the card, the press, then the worker. Only private file storage is stood in for."""
+        objects = {}
+        for target, operation in (('put', objects.__setitem__), ('read', objects.__getitem__)):
+            self.enterContext(patch('adapters.case_uploads.' + target, side_effect=operation))
+        self.stay_connected()
+        self.finished_month(self.month())
+        with self.later(days=1):
+            yield
+
+    @contextmanager
+    def quickbooks(self, data=None, *, fails=None, token='sample-access', during=None):
+        def capture(*args, **kwargs):
+            self.assertFalse(ReportEdition.objects.filter(version__gt=self.versions).exists())   # read first, draft after
+            if during:
+                during()
+            if fails:
+                raise fails
+            return data or self.month()
+        self.versions = ReportEdition.objects.count()
+        access = {'side_effect': token} if isinstance(token, Exception) else {'return_value': token}
+        with patch('apps.finance.intuit_connection.access_token', **access), \
+                patch('adapters.quickbooks_close.capture', side_effect=capture) as reply, \
+                patch('apps.agents.finance_preparation.route', side_effect=AssertionError('no AI request for a press')):
+            yield reply
+
+    def card(self, key='accounts'):
+        return item(self.hub(), key)
+
+    def press(self, kind='accounts', pin=None):
+        pin = pin or self.card(kind)['pin']
+        self.client.force_login(self.lead)
+        response = self.client.post(f'{self.url()}/draft/{kind}', {'pin': pin}, content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        return response.json()
+
+    def job(self, kind='accounts'):
+        return ReportPreparation.objects.get(case=self.case, period=PERIOD, kind=kind)
+
+    def run_worker(self):
+        while preparation.process():
+            pass
+
+    def latest(self):
+        return ReportLedgerReading.objects.filter(case=self.case).latest('pk')
+
+    def test_the_same_figures_are_read_once_before_the_draft_and_the_month_stays_finished(self):
+        with self.next_day():
+            before = self.latest()
+            with self.quickbooks() as reply:
+                self.press()
+                reply.assert_not_called()   # nothing slow inside the press
+                self.run_worker()
+            reply.assert_called_once()
+            self.assertGreater(self.latest().pk, before.pk)
+            self.assertEqual((ReportEdition.objects.filter(kind='accounts').count(), self.job().state), (1, 'draft'))
+            self.assertEqual(self.card('ledger')['state'], 'ready')
+            row = ReportEdition.objects.get(kind='accounts')
+            self.assertFalse(generation.outdated(row))
+
+    def test_changed_figures_make_no_draft_and_say_what_to_do(self):
+        moved = self.month()
+        moved['accounts'][0]['closing'], moved['accounts'][1]['closing'] = '-1100.00', '300.00'
+        with self.next_day():
+            shown = self.latest()
+            with self.quickbooks(moved):
+                self.press()
+                self.run_worker()
+            self.assertGreater(self.latest().pk, shown.pk)
+            self.assertFalse(ReportEdition.objects.exists() or ReportInput.objects.exists())
+            day = timezone.localtime(shown.created_at)
+            words = (f'QuickBooks’ figures for October 2026 changed since they were read on {day.day} {day:%B %Y}. '
+                     'Check the new figures first, under Ledger checks.')
+            self.assertEqual(preparation.check(self.lead, self.case.pk, PERIOD, 'accounts')['message'], 'No draft was made. ' + words)
+            card = self.card()
+            self.assertEqual((card['text'], card['action']), (words, None))
+            self.assertEqual(self.card('ledger')['action']['label'], 'Check the new figures')
+
+    def test_books_that_cannot_be_read_keep_the_reading_and_draft_nothing(self):
+        with self.next_day():
+            kept = self.latest()
+            pin = self.card()['pin']
+            day = timezone.localtime(kept.created_at)
+            for reply, words in ((dict(fails=qb.Unavailable('rate_limit')), report_ledger.ERRORS['rate_limit']),
+                                 (dict(token=ValidationError('Intuit is unavailable.')), report_ledger.ERRORS['unavailable'])):
+                with self.quickbooks(**reply):
+                    self.press(pin=pin)
+                    self.run_worker()
+                reason = self.job().findings['press']['reason']
+                self.assertTrue(reason.startswith('No draft was made. Chidi could not read QuickBooks on '), reason)
+                self.assertTrue(reason.endswith(f'{words} The reading of {day.day} {day:%B %Y} is kept.'), reason)
+                self.assertEqual((self.latest().pk, ReportEdition.objects.count(), ReportInput.objects.count()), (kept.pk, 0, 0))
+                card = self.card()
+                self.assertIn(reason, card['text'])
+                self.assertEqual((card['pin'], card['action']['label']), (pin, 'Prepare the draft'))
+
+    def test_a_connection_that_lapsed_says_who_reconnects_it(self):
+        with self.next_day():
+            self.press()
+            oauth.IntuitConnection.objects.update(status='reconnect_required')
+            with self.quickbooks() as reply:
+                self.run_worker()
+            reply.assert_not_called()
+            self.assertIn(report_ledger.ERRORS['reconnect'], self.job().findings['press']['reason'])
+
+    def test_an_ordinary_preparation_still_stores_its_failed_read(self):
+        with self.next_day():
+            kept = self.latest()
+            preparation.request_run(self.lead, self.case.pk, PERIOD, 'accounts', refresh_books=True)
+            job, _ = preparation.claim()
+            with self.quickbooks(fails=qb.Unavailable('rate_limit')):
+                self.assertEqual(report_ledger.obtain(job), 'rate_limit')
+            self.assertGreater(self.latest().pk, kept.pk)
+            self.assertEqual(self.latest().payload, {'error': 'rate_limit'})
+
+    def test_a_restart_after_the_read_drafts_once_without_reading_again(self):
+        with self.next_day():
+            self.press()
+            job, _ = preparation.claim()
+            with self.quickbooks() as reply:
+                report_ledger.obtain(job)   # the read is stored, then the worker stops
+                ReportPreparation.objects.filter(pk=job.pk).update(available=timezone.now())
+                self.run_worker()
+            reply.assert_called_once()
+            self.assertEqual((ReportEdition.objects.count(), self.job().state), (1, 'draft'))
+
+    def test_a_confirmed_mapping_is_not_asked_for_again_after_the_days_read(self):
+        data = self.month()
+        data['accounts'] += asset_accounts()
+        data['controls'] = {'values': {'fixed_assets': '1700.00'}, 'checks': {'assets': True}}
+        objects = {}
+        for target, operation in (('put', objects.__setitem__), ('read', objects.__getitem__)):
+            self.enterContext(patch('adapters.case_uploads.' + target, side_effect=operation))
+        self.stay_connected()
+        self.finished_month(data)
+        self.rich_month()
+        with self.later(days=1):
+            before = item(self.hub(), 'schedules')
+            with self.quickbooks(data) as reply:
+                self.press()
+                self.run_worker()
+            reply.assert_called_once()
+            self.assertEqual(self.job().state, 'draft', self.job().findings)
+            after = item(self.hub(), 'schedules')
+            self.assertEqual((after['state'], after['action']), (before['state'], before['action']))

@@ -34,6 +34,7 @@ from .models import (FinanceAdjustment, FinanceMonthWork, FinanceRun, FinanceSou
                      PayrollRun, ScheduleReview, ScheduleWork)
 from .ledger_station_models import LedgerStationRecord
 from .report_calculations import period_start
+from .report_models import ReportPreparation
 
 PROVIDER = 'QuickBooks'
 REMINDER = 'finance.month_hub_reminder'
@@ -954,11 +955,13 @@ def _go_ahead(actor, case, period, key, item, ready):
     held = [TITLES[k] for k in SETTING['needs'][key] if not ready[k]]
     if lead and found and not held and not ledger_checked(actor, case, period, found['read']):
         held.append('Ledger checks for the latest reading')
+    # only the Finance Lead is told since when: the reading behind the approval is theirs to check
+    changed = _reopened_words(case, period) if lead and held else None
     text = [f'the {t.lower()}' for t in held]
     if lead and not found:
         text.append(f'a complete read of {month_label(period)} from {PROVIDER}')
     if text:
-        _set(item, 'waiting_inputs', text=f'Needs {" and ".join(text)}.')
+        _set(item, 'waiting_inputs', text=changed if changed and len(text) == 1 else f'Needs {" and ".join(text)}.')
         item['holds'] = held
         item['progress'] = {'ready': len(SETTING['needs'][key]) - len(held), 'total': len(SETTING['needs'][key])}
         if lead and not found:
@@ -977,6 +980,15 @@ def _go_ahead(actor, case, period, key, item, ready):
     _set(item, 'can_go_ahead', text=' '.join([f'From the books, checked through {_through(through)}.', *notes]))
     item['action'] = _action('draft', 'Prepare the draft')
     return item
+
+
+def _reopened_words(case, period):
+    """What reopened an approved month: QuickBooks' figures, and since which reading. None when that is not why."""
+    from apps.workflows import factory_ledger
+    work = work_for(case, period, 'ledger')
+    if not work or work.status != 'verified' or not month_finished.reopened(work):
+        return None
+    return report_gaps.figures_changed(period, month_finished.reviewed(factory_ledger.lineage(work)))
 
 
 def _saved_report(actor, case, period, key, item, edition):
@@ -999,7 +1011,8 @@ def _saved_report(actor, case, period, key, item, edition):
     item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
     stale = view['stale'] and status in ('draft', 'returned')
     # The Finance Lead's list keeps the step that closes each gap for as long as it is true; the saved version is never changed.
-    found = report_gaps.plan(actor, case, period, key) if (listed or stale) and finance_lead_membership(actor, case) else None
+    lead = finance_lead_membership(actor, case) is not None
+    found = report_gaps.plan(actor, case, period, key) if (listed or stale) and lead else None
     arrived = report_gaps.arrived(case, edition, found, changed=view['stale'])
     reasons = dict(found['left']) if found else {}
     if found and key == 'units':
@@ -1008,14 +1021,21 @@ def _saved_report(actor, case, period, key, item, edition):
                        for m in listed if m['key'] not in arrived]
     if not arrived and not stale:
         return item
+    checked = bool(found and ledger_checked(actor, case, period, found['read']))
     names = ' and '.join(report_gaps.WORDS[k][0] for k in arrived)
     verb = 'are' if len(arrived) > 1 or set(arrived) & report_gaps.PLURAL else 'is'
-    news = f'{names} {verb} in.' if arrived else 'The records changed since this version.'
+    news, step = f'{names} {verb} in.' if arrived else '', ''
+    if stale:   # what moved and what to do; an input that arrived is said by name unless QuickBooks' own figures moved
+        why, step = report_gaps.behind(edition, checked=checked, lead=lead)
+        if not arrived or why.startswith(('QuickBooks', 'The last read')):
+            news = why
+        else:
+            step = ''
     if status == 'submitted':
         item['text'] = f'{words} {news} Return this version to make an updated one.'
         return item
-    item['text'] = f'{words} {news}'
-    if found and ledger_checked(actor, case, period, found['read']):
+    item['text'] = ' '.join(filter(None, (words, news, step)))
+    if checked:
         item['from_books'] = report_gaps.from_books(found)[0]
         item['pin'] = found['pin']
         item['action'] = _action('draft', 'Make an updated version')
@@ -1026,8 +1046,19 @@ def _books_report(actor, case, period, key, ready, editions, preparations):
     """Management accounts and the Business-unit report: the saved report's own state wins, and nothing waiting hides the press."""
     item = _item(key, 'report')
     edition = editions.get(key)
+    # the job itself, not the page's list: what the press asked for is private, and that list is not
+    press = ReportPreparation.objects.filter(case=case, period=period, kind=key).first()
+    running = press is not None and press.state in ('queued', 'running') and 'draft' in press.findings
     if edition is not None:
-        return _saved_report(actor, case, period, key, item, edition)
+        item = _saved_report(actor, case, period, key, item, edition)
+        if running:   # the saved version stays openable; there is no second press
+            _set(item, 'in_progress', {'queued': 'Queued', 'running': 'Preparing'}[press.state],
+                 f'Version {edition.version}, {"approved as provisional" if provisional(edition) else reports_status(edition)}. '
+                 'Chidi is preparing an updated version.')
+            item['action'] = _action('report', OPEN_WORDS[key], report=edition.pk)
+            item.update(pin=None, from_books=[])
+            return item
+        return _after_press(actor, case, period, key, item, press, edition)
     job = next((p for p in preparations if p['kind'] == key), None)
     if job is not None and job['state'] in ('queued', 'running'):
         _set(item, 'in_progress', {'queued': 'Queued', 'running': 'Preparing'}[job['state']],
@@ -1038,7 +1069,28 @@ def _books_report(actor, case, period, key, ready, editions, preparations):
     # a stuck or stopped station work never takes the report away
     if work is not None and work.status not in HOLDS | {'cancelled'}:
         return _work_item(actor, case, period, key, item, work)
-    return _go_ahead(actor, case, period, key, item, ready)
+    return _after_press(actor, case, period, key, _go_ahead(actor, case, period, key, item, ready), press)
+
+
+def _after_press(actor, case, period, key, item, press, edition=None):
+    """Why the last press made no draft, while the reading it ended on is still the latest; and no press while the other report's
+    runs. That QuickBooks' figures changed is said from the stored readings (`_reopened_words`, `behind`), not from the job, except
+    on an approved version, which has neither: there the job says it until the new figures are checked."""
+    from .preparation import failed_press, presses
+    lead = finance_lead_membership(actor, case) is not None
+    said = failed_press(press) if lead else None
+    if said and said['changed']:
+        approved = edition is not None and reports_status(edition) == 'approved'
+        if not approved or month_finished.covers(report_ledger.latest(case, period, key)):
+            said = None
+    if said:
+        item['text'] = f"{item['text']} {said['reason']}"
+    action = item['action']
+    if action and action['kind'] == 'draft':
+        other = presses(case, period).exclude(kind=key).first()
+        if other:
+            item['action'] = _action('draft', action['label'], enabled=False, why=report_gaps.other_running(other.kind))
+    return item
 
 
 def report_item(actor, case, period, key, ready, editions, preparations):
