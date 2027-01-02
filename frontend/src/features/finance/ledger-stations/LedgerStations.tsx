@@ -425,7 +425,7 @@ const sentBack = (r: Readback) => {
 const againLines = (a: Again): ReceiptLine[] => [
   { key: 'read', label: a.approved ? 'Approved reading' : 'Reading on this check', value: formatDate(a.read_at) },
   ...(a.new_read_at ? [{ key: 'new', label: 'Newer reading', value: formatDate(a.new_read_at) }] : []),
-  ...(a.count === null ? [] : [{ key: 'count', label: 'Accounts that differ', value: String(a.count) }]),
+  ...(a.count === null ? [] : [{ key: 'count', label: 'Accounts that differ', value: String(a.count), ...(!a.changed && a.approved_at ? { sub: `From the month approved on ${formatDate(a.approved_at)}` } : {}) }]),
   { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
 ];
 
@@ -464,7 +464,7 @@ function AgainStation({ readback: r, ctx, reload, again, phone, references }: Li
               {monthly && <> {monthly}</>}
             </Callout>
           </div>
-          {r.books_changes?.accounts && <BooksChanges changes={r.books_changes} month={again.month} title="What changed in QuickBooks" />}
+          {r.books_changes?.accounts && <BooksChanges changes={r.books_changes} month={again.month} title={again.changed ? 'What changed in QuickBooks' : `What changed since the month approved on ${formatDate(r.books_changes.approved_at)}`} />}
         </>
       }
       receipt={

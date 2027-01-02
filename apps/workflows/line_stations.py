@@ -955,7 +955,8 @@ def _forecast(work, row):
 def _ledger(work, row):
     stage = (row['ledger'].get('native') or {}).get('stage')
     later = (row.get('ledger_flow') or {}).get('done') or {}
-    return {'observe': stage in ('review', 'complete'), 'review': stage == 'complete', 'trial': bool(later.get('trial')),
+    # a month to be checked again is back at the first station, where the button is, however far the earlier check went
+    return {'observe': stage in ('review', 'complete') and not row.get('books_changed'), 'review': stage == 'complete', 'trial': bool(later.get('trial')),
             'units': bool(later.get('units')), 'unitreview': bool(later.get('unitreview'))}
 
 

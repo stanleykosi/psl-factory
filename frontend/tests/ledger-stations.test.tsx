@@ -216,7 +216,7 @@ describe('a month whose books changed in QuickBooks', () => {
     expect(screen.getByText(/Ada Sample approved this month on 17 Dec 2026.*again on 20 Dec 2026 and 6 accounts are different/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm November’s books' })).toBeNull();
     expect(screen.getByText('Profit for November 2026: was ₦500, now ₦400, ₦100 lower.')).toBeTruthy();
-    expect(screen.getByText('Profit for the year to date: was ₦900, now Not known.')).toBeTruthy();
+    expect(screen.getByText('Profit for the year to date: was ₦900, now not known.')).toBeTruthy();
     expect(screen.getAllByText('Not known').length).toBeGreaterThan(0);
     expect(screen.queryByText('₦0')).toBeNull();
     expect(screen.queryByText('Sample account 6')).toBeNull();
@@ -251,6 +251,14 @@ describe('a month whose books changed in QuickBooks', () => {
     expect(screen.getByRole('link', { name: 'Open monthly reports' })).toBeTruthy();
     expect(screen.queryByText(/newer reading of November 2026 is ready/)).toBeNull();
     expect(screen.queryByRole('button', { name: /^Confirm/ })).toBeNull();
+  });
+
+  it('names the month the list is compared with when the newer reading holds the same figures', () => {
+    page(8102, 'observe', { ...changedMonth, check_again: { ...AGAIN, changed: false, heading: 'A newer reading of November 2026 is ready',
+      words: 'This check was sent back, and Chidi has a newer reading of the same figures.' } });
+    expect(screen.getByRole('region', { name: 'What changed since the month approved on 17 Dec 2026' })).toBeTruthy();
+    expect(screen.getByText('From the month approved on 17 Dec 2026')).toBeTruthy();
+    expect(screen.queryByText('What changed in QuickBooks')).toBeNull();
   });
 
   it('station 2 never asks for a second person, and offers no decision', () => {
