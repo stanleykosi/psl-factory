@@ -261,7 +261,11 @@ def request_run(actor,case_id,period,kind,*,refresh_books=False,corrects=None):
         if view['state'] in ('submitted','approved') or (
                 not refresh_books and not view['stale'] and view['state']=='draft'):
             event(actor,case,'finance.preparation_opened',edition=current.pk,state=view['state'])
-            return describe(ReportPreparation(state=view['state'],edition=current,revision=current.version),actor)
+            answer = describe(ReportPreparation(state=view['state'],edition=current,revision=current.version),actor)
+            if refresh_books and view['state']=='submitted':   # nothing is read under a review: say so, and what frees it
+                answer['message'] = (f'The books were not read. Version {current.version} of the {TITLES[kind].lower()} is waiting for '
+                                     'review. Approve or return it first, then read the books again.')
+            return answer
         if current.actor_id!=actor.pk and not revenue.finance_cases(actor,True).filter(pk=case.pk).exists():
             raise PermissionDenied()
     if not (refresh_books or corrects) and failed_press(job):

@@ -27,7 +27,9 @@ function profitWords(p: Profit, month: string): string {
   const tail = p.difference === null ? ''
     : Number(p.difference) === 0 ? ', no change'
       : `, ${naira(p.difference.replace(/^-/, ''), NOT_KNOWN)} ${p.difference.startsWith('-') ? 'lower' : 'higher'}`;
-  return `${of}: was ${amount(p.was)}, now ${amount(p.now)}${tail}.`;
+  if (p.was === null && p.now === null) return `${of} is not known in either reading.`;
+  const said = (v: string | null) => (v === null ? 'not known' : amount(v));
+  return `${of}: was ${said(p.was)}, now ${said(p.now)}${tail}.`;
 }
 
 function rowsOf(accounts: Account[]): Row[] {

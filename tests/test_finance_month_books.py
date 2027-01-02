@@ -17,13 +17,14 @@ from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from adapters import quickbooks_reports as qb
 from adapters.ledger import SuppliedQuickBooksReadAdapter
 from apps.core.evidence_access import restricted
 from apps.core.models import Audit, Case, Evidence
 from apps.core.read_observation import observation_scope
-from apps.finance import generation, intuit_connection as oauth, ledger, month_books, month_hub, ppe, preparation, report_ledger
+from apps.finance import generation, intuit_connection as oauth, ledger, month_books, month_hub, ppe, preparation, report_ledger, reports
 from apps.finance.models import (FinanceRun, FinancialImport, FinanceMonthWork, LedgerCheck, LedgerDecision, LedgerStationRecord,
                                  ScheduleWork)
 from apps.finance.month_finished import differences, same
@@ -796,6 +797,25 @@ class MonthBooksTests(TestCase):
         self.client.force_login(self.lead)
         return self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['next_step']
 
+    def station(self, work):
+        self.client.force_login(self.lead)
+        return self.client.get(f'/api/v1/work/{work.pk}/tracking').json()['line']['current_station']
+
+    def test_new_figures_sent_back_and_read_again_name_the_month_they_differ_from(self):
+        work, _ = self.changed_after_approval()
+        self.assertEqual(self.station(work), 'observe')
+        self.start_newest(work)
+        check = factory_ledger.lineage(work).checks.latest('pk')
+        sent = self.command(work, {'action': 'review', 'check_id': check.pk, 'evidence_id': self.f['e']['policy_decision'].pk,
+                                   'verdict': 'reject', 'reason': 'Read it again'}, self.lead)
+        self.assertEqual(sent.status_code, 201, sent.content[:400])
+        factory.run_until_wait(work.pk)
+        self.read(self.moved())
+        again = self.detail(work, self.lead)['check_again']
+        self.assertEqual((again['changed'], again['count']), (False, 2))
+        self.assertEqual(self.state()[1], 'This check was sent back, and Chidi has a newer reading of the same figures. Check the newest reading. '
+                         f"2 accounts are different from the month approved on {day(parse_datetime(again['approved_at']))}.")
+
     def test_a_sent_back_check_says_to_read_again_and_starts_again_on_the_same_figures(self):
         work = self.open_check()
         self.send_back(work)
@@ -803,6 +823,8 @@ class MonthBooksTests(TestCase):
         page = self.detail(work, self.lead)['check_again']
         self.assertEqual((page['changed'], page['can_start'], page['why'], page['new_read_at'], page['words']),
                          (False, False, asked, None, 'This check was sent back, and there is no newer reading yet.'))
+        self.assertIn(f'case={self.case.pk}', page['monthly_url'])   # the way there is a link, not only words
+        self.assertEqual(self.station(work), 'observe')   # the page opens where the button is
         self.assertEqual((self.state()[0], item(self.hub(), 'ledger')['action']['enabled']), ('attention', False))
         self.assertTrue(self.hub()['books']['can_read'])   # the way out is offered although the reading is fresh
         self.read()
@@ -813,6 +835,7 @@ class MonthBooksTests(TestCase):
         self.assertEqual(self.state()[2], 'Check the newest reading')
         step = self.next_step(work)
         self.assertEqual((step['for_you'], step['text']), (True, f'{page["words"]} Check the newest reading.'))
+        self.assertEqual((self.station(work), page['monthly_url']), ('observe', None))
         self.check_newest(work)
 
     def test_past_the_age_rule_with_nothing_newer_or_only_old_readings_asks_for_a_new_read(self):
@@ -821,6 +844,7 @@ class MonthBooksTests(TestCase):
             page = self.detail(work, self.lead)['check_again']
             self.assertEqual((page['can_start'], page['heading']), (False, 'October 2026 needs a new reading'))
             self.assertEqual(page['words'], 'This reading is older than the ledger rules allow, and there is no newer one.')
+            self.assertIn(f'case={self.case.pk}', page['monthly_url'])
             self.assertTrue(self.hub()['books']['can_read'])
         newer = self.read()
         with self.later(hours=4):   # the newer reading is too old as well: nothing is called ready
@@ -829,6 +853,7 @@ class MonthBooksTests(TestCase):
             self.assertEqual((page['can_start'], page['heading'], page['words'], page['why']), (
                 False, 'October 2026 needs a new reading', 'Both readings of October 2026 are older than the ledger rules allow.',
                 f'The books were last read on {seen}. Read the books again from the monthly reports page.'))
+            self.assertIn(f'case={self.case.pk}', page['monthly_url'])
             self.assertTrue(self.hub()['books']['can_read'])
             self.read()
             self.start_newest(work)
@@ -1500,6 +1525,23 @@ class PressReadsFirst(TestCase):
             card = self.card()
             self.assertEqual((card['text'], card['action']), (words, None))
             self.assertEqual(self.card('ledger')['action']['label'], 'Check the new figures')
+
+    def test_reading_the_books_under_a_review_says_what_frees_it(self):
+        with self.next_day():
+            with self.quickbooks():
+                self.press()
+                self.run_worker()
+            row = ReportEdition.objects.get(kind='accounts')
+            view = reports.read(self.lead, row)
+            self.client.force_login(self.lead)
+            sent = self.client.post(f'/api/v1/finance/reports/{self.case.pk}/edition/{row.pk}',
+                                    {'action': 'submitted', 'note': '', 'pin': view['pin']}, content_type='application/json')
+            self.assertEqual(sent.status_code, 200, sent.content[:400])
+            kept = self.latest().pk
+            asked = preparation.request_run(self.lead, self.case.pk, PERIOD, 'accounts', refresh_books=True)
+            self.assertEqual(asked['message'], 'The books were not read. Version 1 of the management accounts is waiting for review. '
+                                               'Approve or return it first, then read the books again.')
+            self.assertEqual(self.latest().pk, kept)
 
     def test_books_that_cannot_be_read_keep_the_reading_and_draft_nothing(self):
         with self.next_day():

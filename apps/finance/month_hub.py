@@ -408,9 +408,10 @@ def again(actor, work):
         latest = month_finished.newer(read)
         too_old = latest is not None and stale(latest)
     case, period = work.case, read.period
-    month, start, why, url, reread = month_books.month_label(period), None, None, None, False
+    month, start, why, reread = month_books.month_label(period), None, None, False
     mine = work_for(case, period, 'ledger')
-    if mine is None or mine.pk != work.pk:
+    elsewhere = mine is None or mine.pk != work.pk
+    if elsewhere:
         why = f'The monthly reports page holds another ledger check for {month}.'
     elif not (may_start(actor, LINE['ledger']) and finance_lead_membership(actor, case)):
         why = 'The Finance Lead checks the new figures.' if changed else 'The Finance Lead checks this month again.'
@@ -427,7 +428,7 @@ def again(actor, work):
                 why, reread = 'Read the books again to check the new figures.', True
             else:
                 start, latest = found, found[1]
-        url = f'/finance/reports?case={case.pk}&period={period}' if why else None
+    url = f'/finance/reports?case={case.pk}&period={period}' if reread or elsewhere else None   # wherever she is sent there
     approved = approved_before(lineage)
     after = latest or read
     accounts = len(month_finished.differences(month_finished.compared(approved[1]), month_finished.compared(after))['accounts']) if approved else 0
@@ -436,16 +437,19 @@ def again(actor, work):
         words = (f'QuickBooks’ figures for {month} changed after this was approved.' if accounts
                  else f'QuickBooks’ figures for {month} changed after Chidi read them for this check.')
     else:
-        ready = latest is not None and not too_old
+        ready = latest is not None and not too_old and not reread
+        spent = latest is not None and not too_old and reread   # read before QuickBooks was connected again, for one
         heading = f'A newer reading of {month} is ready' if ready else f'{month} needs a new reading'
         old = 'This reading is older than the ledger rules allow'
         if sent_back:
             words = ('This check was sent back, and Chidi has a newer reading of the same figures.' if ready
                      else 'This check was sent back, and the newer reading is older than the ledger rules allow.' if too_old
+                     else 'This check was sent back, and the newer reading can’t be used.' if spent
                      else 'This check was sent back, and there is no newer reading yet.')
         else:
             words = (f'{old}, and Chidi has a newer one.' if ready
                      else f'Both readings of {month} are older than the ledger rules allow.' if too_old
+                     else f'{old}, and the newer one can’t be used.' if spent
                      else f'{old}, and there is no newer one.')
     return {'month': month, 'period': period, 'approved': bool(accounts), 'approved_by': name(approved[0].actor) if accounts else None,
             'approved_at': approved[0].created_at if accounts else None, 'read_at': (approved[1] if accounts else read).created_at,
@@ -460,8 +464,10 @@ def _again(item, work, found):
     text = f'{found["words"]} {label}.' if found['changed'] or found['can_start'] else found['words']
     if found['count'] and found['new_read_at']:
         n = found['count']
-        text += (f' Read on {day(found["read_at"])} and again on {day(found["new_read_at"])}: '
-                 f'{n} account{"s are" if n != 1 else " is"} different.')
+        differ = f'{n} account{"s are" if n != 1 else " is"} different'
+        # the same figures as the check sent back still differ from the month approved before it, so say which is meant
+        text += (f' Read on {day(found["read_at"])} and again on {day(found["new_read_at"])}: {differ}.' if found['changed']
+                 else f' {differ} from the month approved on {day(found["approved_at"])}.')
     if found['count'] or not found['changed']:
         item['also'] = {'label': 'See what changed' if found['count'] else 'Open the check', 'url': f'/work/{work.pk}'}
     _set(item, 'attention', text=text)

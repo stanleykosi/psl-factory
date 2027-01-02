@@ -1,6 +1,13 @@
 # Build progress log
 
 
+## 2 January 2027 - A ledger check to be done again opens where its button is
+
+- A check that was sent back, or whose reading is too old, now opens on station 1 with a link to the monthly reports page; before, it opened on station 2 and the link was missing.
+- When the newer reading holds the same figures as the check sent back, the card and the page say the accounts differ from the month approved earlier.
+- "Read the books again" says why nothing is read while a report version is under review, and what frees it.
+- Tests: `tests/test_finance_month_books.py`, `frontend/tests/ledger-stations.test.tsx`. No API or database change.
+
 ## 2 January 2027 - A month whose figures changed says what changed, and the old check is closed
 
 - Once QuickBooks' figures differ, or while the Finance Lead's approval stands, Chidi's whole-month check takes no new confirmation, decision or re-check, on the server as well as the page. Old unit totals cannot be approved on a changed month. A single supplied transaction behaves as before.
