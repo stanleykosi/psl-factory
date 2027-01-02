@@ -31872,6 +31872,51 @@ export interface operations {
                             was: string;
                             now: string;
                         }[] | null;
+                        check_again: {
+                            month: string;
+                            approved: boolean;
+                            approved_by: string | null;
+                            approved_at: string | null;
+                            /** Format: date-time */
+                            read_at: string;
+                            new_read_at: string | null;
+                            heading: string;
+                            words: string;
+                            count: number | null;
+                            changed: boolean;
+                            can_start: boolean;
+                            why: string | null;
+                            monthly_url: string | null;
+                        } | null;
+                        books_changes: {
+                            /** Format: date-time */
+                            approved_read_at: string;
+                            /** Format: date-time */
+                            new_read_at: string;
+                            approved_by: string;
+                            /** Format: date-time */
+                            approved_at: string;
+                            count: number;
+                            accounts?: {
+                                name: string;
+                                number: string;
+                                kind: string;
+                                changes: {
+                                    what: string;
+                                    was: string | null;
+                                    now: string | null;
+                                    difference: string | null;
+                                }[];
+                                notes: string[];
+                            }[];
+                            profit?: {
+                                /** @enum {string} */
+                                what: "month" | "year";
+                                was: string | null;
+                                now: string | null;
+                                difference: string | null;
+                            }[];
+                        } | null;
                         finance_lead: string | null;
                         viewer_finance_lead: boolean;
                         self_review: boolean;

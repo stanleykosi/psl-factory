@@ -9,3 +9,19 @@
 .lg-confirm p { margin: 0; font-size: 13px; }
 .lg-confirm__tag { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; color: var(--waiting-ink); text-transform: uppercase; }
 .lg-decide { display: flex; flex-wrap: wrap; gap: 8px; }
+.lg-changes { display: grid; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--rule-soft); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.lg-changes p { margin: 0; font-size: 14px; }
+.lg-changes__head { margin: 0; font-size: 15px; }
+.lg-changes__account { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.lg-changes__account small { color: var(--ink-muted); }
+.lg-changes > .psl-btn { justify-self: start; }
+.lg-again { padding: 12px 14px; border-bottom: 1px solid var(--rule-soft); }
+@media (max-width: 719.98px) {
+  /* a phone stacks each change: the account, then each column with its name */
+  .lg-changes__table table, .lg-changes__table tbody, .lg-changes__table tr, .lg-changes__table td { display: block; }
+  .lg-changes__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lg-changes__table tbody tr { padding: 6px 0; border-bottom: 1px solid var(--rule-soft); }
+  .lg-changes__table tbody td { display: flex; justify-content: space-between; gap: 12px; padding: 3px 10px; border: 0; }
+  .lg-changes__table tbody td::before { content: attr(data-label); color: var(--ink-muted); }
+  .lg-changes__table tbody td:first-child::before { content: none; }
+}

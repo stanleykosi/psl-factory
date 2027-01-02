@@ -145,7 +145,10 @@ export function MonthHub({ scope, period, hub, monthName, onReport, onBooks, rel
     {notice?.problem && <Callout kind="problem">{notice.text}</Callout>}
     <div className={layout ? 'mh-layout' : undefined}>
     <div className="mh-main">
-    {focus ? <Glance inputCard={inputCard} hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /> : <>
+    {focus ? <>
+    {/* the books panel is folded away here, so the way to read them again stays */}
+    {hub.books?.can_read && <div><Button kind="secondary" busy={busy === 'books'} busyLabel="Working…" onClick={() => void readBooks()}>{hub.books.state === 'ready' ? 'Read the books again' : 'Read the books'}</Button></div>}
+    <Glance inputCard={inputCard} hub={hub} shown={[...needingAll, reviewing]} busy={busy} onAct={item => void act(item)} onOpen={item => onReport(item.key, item.edition!)} /></> : <>
     {hub.books && <Panel head={<span className="mh-head">What Chidi read from {hub.books.provider}
         {hub.books.state === 'ready' && hub.books.checked_at && <Tag tone="done">Checked {when(hub.books.checked_at)}</Tag>}</span>}
         headingLevel={2} headClassName="mh-title" className="mh-panel" bodyClassName="mh-body">

@@ -240,6 +240,10 @@ def next_step(work, row, current, panels, actor=None):
             return _step('Waiting for a Finance Lead to confirm issue to the PSL register.')
     if row.get('invoice_sending') and not row.get('review_needs_update'):
         return _step('Chidi is checking the invoice register. Wait for its number before sending a client copy.')
+    changed = row.get('books_changed')
+    if changed:   # the ledger line's own words; its first station carries the button
+        press = 'Check the new figures.' if changed['changed'] else 'Check the newest reading.'
+        return _step(f'{changed["words"]} {changed["why"] or press}', changed['can_start'])
     state = None
     if work.definition == 'finance-schedules/v1' and (work.request or {}).get('kind') == 'income' and actor is not None:
         from . import factory_schedules
