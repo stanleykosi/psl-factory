@@ -116,6 +116,14 @@ export function LedgerStations(props: LineActionsProps<Readback>) {
   const duplicate = r.conflict_id !== null;
   // the older duplicate, re-check and restart controls stay reachable under the station
   const more = (duplicate || r.verified !== null || ctx.state === 'cancelled') && <LedgerResolutionActions {...props} bare />;
+  // a month Chidi has not finished reading has nothing for a person to check at either station, and no single transaction's fields
+  if (working(r) && r.month_reading && !r.check_again)
+    return (
+      <div className="wr-actions lg">
+        <ReadingStation r={r} month={r.month_reading} phone={phone} cancelled={ctx.state === 'cancelled'} />
+        {more}
+      </div>
+    );
 
   return (
     <ReceiptProblem.Provider value={null}>
@@ -404,6 +412,39 @@ function ReviewStation({ r, w, evidence, setChosen, reason, setReason, phone, re
           problem={problem}
           note={done ? 'This check is finished. The trial balance is next. Nothing is posted.' : own ? `${LEAD_SELF_REVIEW} Records ${name} and the time. Nothing is posted.` : canDecide ? `Records ${name} and the time. Send back returns it to the person who confirmed it, with your reason. Nothing is posted.` : mine ? 'Approve is off because you can’t review your own confirmation. Nothing is posted.' : 'Nothing is posted.'}
           reference={references}
+        />
+      }
+    />
+  );
+}
+
+/** Station 1 while Chidi reads a month: the month, what is known to have changed, and nothing to press. */
+function ReadingStation({ r, month, phone, cancelled }: { r: Readback; month: MonthReading; phone: boolean; cancelled: boolean }) {
+  const books = `the ${month.month} books${r.predecessor_id === null ? '' : ' again'}`;
+  const stopped = cancelled || r.finding !== '';   // the server words a finding here only where nothing will run by itself
+  return (
+    <StationLayout
+      id="station-incumbent-reference"
+      label="Check a transaction"
+      title={chidi(cancelled ? `This work was stopped before Chidi read ${books}` : stopped ? `Chidi has not read ${books} yet` : `Chidi is reading ${books}`, !stopped)}
+      badge={cancelled ? <Tag tone="neutral">STOPPED</Tag> : stopped ? <Tag tone="waiting">WAITING</Tag> : <Tag tone="agent" pulse>CHIDI IS WORKING</Tag>}
+      work={
+        <>
+          <p className="st-line" style={{ minHeight: 0 }}>
+            {cancelled ? 'Nothing runs while it is stopped.' : stopped ? r.finding : 'Nothing is needed from you now. The month comes here to be checked when Chidi has finished.'}
+          </p>
+          {r.books_changes && <BooksChanges changes={r.books_changes} month={month.month} title={`What changed since the month approved on ${formatDate(r.books_changes.approved_at)}`} />}
+        </>
+      }
+      receipt={
+        <Receipt
+          title="Chidi’s reading"
+          lines={[
+            { key: 'month', label: 'Books', value: `${month.company} · ${month.month}` },
+            { key: 'posted', label: 'Posted', value: 'Nothing is posted', sub: 'Never from here' },
+          ]}
+          card={phone}
+          note="Nothing is posted or changed in QuickBooks."
         />
       }
     />

@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from .read_budget import ReadLimit
 
 _frame=ContextVar('psl_read_observation',default=None)
+_read_only=ContextVar('psl_read_only_request',default=False)
 MAX_FACTS=128  # Memory bound only; overflow computes normally and never blocks business work.
 
 
@@ -18,6 +19,18 @@ def observation_scope():
     token=_frame.set({})
     try:yield
     finally:_frame.reset(token)
+
+
+@contextmanager
+def read_only_request():
+    """An API read: it shows records and runs no command."""
+    token=_read_only.set(True)
+    try:yield
+    finally:_read_only.reset(token)
+
+
+def is_read_only_request():
+    return _read_only.get()
 
 
 def is_observing():

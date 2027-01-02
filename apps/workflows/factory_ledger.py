@@ -1,5 +1,5 @@
 """F01 coordination of supplied incumbent references, never ledger posting."""
-import hashlib,json,re
+import ast,hashlib,json,re
 from copy import copy,deepcopy
 from datetime import timedelta
 from django.core.exceptions import ValidationError,PermissionDenied
@@ -308,16 +308,62 @@ def correct(actor,work_id,expected,case_expected,evidence_id,predecessor_id,reas
     if s and predecessor_id!=s.pk:raise ValidationError('Correction must explicitly extend this captured lineage')
     before=w.source_head_id;w.source_head=capture_intake(actor,c,new,'factory.ledger_intake' if reopened else 'factory.ledger_source');w.status='ready';w.finding='';w.revision+=1;w.save();event(actor,c,'factory.ledger_corrected',work=w.pk,previous=before,current=w.source_head_id,reason=reason);return w
 
-def projection(actor,work,*,include_progress=False):
-    from .factory import profile
-    from .factory_execution import available_actor
-    from .factory_progress import current_plan_step
+STOPPED_READING = 'Chidi has stopped before reading this. Under More actions, choose Continue background work.'
+# Two stops that Resume only repeats, so it is not offered as the way on.
+ALLOWANCE_USED = ('Chidi has used all that is allowed for this work, so he has stopped before reading this. '
+                  'Ask the set-up account to check Chidi’s working settings.')
+OLD_SOURCE = 'Chidi has stopped before reading this: what he was given is too old now. A newer reading is needed first.'
 
-    readable(actor,work.case);source(work,actor,False);n={'stage':'held'};options=[];message='';changed=False
-    progress = None
+
+def stored_reasons(finding):
+    """The reasons kept on a stopped work. Django keeps a refusal as the text of a list."""
+    try:
+        kept = ast.literal_eval(finding) if finding.startswith('[') else finding
+    except (SyntaxError, ValueError):
+        kept = finding
+    return [str(reason) for reason in kept] if isinstance(kept, list) else [str(kept)]
+
+
+def stopped_reading(actor, work):
+    """Why nothing will run, and only an action this reader is really offered."""
+    from apps.core.factory_api.plain_words import plain
+    from .factory_execution import can_control
+    from .factory_progress import can_continue
+    from .factory_views import permitted
+
+    if can_continue(work):
+        return STOPPED_READING if can_control(actor, work) else (
+            'Chidi has stopped before reading this. Someone who manages this work has to continue it.')
+    reasons = stored_reasons(work.finding)
+    if any('BUDGET_EXHAUSTED' in reason for reason in reasons):
+        return ALLOWANCE_USED
+    if any('Current configured supplied evidence required' in reason for reason in reasons):
+        return OLD_SOURCE
+    how = ('Under More actions, choose Resume.' if permitted(actor, work, 'factory.manage')
+           else 'Someone who manages this work has to resume it.')
+    why = [said if said.endswith('.') else said + '.' for reason in reasons if (said := plain(DEFINITION, reason).strip())]
+    return ' '.join(['Chidi has stopped before reading this.', *why, how])
+
+
+def projection(actor,work,*,include_progress=False):
+    from .factory import FINISHED, TERMINAL, profile
+    from .factory_execution import available_actor
+    from .factory_progress import asked, current_plan_step
+
+    readable(actor,work.case);source(work,actor,False);n={'stage':'held'};options=[];message='';changed=False;stalled=False
+    progress = None; books = None
     try:
         _,v=profile(work,recovery=True);state,latest,missing,stale,tasks,jobs=snapshot(work,v,reader=actor);n=state['native'];options,message=eligible(work,v,state,latest,missing,stale,tasks,jobs)
         if work.status=='verified':verify(work,actor)
+        if n['stage']=='capture':
+            from apps.finance.month_books import awaited_reading
+            data,e,body=source(work,actor,False)
+            reading,_=awaited_reading(work.case,e,body,data['predecessor_id'])
+            books=reading and {'month':reading['month'],'again':bool(data['predecessor_id'])}
+            # Nothing will run by itself: the page must not go on saying Chidi is reading.
+            request=getattr(getattr(work,'background_progress',None),'status',None)
+            stalled=(request in ('held','paused') or work.status in TERMINAL-FINISHED
+                     or request=='finished' and work.status=='ready' and not asked(work))
         if include_progress and current_plan_step(work, state['hash'], options) == 'ACT04':
             worker = available_actor(work)
             if worker is not None:
@@ -338,7 +384,7 @@ def projection(actor,work,*,include_progress=False):
             try:readable(reviewer,work.case);native.authority(reviewer,x)
             except (ValidationError,PermissionDenied):continue
             names.append(reviewer.get_full_name() or reviewer.username);can_review=can_review or reviewer.pk==actor.pk
-    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':message if not options else '', 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress}
+    return {'lineage':w,'native':n,'next_options':options,'next_action':message,'finding':stopped_reading(actor,work) if stalled else message if not options else '', 'stalled':stalled, 'readiness_changed':changed,'reviewer_names':names,'can_review':can_review,'progress':progress,'books':books}
 
 @transaction.atomic
 def recheck(actor,work_id,expected,case_expected,reason):

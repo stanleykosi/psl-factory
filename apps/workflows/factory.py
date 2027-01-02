@@ -6,7 +6,7 @@ from django.db import DatabaseError,transaction
 from django.db.models import Q,Max
 from django.utils import timezone
 from apps.core.models import Audit,Evidence
-from apps.core.read_observation import observed_value
+from apps.core.read_observation import is_read_only_request,observed_value
 from apps.core.evidence_access import public_evidence
 from apps.core.services import lock_case,event,bump
 from apps.identity.services import require,visible_cases
@@ -57,14 +57,20 @@ def only_record_age_raised(pinned,current):
     before=dict(reference_values(pinned)[0]);after=dict(current)
     return before.pop('max_age_seconds',0)<after.pop('max_age_seconds',0) and before==after
 
+def _follows(work):
+    from .record_age import follows
+    return follows(work)
+
 def profile(work,*,recovery=False):
     config=active_component(definition(work.definition)['component'],work.case);value=reference_values(config)[0]
     if work.definition!=value['definition']:raise ValidationError('unknown_case: no matching versioned process definition is configured')
     if work.policy_id and work.policy_id!=config.pk:
         # 24 Dec 2026: finished work is never moved, and a longer record age alone does not make what it produced out of date.
-        if not (recovery and work.status in FINISHED and only_record_age_raised(work.policy,value)):
+        if recovery and work.status in FINISHED and only_record_age_raised(work.policy,value):
+            config=work.policy
+        elif not (is_read_only_request() and _follows(work)):
+            # 2 Jan 2027: a page reads work opened again as it will run once claimed; no command takes this path.
             raise ValidationError('policy_changed: explicit revalidation required; budget is not reset')
-        config=work.policy
     if not value['enabled']:raise ValidationError('Factory execution is disabled')
     # The organisation's execution setting names no one: its people are resolved by role from Who does what (D-218).
     from apps.policy.execution_settings import people

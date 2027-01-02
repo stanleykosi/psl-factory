@@ -4,7 +4,7 @@ from django.http import Http404
 from apps.workflows import (
     factory_archive, factory_bu, factory_change, factory_closure, factory_emergency, factory_escalation,
     factory_forecast, factory_go_live, factory_handover, factory_leadership, factory_ledger, factory_minutes,
-    factory_payroll, factory_ppe, factory_reporting, factory_rfp, factory_schedules,
+    factory_payroll, factory_ppe, factory_progress, factory_reporting, factory_rfp, factory_schedules,
 )
 from apps.workflows.factory_invoice_review import comment
 
@@ -49,6 +49,7 @@ def correct(http, work_id, *, body):
         raise Http404
     service = CORRECTIONS[work.definition]
     service(http.user, work.pk, body['expected_revision'], body['case_revision'], **body['source'], reason=body['reason'])
+    factory_progress.take_over(http.user, work.pk)
     work.refresh_from_db(fields=['status', 'revision', 'lease_until'])
     return result(work)
 

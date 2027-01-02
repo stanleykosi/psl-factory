@@ -168,15 +168,14 @@ def _move(applier, work, config, *, wake=True):
         wake_waiting(work.pk)
 
 
-def catch_up(work):
-    """Finished work reopened after the raise (a month checked again, a correction) is still bound to the old setting.
+def follows(work):
+    """The current setting this unfinished work moves to when it is next claimed, or None. Reads only.
 
-    It was left alone while it was finished; it follows as it is claimed, on the command's own conditions: only the record
-    age differs, both settings are the organisation's, and nothing about it (something sent, reviewed or unconfirmed)
-    keeps it where it is. The caller holds the work and has checked no one else is running it.
+    Only the record age differs, both settings are the organisation's, and nothing about the work (something sent,
+    reviewed or unconfirmed, or a worker holding it) keeps it where it is.
     """
-    if work.policy_id is None:
-        return
+    if work.policy_id is None or work.status in factory.TERMINAL or work.cancel_requested:
+        return None
     component = definition(work.definition)['component']
     config = _current(component, work.case)
     if (config is None or config.pk == work.policy_id or _age(config) < TARGET
@@ -184,8 +183,19 @@ def catch_up(work):
             or not execution_settings.organisation_setting(config)
             or not factory.only_record_age_raised(work.policy, reference_values(config)[0])
             or _blocker(work)):
-        return
-    _move(work.execution_actor, work, config, wake=False)
+        return None
+    return config
+
+
+def catch_up(work):
+    """Finished work reopened after the raise (a month checked again, a correction) is still bound to the old setting.
+
+    It was left alone while it was finished; it follows as it is claimed, on the command's own conditions (`follows`).
+    The caller holds the work and has checked no one else is running it.
+    """
+    config = follows(work)
+    if config is not None:
+        _move(work.execution_actor, work, config, wake=False)
 
 
 @transaction.atomic

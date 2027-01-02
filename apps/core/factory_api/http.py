@@ -1,5 +1,6 @@
 import json
 import re
+from contextlib import nullcontext
 from datetime import datetime
 from functools import wraps
 from itertools import islice
@@ -11,6 +12,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from jsonschema import Draft202012Validator, FormatChecker, validators
 
 from apps.core.read_budget import ReadLimit
+from apps.core.read_observation import read_only_request
 from apps.identity.factory_access import LineNotInRole
 
 from .refusal_codes import classify
@@ -239,7 +241,8 @@ def endpoint(*, method='GET', request=None, response=None, status=200, summary, 
                         multipart_body(http, request)
                     else:
                         kwargs['body'] = json_body(http, request)
-                result = fn(http, *args, **kwargs)
+                with read_only_request() if method == 'GET' else nullcontext():
+                    result = fn(http, *args, **kwargs)
                 if media_type != 'application/json':
                     if (not isinstance(result, HttpResponseBase) or result['Content-Type'] != media_type
                             or result.status_code != status):

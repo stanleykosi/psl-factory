@@ -1,5 +1,16 @@
 # Build progress log
 
+## 2 January 2027 - Work opened again starts by itself
+
+- Live fault: "Check the new figures" put the ledger month back to ready, but its background request stayed finished, so nothing ran. The worker's claim (`factory_progress.claim`) now queues again any finished request whose work is ready with no stop asked for. It is done there so no line has to remember, and work already left this way carries on. A paused request, work nobody asked to run, and the check of who asked are unchanged. After the general correction command, a month checked again (approved or still open), a ledger re-check or Start again, or a forecast redraft, the person who pressed becomes the one asking, where they may control the work; that covers a held request too, and Start again also covers an earlier pause. Other ways of opening finished work keep the first asker.
+- Still waiting for "Continue background work": finished work opened any other way (for example a line's own correction or a reassessment) whose first asker can no longer control it.
+- A reopened month bound to the older record age reads as what it is; only page reads accept it, and claiming still moves it.
+- While Chidi reads a month the Ledger page shows the month and what changed, with none of a single transaction's fields. If nothing will run it says so and names only an action the reader is offered: Continue background work, or, after a fault, the stored reason with Resume or who can resume. A stopped month reads as stopped, not as Chidi working.
+- The monthly card says who the check waits for, in plain words.
+- Tests go through the real background runner (`tests/test_reopened_work.py`). No migration or contract change. Not checked on the live site.
+- Open: a forecast already sent under the older 24-hour setting does not move to the new one by itself when redrafted (work that has sent something stays on its setting, on purpose). By the code, an administrator can use Review and adopt; not run.
+- Before deploying: finished work left at ready will start by itself, and a corrected handover whose template needs no review then goes to Support. List such works by line first.
+
 ## 2 January 2027 - Reports after a rehearsal of the Finance Lead's month
 
 - Preparing the accounts or the Business-unit report no longer makes the other look changed: a submitted one can still be approved and an approved one no longer claims newer records. Pins already saved read the same way. The two are still compared live, and a difference still holds an approval.

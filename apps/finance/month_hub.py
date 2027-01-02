@@ -568,6 +568,10 @@ def _held(work):
     return factory_schedules.held_count(work)
 
 
+def _ledger_stage(row):
+    return ((row.get('ledger') or {}).get('native') or {}).get('stage')
+
+
 def _work_item(actor, case, period, key, item, work):
     if key == 'payroll':
         return _payroll_item(actor, case, period, item, work)
@@ -602,6 +606,11 @@ def _work_item(actor, case, period, key, item, work):
         _forecast_item(actor, case, item, work, row, prepared)
     elif _in_review(item['station']):
         _review_item(actor, case, key, item, work, row, prepared)
+    elif key == 'ledger' and _ledger_stage(row) == 'capture':
+        stopped = row['ledger'].get('stalled') or work.status in HOLDS
+        _set(item, 'attention' if stopped else 'in_progress',   # Chidi's turn, not the reader's
+             text=_next_words(actor, work, row, 'Chidi is reading the books.'))
+        item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     elif row.get('needs_me'):
         _set(item, 'needs_you', text=plain(row.get('next_action') or row.get('state') or ''))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
@@ -612,7 +621,8 @@ def _work_item(actor, case, period, key, item, work):
         _set(item, 'attention', text=f'Held for {held} reason{"" if held == 1 else "s"}. Open it to see what each one needs.')
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     else:
-        _set(item, 'in_progress', text=plain(row.get('state') or 'Chidi is working on it.'))
+        _set(item, 'in_progress', text='Chidi has read the books. Waiting for the Finance Lead to check them.'
+             if key == 'ledger' and _ledger_stage(row) == 'observation' else plain(row.get('state') or 'Chidi is working on it.'))
         item['action'] = _action('open', 'Open', url=f'/work/{work.pk}')
     if key == 'forecast' and work.status == 'verified':
         _say_provisional(actor, work, item)
@@ -1378,10 +1388,10 @@ def start(actor, case_id, period, key, chosen=None):
     existing = work_for(case, period, key)
     if existing is not None:
         if key == 'forecast' and _needs_redraft(actor, existing, period):
-            from apps.workflows import factory_forecast
+            from apps.workflows import factory_forecast, factory_progress
             require_line(actor, line)
             work = factory_forecast.redraft_month(actor, existing, period)
-            intake.progress_result(actor, work, False)
+            factory_progress.take_over(actor, work.pk)
             return work, False
         # a verified month that cannot start says why; an open one just opens, and its page says why
         if key == 'ledger' and (found := again(actor, existing)) and (found['can_start'] or existing.status == 'verified'):
@@ -1404,8 +1414,7 @@ def start(actor, case_id, period, key, chosen=None):
 def _check_again(actor, case, period, line, work, found):
     """QuickBooks' figures changed, or the reading grew too old: the same line starts over from Chidi's newer reading. Earlier checks stay
     as history."""
-    from apps.core.factory_api import intake
-    from apps.workflows import factory_ledger
+    from apps.workflows import factory_ledger, factory_progress
     require_line(actor, line)
     if not found['can_start']:
         raise ValidationError(found['why'])
@@ -1416,7 +1425,7 @@ def _check_again(actor, case, period, line, work, found):
     case.refresh_from_db(fields=['revision'])
     work = factory_ledger.correct(actor, work.pk, work.revision, case.revision, prepared['ledger_source'].pk,
                                   factory_ledger.lineage(work).pk, f'{found["words"]} Checked again from a newer reading.', reopened=True)
-    intake.progress_result(actor, work, False)
+    factory_progress.take_over(actor, work.pk)
     return work
 
 

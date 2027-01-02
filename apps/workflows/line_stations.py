@@ -136,8 +136,14 @@ def progress(work, row):
             current, status = s.key, 'current'
         else:
             status = 'done' if current is None else 'todo'
-        rows.append({'key': s.key, 'label': s.label, 'role': s.role, 'agent': s.kind == AGENT, 'status': status})
+        rows.append({'key': s.key, 'label': s.label, 'role': s.role, 'agent': s.kind == AGENT or _chidi_reads(work, row, s.key), 'status': status})
     return rows, current
+
+
+def _chidi_reads(work, row, key):
+    """The ledger's first station before Chidi has recorded his reading: it is his until then, not a person's."""
+    return (work.definition == 'finance-ledger/v1' and key == 'observe'
+            and ((row.get('ledger') or {}).get('native') or {}).get('stage') == 'capture')
 
 
 def _step(text, for_you=False, target=None, button=None):
@@ -317,8 +323,12 @@ def next_step(work, row, current, panels, actor=None):
             target = 'escalation' if mine and 'escalation' in panels else None
             return _step('Check Tola’s draft, then send it for review.' if mine else 'Waiting for the project’s PM to check the draft and send it for review.',
                          mine, target, 'Go to the draft' if target else None)
-    if work.definition == 'finance-ledger/v1' and current == 'observe' and ((row.get('ledger') or {}).get('native') or {}).get('stage') == 'capture':
-        return _step('Chidi is reading the supplied reference. Nothing is needed from you now.')   # 14 Dec 2026: the working state of the first station
+    if _chidi_reads(work, row, current) and row['ledger'].get('stalled'):
+        return _step(row['ledger']['finding'], bool(row.get('needs_me')))
+    if _chidi_reads(work, row, current):
+        books = row['ledger'].get('books')
+        what = (f'the {books["month"]} books{" again" if books["again"] else ""}' if books else 'the supplied reference')
+        return _step(f'Chidi is reading {what}. Nothing is needed from you now.')   # 14 Dec 2026: the working state of the first station
     mine = bool(row.get('needs_me'))
     mine = mine and state != 'working'   # an income schedule: the app takes the next step itself
     if (work.definition == 'pmo-finance/v1' and station.kind in (AGENT, AUTO)

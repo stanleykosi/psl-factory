@@ -8,19 +8,22 @@ from django.db.models import Case, DateTimeField, Exists, F, OuterRef, Value, Wh
 from django.utils import timezone
 
 from apps.agents import factory_coordinator
+from apps.core.models import Audit
 from apps.core.services import event
 from apps.documents.models import PublicationJob
 from apps.finance.models import InvoiceIssue, InvoiceJob
 from apps.pmo.approval_models import ApprovalRouteJob
 
 from . import factory
-from .factory_execution import require_control
+from .factory_execution import can_control, require_control
 from .models import FactoryAttempt, FactoryProgress, FactoryWork
 
 
 ACTIVE = ('queued', 'running', 'waiting')
 WAIT_INTERVAL = timedelta(seconds=45)
 LEASE = timedelta(minutes=6)
+# What records that a person asked for a work to run in the background, or paused it. A stop queues a request without asking.
+ASKED = ('factory.background_enrolled', 'factory.preparer_named', 'factory.background_paused')
 
 
 def current_plan_started_at(work, observation_hash, options):
@@ -155,9 +158,43 @@ def queue_invoice_release(actor, work_id, expected):
     return job
 
 
+def asked(work):
+    """A person asked for this work to run in the background and nobody has paused that since."""
+    last = Audit.objects.filter(case_id=work.case_id, action__in=ASKED, data__work=work.pk).order_by(
+        '-created_at', '-pk').values_list('action', flat=True).first()
+    return last not in (None, 'factory.background_paused')
+
+
+def _out_of_date():
+    """A finished request whose work is ready again, with no stop asked for: the work was opened again."""
+    return FactoryProgress.objects.filter(status='finished', work__status='ready', work__cancel_requested=False)
+
+
+@transaction.atomic
+def take_over(actor, work_id, *, restarted=False):
+    """A person who opens work again is the one asking for it now.
+
+    Its finished or held request becomes theirs only where they may control the work; otherwise it stays with whoever
+    asked first, and the worker checks them as before. No request is made where there was none, and a paused one stays
+    paused. `restarted` is a press of Start again on stopped work, which asks again even after a pause.
+    """
+    work = FactoryWork.objects.select_for_update(of=('self',)).select_related('case', 'actor').get(pk=work_id)
+    left = FactoryProgress.objects.filter(work=work, status__in=('finished', 'held'), work__status='ready',
+                                          work__cancel_requested=False)
+    if left.exists() and (restarted or asked(work)) and can_control(actor, work):
+        _enrol(actor, work, True)
+
+
 @transaction.atomic
 def claim(work_id=None):
     now = timezone.now()
+    # Healed here, by the worker, so that no line has to remember to queue and work already left this way carries on too.
+    # The request keeps who asked; run_job checks that person again before anything runs.
+    stale = _out_of_date().select_for_update(skip_locked=True, of=('self',)).select_related('work')
+    for row in stale if work_id is None else stale.filter(work_id=work_id):
+        if asked(row.work):
+            row.status, row.available_at, row.token, row.observation = 'queued', now, None, ''
+            row.save(update_fields=['status', 'available_at', 'token', 'observation', 'updated_at'])
     due = FactoryProgress.objects.select_for_update(skip_locked=True).filter(
         status__in=ACTIVE, available_at__lte=now,
     )
